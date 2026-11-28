@@ -452,41 +452,99 @@ export interface TrackerOptions {
   holdMs: number;
   /** Eine einzelne Lesung genügt ab dieser Sicherheit (nur mit Komma, bekannte Signatur, ohne 0/6/8/9-Zweifel). */
   singleConfidence: number;
-  /** Gleicher Wert an gleicher Stelle so viele Bilder lang: feste Cockpit-Anzeige, ignorieren. */
+  /**
+   * Feste Cockpit-Anzeige (gleicher Wert an gleicher Stelle, ignorieren): mindestens stuckMs lang und mindestens
+   * stuckFrames Bilder gesehen, in mindestens stuckCoverage der Bilder dieser Zeit. Kurze Lücken (einzelne verpasste
+   * Lesungen) beenden die Folge nicht, erst stuckGapMs ohne den Wert (und mehr als ein Bild).
+   */
   stuckFrames: number;
+  stuckMs: number;
+  stuckGapMs: number;
+  stuckCoverage: number;
+  /**
+   * Bestätigung über mehrere Bilder (nicht sure): Die Lesungen müssen mindestens so weit auseinander liegen (erste bis
+   * letzte im Fenster). Siehe DEFAULT_TRACKER.
+   */
+  minSpreadMs: number;
 }
 
-export const DEFAULT_TRACKER: TrackerOptions = { windowMs: 20_000, holdMs: 45_000, singleConfidence: 0.97, stuckFrames: 120 };
+// Zeiten statt Bildzahlen, damit das Verhalten nicht vom Takt abhängt. Früher lief das Live-Lesen etwa alle 1,4 s
+// (Aufnahme 0,7 s + Erkennung + 0,6 s Pause), jetzt 3–4x pro Sekunde.
+// - Feste Anzeigen: "120 Bilder" hieß früher ~2,5 Minuten; bei 4 Bildern/s wären es 30 s, und ein echter Kontakt, den
+//   man beim Abbau lange still anschaut, würde verworfen. Deshalb zusätzlich stuckMs = 2 Minuten. Und weil bei 4
+//   Bildern/s in 2 Minuten ~480 Lesungen nötig sind, darf nicht jede einzelne verpasste Lesung die Folge beenden (sonst
+//   würde eine feste Anzeige, die in 1 von 100 Bildern nicht gelesen wird, nie erkannt): Lücken bis stuckGapMs zählen
+//   mit, solange der Wert in mindestens 80 % der Bilder gelesen wurde.
+// - Bestätigung: gezählt werden weiter verschiedene Bilder, aber zusätzlich müssen sie minSpreadMs auseinander liegen.
+//   Sonst genügte bei 4 Bildern/s eine Fehllesung, die nur 0,25–0,5 s anhält (Ping blendet ein, Schiff dreht sich,
+//   heller Asteroid hinter der führenden 1), wo früher zwei Bilder ~1,4 s auseinander lagen. 800 ms: Bei 4 Bildern/s
+//   wird ein unsicherer Wert nach ~0,75–1 s bestätigt, bei ~1 Bild/s (Rückfall auf den Screenshot) ändert sich nichts.
+//   Der Prüfsatz (sigbench, 'x4': jedes Bild 4x im Abstand 0,9 s) kann das nicht zeigen: Er hat keine falschen
+//   Einzellesungen und keinen 250-ms-Takt; er belegt nur, dass bitgleiche Wiederholungen nichts Falsches bestätigen.
+// - Bitgleiche Bilder (add mit repeat) sind kein neuer Beleg: Sie halten angezeigte Kontakte und feste Anzeigen fest,
+//   zählen aber nicht zur Bestätigung (eingefrorenes Bild mit einer Fehllesung wird so nicht nach 0,8 s bestätigt).
+export const DEFAULT_TRACKER: TrackerOptions = {
+  windowMs: 20_000,
+  holdMs: 45_000,
+  singleConfidence: 0.97,
+  stuckFrames: 120,
+  stuckMs: 120_000,
+  stuckGapMs: 3_000,
+  stuckCoverage: 0.8,
+  minSpreadMs: 800,
+};
 
 /** Sammelt Lesungen über mehrere Bilder und liefert bestätigte Kontakte. */
 export class SignatureTracker {
   private readings: { value: number; t: number; x: number; y: number }[] = [];
   private confirmed = new Map<number, LiveContact>();
-  private stuck = new Map<string, number>();
+  /** Feste Anzeigen: Schlüssel -> Beginn der Folge, zuletzt gesehen (Zeit, Bildnummer), Bilder mit Lesung. */
+  private stuck = new Map<string, { since: number; lastSeen: number; lastFrame: number; firstFrame: number; hits: number }>();
   private ignored = new Set<string>();
+  /** Bildnummer (jeder Aufruf von add ist ein Bild). */
+  private frame = 0;
 
+  private readonly opts: TrackerOptions;
+
+  /** opts: fehlende Werte aus DEFAULT_TRACKER. */
   constructor(
     private readonly isKnown: (value: number) => boolean,
-    private readonly opts: TrackerOptions = DEFAULT_TRACKER,
-  ) {}
+    opts: Partial<TrackerOptions> = {},
+  ) {
+    this.opts = { ...DEFAULT_TRACKER, ...opts };
+  }
 
-  /** Lesungen eines Bilds hinzufügen. Gibt true zurück, wenn sich die Liste der Kontakte geändert hat. */
-  add(list: SignatureReading[], now: number): boolean {
+  /**
+   * Lesungen eines Bilds hinzufügen. Gibt true zurück, wenn sich die Liste der Kontakte geändert hat.
+   * repeat: Das Bild ist bitgleich zum vorigen (list = dessen Lesungen). Hält angezeigte Kontakte und feste Anzeigen
+   * fest, zählt aber nicht als weiteres Bild für die Bestätigung.
+   */
+  add(list: SignatureReading[], now: number, repeat = false): boolean {
     let changed = this.expire(now);
-    const seenKeys = new Set<string>();
+    const frame = ++this.frame;
+    const o = this.opts;
     for (const r of list) {
-      // Feste Anzeigen erkennen: gleicher Wert an (fast) gleicher Stelle über sehr viele Bilder
+      // Feste Anzeigen erkennen: gleicher Wert an (fast) gleicher Stelle über sehr lange Zeit
       const key = `${r.value}@${Math.round(r.x / 6)}:${Math.round(r.y / 6)}`;
-      seenKeys.add(key);
       if (this.ignored.has(key)) continue;
-      const n = (this.stuck.get(key) ?? 0) + 1;
-      this.stuck.set(key, n);
-      if (n >= this.opts.stuckFrames) {
+      let run = this.stuck.get(key);
+      if (run && run.lastFrame === frame) {
+        // zweite Lesung desselben Schlüssels im selben Bild: kein weiteres Bild
+      } else {
+        if (!run || this.gapEnds(run, now, frame)) {
+          run = { since: now, lastSeen: now, lastFrame: frame, firstFrame: frame, hits: 0 };
+          this.stuck.set(key, run);
+        }
+        run.hits++;
+        run.lastSeen = now;
+        run.lastFrame = frame;
+      }
+      if (run.hits >= o.stuckFrames && now - run.since >= o.stuckMs && run.hits / (frame - run.firstFrame + 1) >= o.stuckCoverage) {
         this.ignored.add(key);
+        this.stuck.delete(key);
         if (this.confirmed.delete(r.value)) changed = true;
         continue;
       }
-      this.readings.push({ value: r.value, t: now, x: r.x, y: r.y });
       const existing = this.confirmed.get(r.value);
       if (existing) {
         existing.lastSeen = now;
@@ -494,24 +552,34 @@ export class SignatureTracker {
         existing.x = r.x;
         existing.y = r.y;
         changed = true;
+        if (!repeat) this.readings.push({ value: r.value, t: now, x: r.x, y: r.y });
         continue;
       }
+      if (repeat) continue;
+      this.readings.push({ value: r.value, t: now, x: r.x, y: r.y });
       // Gezählt werden Bilder, nicht Lesungen: zwei Lesungen aus demselben Bild (ein Schild in zwei Pin-Gruppen) sind
       // dieselben Pixel und keine Bestätigung.
-      const count = new Set(this.readings.filter((x) => x.value === r.value).map((x) => x.t)).size;
+      const times = this.readings.filter((x) => x.value === r.value).map((x) => x.t);
+      const count = new Set(times).size;
+      const spread = Math.max(...times) - Math.min(...times);
       const known = this.isKnown(r.value);
       // Lexikon-Lesung: sofort, wenn sure (beide Leser einig), sonst in 2 Bildern. Freie Lesung (ohne margin, nur noch
       // in Tests): einmal sehr sicher mit Komma, bekannt mit Komma 2, sonst 3 Bilder.
-      const solo = r.margin !== undefined ? Boolean(r.sure) : r.separator && !r.ambiguous && r.confidence >= this.opts.singleConfidence && known;
+      const solo = r.margin !== undefined ? Boolean(r.sure) : r.separator && !r.ambiguous && r.confidence >= o.singleConfidence && known;
       const needed = known && r.separator ? 2 : 3;
-      if (count >= needed || solo) {
+      if ((count >= needed && spread >= o.minSpreadMs) || solo) {
         this.confirmed.set(r.value, { value: r.value, firstSeen: now, lastSeen: now, hits: count, x: r.x, y: r.y });
         changed = true;
       }
     }
-    // Zähler für feste Anzeigen nur fortlaufend: nicht gesehen -> zurücksetzen
-    for (const key of [...this.stuck.keys()]) if (!seenKeys.has(key)) this.stuck.delete(key);
+    // Folgen fester Anzeigen beenden, die länger als die erlaubte Lücke nicht gesehen wurden
+    for (const [key, run] of this.stuck) if (this.gapEnds(run, now, frame)) this.stuck.delete(key);
     return changed;
+  }
+
+  /** Lücke zu groß: mehr als ein Bild ohne den Wert und länger als stuckGapMs. */
+  private gapEnds(run: { lastSeen: number; lastFrame: number }, now: number, frame: number): boolean {
+    return frame - run.lastFrame > 1 && now - run.lastSeen > this.opts.stuckGapMs;
   }
 
   private expire(now: number): boolean {

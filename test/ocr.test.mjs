@@ -15,7 +15,7 @@ import { noReader } from '../dist/modules/mining/ocr/engine.js';
 import { createPaddleDetector, createPaddleReader } from '../dist/modules/mining/ocr/paddle.js';
 import { loadGlyphModel, validModel, glyphFeatures, classify, trainClassifier, PIXEL_DIMS, SHAPE_DIMS } from '../dist/modules/mining/ocr/glyphs.js';
 import { matchParts, compareScan } from '../scripts/ocr-compare.mjs';
-import { DEFAULT_LEXICON, lexiconPasses, readSignatures, shiftedCrop, SignatureTracker, TAG_FIT_MIN } from '../dist/modules/mining/ocr/signatures.js';
+import { DEFAULT_LEXICON, DEFAULT_TRACKER, lexiconPasses, readSignatures, shiftedCrop, SignatureTracker, TAG_FIT_MIN } from '../dist/modules/mining/ocr/signatures.js';
 import { buildLexicon, ctcLogLik, differByOne1, digitNeighbours, freeCovers, LEXICON_CHARS, plausibleDigits, readLexicon, signatureFormats } from '../dist/modules/mining/ocr/lexicon.js';
 import { findPin } from '../dist/modules/mining/ocr/pin.js';
 import { layoutValue, loadTagFont, locateTag, readTag, trainTagFont } from '../dist/modules/mining/ocr/tagfont.js';
@@ -858,7 +858,8 @@ test('Radar-Signatur: Lexikon-Lesung (CTC) mit Abständen, unbekannte Zahlen wer
 test('Radar-Signatur: Bestätigung über mehrere Bilder, Halten, feste Anzeigen ignorieren', () => {
   const isKnown = (v) => matchSignature(v, data).exact;
   const r = (value, extra = {}) => ({ value, text: String(value), confidence: 0.9, separator: true, ambiguous: false, x: 900, y: 400, ...extra });
-  const t = new SignatureTracker(isKnown, { windowMs: 20000, holdMs: 45000, singleConfidence: 0.97, stuckFrames: 5 });
+  // Abstand der Lesungen hier egal (minSpreadMs: eigener Test unten)
+  const t = new SignatureTracker(isKnown, { windowMs: 20000, holdMs: 45000, singleConfidence: 0.97, stuckFrames: 5, stuckMs: 3000, minSpreadMs: 0 });
   t.add([r(16960)], 0);
   assert.equal(t.contacts(0).length, 0, 'eine unsichere Lesung reicht nicht');
   t.add([r(16960)], 800);
@@ -896,9 +897,70 @@ test('Radar-Signatur: Bestätigung über mehrere Bilder, Halten, feste Anzeigen 
   assert.ok(t.contacts(40000).some((c) => c.value === 16960));
   assert.ok(!t.contacts(50000).some((c) => c.value === 16960));
   // Gleicher Wert an gleicher Stelle über viele Bilder: Cockpit-Anzeige, wird ignoriert
-  const s = new SignatureTracker(isKnown, { windowMs: 20000, holdMs: 45000, singleConfidence: 0.97, stuckFrames: 5 });
+  const s = new SignatureTracker(isKnown, { stuckFrames: 5, stuckMs: 3000 });
   for (let i = 0; i < 6; i++) s.add([r(8390, { x: 1200, y: 300 })], i * 800);
   assert.equal(s.contacts(5000).length, 0);
+  // Bei höherem Takt (4 Bilder/s) zählt die Zeit: 6 Bilder in 1,25 s sind noch keine feste Anzeige
+  const fast = new SignatureTracker(isKnown, { stuckFrames: 5, stuckMs: 3000 });
+  for (let i = 0; i < 6; i++) fast.add([r(8390, { x: 1200, y: 300 })], i * 250);
+  assert.deepEqual(fast.contacts(1250).map((c) => c.value), [8390]);
+  for (let i = 6; i < 14; i++) fast.add([r(8390, { x: 1200, y: 300 })], i * 250);
+  assert.equal(fast.contacts(3250).length, 0, 'nach 3 s ohne Unterbrechung: feste Anzeige');
+  // Standard: 2 Minuten, unabhängig vom Takt
+  assert.equal(DEFAULT_TRACKER.stuckMs, 120_000);
+});
+
+test('Radar-Signatur: Tracker bei 4 Bildern/s (Abstand der Bestätigung, feste Anzeige mit Lücken, bitgleiche Bilder)', () => {
+  const isKnown = (v) => [7200, 17200, 2000, 3400].includes(v);
+  const rd = (value, sure, x = 900, y = 400) => ({ value, text: String(value), confidence: 0.9, separator: true, ambiguous: false, margin: 1, gap: 0.1, sure, source: sure ? 'both' : 'tag', x, y });
+  // Unsichere Lesung (source 'tag') in zwei Bildern 250 ms auseinander: noch nicht, erst wenn >= 800 ms dazwischen
+  const t = new SignatureTracker(isKnown);
+  t.add([rd(7200, false)], 0);
+  t.add([rd(7200, false)], 250);
+  t.add([rd(7200, false)], 500);
+  assert.equal(t.contacts(500).length, 0, 'Fehllesung über 0,5 s wird nicht bestätigt');
+  t.add([rd(7200, false)], 1000);
+  assert.deepEqual(t.contacts(1000).map((c) => c.value), [7200], 'nach 1 s schon');
+  // Wie früher bei ~1 Bild/s: zwei Bilder 1,3 s auseinander genügen
+  const slow = new SignatureTracker(isKnown);
+  slow.add([rd(17200, false)], 0);
+  slow.add([rd(17200, false)], 1300);
+  assert.deepEqual(slow.contacts(1300).map((c) => c.value), [17200]);
+
+  // Feste Anzeige bei 4 Bildern/s, in 1 von 100 Bildern nicht gelesen: nach gut 2 Minuten ignoriert
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  const fixed = new SignatureTracker(isKnown);
+  let goneAt = null;
+  for (let now = 0; now <= 300_000 && goneAt === null; now += 250) {
+    fixed.add(rnd() < 0.01 ? [] : [rd(2000, true, 100, 100)], now);
+    if (now > 1000 && !fixed.contacts(now).length) goneAt = now;
+  }
+  assert.ok(goneAt !== null && goneAt >= 120_000 && goneAt <= 130_000, `feste Anzeige ignoriert nach ${goneAt} ms`);
+  // Echter Kontakt, 60 s lang ohne Lücke angeschaut: bleibt
+  const watched = new SignatureTracker(isKnown);
+  for (let now = 0; now <= 60_000; now += 250) watched.add([rd(3400, true)], now);
+  assert.deepEqual(watched.contacts(60_000).map((c) => c.value), [3400]);
+  // Längere Lücke (5 s ohne den Wert) beendet die Folge: danach zählt die Zeit neu
+  const gap = new SignatureTracker(isKnown, { stuckFrames: 5, stuckMs: 3000 });
+  for (let now = 0; now <= 2000; now += 250) gap.add([rd(2000, true, 100, 100)], now);
+  for (let now = 2250; now <= 7000; now += 250) gap.add([], now);
+  for (let now = 7250; now <= 9000; now += 250) gap.add([rd(2000, true, 100, 100)], now);
+  assert.deepEqual(gap.contacts(9000).map((c) => c.value), [2000], 'nach der Lücke erst 1,75 s am Stück');
+  // Langsamer Takt (5 s je Bild): jedes Bild hat eine "Lücke" > 3 s, aber nur ein Bild -> die Folge läuft weiter
+  const veryslow = new SignatureTracker(isKnown, { stuckFrames: 5, stuckMs: 20_000 });
+  for (let now = 0; now <= 25_000; now += 5000) veryslow.add([rd(2000, true, 100, 100)], now);
+  assert.equal(veryslow.contacts(25_000).length, 0);
+
+  // Bitgleiche Bilder (repeat): halten einen angezeigten Kontakt, zählen aber nicht zur Bestätigung
+  const rep = new SignatureTracker(isKnown);
+  rep.add([rd(7200, false)], 0);
+  for (let now = 250; now <= 2000; now += 250) rep.add([rd(7200, false)], now, true);
+  assert.equal(rep.contacts(2000).length, 0, 'eingefrorenes Bild mit unsicherer Lesung: nie bestätigt');
+  const held = new SignatureTracker(isKnown, { holdMs: 5000 });
+  held.add([rd(3400, true)], 0);
+  for (let now = 250; now <= 10_000; now += 250) held.add([rd(3400, true)], now, true);
+  assert.deepEqual(held.contacts(10_000).map((c) => c.value), [3400], 'stilles Bild: Kontakt bleibt sichtbar');
 });
 
 test('API: Live-Lesen über die Desktop-App (Attrappe), an/aus, Kontakte an alle Geräte', async () => {
@@ -944,6 +1006,44 @@ test('API: Live-Lesen über die Desktop-App (Attrappe), an/aus, Kontakte an alle
     assert.equal(regions.length, n, 'aus = keine Aufnahmen mehr');
   } finally {
     await app.stop();
+  }
+  // Schnelle Bereichsaufnahme (captureRegion, RGB ohne PNG): wird bevorzugt, Methode steht im Status
+  const raw = await sharp(fixture('hud/signature/band-3400-orange.png')).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  let pngCalls = 0;
+  let rawCalls = 0;
+  const fast = await startApp({
+    ...opts,
+    dataRoot: mkdtempSync(join(tmpdir(), 'bh-live-')),
+    services: {
+      'desktop.screen': {
+        capture: async () => {
+          pngCalls++;
+          return band;
+        },
+        captureRegion: async (region) => {
+          rawCalls++;
+          assert.deepEqual(region, { x: 636, y: 230, width: 648, height: 352 });
+          return { width: raw.info.width, height: raw.info.height, channels: 3, data: raw.data, method: 'GDI' };
+        },
+      },
+    },
+  });
+  try {
+    const fbase = `http://127.0.0.1:${fast.port}/api/mining`;
+    await fetch(`${fbase}/signature/live`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"on":true}' });
+    let state;
+    for (let i = 0; i < 40; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      state = await (await fetch(`${fbase}/signature/live`)).json();
+      if (state.contacts.length) break;
+    }
+    assert.deepEqual(state.contacts.map((c) => c.value), [3400]);
+    assert.equal(state.method, 'GDI');
+    assert.ok(rawCalls >= 1);
+    assert.equal(pngCalls, 0, 'kein Screenshot, wenn die schnelle Aufnahme da ist');
+    await fetch(`${fbase}/signature/live`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"on":false}' });
+  } finally {
+    await fast.stop();
   }
   // Ohne Desktop-App: abgelehnt
   const plain = await startApp({ ...opts, dataRoot: mkdtempSync(join(tmpdir(), 'bh-live-')) });

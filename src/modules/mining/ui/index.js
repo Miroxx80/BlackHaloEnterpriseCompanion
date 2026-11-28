@@ -365,8 +365,12 @@ export async function mount(root, api) {
       liveButton.querySelector('.lbl').textContent = text;
       liveButton.setAttribute('aria-label', text);
       liveButton.setAttribute('aria-pressed', String(liveState.on));
+      // Aufnahme "Screenshot" = langsamer Ersatzweg (schnelle Aufnahme nicht verfügbar, Grund in note)
+      const how = liveState.method ? ` ${liveState.method === 'Screenshot' ? 'per Screenshot' : `per ${liveState.method}`}` : '';
+      const why = liveState.method === 'Screenshot' && liveState.note ? `, ${liveState.note}` : '';
+      const fps = liveState.fps ? ` · ${String(liveState.fps).replace('.', ',')} Bilder/s` : '';
       liveStatus.textContent = liveState.on
-        ? `Live: ${liveState.status}${liveState.ms ? ` · ${liveState.ms} ms pro Bild (Aufnahme ${liveState.captureMs}, Erkennung ${liveState.readMs})` : ''}`
+        ? `Live: ${liveState.status}${liveState.ms ? ` · ${liveState.ms} ms pro Bild (Aufnahme ${liveState.captureMs}${how}${why}, Erkennung ${liveState.readMs})${fps}` : ''}`
         : '';
       liveList.replaceChildren(
         ...liveState.contacts.map((c) => {

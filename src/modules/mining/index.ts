@@ -22,8 +22,10 @@ import { readScan, type OcrResult } from './ocr/pipeline.js';
 import { confirmByWitnesses, fieldValue, type WitnessRead } from './ocr/witness.js';
 import { createPaddleDetector, createPaddleReader } from './ocr/paddle.js';
 import { loadGlyphModel } from './ocr/glyphs.js';
-import { readSignatures, SIGNATURE_BAND, SignatureTracker, type SignatureTrace } from './ocr/signatures.js';
+import { readSignatures, SIGNATURE_BAND, SignatureTracker, type SignatureReading, type SignatureTrace } from './ocr/signatures.js';
+import { frameHash } from '../../core/frameHash.js';
 import { loadTagFont } from './ocr/tagfont.js';
+import { DEFAULT_LIVE_PACING, FrameRate, liveInterval, livePause } from './livePacing.js';
 import { loadWin32 } from '../controls/input/win32.js';
 import sharp from 'sharp';
 import type { CalcOptions, Dataset, LoadoutInput, ScanInput } from './types.js';
@@ -515,22 +517,35 @@ const mod: BhModule = {
     });
 
     // ---------- Radar-Signaturen live lesen ----------
-    // Desktop-App nimmt etwa jede Sekunde das Band um das Fadenkreuz auf (nur wenn Star Citizen vorne ist), die
+    // Desktop-App nimmt etwa 3–4x pro Sekunde das Band um das Fadenkreuz auf (nur wenn Star Citizen vorne ist), die
     // gelesenen Zahlen werden über mehrere Bilder bestätigt und an alle Geräte verteilt. Nur anzeigen, nie steuern.
+    // Takt und CPU-Grenze: livePacing.ts. Aufnahme: schnelle Bereichsaufnahme der Desktop-App (captureRegion), sonst
+    // der alte Screenshot.
     const isKnown = (v: number) => matchSignature(v, data).exact;
     // Lexikon der Live-Lesung (sonst einmalig aus isKnown bestimmt, ~3 s beim ersten Bild)
     const known = knownSignatures(data);
     const tracker = new SignatureTracker(isKnown);
-    const liveInterval = Math.max(300, Number(ctx.config.signatureIntervalMs) || 800);
+    const pacing = { ...DEFAULT_LIVE_PACING, intervalMs: liveInterval(ctx.config.signatureIntervalMs) };
+    const frameRate = new FrameRate();
     const sigSamplesDir = join(ctx.dataDir, 'signature-samples');
     // Fehlersuche (Dev): Bilder auch ohne Treffer, höchstens alle FRAME_EVERY_MS eins, die letzten MAX_FRAMES
     const sigFramesDir = join(ctx.dataDir, 'signature-frames');
     const FRAME_EVERY_MS = 3000;
     const MAX_FRAMES = 200;
     let lastFrameSaved = 0;
-    const live = { on: false, status: 'aus', ms: 0, captureMs: 0, readMs: 0, frameAt: 0 };
-    /** Mindestpause nach jedem Bild, damit das Lesen neben dem Spiel nicht dauernd CPU belegt. */
-    const LIVE_MIN_PAUSE = 600;
+    const live = { on: false, status: 'aus', ms: 0, captureMs: 0, readMs: 0, frameAt: 0, method: '', note: '' };
+    // Notschalter modules.mining.signatureFastCapture: false = immer der alte Screenshot (z. B. falls die schnelle
+    // Aufnahme auf einem PC Probleme macht)
+    const fastCapture = ctx.config.signatureFastCapture !== false;
+    /** Band aufnehmen: schnelle Bereichsaufnahme (RGB) oder, ohne sie, Screenshot-Ausschnitt (PNG, hier entpackt). */
+    const captureBand = async (region: { x: number; y: number; width: number; height: number }) => {
+      if (screen!.captureRegion && fastCapture) return screen!.captureRegion(region);
+      const { data, info } = await sharp(await screen!.capture(region)).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      return { width: info.width, height: info.height, channels: 3 as const, data, method: 'Screenshot' };
+    };
+    /** RGB des Bands als PNG (nur zum Speichern von Beispielen, also selten). */
+    const bandPng = (img: { width: number; height: number; data: Buffer }) =>
+      sharp(img.data, { raw: { width: img.width, height: img.height, channels: 3 } }).png().toBuffer();
     let liveTimer: NodeJS.Timeout | null = null;
     // Ort fürs Live-Lesen (für alle Geräte gleich, bleibt nach Neustart): Deutungen, die dort nicht vorkommen, fallen weg
     const locationFile = join(ctx.dataDir, 'signature-location.json');
@@ -551,17 +566,27 @@ const mod: BhModule = {
       ms: live.ms,
       captureMs: live.captureMs,
       readMs: live.readMs,
+      /** Aufnahme des letzten Bilds: "GDI" (schnell) oder "Screenshot" (langsam), note: Grund für den langsamen Weg. */
+      method: live.method,
+      note: live.note,
+      fps: Math.round(frameRate.fps(Date.now()) * 10) / 10,
       capture: Boolean(screen),
       // null: noch nie gewählt; '': bewusst "Ort: egal"
       location: locationChosen ? (liveLocation ?? '') : null,
       contacts: tracker.contacts(Date.now()).map((c) => ({ ...c, ...summarize(c.value) })),
     });
     let lastBroadcast = '';
+    let lastBroadcastAt = 0;
+    /** Nur "zuletzt gesehen" geändert: höchstens so oft an die Geräte (bei 3–4 Bildern/s sonst jedes Bild). */
+    const SEEN_BROADCAST_MS = 1000;
     const broadcastLive = (force = false) => {
       const state = liveState();
-      const key = JSON.stringify({ ...state, ms: 0, contacts: state.contacts.map((c) => [c.value, c.lastSeen]) });
-      if (!force && key === lastBroadcast) return;
+      // Zeiten und Messwerte ändern sich jedes Bild; sofort senden nur bei echten Änderungen (Kontakte, Status, Ort)
+      const key = JSON.stringify({ ...state, ms: 0, captureMs: 0, readMs: 0, fps: 0, contacts: state.contacts.map((c) => c.value) });
+      const now = Date.now();
+      if (!force && key === lastBroadcast && now - lastBroadcastAt < SEEN_BROADCAST_MS) return;
       lastBroadcast = key;
+      lastBroadcastAt = now;
       ctx.ws.broadcast('signatures', state);
     };
     /** Bild mit neu bestätigter Signatur aufheben (Trainingsdaten für eine spätere eigene Erkennung). */
@@ -625,46 +650,72 @@ const mod: BhModule = {
         ctx.log.warn(`Radar-Bild (Fehlersuche) nicht gespeichert: ${(err as Error).message}`);
       }
     };
+    /** Fehler hintereinander (für die Pause, siehe livePause). */
+    let liveErrors = 0;
+    /** Fingerabdruck und Lesungen des letzten Bilds: bitgleiches Bild nicht neu lesen (siehe SignatureTracker.add). */
+    let lastFrame: { hash: number; reads: SignatureReading[] } | null = null;
     const liveTick = async () => {
       liveTimer = null;
       if (!live.on || !screen) return;
       const t0 = Date.now();
+      const cpu0 = process.cpuUsage();
+      let screenshot = false;
+      let failed = false;
       try {
         if (!(await gameInFront())) {
           live.status = 'pausiert: Star Citizen ist nicht im Vordergrund';
           if (tracker.contacts(Date.now()).length === 0) tracker.clear();
         } else {
           const [x, y, width, height] = SIGNATURE_BAND;
-          const png = await screen.capture({ x, y, width, height });
+          const band = await captureBand({ x, y, width, height });
           live.captureMs = Date.now() - t0;
-          const { data: px, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+          live.method = band.method;
+          live.note = band.note ?? '';
+          screenshot = band.method === 'Screenshot';
           const before = new Set(tracker.contacts(Date.now()).map((c) => c.value));
           const frames = devSetting('saveSignatureFrames') && Date.now() - lastFrameSaved >= FRAME_EVERY_MS;
           const trace: SignatureTrace[] | undefined = frames ? [] : undefined;
-          const reads = await readSignatures({ width: info.width, height: info.height, data: px }, reader, detector, isKnown, [0, 0, info.width, info.height], [x, y], trace, { known, tagFont });
+          // Bitgleich zum vorigen Bild (Spiel steht still, Menü): dieselben Lesungen, ohne neu zu lesen, und für die
+          // Bestätigung kein neues Bild. Ein laufendes Spiel liefert praktisch nie zweimal dieselben Pixel.
+          const hash = frameHash(band.data);
+          const repeat = !frames && lastFrame?.hash === hash;
+          const reads = repeat
+            ? lastFrame!.reads
+            : await readSignatures({ width: band.width, height: band.height, data: band.data }, reader, detector, isKnown, [0, 0, band.width, band.height], [x, y], trace, { known, tagFont });
+          lastFrame = { hash, reads };
           live.frameAt = Date.now();
-          tracker.add(reads, live.frameAt);
+          frameRate.add(live.frameAt);
+          tracker.add(reads, live.frameAt, repeat);
           const contacts = tracker.contacts(Date.now());
           const fresh = contacts.filter((c) => !before.has(c.value));
-          if (fresh.length && devSetting('saveSignatureSamples')) keepSignatureSample(png, { reads, confirmed: fresh.map((c) => c.value) });
+          if (fresh.length && devSetting('saveSignatureSamples')) keepSignatureSample(await bandPng(band), { reads, confirmed: fresh.map((c) => c.value) });
           if (frames) {
             lastFrameSaved = Date.now();
-            keepFrame(png, { band: SIGNATURE_BAND, ms: Date.now() - t0, boxes: trace, reads, contacts: contacts.map((c) => c.value) });
+            keepFrame(await bandPng(band), { band: SIGNATURE_BAND, capture: band.method, ms: Date.now() - t0, boxes: trace, reads, contacts: contacts.map((c) => c.value) });
           }
           live.ms = Date.now() - t0;
           live.readMs = live.ms - live.captureMs;
           live.status = 'läuft';
         }
+        liveErrors = 0;
       } catch (err) {
         live.status = `Fehler: ${(err as Error).message}`;
+        failed = true;
+        liveErrors++;
       }
       broadcastLive();
       notifyOverlay();
-      if (live.on) liveTimer = setTimeout(liveTick, Math.max(LIVE_MIN_PAUSE, liveInterval - (Date.now() - t0)));
+      if (live.on) {
+        const cpu = process.cpuUsage(cpu0);
+        liveTimer = setTimeout(liveTick, livePause(Date.now() - t0, (cpu.user + cpu.system) / 1000, pacing, screenshot, failed ? liveErrors : 0));
+      }
     };
     const setLive = (on: boolean) => {
       live.on = on;
       live.status = on ? 'startet' : 'aus';
+      frameRate.clear();
+      lastFrame = null;
+      liveErrors = 0;
       if (liveTimer) clearTimeout(liveTimer);
       liveTimer = null;
       if (on) void liveTick();
@@ -715,12 +766,15 @@ const mod: BhModule = {
     // (Ein Band am Energie-Bogen wurde getestet und verworfen: Das HUD wackelt ständig mit dem Kopf, das Overlay
     // müsste etwa 10x pro Sekunde nachgeführt werden.)
     const overlayPrefs = { visible: true };
+    // Nur Signaturen der letzten Bilder: Marker bewegen sich, alte Beschriftungen würden überlappen. Bei ~1 Bild/s war
+    // das genau das letzte Bild. Bei 3–4 Bildern/s würde eine einzelne verpasste Lesung die Beschriftung kurz
+    // ausblenden (Flackern); deshalb zählen Lesungen bis OVERLAY_GRACE_MS vor dem letzten Bild (1–2 Bilder).
+    const OVERLAY_GRACE_MS = 600;
     const overlayState = () => ({
       ...overlayPrefs,
-      // Nur Signaturen aus dem zuletzt gelesenen Bild: Marker bewegen sich, alte Beschriftungen würden überlappen
       contacts: tracker
         .contacts(Date.now())
-        .filter((c) => live.on && c.lastSeen === live.frameAt && Date.now() - c.lastSeen < 3000)
+        .filter((c) => live.on && c.lastSeen >= live.frameAt - OVERLAY_GRACE_MS && Date.now() - c.lastSeen < 3000)
         .map((c) => ({ value: c.value, x: c.x, y: c.y, lastSeen: c.lastSeen, ...summarize(c.value) })),
     });
     // Signatur-Beschriftungen nach 3 s ausblenden, auch wenn kein neues Bild kommt (z. B. Spiel nicht vorne)

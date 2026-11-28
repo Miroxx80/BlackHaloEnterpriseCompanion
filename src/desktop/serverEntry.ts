@@ -5,6 +5,8 @@ import { startApp } from '../core/app.js';
 import { lanAddresses } from '../core/net.js';
 import { SCREEN_CAPTURE_SERVICE, UPDATE_SERVICE, type ScreenCaptureService, type UpdateService, type UpdateState } from '../core/types.js';
 import type { ServerMessage, SupervisorMessage } from './protocol.js';
+import { openNativeScreen } from './nativeCapture.js';
+import { RegionCapture } from './regionCapture.js';
 import { ensureToken } from './token.js';
 
 interface ParentPortLike {
@@ -30,6 +32,7 @@ let app: Awaited<ReturnType<typeof startApp>> | null = null;
 let stopRequested = false;
 async function stop() {
   try {
+    regionCapture.close();
     await app?.stop();
   } finally {
     process.exit(0);
@@ -39,17 +42,32 @@ async function stop() {
 const CAPTURE_TIMEOUT_MS = 10_000;
 const captures = new Map<number, { resolve: (png: Buffer) => void; reject: (err: Error) => void; timer: NodeJS.Timeout }>();
 let nextCaptureId = 1;
+const requestScreenshot: ScreenCaptureService['capture'] = (region) =>
+  new Promise((resolve, reject) => {
+    const id = nextCaptureId++;
+    const timer = setTimeout(() => {
+      captures.delete(id);
+      reject(new Error('Die Desktop-App hat keinen Screenshot geliefert'));
+    }, CAPTURE_TIMEOUT_MS);
+    captures.set(id, { resolve, reject, timer });
+    send({ type: 'capture-request', id, ...(region ? { region } : {}) });
+  });
+// Live-Lesen: Ausschnitt direkt hier im Server-Prozess lesen (GDI unter Windows, ~ms statt ~0,7 s für den ganzen
+// Screenshot), als RGB ohne PNG. Fällt bei Fehlern je Anfrage auf den Screenshot zurück. Scan-Panel und
+// Vergleichsbilder ("Am PC einlesen") bleiben beim bewährten Screenshot (capture ohne Ausschnitt).
+const regionCapture = new RegionCapture({
+  open: openNativeScreen,
+  fallback: async (region) => {
+    const png = await requestScreenshot(region);
+    const sharp = (await import('sharp')).default;
+    const { data, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    return { width: info.width, height: info.height, channels: 3, data };
+  },
+  log: (level, message) => (level === 'WARN' ? console.warn : console.log)(`[Bildschirmaufnahme] ${message}`),
+});
 const screenCapture: ScreenCaptureService = {
-  capture: (region) =>
-    new Promise((resolve, reject) => {
-      const id = nextCaptureId++;
-      const timer = setTimeout(() => {
-        captures.delete(id);
-        reject(new Error('Die Desktop-App hat keinen Screenshot geliefert'));
-      }, CAPTURE_TIMEOUT_MS);
-      captures.set(id, { resolve, reject, timer });
-      send({ type: 'capture-request', id, ...(region ? { region } : {}) });
-    }),
+  capture: requestScreenshot,
+  captureRegion: (region) => regionCapture.capture(region),
 };
 
 // Updates macht ebenfalls der Hauptprozess; der Server kennt den Stand und leitet Befehle weiter.

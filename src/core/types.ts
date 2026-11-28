@@ -61,6 +61,22 @@ export interface ServiceRegistry {
 export interface ScreenCaptureService {
   /** PNG des Hauptbildschirms (1920x1080), oder nur ein Ausschnitt davon (Koordinaten in 1920x1080). */
   capture(region?: CaptureRegion): Promise<Buffer>;
+  /**
+   * Schnelle Aufnahme eines Ausschnitts fürs Live-Lesen (Koordinaten in 1920x1080), als RGB-Pixel ohne PNG.
+   * Optional: Fehlt sie, nimmt das Live-Lesen capture(region).
+   */
+  captureRegion?(region: CaptureRegion): Promise<RegionCapture>;
+}
+/** Ergebnis von captureRegion: RGB, 3 Byte je Pixel, in Größe des angefragten Ausschnitts. */
+export interface RegionCapture {
+  width: number;
+  height: number;
+  channels: 3;
+  data: Buffer;
+  /** Womit aufgenommen (Anzeige im Status): z. B. "GDI" (schnell) oder "Screenshot" (alter, langsamer Weg). */
+  method: string;
+  /** Warum gerade der langsame Weg genommen wird (sonst leer). */
+  note?: string;
 }
 export const SCREEN_CAPTURE_SERVICE = 'desktop.screen';
 /** Stand der App-Updates (nur Desktop-App, installierte Version). */
