@@ -1420,7 +1420,7 @@ sichtbar, Zeitachsen real / x4 (jedes Bild viermal, wie stehendes Schiff); "fals
 
 | Stand | Weltraum | Planet Nacht | Planet Tag | falsch (x4) |
 |---|---|---|---|---|
-| alt (2bfc1ec, ohne Pin/Schild-Schrift) | – / 4 falsch angezeigt | 6 % / 63 % | – / 7 falsch | 7 / 0 / 7 |
+| alt (2bfc1ec, ohne Pin/Schild-Schrift) | 20 % / 66 % | 6 % / 63 % | 17 % / 57 % | 7 / 0 / 7 (real 1 / 0 / 0) |
 | a25ecb4 (Pin, Lexikon, Schild-Schrift Flug 1) | 51 % / 56 % | 38 % / 42 % | 3 % / 6 % | 0 / 0 / 0 |
 | jetzt (beide Flüge, TAG_FIT_MIN, Teilpixel-Probe) | 29 % / 42 % | 31 % / 31 % | 7 % / 7 % | 0 / 0 / 0 |
 
