@@ -22,6 +22,7 @@ Tests:
 - `npm test`: Kern und Module
 - `npm run test:desktop`: Desktop-App Ende-zu-Ende (braucht Playwright, wird sonst übersprungen)
 - OCR messen: `npm run build`, dann `node scripts/ocr-eval.mjs <Ordner ocr-samples\confirmed>` (Trefferquote, unnötiges Gelb, falsche Werte ohne Markierung). Die Beispiele entstehen über „Alles geprüft“ im Mining-Rechner, aber nur, wenn im Menü Dev „OCR-Scans als Bild speichern“ an ist (Standard aus). Startwert ändern: `modules.dev.saveOcrSamples` in `config\local.json`.
+- Vergleichsbilder messen: `npm run build`, dann `node scripts/ocr-witness-eval.mjs` (11 echte Steine mit je 4 Bildern aus `test/fixtures/hud/witness/stones.json`: gelb vorher/nachher und falsch bestätigte Felder für 1 + 2 Bilder wie in der App, 1 + 3, alle Paare und Vergleichsbilder von einem anderen Stein). Regel: `src/modules/mining/ocr/witness.ts`. Mit Dev-Schalter „OCR-Scans als Bild speichern“ werden auch die Vergleichsbilder als eigene Beispiele gespeichert, in `ocr-samples\witness` mit eigener Rotation (letzte 120; im Ergebnis `witnessOf`: Kennung des primären Bilds).
 
 ## Release bauen und veröffentlichen
 

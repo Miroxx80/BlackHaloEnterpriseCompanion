@@ -752,14 +752,40 @@ export async function mount(root, api) {
   const readScreenshot = (file) =>
     runOcr(() => api.postRaw('/api/mining/ocr?apply=1', file, file.type || 'application/octet-stream'), 'Screenshot wird gelesen ...');
 
+  // Vergleichsbilder (nur "Am PC einlesen" mit gelben Feldern): Der Server nimmt danach noch Bilder auf und meldet
+  // per 'ocr-witness', wie viele gelbe Felder dadurch bestätigt sind. Hinweis dazu ersetzt "laufen ...".
+  let witnessNotice = null;
+  let witnessSample = '';
+  let witnessTimer = null;
+  /** Letzte Meldung { sample, text } (kann vor der Antwort auf "Am PC einlesen" ankommen). */
+  let witnessResult = { sample: '', text: '' };
+  const dropWitnessNotice = () => {
+    clearTimeout(witnessTimer);
+    witnessNotice?.remove();
+    witnessNotice = null;
+  };
   async function runOcr(request, busyText) {
     ocrButton.disabled = captureButton.disabled = true;
+    dropWitnessNotice();
     ocrNotes.replaceChildren(notice('note', busyText, { iconName: 'scan' }));
     try {
       const res = await request();
       const notes = [...res.notes];
       if (res.applied) notes.unshift(`Gelesen in ${res.ms} ms (Erkennung: ${res.engine}). Gelb markierte Felder bitte prüfen.`);
       ocrNotes.replaceChildren(...notes.map((n) => notice('note', n, { iconName: res.panelFound ? 'info' : 'edge' })));
+      if (res.witnesses && res.sample === witnessResult.sample) {
+        // Meldung kam schon vor der Antwort an
+        witnessSample = res.sample;
+        witnessNotice = notice('note', witnessResult.text, { iconName: 'info' });
+        ocrNotes.append(witnessNotice);
+      } else if (res.witnesses) {
+        witnessSample = res.sample;
+        witnessNotice = notice('note', 'Vergleichsbilder laufen ... Scan-Panel noch etwa 2 s im Blick halten.', { iconName: 'scan' });
+        ocrNotes.append(witnessNotice);
+        // Falls die Meldung ausbleibt (Verbindung kurz weg): Hinweis nicht ewig stehen lassen
+        const running = witnessNotice;
+        witnessTimer = setTimeout(() => running === witnessNotice && dropWitnessNotice(), 15000);
+      }
       if (res.applied) await refreshShared();
     } catch (err) {
       ocrNotes.replaceChildren(notice('alert', err.message));
@@ -929,6 +955,8 @@ export async function mount(root, api) {
 
   // Änderungen anderer Geräte live übernehmen
   api.on('scan', (msg) => {
+    // Anderer Scan (neue OCR, "Alles geprüft"): Hinweis "Vergleichsbilder laufen ..." gehört nicht mehr dazu
+    if (witnessNotice && msg.scan.ocrSample !== witnessSample) dropWitnessNotice();
     if (msg.origin === origin) return; // eigene Änderung, schon angezeigt
     // Neuer OCR-Scan: noch nicht gesendete Eingaben gehörten zum alten Scan und werden verworfen
     if (msg.scan.ocrSample && msg.scan.ocrSample !== shared?.scan?.ocrSample && pending.length) {
@@ -937,6 +965,28 @@ export async function mount(root, api) {
     }
     shared = { revision: msg.revision, scan: msg.scan };
     adoptRemote(msg.scan);
+  });
+  api.on('ocr-witness', (msg) => {
+    const n = msg.cleared;
+    const text = msg.skipped
+      ? `Vergleichsbilder abgebrochen (${msg.skipped}).${n ? ` ${n} Feld${n === 1 ? '' : 'er'} bestätigt.` : ''}`
+      : n
+        ? `Vergleichsbilder: ${n} Feld${n === 1 ? '' : 'er'} bestätigt.`
+        : msg.counted
+          ? 'Vergleichsbilder: kein weiteres Feld bestätigt.'
+          : 'Vergleichsbilder: Scan-Panel nicht wiedererkannt, nichts bestätigt.';
+    witnessResult = { sample: msg.sample, text };
+    // Nur zum Scan, der gerade angezeigt wird (nach "Alles geprüft" oder einer neuen OCR nicht mehr)
+    if (msg.sample !== (shared?.scan?.ocrSample ?? scan.ocrSample)) {
+      if (msg.sample === witnessSample) dropWitnessNotice();
+      return;
+    }
+    const next = notice('note', text, { iconName: 'info' });
+    clearTimeout(witnessTimer);
+    witnessSample = msg.sample;
+    if (witnessNotice?.isConnected) witnessNotice.replaceWith(next);
+    else ocrNotes.append(next);
+    witnessNotice = next;
   });
   api.on('loadouts', (next) => {
     store = next;

@@ -17,7 +17,7 @@ test('Dev: Standard aus, OCR speichert kein Bild, Schutz vor veralteten Änderun
   try {
     const dev = await (await fetch(`${base}/dev`)).json();
     assert.deepEqual(dev.settings, { saveOcrSamples: false, saveSignatureSamples: false, saveSignatureFrames: false });
-    assert.deepEqual(dev.stores.map((s) => s.id), ['ocr', 'ocr-confirmed', 'signature', 'signature-frames']);
+    assert.deepEqual(dev.stores.map((s) => s.id), ['ocr', 'ocr-confirmed', 'ocr-witness', 'signature', 'signature-frames']);
     assert.ok(dev.stores.every((s) => s.files === 0 && s.bytes === 0));
 
     const out = await (await fetch(`${base}/mining/ocr?apply=1`, { method: 'POST', headers: { 'content-type': 'image/webp' }, body: HUD })).json();

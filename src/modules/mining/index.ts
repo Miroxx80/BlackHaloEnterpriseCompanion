@@ -18,7 +18,8 @@ import { knownSignatures, matchSignature, parseSignature, signatureTable, summar
 import { createScanValidator, emptyDraft, type ScanDraft } from './scanState.js';
 import { noDetector, noReader, type LineReader, type TextDetector } from './ocr/engine.js';
 import { ScreenError } from './ocr/image.js';
-import { readScan } from './ocr/pipeline.js';
+import { readScan, type OcrResult } from './ocr/pipeline.js';
+import { confirmByWitnesses, fieldValue, type WitnessRead } from './ocr/witness.js';
 import { createPaddleDetector, createPaddleReader } from './ocr/paddle.js';
 import { loadGlyphModel } from './ocr/glyphs.js';
 import { readSignatures, SIGNATURE_BAND, SignatureTracker, type SignatureTrace } from './ocr/signatures.js';
@@ -60,6 +61,8 @@ const MAX_LOADOUTS = 50;
 /** Ausstehendes Speichern beim Beenden sofort erledigen (gesetzt in setup). */
 let flushPending: (() => void) | null = null;
 let stopLive: (() => void) | null = null;
+/** Laufende Vergleichsbilder abbrechen (gesetzt in setup). */
+let cancelWitnesses: (() => void) | null = null;
 
 function loadDataset(dir: string): Dataset {
   const file = join(dir, 'data', 'dataset.json');
@@ -211,6 +214,13 @@ const mod: BhModule = {
     const validator = createScanValidator(data);
     const scanFile = join(ctx.dataDir, 'scan.json');
     let current = { revision: 1, scan: emptyDraft() };
+    /**
+     * Zählt Änderungen an den Zeilen (Zeile hinzu/weg, ganzer Scan ersetzt oder zurückgesetzt). Danach gehören die
+     * Zeilen-Markierungen nicht mehr sicher zu den Zeilen des Bilds; Vergleichsbilder bestätigen dort dann nichts.
+     */
+    let rowEdits = 0;
+    /** Zählt jede übernommene OCR hoch (und Beenden): Der neue Scan bricht laufende Vergleichsbilder zum alten ab. */
+    let witnessGen = 0;
     if (existsSync(scanFile)) {
       try {
         const raw = JSON.parse(readFileSync(scanFile, 'utf8')) as { revision?: unknown; scan?: unknown };
@@ -258,7 +268,11 @@ const mod: BhModule = {
 
     ctx.services.provide<MiningScanService>('mining.scan', {
       get: () => current,
-      replace: (scan, origin = 'service') => commitScan(validator.validateDraft(scan), origin),
+      replace: (scan, origin = 'service') => {
+        const next = validator.validateDraft(scan);
+        rowEdits++;
+        return commitScan(next, origin);
+      },
     });
 
     ctx.http.get('/scan', async () => current);
@@ -276,7 +290,10 @@ const mod: BhModule = {
     const devSetting = (key: keyof DevSettings) => ctx.services.get<DevSettingsService>(DEV_SETTINGS_SERVICE)?.get()[key] ?? DEV_DEFAULTS[key];
     const samplesDir = join(ctx.dataDir, 'ocr-samples');
     const confirmedDir = join(samplesDir, 'confirmed');
+    /** Vergleichsbilder eigens (2 je Aufnahme): Sonst verdrängen sie die primären Beispiele vor "Alles geprüft". */
+    const witnessSamplesDir = join(samplesDir, 'witness');
     const MAX_SAMPLES = 60;
+    const MAX_WITNESS_SAMPLES = 2 * MAX_SAMPLES;
     const MAX_CONFIRMED = 200;
     /** Älteste Beispiele (Bild + JSON-Dateien mit derselben Kennung) über der Grenze löschen. */
     function rotate(dir: string, max: number, image = '-panel.png') {
@@ -300,12 +317,12 @@ const mod: BhModule = {
       return lastOcrId;
     }
     /** Panel-Ausschnitt + Ergebnis unter der Kennung der OCR aufheben (verlustfreie Beispiele, um die Erkennung zu verbessern). */
-    function keepSample(id: string, panelPng: Buffer, result: unknown) {
+    function keepSample(id: string, panelPng: Buffer, result: unknown, dir = samplesDir, max = MAX_SAMPLES) {
       try {
-        mkdirSync(samplesDir, { recursive: true });
-        writeFileSync(join(samplesDir, `${id}-panel.png`), panelPng);
-        writeFileSync(join(samplesDir, `${id}-result.json`), JSON.stringify(result, null, 2));
-        rotate(samplesDir, MAX_SAMPLES);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, `${id}-panel.png`), panelPng);
+        writeFileSync(join(dir, `${id}-result.json`), JSON.stringify(result, null, 2));
+        rotate(dir, max);
       } catch (err) {
         ctx.log.warn(`OCR-Beispiel nicht gespeichert: ${(err as Error).message}`);
       }
@@ -338,8 +355,11 @@ const mod: BhModule = {
       (_req, body, done) => done(null, body),
     );
 
-    /** Screenshot lesen; apply: Ergebnis in den gemeinsamen Scan übernehmen (nur wenn das Panel gefunden wurde). */
-    async function ocrImage(image: Buffer, apply: boolean, reply: FastifyReply) {
+    /**
+     * Screenshot lesen; apply: Ergebnis in den gemeinsamen Scan übernehmen (nur wenn das Panel gefunden wurde).
+     * afterApply: nach dem Übernehmen aufgerufen (Vergleichsbilder starten), gibt die Zahl der geplanten Bilder zurück.
+     */
+    async function ocrImage(image: Buffer, apply: boolean, reply: FastifyReply, afterApply?: (sample: string, result: OcrResult) => number) {
       try {
         const { result, panelPng } = await readScan(image, reader, data.ores, { detector, glyphs });
         const sample = newOcrId();
@@ -350,9 +370,11 @@ const mod: BhModule = {
         if (apply && result.panelFound) {
           commitScan(validator.validateDraft({ ...result.draft, marks: result.marks, ocrSample: sample }), 'ocr');
           applied = true;
+          witnessGen++; // neuer Scan: Vergleichsbilder zum alten sind überholt
         }
         ctx.log.info(`OCR (${result.engine}, ${result.ms} ms): Panel ${result.panelFound ? 'gefunden' : 'nicht gefunden'}${result.scale !== 1 ? ` (HUD-Maßstab ${result.scale.toFixed(2)})` : ''}, ${Object.keys(result.marks).length} Feld(er) zu prüfen`);
-        return { ...result, applied };
+        const witnesses = applied && afterApply ? afterApply(sample, result) : 0;
+        return { ...result, applied, sample, ...(witnesses ? { witnesses } : {}) };
       } catch (err) {
         if (err instanceof ScreenError) return reply.code(400).send({ error: err.message });
         ctx.log.error('OCR fehlgeschlagen:', err);
@@ -372,6 +394,99 @@ const mod: BhModule = {
     // blockiert sie), deshalb löst man die Aufnahme per Knopf aus, z. B. am Handy.
     const screen = ctx.services.get<ScreenCaptureService>(SCREEN_CAPTURE_SERVICE);
     let capturing = false;
+    const gameProcess = String(ctx.config.gameProcess ?? 'StarCitizen.exe').toLowerCase();
+    /** Ist das Spiel im Vordergrund? Unter Windows über die Fenster-API (wie Controls), sonst immer ja. */
+    const gameInFront = async () => {
+      if (process.platform !== 'win32') return true;
+      try {
+        const w = await loadWin32();
+        return w.processName(w.foreground()).toLowerCase() === gameProcess;
+      } catch {
+        return true;
+      }
+    };
+
+    // ---------- Vergleichsbilder ----------
+    // Hat "Am PC einlesen" gelbe Felder, nimmt der Server danach (die Antwort ist schon raus) WITNESS_SHOTS weitere
+    // Bilder auf und liest sie genauso. Gelbe Felder, die ein anderes Bild sicher mit demselben Wert liest, werden
+    // grün (Regel und Begründung: ocr/witness.ts). Nur Bildschirm lesen, nie das Spiel steuern.
+    const WITNESS_SHOTS = 2;
+    /** Pause zwischen dem Ende einer Lesung und der nächsten Aufnahme (Lesen dauert ~0,6–0,9 s). */
+    const WITNESS_PAUSE_MS = 300;
+    cancelWitnesses = () => {
+      witnessGen++;
+    };
+    const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref());
+
+    /**
+     * Vergleichsbilder zur OCR sample aufnehmen, lesen und bestätigte Markierungen im gemeinsamen Scan entfernen.
+     * Bricht still ab, sobald gen veraltet ist (neue OCR). rowsAt: Stand von rowEdits beim Übernehmen der OCR.
+     */
+    async function runWitnesses(gen: number, sample: string, primary: WitnessRead, rowsAt: number) {
+      const stale = () => gen !== witnessGen;
+      const t0 = Date.now();
+      const reads: WitnessRead[] = [];
+      let skipped: string | undefined;
+      for (let i = 0; i < WITNESS_SHOTS; i++) {
+        await pause(WITNESS_PAUSE_MS);
+        if (stale()) return;
+        if (!(await gameInFront())) {
+          skipped = 'Star Citizen ist nicht im Vordergrund';
+          break;
+        }
+        if (stale()) return;
+        let png: Buffer;
+        try {
+          png = await screen!.capture();
+        } catch (err) {
+          skipped = `Bildschirmaufnahme fehlgeschlagen: ${(err as Error).message}`;
+          break;
+        }
+        if (stale()) return;
+        const { result, panelPng } = await readScan(png, reader, data.ores, { detector, glyphs });
+        // Dev: jedes Vergleichsbild als eigenes Beispiel (eigene Kennung, eigener Ordner mit eigener Rotation;
+        // "Alles geprüft" bestätigt nur das primäre)
+        if (devSetting('saveOcrSamples')) keepSample(newOcrId(), panelPng, { ...result, witnessOf: sample }, witnessSamplesDir, MAX_WITNESS_SAMPLES);
+        reads.push({ panelFound: result.panelFound, draft: result.draft, marks: result.marks });
+        if (stale()) return;
+      }
+      const total = Object.keys(primary.marks).length;
+      const outcome = confirmByWitnesses(primary, reads);
+      // Ab hier ohne await: Zwischen Prüfen und Übernehmen kann nichts dazwischenkommen
+      if (stale()) return;
+      const scan = current.scan;
+      const done: string[] = [];
+      if (scan.ocrSample === sample && outcome.cleared.length) {
+        const rowsSame = rowEdits === rowsAt && scan.parts.length === primary.draft.parts.length;
+        const marks = { ...(scan.marks ?? {}) };
+        for (const k of outcome.cleared) {
+          if (!marks[k]) continue; // inzwischen geprüft oder geändert
+          if (k.startsWith('parts.') && !rowsSame) continue; // Zeilen verschoben: Markierung gehört evtl. zu einer anderen Zeile
+          if (fieldValue(scan, k) !== fieldValue(primary.draft, k)) continue; // inzwischen von Hand geändert
+          delete marks[k];
+          done.push(k);
+        }
+        if (done.length) commitScan(validator.validateDraft({ ...scan, marks }), 'ocr-witness');
+      }
+      ctx.log.info(
+        `Vergleichsbilder (${Date.now() - t0} ms): ${done.length} von ${total} gelben Feldern bestätigt, ${outcome.counted} Bild(er) gezählt` +
+          (skipped ? `, abgebrochen: ${skipped}` : '') +
+          (done.length < outcome.cleared.length ? ` (${outcome.cleared.length - done.length} inzwischen geändert)` : ''),
+      );
+      ctx.ws.broadcast('ocr-witness', { sample, shots: reads.length, counted: outcome.counted, cleared: done.length, marks: total, ...(skipped ? { skipped } : {}) });
+    }
+
+    /** Vergleichsbilder im Hintergrund starten (nur bei gelben Feldern). Gibt die Zahl der geplanten Bilder zurück. */
+    function startWitnesses(sample: string, result: OcrResult): number {
+      if (!screen || Object.keys(result.marks).length === 0) return 0;
+      const gen = ++witnessGen;
+      const primary: WitnessRead = structuredClone({ panelFound: result.panelFound, draft: result.draft, marks: result.marks });
+      runWitnesses(gen, sample, primary, rowEdits).catch((err) => {
+        ctx.log.error('Vergleichsbilder fehlgeschlagen:', err);
+        if (gen === witnessGen) ctx.ws.broadcast('ocr-witness', { sample, shots: 0, counted: 0, cleared: 0, marks: Object.keys(primary.marks).length, skipped: 'Fehler beim Lesen' });
+      });
+      return WITNESS_SHOTS;
+    }
 
     /** GET /api/mining/ocr: Was ist möglich? */
     ctx.http.get('/ocr', async () => ({ engine: reader.name, capture: Boolean(screen) }));
@@ -381,14 +496,19 @@ const mod: BhModule = {
       if (!screen) return reply.code(501).send({ error: 'Aufnahme am PC geht nur, wenn Black Halo als Desktop-App läuft.' });
       if (capturing) return reply.code(409).send({ error: 'Es wird gerade schon ein Screenshot gelesen.' });
       capturing = true;
+      // Laufende Vergleichsbilder zum alten Scan bricht erst die übernommene neue OCR ab (in ocrImage): Findet diese
+      // Aufnahme kein Panel oder schlägt sie fehl, gilt der alte Scan weiter, und seine Vergleichsbilder auch.
       try {
+        // Spiel vorne? (gleichzeitig mit der Aufnahme geprüft) Sonst keine Vergleichsbilder, z. B. Knopf im
+        // App-Fenster auf dem zweiten Bildschirm: Den Hinweis "Panel im Blick halten" könnte man nicht befolgen.
+        const front = gameInFront();
         let png: Buffer;
         try {
           png = await screen.capture();
         } catch (err) {
           return reply.code(502).send({ error: `Bildschirmaufnahme fehlgeschlagen: ${(err as Error).message}` });
         }
-        return await ocrImage(png, true, reply);
+        return await ocrImage(png, true, reply, (await front) ? startWitnesses : undefined);
       } finally {
         capturing = false;
       }
@@ -402,7 +522,6 @@ const mod: BhModule = {
     const known = knownSignatures(data);
     const tracker = new SignatureTracker(isKnown);
     const liveInterval = Math.max(300, Number(ctx.config.signatureIntervalMs) || 800);
-    const gameProcess = String(ctx.config.gameProcess ?? 'StarCitizen.exe').toLowerCase();
     const sigSamplesDir = join(ctx.dataDir, 'signature-samples');
     // Fehlersuche (Dev): Bilder auch ohne Treffer, höchstens alle FRAME_EVERY_MS eins, die letzten MAX_FRAMES
     const sigFramesDir = join(ctx.dataDir, 'signature-frames');
@@ -444,16 +563,6 @@ const mod: BhModule = {
       if (!force && key === lastBroadcast) return;
       lastBroadcast = key;
       ctx.ws.broadcast('signatures', state);
-    };
-    /** Ist das Spiel im Vordergrund? Unter Windows über die Fenster-API (wie Controls), sonst immer ja. */
-    const gameInFront = async () => {
-      if (process.platform !== 'win32') return true;
-      try {
-        const w = await loadWin32();
-        return w.processName(w.foreground()).toLowerCase() === gameProcess;
-      } catch {
-        return true;
-      }
     };
     /** Bild mit neu bestätigter Signatur aufheben (Trainingsdaten für eine spätere eigene Erkennung). */
     const keepSignatureSample = (png: Buffer, info: unknown) => {
@@ -500,6 +609,7 @@ const mod: BhModule = {
     ctx.services.provide<SampleStore[]>(SAMPLE_STORES_SERVICE, [
       sampleStore('ocr', 'OCR-Scans (letzte Lesungen)', samplesDir, '-panel.png'),
       sampleStore('ocr-confirmed', 'OCR-Scans bestätigt (Trainingsdaten)', confirmedDir, '-panel.png'),
+      sampleStore('ocr-witness', 'OCR-Vergleichsbilder', witnessSamplesDir, '-panel.png'),
       sampleStore('signature', 'Radar-Signaturen', sigSamplesDir, '-band.png'),
       sampleStore('signature-frames', 'Radar-Bilder (Fehlersuche)', sigFramesDir, '-band.png'),
     ]);
@@ -658,6 +768,7 @@ const mod: BhModule = {
         const confirmed: [string, ScanDraft][] = [];
         const next = validator.apply(current.scan, body.ops, (sample, scan) => confirmed.push([sample, scan]));
         for (const [sample, scan] of confirmed) confirmSample(sample, scan);
+        if ((body.ops as { op?: unknown }[]).some((o) => ['addPart', 'removePart', 'replace', 'reset'].includes(String(o?.op)))) rowEdits++;
         return commitScan(next, origin);
       } catch (err) {
         return badRequest(reply, err);
@@ -704,6 +815,8 @@ const mod: BhModule = {
   },
 
   stop() {
+    cancelWitnesses?.();
+    cancelWitnesses = null;
     stopLive?.();
     stopLive = null;
     flushPending?.();
