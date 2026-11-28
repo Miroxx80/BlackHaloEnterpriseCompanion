@@ -94,6 +94,26 @@ function components(mask: Uint8Array, W: number, H: number): Comp[] {
   return out;
 }
 
+/**
+ * Kopf und Fuß des Pins als ein Stück, wenn der Hals zu blass ist und beide getrennt bleiben (Flug 2, gelbgrüner Pin:
+ * Hals Chroma 60–100, Schwelle ~80; 4,000 in 09-07-45, 16,960 in 09-12-03). Paare: Stück B höchstens MERGE_GAP Zeilen
+ * unter A, mindestens so breit, Mitte von A über B. Die Formprüfung danach ist dieselbe (Fuß/Hals, Kopf, Füllung,
+ * Ziffern rechts); gemessen an beiden Flügen: 3 Pins mehr (86 statt 83 von 90 Kästen an Schildern), an 1265 anderen
+ * Kästen kein zusätzlicher Pin.
+ */
+const MERGE_GAP = 2;
+function mergeHeadFoot(comps: Comp[]): Comp[] {
+  const out: Comp[] = [];
+  for (const a of comps)
+    for (const b of comps) {
+      if (a === b || b.y0 <= a.y1 || b.y0 - a.y1 - 1 > MERGE_GAP) continue;
+      const ca = (a.x0 + a.x1) / 2;
+      if (b.x1 - b.x0 < a.x1 - a.x0 || ca < b.x0 || ca > b.x1) continue;
+      out.push({ x0: Math.min(a.x0, b.x0), y0: a.y0, x1: Math.max(a.x1, b.x1), y1: b.y1, px: [...a.px, ...b.px] });
+    }
+  return out;
+}
+
 const quantile = (sorted: ArrayLike<number>, q: number) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))];
 
 /**
@@ -124,56 +144,61 @@ export function findPin(img: Rgb, [bx, by, bw, bh]: Box): PinMatch | null {
   const cTop = quantile(Float32Array.from(C).sort(), 0.99);
   let best: PinMatch | null = null;
   let bestWidth = 0;
-  for (const level of CHROMA_LEVELS) {
-    const cth = Math.max(CHROMA_MIN, level * cTop);
-    const mask = new Uint8Array(W * H);
-    for (let i = 0; i < W * H; i++) mask[i] = C[i] >= cth && L[i] >= 50 ? 1 : 0;
-    for (const c of components(mask, W, H)) {
-      const w = c.x1 - c.x0 + 1;
-      const h = c.y1 - c.y0 + 1;
-      if (h < PIN.minHeight || c.px.length < 15) continue;
-      const aspect = w / h;
-      const fill = c.px.length / (w * h);
-      if (aspect < PIN.aspect[0] || aspect > PIN.aspect[1] || fill < PIN.fill[0] || fill > PIN.fill[1]) continue;
-      // Breite je Zeile: Kopf (oben), Hals (Mitte unten), Fuß (unten)
-      const rowMin = new Array<number>(h).fill(W);
-      const rowMax = new Array<number>(h).fill(-1);
-      for (const p of c.px) {
-        const x = p % W;
-        const r = (p - x) / W - c.y0;
-        if (x < rowMin[r]) rowMin[r] = x;
-        if (x > rowMax[r]) rowMax[r] = x;
-      }
-      const rowW = rowMin.map((a, i) => (rowMax[i] >= a ? rowMax[i] - a + 1 : 0));
-      const foot = Math.max(...rowW.slice(Math.floor(h * 0.7)));
-      const neckFrom = Math.floor(h * 0.45);
-      const neck = Math.min(...rowW.slice(neckFrom, Math.max(neckFrom + 1, Math.floor(h * 0.75))));
-      const head = Math.max(...rowW.slice(0, Math.ceil(h * 0.45)));
-      if (foot / Math.max(1, neck) < PIN.footRatio) continue;
-      if (head / w < PIN.headRatio[0] || head / w > PIN.headRatio[1]) continue;
-      const digits = digitTrack(L, C, W, H, c, cth);
-      if (!digits) continue;
-      const dh = digits.bottom - digits.top + 1;
-      const above = (digits.top - c.y0) / h;
-      const below = (c.y1 - digits.bottom) / h;
-      if (h / dh < PIN.toDigits[0] || h / dh > PIN.toDigits[1]) continue;
-      if (above < PIN.above[0] || above > PIN.above[1] || below < PIN.below) continue;
-      if (digits.width < PIN.digitWidth * h) continue;
-      // Die Ziffernspur muss zum Kasten gehören: in seiner Zeile (mindestens halbe Ziffernhöhe Überlappung) und
-      // waagrecht mit ihm überlappen. Sonst bekäme ein Kasten bei zwei nahen Schildern den Pin des Nachbarn (beide
-      // gingen verloren). Der Kasten darf links mehr enthalten ("26.6km 2,000"), die Spur ihn rechts überragen (",565").
-      const overlap = Math.min(y0 + digits.bottom, by + bh - 1) - Math.max(y0 + digits.top, by) + 1;
-      if (overlap < 0.5 * dh) continue;
-      if (x0 + digits.right < bx || x0 + digits.left > bx + bw - 1) continue;
-      if (digits.width > bestWidth) {
-        bestWidth = digits.width;
-        best = {
-          box: [x0 + c.x0, y0 + c.y0, w, h],
-          right: x0 + c.x1 + 1,
-          digitRight: x0 + digits.right,
-          digitTop: y0 + digits.top,
-          digitBottom: y0 + digits.bottom,
-        };
+  // Erst die Stücke, wie sie sind; nur wenn so kein Pin passt, Kopf + Fuß über einen schwachen Hals (mergeHeadFoot)
+  for (const merged of [false, true]) {
+    if (merged && best) break;
+    for (const level of CHROMA_LEVELS) {
+      const cth = Math.max(CHROMA_MIN, level * cTop);
+      const mask = new Uint8Array(W * H);
+      for (let i = 0; i < W * H; i++) mask[i] = C[i] >= cth && L[i] >= 50 ? 1 : 0;
+      const comps = components(mask, W, H);
+      for (const c of merged ? mergeHeadFoot(comps) : comps) {
+        const w = c.x1 - c.x0 + 1;
+        const h = c.y1 - c.y0 + 1;
+        if (h < PIN.minHeight || c.px.length < 15) continue;
+        const aspect = w / h;
+        const fill = c.px.length / (w * h);
+        if (aspect < PIN.aspect[0] || aspect > PIN.aspect[1] || fill < PIN.fill[0] || fill > PIN.fill[1]) continue;
+        // Breite je Zeile: Kopf (oben), Hals (Mitte unten), Fuß (unten)
+        const rowMin = new Array<number>(h).fill(W);
+        const rowMax = new Array<number>(h).fill(-1);
+        for (const p of c.px) {
+          const x = p % W;
+          const r = (p - x) / W - c.y0;
+          if (x < rowMin[r]) rowMin[r] = x;
+          if (x > rowMax[r]) rowMax[r] = x;
+        }
+        const rowW = rowMin.map((a, i) => (rowMax[i] >= a ? rowMax[i] - a + 1 : 0));
+        const foot = Math.max(...rowW.slice(Math.floor(h * 0.7)));
+        const neckFrom = Math.floor(h * 0.45);
+        const neck = Math.min(...rowW.slice(neckFrom, Math.max(neckFrom + 1, Math.floor(h * 0.75))));
+        const head = Math.max(...rowW.slice(0, Math.ceil(h * 0.45)));
+        if (foot / Math.max(1, neck) < PIN.footRatio) continue;
+        if (head / w < PIN.headRatio[0] || head / w > PIN.headRatio[1]) continue;
+        const digits = digitTrack(L, C, W, H, c, cth);
+        if (!digits) continue;
+        const dh = digits.bottom - digits.top + 1;
+        const above = (digits.top - c.y0) / h;
+        const below = (c.y1 - digits.bottom) / h;
+        if (h / dh < PIN.toDigits[0] || h / dh > PIN.toDigits[1]) continue;
+        if (above < PIN.above[0] || above > PIN.above[1] || below < PIN.below) continue;
+        if (digits.width < PIN.digitWidth * h) continue;
+        // Die Ziffernspur muss zum Kasten gehören: in seiner Zeile (mindestens halbe Ziffernhöhe Überlappung) und
+        // waagrecht mit ihm überlappen. Sonst bekäme ein Kasten bei zwei nahen Schildern den Pin des Nachbarn (beide
+        // gingen verloren). Der Kasten darf links mehr enthalten ("26.6km 2,000"), die Spur ihn rechts überragen (",565").
+        const overlap = Math.min(y0 + digits.bottom, by + bh - 1) - Math.max(y0 + digits.top, by) + 1;
+        if (overlap < 0.5 * dh) continue;
+        if (x0 + digits.right < bx || x0 + digits.left > bx + bw - 1) continue;
+        if (digits.width > bestWidth) {
+          bestWidth = digits.width;
+          best = {
+            box: [x0 + c.x0, y0 + c.y0, w, h],
+            right: x0 + c.x1 + 1,
+            digitRight: x0 + digits.right,
+            digitTop: y0 + digits.top,
+            digitBottom: y0 + digits.bottom,
+          };
+        }
       }
     }
   }

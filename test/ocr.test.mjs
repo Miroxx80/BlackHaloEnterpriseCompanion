@@ -15,7 +15,7 @@ import { noReader } from '../dist/modules/mining/ocr/engine.js';
 import { createPaddleDetector, createPaddleReader } from '../dist/modules/mining/ocr/paddle.js';
 import { loadGlyphModel, validModel, glyphFeatures, classify, trainClassifier, PIXEL_DIMS, SHAPE_DIMS } from '../dist/modules/mining/ocr/glyphs.js';
 import { matchParts, compareScan } from '../scripts/ocr-compare.mjs';
-import { DEFAULT_LEXICON, lexiconPasses, readSignatures, SignatureTracker } from '../dist/modules/mining/ocr/signatures.js';
+import { DEFAULT_LEXICON, lexiconPasses, readSignatures, shiftedCrop, SignatureTracker, TAG_FIT_MIN } from '../dist/modules/mining/ocr/signatures.js';
 import { buildLexicon, ctcLogLik, differByOne1, digitNeighbours, freeCovers, LEXICON_CHARS, plausibleDigits, readLexicon, signatureFormats } from '../dist/modules/mining/ocr/lexicon.js';
 import { findPin } from '../dist/modules/mining/ocr/pin.js';
 import { layoutValue, loadTagFont, locateTag, readTag, trainTagFont } from '../dist/modules/mining/ocr/tagfont.js';
@@ -546,8 +546,9 @@ test('Radar-Schild: mitgeliefertes Modell liest die markierten Schilder, nie fal
   const known = knownSignatures(data);
   const c = tally(await loadTags(), (s) => readTag(s.img, s.box, bundledFont, known)?.value);
   assert.deepEqual(c.wrong, []);
-  // gelernt an genau diesen Schildern (2026-11-28: 29 von 31), ehrliche Zahlen im nächsten Test
-  assert.ok(c.right >= 27, JSON.stringify(c));
+  // gelernt an genau diesen Schildern (2026-11-28, beide Flüge: 61 von 85; nicht: rotes HUD, Summe 25,980, unscharfe),
+  // ehrliche Zahlen im nächsten Test
+  assert.ok(c.right >= 58, JSON.stringify(c));
 });
 
 test('Radar-Schild: je Wert ohne ihn gelernt (leave-one-value-out) nie falsch', async () => {
@@ -560,27 +561,130 @@ test('Radar-Schild: je Wert ohne ihn gelernt (leave-one-value-out) nie falsch', 
     assert.deepEqual(c.wrong, [], `ohne ${v} gelernt`);
     right += c.right;
   }
-  // 2026-11-28: 24 von 31 (19275 und 17080 nicht: ihre 9 bzw. 8 kommt sonst kaum vor)
-  assert.ok(right >= 20, String(right));
+  // 2026-11-28: 53 von 85 (beide Flüge; Flug 1 allein war 24 von 31)
+  assert.ok(right >= 50, String(right));
 });
 
 test('Radar-Schild: vertauschte Ziffern ergeben nie den alten Wert, unbekannte Werte nie eine Lesung', async () => {
+  // Schild-Schrift allein: nie der alte Wert, bekannte neue Werte richtig oder nichts. Unbekannte neue Werte liest sie
+  // seit dem Modell aus beiden Flügen in 2 von ~260 Fällen als bekannten Nachbarn (19,275 mit 1<->2 = 12,975 -> 12675,
+  // Abstand 0,001: eine 9 knapp als 6); sie liest nie allein, deshalb gilt "nie eine Lesung" für die ganze Kette
+  // (Erkennung + Schild-Schrift), und die Ausnahmen der Schild-Schrift allein sind hier gezählt.
+  const isKnown = (v) => matchSignature(v, data).exact;
   const known = knownSignatures(data);
   let n = 0;
+  const tagOnly = [];
   for (const s of (await loadTags()).filter((x) => x.kind === 'full')) {
     for (let a = 0; a < 6; a++)
       for (let b = a + 1; b < 6; b++) {
         const sw = swapSlots(s, a, b);
         if (!sw) continue;
         n++;
+        const what = `${s.file} ${a}<->${b} = ${sw.value}`;
         const r = readTag(sw.img, s.box, bundledFont, known);
-        assert.ok(r?.value == null || (known.includes(sw.value) && r.value === sw.value), `${s.file} ${a}<->${b} = ${sw.value}: gelesen ${r?.value}`);
+        assert.notEqual(r?.value, s.value, what);
+        if (known.includes(sw.value)) assert.ok(r?.value == null || r.value === sw.value, `${what}: gelesen ${r?.value}`);
+        else if (r?.value != null) tagOnly.push(`${what}: ${r.value}`);
+        const reads = await readSignatures(sw.img, paddle.reader, { name: 'fest', detect: async () => [s.box] }, isKnown, undefined, undefined, [], { known });
+        assert.ok(reads.every((x) => x.value === sw.value), `${what}: Kette liest ${JSON.stringify(reads.map((x) => x.value))}`);
       }
   }
   assert.ok(n >= 40, String(n));
+  assert.ok(tagOnly.length <= 2, tagOnly.join('; '));
   // Pin übermalt: kein Schild
   const s = (await loadTags()).find((x) => x.file.includes('08-57-30'));
   assert.equal(readTag(erasePin(s), s.box, bundledFont, known), null);
+});
+
+test('Radar-Schild: Detektor-Kasten eng auf den Ziffern (erste Ziffer angeschnitten) wird trotzdem gelesen', async () => {
+  // Flug 2, 09-07-49: Kasten [50,18,28,10] schneidet die 4 links an, in ihm fehlt die Platte. Ohne zweite Suche mit
+  // Platte ringsum lag die Schwelle Hell/Dunkel zu hoch, die Zeile war 7 statt 9 px hoch und der Pin passte nicht.
+  const known = knownSignatures(data);
+  const s = (await loadTags()).find((x) => x.file.includes('09-07-49'));
+  assert.ok(s.detBox, 'labels.json: detBox');
+  assert.equal(readTag(s.img, s.detBox, bundledFont, known)?.value, 4000);
+  assert.ok(locateTag(s.img, s.detBox, 0.3).length > 0);
+});
+
+test('Radar-Signatur: Summe zweier Kontakte (25,980, Flug 2) wird nie ein Wert, auch nicht die nahe bekannte 25,080', async () => {
+  // 25,980 = Aslarite x4 + Beryl x3, keine bekannte Signatur. Die Erkennung liest in 09-12-34 "25,080" mit allen
+  // Lexikon-Schwellen erfüllt (25080 ist bekannt); frühere Stände haben das bestätigt. Hier hält die Schild-Schrift
+  // dagegen, mit dem mitgelieferten Modell und mit einem, das die Summe nie gesehen hat (nur Flug 1).
+  const isKnown = (v) => matchSignature(v, data).exact;
+  const known = knownSignatures(data);
+  const all = await loadTags();
+  const sums = all.filter((x) => x.value === 25980);
+  assert.equal(sums.length, 6);
+  const flight1 = trainTagFont(all.filter((x) => x.session === 'flight1'), bundledFont.thresholds);
+  let lexiconSure = 0;
+  for (const s of sums)
+    for (const tagFont of [undefined, flight1, null]) {
+      const trace = [];
+      const reads = await readSignatures(s.img, paddle.reader, { name: 'fest', detect: async () => [s.box] }, isKnown, undefined, undefined, trace, { known, tagFont });
+      assert.deepEqual(reads, [], `${s.file}: ${JSON.stringify(trace[0])}`);
+      assert.notEqual(trace[0].tag, 25080, s.file);
+      if (tagFont === undefined && trace[0].best === 25080 && lexiconPasses(trace[0], DEFAULT_LEXICON)) lexiconSure++;
+    }
+  assert.ok(lexiconSure >= 1, 'die Erkennung allein hält 25080 mindestens einmal für sicher (deshalb nie Lexikon allein)');
+});
+
+test('Radar-Signatur: Teilpixel-Probe - verblasste 8 in unbekannter Zahl (25,580) wird nie 25530, Summe verschoben nie ein Wert', async () => {
+  // Angriff der Nachprüfung (2026-11-28): Summe 25,980 (09-12-48) mit echter 5 statt der 9, dabei die linke Kante der 8
+  // überschrieben (sieht wie eine 3 aus), um 0,25 px verschoben. Beide Leser lesen 25530 (bekannt), ohne Probe sofort
+  // angezeigt, mit jedem Modell. Um einen halben Pixel senkrecht verschoben ist die Erkennung zu knapp -> nichts.
+  const isKnown = (v) => matchSignature(v, data).exact;
+  const known = knownSignatures(data);
+  const all = await loadTags();
+  const flight1 = trainTagFont(all.filter((x) => x.session === 'flight1'), bundledFont.thresholds);
+  const { data: px, info } = await sharp(fixture('hud/signature/attacks/25580-faded8-shift025.png')).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const img = { width: info.width, height: info.height, data: px };
+  const box = { name: 'fest', detect: async () => [[45, 15, 43, 18]] };
+  for (const tagFont of [undefined, flight1]) {
+    const trace = [];
+    const reads = await readSignatures(img, paddle.reader, box, isKnown, undefined, undefined, trace, { known, tagFont });
+    assert.deepEqual(reads, [], JSON.stringify(trace[0]));
+    assert.equal(trace[0].dropped, 'unstable', JSON.stringify(trace[0]));
+    // Ohne Probe: die Lücke, die sie schließt (beide lesen 25530)
+    const loose = await readSignatures(img, paddle.reader, box, isKnown, undefined, undefined, [], { known, tagFont, shifts: [] });
+    assert.deepEqual(loose.map((r) => r.value), [25530]);
+  }
+  // Die sechs echten 25,980, um Teilpixel verschoben: nie ein Wert
+  for (const s of all.filter((x) => x.value === 25980))
+    for (const [dx, dy] of [[0.25, 0], [0.5, 0], [0, 0.5], [0.5, 0.5]]) {
+      const im = shiftedCrop(s.img, [0, 0, s.img.width, s.img.height], dx, dy);
+      const reads = await readSignatures(im, paddle.reader, { name: 'fest', detect: async () => [s.box] }, isKnown, undefined, undefined, [], { known });
+      assert.deepEqual(reads, [], `${s.file} ${dx}/${dy}`);
+    }
+});
+
+test('Radar-Signatur: shiftedCrop verschiebt um Teilpixel (bilinear), ganze Pixel exakt', () => {
+  const img = { width: 4, height: 3, data: Buffer.from(Array.from({ length: 36 }, (_, i) => (i % 3 === 0 ? 10 * Math.floor(i / 3) : 0))) };
+  assert.deepEqual([...shiftedCrop(img, [0, 0, 4, 3], 0, 0).data], [...img.data]);
+  const one = shiftedCrop(img, [1, 0, 3, 3], 1, 0);
+  assert.equal(one.data[0], img.data[0]); // Pixel 0 des Ergebnisses zeigt Bildstelle 0 (x 1 - 1)
+  const half = shiftedCrop(img, [1, 0, 1, 1], 0.5, 0);
+  assert.equal(half.data[0], 5); // zwischen Pixel 0 (0) und 1 (10)
+});
+
+test('Radar-Signatur: rotes HUD (G-Kräfte) ergibt nichts, nie einen falschen Wert', async () => {
+  // Flug 2, 09-10-59: alles rot und dunkel (Weiß ~95/21/20), Pin und Ziffern kaum gesättigt -> kein Pin, keine Lesung.
+  // Dasselbe künstlich an allen Schildern (Kanäle x0,38/0,085/0,08): Pin und Schild-Schrift finden nichts. Mit ideal
+  // zurückgerechneten Kanälen wären es 83 Pins und 60 richtige Lesungen ohne Fehler; dafür fehlen echte rote Bilder,
+  // um zu messen, wann ein Bild rot genug ist. Bis dahin hält der Tracker bestätigte Kontakte über kurze rote Phasen.
+  const isKnown = (v) => matchSignature(v, data).exact;
+  const known = knownSignatures(data);
+  const all = await loadTags();
+  const red = all.find((x) => x.file.includes('09-10-59'));
+  const run = async (img, box) =>
+    readSignatures(img, paddle.reader, { name: 'fest', detect: async () => [box] }, isKnown, undefined, undefined, [], { known });
+  assert.deepEqual(await run(red.img, red.box), []);
+  const gain = [0.38, 0.085, 0.08];
+  for (const s of all.filter((x) => x.kind === 'full').slice(0, 20)) {
+    const img = { ...s.img, data: Buffer.from(s.img.data.map((v, i) => Math.round(v * gain[i % 3]))) };
+    assert.equal(findPin(img, s.box), null, s.file);
+    assert.equal(readTag(img, s.box, bundledFont, known), null, s.file);
+    assert.deepEqual(await run(img, s.box), [], s.file);
+  }
 });
 
 test('Radar-Signatur: Schild-Schrift als zweite Meinung (bestätigt, entscheidet knappe Fälle, Widerspruch = nichts)', async () => {
@@ -605,13 +709,28 @@ test('Radar-Signatur: Schild-Schrift als zweite Meinung (bestätigt, entscheidet
   // 17200 -> 'tag'
   const s172 = all.find((x) => x.value === 17200);
   const model172 = trainTagFont(all.filter((x) => x.value !== 17200), bundledFont.thresholds);
-  const r172 = await readSignatures(s172.img, paddle.reader, { name: 'fest', detect: async () => [s172.box] }, isKnown, undefined, undefined, [], { known, tagFont: model172 });
+  // (ohne Teilpixel-Probe; mit ihr ist die Erkennung einen halben Pixel daneben zu knapp -> unstable, nichts)
+  const r172 = await readSignatures(s172.img, paddle.reader, { name: 'fest', detect: async () => [s172.box] }, isKnown, undefined, undefined, [], { known, tagFont: model172, shifts: [] });
   assert.deepEqual(r172.map((r) => `${r.value}/${r.source}${r.sure ? '!' : ''}`), ['17200/tag']);
+  const t172 = [];
+  assert.deepEqual(await readSignatures(s172.img, paddle.reader, { name: 'fest', detect: async () => [s172.box] }, isKnown, undefined, undefined, t172, { known, tagFont: model172 }), []);
+  assert.equal(t172[0].dropped, 'unstable', JSON.stringify(t172[0]));
   // Ohne Pin keine Lesung, auch nicht über die Schild-Schrift
   assert.deepEqual((await run(paddle.reader, model, erasePin(s))).reads, []);
   // Künstliche Erkennung: klar 11,565 -> Lexikon und Schild-Schrift gleich, eine Lesung genügt
   const says = (text) => ({ name: 'Attrappe', read: async () => null, logProbs: async () => fakeLogProbs(text) });
-  assert.deepEqual((await run(says('11,565'), model)).reads, ['11565/both!']);
+  const s21 = all.find((x) => x.file.includes('08-57-21'));
+  const run21 = async (reader) => {
+    const trace = [];
+    const reads = await readSignatures(s21.img, reader, { name: 'fest', detect: async () => [s21.box] }, isKnown, undefined, undefined, trace, { known, tagFont: model });
+    return { reads: reads.map((r) => `${r.value}/${r.source}${r.sure ? '!' : ''}`), trace: trace[0] };
+  };
+  const r21 = await run21(says('11,565'));
+  assert.deepEqual(r21.reads, ['11565/both!']);
+  assert.ok(r21.trace.tagFit >= TAG_FIT_MIN, JSON.stringify(r21.trace));
+  // Dasselbe an 08-57-30: die Schild-Schrift liest 11565 nur knapp (Abstand ~0,015 < TAG_FIT_MIN) -> nichts. So knapp
+  // lagen alle gemeinsamen Fehllesungen der Angriffe (z. B. 4,370 -> 4300).
+  assert.deepEqual(await run(says('11,565'), model), { reads: [], dropped: 'tag-weak' });
   // Klar 11,520 (Lexikon sicher), Schild-Schrift liest 11565: Widerspruch -> nichts
   assert.deepEqual(await run(says('11,520'), model), { reads: [], dropped: 'tag-conflict' });
   // Ohne Schild-Schrift genügt auch eine sehr sichere Lexikon-Lesung nicht (Fehler der Erkennung wiederholen sich)
@@ -646,6 +765,11 @@ test('Radar-Signatur: Pin farbunabhängig, nicht an Cockpit-Texten', async () =>
     assert.ok(Math.abs(p.box[0] - pin[0]) <= 2 && Math.abs(p.box[1] - pin[1]) <= 2, `${file}: ${JSON.stringify(p)}`);
     assert.ok(p.digitRight >= box[0] + box[2] - 8, `${file}: Ziffernspur bis zum Ende der Zahl`);
   }
+  // Blasser Hals (Flug 2, gelbgrüner Pin): Kopf und Fuß zerfallen in zwei Stücke, werden als ein Pin geprüft
+  for (const f of ['09-07-45-4000', '09-12-03-16960']) {
+    const s = (await loadTags()).find((x) => x.file.includes(f));
+    assert.ok(findPin(s.img, s.box), f);
+  }
   // Ohne Pin: graue Fläche, und ein Kasten weit weg vom Schild (Kurs "267°" im Testbild)
   assert.equal(findPin({ width: 80, height: 40, data: Buffer.alloc(80 * 40 * 3, 90) }, [30, 10, 40, 18]), null);
   assert.equal(findPin(await signatureBand('band-4180-prospector-pc-test.png'), [283, 29, 47, 25]), null);
@@ -665,7 +789,8 @@ test('Radar-Signatur: zwei Schilder dicht beieinander bleiben getrennt (Pin geh�
   const p = findPin(img, [393, 128, 55, 22]);
   assert.ok(p && Math.abs(p.box[1] - 130) <= 2, `eigener Pin des 11520-Kastens: ${JSON.stringify(p)}`);
   const trace = [];
-  const reads = await readSignatures(img, paddle.reader, paddle.detector, isKnown, undefined, undefined, trace, { known });
+  // Hier geht es um die Gruppen am Pin, nicht um die Teilpixel-Probe (die 17,200 wäre mit ihr knapp: unstable)
+  const reads = await readSignatures(img, paddle.reader, paddle.detector, isKnown, undefined, undefined, trace, { known, shifts: [] });
   assert.ok(reads.every((r) => r.value === 11520 || r.value === 17200), JSON.stringify(reads));
   assert.ok(reads.some((r) => r.value === 17200), JSON.stringify(reads));
   assert.ok(!trace.some((b) => b.dropped === 'same-pin' || b.dropped === 'tag-conflict'), JSON.stringify(trace.filter((b) => b.pin)));

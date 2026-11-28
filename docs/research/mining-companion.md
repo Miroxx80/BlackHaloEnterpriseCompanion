@@ -1142,3 +1142,291 @@ die Summe 25980 nie. Meist liest die Erkennung richtig ("16,960", 1,00), die Sch
 nicht oder liest anders. Sie kennt nur die 31 Schilder des ersten Flugs (die Ziffern 9, 8, 4, 3 kaum). Nächster
 Schritt: Schilder des zweiten Flugs in `tags/` aufnehmen, neu lernen und an einem dritten, wieder unberührten Flug
 messen. Rotes HUD: Pin in 2 von 3 Bildern gefunden, Wert in keinem sicher gelesen (vorher fälschlich 12705).
+
+### Nachlernen mit Flug 2 (2026-11-28)
+
+Flug 2 ist seitdem Lernmaterial: 54 Ausschnitte in `test/fixtures/hud/signature/tags` (`labels.json`, `session`
+`flight2`; zusammen mit Flug 1 85), dazu nach Durchsicht aller 68 Bänder 3 Schilder, die der Detektor nicht fand, und
+3 Kästen, die die erste Ziffer anschneiden. Der nächste Flug des Besitzers wird der neue unberührte Prüfsatz. Bis dahin
+gilt als ehrliche Zahl nur **über Kreuz**: Schild-Schrift an einem Flug gelernt, am anderen gemessen (Flug 1 -> Flug 2
+und Flug 2 -> Flug 1), dazu je Wert ohne ihn über beide Flüge. Optimistisch (gelernt und gemessen an denselben Bildern)
+steht nur zum Vergleich da. Regel im Kern unverändert: angezeigt wird nur, was Lexikon-Lesung und Schild-Schrift beide
+lesen, die Erkennung allein nie; neu muss die Schild-Schrift dabei mit Abstand lesen (5. unten), und seit der
+zweiten Nachprüfung muss die Lesung auch einen halben Pixel verschoben gelten (Teilpixel-Probe, eigener Abschnitt
+unten; die Tabellen hier zeigen den Stand davor, Build `retrain-final`).
+
+**Woran es lag** (jeder Kasten von Flug 2 mit Schild, 52 vom Detektor + 3 von Hand; Messskript `diag.mjs` im Messstand):
+
+| Ursache (je Kasten mit Schild, Flug 2: 52 Detektor + 3 von Hand; Flug 1: 31 + 1) | a25ecb4, Flug 1 -> Flug 2 | jetzt, Flug 1 -> Flug 2 | a25ecb4, Flug 2 -> Flug 1 | jetzt, Flug 2 -> Flug 1 | a25ecb4, beide gelernt, Flug 2 | jetzt ausgeliefert, Flug 2 | jetzt ausgeliefert, Flug 1 |
+|---|---|---|---|---|---|---|---|
+| richtig gelesen | 15 | 15 | 14 | 9 | 21 | 19 | 13 |
+| kein Pin (`pin.ts`) | 6 | 3 | 1 | 1 | 6 | 3 | 1 |
+| Schild-Schrift findet keine Zeile mit Komma | 1 | 0 | 0 | 0 | 1 | 0 | 0 |
+| Schild-Schrift: Zeile, aber Pin-Vorlage < 0,4 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
+| Schild-Schrift: kein eindeutiger Wert (Ziffern verwechselt) | 15 | 18 | 10 | 10 | 9 | 12 | 2 |
+| Schild-Schrift liest anderen Wert (`tag-conflict`) | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
+| Lexikon-Wert falsch: Summe 25,980 (soll nichts) + 17,200 als "7,200" | 6 + 1 | 6 + 1 | 0 | 0 | 6 + 1 | 6 + 1 | 0 |
+| beide lesen den richtigen Wert, Lexikon zu knapp (`not-sure`) | 9 | 9 | 6 | 6 | 10 | 10 | 12 |
+| beide lesen den richtigen Wert, Schild-Schrift zu knapp (`tag-weak`, neu, 5. unten) | – | 1 | – | 5 | – | 3 | 3 |
+
+Gelesen wird nur, was beide richtig lesen; wo einer von beiden fehlt, verschiebt eine Verbesserung des anderen den
+Kasten nur in eine andere Zeile (z. B. "kein Pin" -> "Schild-Schrift"). Über Kreuz bleibt der Engpass die
+Schild-Schrift (Ziffern 8 und 9 aus Flug 1: 1 bzw. 2 Beispiele), mit dem ausgelieferten Modell an Flug 1 die
+Lexikon-Lesung. "a25ecb4" = alter Code mit dem jeweils angegebenen Modell (beide Flüge: das vom Daten-Schritt gelernte).
+
+**Änderungen** (an beiden Flügen über Kreuz gemessen; die Schwelle von 5. an den Angriffen gewählt). Achtung beim
+Lesen der Zahlen "über Kreuz": Über Kreuz gelernt ist nur das Modell der Schild-Schrift. Die Änderungen 1. und 2.
+sind an Flug-2-Bildern entworfen (09-07-45, 09-12-03, 09-07-49, 09-12-57), 5. an Angriffen mit Flug-2-Empfängern;
+für diese Code-Wege ist Flug 2 kein Prüfsatz mehr, die "0 falsch" dort also kein unabhängiger Beleg. Unabhängig
+geprüft wird der Code erst am dritten Flug.
+1. `pin.ts`: Kopf und Fuß des Pins als ein Stück prüfen, wenn der Hals zu blass ist und beide getrennt bleiben
+   (gelbgrüner Pin in Flug 2). Nur, wenn ohne das kein Pin passt; dieselbe Formprüfung. 3 Pins mehr (86 statt 83 von
+   90 Kästen an Schildern), an 1265 anderen Kästen keiner.
+2. `tagfont.ts`, Lage: Liegt der Detektor-Kasten eng auf den Ziffern (erste Ziffer angeschnitten), fehlt in ihm die
+   Platte und die Schwelle Hell/Dunkel lag zu hoch (Zeile 7 statt 9 px, Pin daneben): dann zweite Suche mit 0,3
+   Kastenhöhen Platte ringsum, nur wenn die erste kein Schild mit Pin findet. Wie 1. eine reine Rückfallstufe: eine
+   Lesung, die es vorher gab, ändert sich nicht. Eine allgemein andere Schwelle (Platte immer dazu, Schwelle 0,4,
+   Mittel statt Minimum der Kanäle) war über Kreuz schlechter und las allein 1–2 Schilder falsch; verworfen.
+3. Schild-Schrift allein über Kreuz (Kästen wie in `labels.json` plus `detBox`): Flug 1 -> Flug 2 26 richtig / 1 falsch
+   -> 27 / 1 (von 57; falsch beide Male 16,960 als 10800: ein Felsbrocken links wird zur führenden 1, die Erkennung
+   liest dort "16,960", also Widerspruch, nichts), Flug 2 -> Flug 1 20 / 0 -> 20 / 0 (von 31), je Wert ohne ihn
+   53 / 0 -> 55 / 0 (von 91).
+4. `tagfont.json` an beiden Flügen neu gelernt (78 von 88 Beispielen; Ziffern 3: 10, 4: 8, 8: 8, 9: 14 statt 4/3/1/2;
+   je Wert ohne ihn 53 richtig / 0 falsch von 88). Die Schild-Schrift allein liest damit 2 von ~260 vertauschten
+   Schildern als bekannten Nachbarn (19,275 mit 1<->2 = 12,975 -> 12675, Abstand 0,001); der Test prüft "nie eine
+   Lesung" deshalb an der ganzen Kette (0 von ~260) und zählt die Ausnahmen der Schild-Schrift allein.
+   Die sechs Ausschnitte der Summe 25,980 sind dabei (echte Glyphen 9 und 8); als Lesung bleiben sie verboten (Test).
+5. `signatures.ts`, neue Bedingung für jede Lesung: die Schild-Schrift muss den Wert mit Abstand lesen (`TAG_FIT_MIN`
+   0,02: schwächste Ziffer mindestens so viel besser als die beste andere Ziffer an ihrer Stelle; sonst `tag-weak`,
+   nichts). Anlass: Die Angriffe der Nachprüfung, erstmals auch mit den 54 Flug-2-Schildern als Empfänger, fanden
+   gemeinsame Fehllesungen, die sofort angezeigt worden wären, und zwar **schon mit dem alten Stand** (a25ecb4, Modell
+   nur Flug 1: 4,370 -> 4300, 3,535 -> 3585 zweimal) wie mit dem neu gelernten Modell (4,370 / 4,320 -> 4300, 3,535 ->
+   3585, 4,160 -> 4180, 16,760 -> 16780): immer eine unbekannte Zahl mit einer Ziffer neben einer bekannten, die
+   Erkennung liest die bekannte mit allen Schwellen, die Schild-Schrift liegt nur knapp vorn (0,000 bis 0,015).
+   Richtige Lesungen an echten Bildern liegen bei 0,007–0,19. Unter 0,02 fallen über Kreuz 6 von 31 (19 %; Flug 1:
+   5 von 14), je Wert ohne ihn 7 von 35 (20 %), nur mit dem ausgelieferten Modell (optimistisch) 5 von 38 (13 %).
+   Die Schwelle ist knapp über genau diesen Angriffsfällen gewählt, nicht an einer unabhängigen Prüfung, und trennt
+   richtig von falsch nicht: Die zweite Nachprüfung fand 708 gemeinsam falsche Paare mit tagFit >= 0,02 (bis 0,166),
+   die nur die Lexikon-Schwellen aufhielten, und 25,580 (verblasste 8) -> 25530 mit 0,021–0,041, das 5. nicht
+   aufhält (siehe Teilpixel-Probe). Sie bleibt als schwacher Zusatzfilter, weil sie 3,535 -> 3585 aufhält, das die
+   Probe allein durchlässt.
+
+**Ergebnis** (Messstand sigbench, Build `builds/retrain-final`; je Kasten richtig / falsch / nichts; Tracker:
+FALSCH bestätigt und angezeigt während sichtbar):
+
+| Lauf | gemessen | je Kasten richtig / falsch / nichts | von Hand | Negative falsch | FALSCH bestätigt real / seq / x4 | angezeigt während sichtbar real / seq / x4 | nie bestätigt (x4) |
+|---|---|---|---|---|---|---|---|
+| **über Kreuz** a25ecb4, Flug 1 gelernt | Flug 2 | 13 / 0 / 39 | 2/0/1 | 0/881 | 0 / 0 / 0 | 17/54, 22/54, 70/216 | 7080, 4000, 21350, 12765, 17200, 16960, (25980) |
+| **über Kreuz** jetzt, Flug 1 gelernt | Flug 2 | **13 / 0 / 39** | 2/0/1 | 0/881 | **0 / 0 / 0** | **17/54, 22/54, 70/216** | 7080, 4000, 21350, 12765, 17200, 16960, (25980) |
+| **über Kreuz** a25ecb4, Flug 2 gelernt | Flug 1 | 14 / 0 / 17 | 0/0/1 | 0/501 | 0 / 0 / 0 | 24/31, 25/31, 103/124 | 19275, 17080 |
+| **über Kreuz** jetzt, Flug 2 gelernt | Flug 1 | **9 / 0 / 22** | 0/0/1 | 0/501 | **0 / 0 / 0** | **16/31, 23/31, 67/124** | 19275, 17080, 15360 |
+| je Wert ohne ihn (beide Flüge, ganze Kette), a25ecb4 | beide | 31 / 0 / 52 | 2/0/2 | 0/1407 | 0 / 0 / 0 | F1 25, 26, 107; F2 18, 23, 78 | F1 19275, 17080; F2 4000, 21350, 12765, 17200, 16960, (25980) |
+| je Wert ohne ihn (beide Flüge, ganze Kette), jetzt | beide | 24 / 0 / 59 | 2/0/2 | 0/1407 | 0 / 0 / 0 | F1 19, 20, 83; F2 15, 21, 70 | F1 19275, 17080, 15360; F2 4000, 21350, 12765, 17200, 16960, (25980) |
+| optimistisch a25ecb4, beide gelernt | Flug 1 / 2 | 16/0/15 und 19/0/33 | 0/0/1, 2/0/1 | 0 | 0 / 0 / 0 | F1 25, 26, 107; F2 24, 28, 98 | F2 4000, 21350, 12765, 17200, (25980) |
+| optimistisch a25ecb4, altes Modell (nur Flug 1) | Flug 1 / 2 | 16/0/15 und 13/0/39 | 0/0/1, 2/0/1 | 0 | 0 / 0 / 0 | F1 25, 26, 107; F2 17, 22, 70 | F1 19275, 17080; F2 7080, 4000, 21350, 12765, 17200, 16960, (25980) |
+| optimistisch jetzt, ausgeliefert | Flug 1 / 2 | 13/0/18 und 17/0/35 | 0/0/1, 2/0/1 | 0 | 0 / 0 / 0 | F1 23, 24, 99; F2 23, 28, 98 | F1 19275, 17080, 15360; F2 4000, 21350, 12765, 17200, (25980) |
+| zum Vergleich: jetzt ohne 5. (`TAG_FIT_MIN` 0) | über Kreuz F2 / F1 | 14/0/38, 14/0/17 | | 0 | 0 / 0 / 0 | F2 18, 23, 74; F1 24, 25, 103 | |
+| zum Vergleich: jetzt ohne 5., ausgeliefert | Flug 1 / 2 | 16/0/15 und 20/0/32 | | 0 | 0 / 0 / 0 | F1 25, 26, 107; F2 25, 29, 102 | |
+
+(25980) = Summe, soll nie erscheinen. "a25ecb4, altes Modell" ist der Stand vor diesem Schritt, wie er ausgeliefert war
+(an Flug 1 gelernt, an Flug 1 also optimistisch, an Flug 2 ehrlich). Zeit pro Bild (Median, Messrechner 4 CPUs, je nach
+Lauf): 78–101 ms, davon Detektor 60–81, Erkennung + Schild-Schrift 18–21 ms, 0,8–1 Erkennung pro Bild (a25ecb4:
+92 ms; die Unterschiede sind Schwankung des Rechners, die Schild-Schrift rechnet wie vorher).
+
+**Bilanz.** An echten Bildern in keinem Lauf ein falscher Wert. Ehrlich (über Kreuz, je Wert ohne ihn) liest der
+Endstand **weniger** als a25ecb4: an Flug 2 gleich viel, an Flug 1 deutlich weniger (x4 103 -> 67), weil die neue
+Bedingung 5. knappe richtige Lesungen der Schild-Schrift verwirft. Ohne 5. wäre es leicht mehr als vorher (Zeilen "zum
+Vergleich"). Das ausgelieferte Modell (beide Flüge) liest an Flug 2 deutlich mehr als das alte (x4 70 -> 98, optimistisch),
+an Flug 1 etwas weniger (107 -> 99). Der Tausch ist bewusst: 5. schließt gemeinsame Fehllesungen, die die Angriffe mit
+Flug-2-Empfängern im alten wie im neuen Stand fanden (Belastung unten); fehlende Lesungen sind erlaubt, falsche nicht.
+Ob 0,02 zu streng ist, soll der dritte Flug zeigen (ein Wert in `signatures.ts`). Mehr war an diesen Daten nicht sicher
+zu holen: fünf Änderungen, die über Kreuz mehr lasen (unten), sind an Angriffen gescheitert.
+
+**Verworfen: lockere zweite Stufe.** Fast die Hälfte der verbliebenen Fehlstellen ist "beide lesen denselben richtigen
+Wert, aber die Lexikon-Lesung ist zu knapp" (meist open 0–2: eine Zahl mit einer Ziffer Unterschied ist fast so
+wahrscheinlich). Geprüft wurde eine Stufe mit 2 Bildern für open >= 0 (sonst alle Schwellen, Erkennung sieht jede
+Ziffer selbst; gemessen an einem Zwischenstand mit senkrechter Verschiebung und Raster 8x12, siehe unten): über Kreuz
+je Kasten Flug 2 18 -> 21, Flug 1 15 -> 17, x4 82 -> 99 bzw. 103 -> 110, an echten Bildern 0 falsch. Der erste
+Angriff mit über Kreuz gelerntem Modell brach sie: Summe 25,980 mit der 9 aus einem Flug-1-Schild
+ersetzt = 25,580 (unbekannt); die Erkennung liest "25.530" (open 0,9 gegen 25580), die Schild-Schrift (Flug 1, eine
+einzige 8 gelernt) liest die 8 ebenfalls als 3 -> 25530, bekannt, in jedem Bild gleich. Genau die gemeinsame
+Verwechslung, vor der die Nachprüfung oben warnt; deshalb nicht übernommen.
+
+**Verworfen: kleine Stücke am Zeilenanfang/-ende abschneiden** (Felsbrocken neben der ersten/letzten Ziffer
+verschieben die Lage; Stücke unter 0,6 Zeilenhöhen weg). Über Kreuz deutlich mehr (Schild-Schrift allein 31/20/58 statt
+27/20/55, 16,960 nicht mehr als 10800), aber mit dem Modell aus Flug 1 zwei falsche Sofort-Lesungen: 17,200 mit einer
+3 statt der 7 = 13,200 (unbekannt), unscharf 0,6: die blasse führende 1 fällt als "Stück" weg, die Schild-Schrift liest
+3200 wie die Erkennung ("3,200") - genau die Schwäche der Erkennung, die sie abfangen soll; und am Ende 9,570 (neu
+gesetzt) -> 8570. Ohne Abschneiden liest sie an beiden Bildern nichts. Echte Verluste dadurch: 4,000 und 16,960 mit
+Brocken links bleiben öfter ungelesen.
+
+**Verworfen: gemessene Breite der 1** (0,60 statt geschätzt 0,55; Median an 57 Schildern beider Flüge, deren 1en vor
+dem Komma stehen). Schild-Schrift allein über Kreuz (mit Abschneiden) 32/23/61 statt 31/20/58, im Angriff
+"eingesetzte Ziffer, unscharf 0,6" mit dem ausgelieferten Modell aber eine falsche Sofort-Lesung: 16,960 mit
+einer 7 aus einem Flug-1-Schild = 16,760 (unbekannt), die Erkennung liest "16,780" (alle Schwellen erfüllt, open 2,9),
+die Schild-Schrift mit 0,6 die unscharfe 6 ebenfalls als 8 (Abstand 0,001) -> 16780 `both`. Mit 0,55 am selben Bild
+nichts.
+
+**Verworfen: feineres Raster 8x12 statt 6x10.** Schild-Schrift allein über Kreuz (mit Abschneiden, 1-Breite 0,6) kaum
+besser (32/24/62 statt 32/23/61), im Angriff "ganze Zahl neu gesetzt" (Empfänger 17,200, Ziel 25,770, unbekannt)
+aber eine falsche Sofort-Lesung: die Erkennung liest "25,710" (margin 4,3, open 2,25, knapp über den Schwellen),
+die Schild-Schrift mit 8x12 ebenfalls 25710 (mit dem Modell aus Flug 2 und mit dem aus beiden Flügen); mit 6x10 am
+selben Bild nichts, der alte Stand auch nicht.
+
+**Verworfen: Ziffern auch senkrecht verschieben** (±0,5 px, die Zeilenkanten sind bei 9 px ebenso unsicher wie die
+Spalten). Über Kreuz 3 Schilder mehr (Schild-Schrift allein, Zwischenstand mit 8x12: 35 statt 32 bzw. 25 statt 24),
+an echten Bildern 0 falsch;
+im Angriff "eingesetzte Ziffer, unscharf 0,6" mit dem Modell aus Flug 1 aber eine falsche Sofort-Lesung: 16,960 mit
+einer 7 aus einem Flug-1-Schild = 16,760 (unbekannt), die Erkennung liest "16,780" (alle Schwellen erfüllt, open 2,9),
+die Schild-Schrift die unscharfe 6 ebenfalls als 8 (Abstand 0,013) -> 16780 `both`. Ohne die senkrechte Verschiebung
+liest sie dort nichts; der alte Stand (a25ecb4) mit demselben Modell auch nicht. Mehr Freiheit beim Anlegen heißt mehr
+Möglichkeiten, eine falsche Ziffer passend zu schieben.
+
+**Rotes HUD (G-Kräfte).** Nur 09-10-59 ist wirklich rot (Weiß ~95/21/20, sehr dunkel, Asteroid am Pin). Pin (Sättigung)
+und Schild-Schrift (Minimum der Kanäle) finden dort nichts, also keine Lesung. Künstlich an allen Schildern
+(Kanäle x0,38/0,085/0,08) dasselbe: 0 Pins, 0 Lesungen, nie falsch (Test). Mit ideal zurückgerechneten Kanälen wären
+es 83 von 85 Pins und 60 richtige Lesungen der Schild-Schrift ohne Fehler; das Zurückrechnen braucht aber eine
+Erkennung "Bild ist rot", und dafür gibt es genau ein Bild (die Bandstatistik trennt es nicht sicher vom grünen
+Testband). Bis es mehr rote Bilder gibt, liest das Tool dort nichts; bestätigte Kontakte bleiben 45 s stehen.
+
+**Belastung** (Angriffs-Skripte der Nachprüfung gegen den Stand `retrain-final` vor der Teilpixel-Probe, nacheinander; "über Kreuz" = Schild-Schrift je
+Empfänger am anderen Flug gelernt, "ausgeliefert" = `tagfont.json`):
+
+| Angriff (Skripte aus `review-wrong`, Empfänger alle 85 Ausschnitte) | Fälle | Endstand über Kreuz: falsch | Endstand ausgeliefert: falsch | ohne 5. (`TAG_FIT_MIN` 0), über Kreuz / ausgeliefert |
+|---|---|---|---|---|
+| eine Ziffer aus anderem Schild eingesetzt (`subst`) | 1.749 | 0 | 0 | 0 / 0 |
+| zwei Ziffern, Ziel bekannt (`subst --two`) | 2.268 | 0 | 0 | 0 / 0 |
+| eine Ziffer, unscharf 0,6 | 1.749 | 0 | 0 | 0 / **1** (25,580 -> 25530) |
+| eine Ziffer, JPEG 85 | 1.749 | 0 | 0 | 0 / 0 |
+| unbekannte Nachbarn neu gesetzt (`render2b --targets near`) | 18.642 | 0 | 0 | **2** / **4** (3,535 -> 3585; 4,370, 4,320 -> 4300; 4,160 -> 4180) |
+| dasselbe, JPEG 85 | 18.642 | 0 | 0 | 0 / nicht gemessen |
+| bekannte Werte neu gesetzt (`--targets known`; richtig gelesen 6 / 8) | 966 | 0 | 0 | 0 / nicht gemessen |
+| Asteroid hinter jeder Ziffer (`rock`; richtig 1.708 / 2.202) | 16.164 | 0 | 0 | 0 / nicht gemessen |
+| X,000 mit geschwächter erster Ziffer (`lead`) | 2.940 | 0 | 0 | 0 / nicht gemessen |
+| Pin neben Cockpit-Zahlen im echten Band (`cockpit`, ganze Bilder) | 2.052 | 0 | 0 | 0 / – |
+
+Zum Vergleich der alte Stand a25ecb4 mit seinem Modell (nur Flug 1) an denselben Angriffen, aber mit seinen eigenen
+Bildern (das Neusetzen richtet sich nach dem Modell): `subst`, unscharf 0,6 und `render-near` je 0 falsch. An den
+Bildern, die der Endstand ohne 5. falsch las, las er selbst 3 falsch (3,535 -> 3585 zweimal, 4,370 -> 4300): Die
+Lücke gab es schon, sie hing nur an anderen Bildern. Verworfene Zwischenstände (siehe oben) fielen in denselben
+Angriffen mit 1–2 Fällen auf. Laufzeit aller Angriffe je Modell ~25 min.
+
+**Grenzen.**
+- Über Kreuz liest Flug 1 -> Flug 2 weiterhin 16960 (7 Bilder) und 7080 nie: 8 und 9 sind im ersten Flug kaum
+  gelernt (1 bzw. 2). Mit dem ausgelieferten Modell wird 16960 in 2 von 7 Bildern gelesen (optimistisch).
+- 12765 (Erkennung liest "12,785", unbekannt, also gewollt nichts), 17200 in 09-11-08 (Erkennung zieht 7,200 vor),
+  21350 (klein, vom Asteroiden halb überstrahlt, Ziffern verwechselt), 2,000 in 09-09-28 (Felsbrocken unter den Ziffern
+  verlängert die Ziffernspur bis unter den Pinfuß, kein Pin) bleiben ungelesen.
+- Größte verbliebene Posten: "Schild-Schrift verwechselt Ziffern" (12 Kästen an Flug 2) und "beide lesen richtig,
+  Lexikon zu knapp" (10). Lockerungen an beiden Stellen wurden gebrochen (oben); ein nächster Versuch braucht zuerst
+  mehr echtes Material (8, 9, 3, 4 sind weiter selten).
+- Schild-Schrift allein ist nicht sicher (vertauschte Ziffern: 2 von ~260 als bekannter Nachbar, über Kreuz bis 3 von
+  ~90). Sicher ist nur die Kette, weil die Erkennung dort anders liest; jede Änderung an einem der beiden Leser muss
+  deshalb mit den Angriffen über Kreuz geprüft werden, nicht nur an echten Bildern.
+- Zwei Flüge, ein Schiff, ein HUD, eine Auflösung. Der dritte Flug wird zeigen, ob die Zahlen über Kreuz halten.
+
+### Teilpixel-Probe (zweite Nachprüfung, 2026-11-28)
+
+**Fund.** Die zweite Nachprüfung fand am Stand `retrain-final` eine falsche Sofort-Lesung: Summe 25,980 (Flug 2,
+09-12-48) mit der echten 5 aus 09-12-07 statt der 9, um 0,25 oder 0,5 px waagrecht verschoben -> 25530 `both`, sicher,
+nach dem ersten Bild angezeigt; mit dem ausgelieferten Modell, dem Modell nur aus Flug 1 und einem ohne jede 25,980
+(tagFit 0,021–0,041, `TAG_FIT_MIN` hält es nicht auf). Der alte Stand a25ecb4 zeigt dasselbe. Nachgemessen: Das
+Einsetzen (`pasteGlyph`, 1 px Rand) überschreibt die linke Spalte der Nachbarziffer; die 8 verliert ihren linken
+Strich und sieht wie eine 3 aus. Mit unversehrter 8 liest an 30 Teilpixel-Lagen und drei Modellen keine einzige
+Einstellung etwas (alles `not-sure`). Der Fund ist trotzdem echt: eine Ziffer, der ein Strich fehlt (überstrahlt,
+halb verdeckt), ist im Spiel möglich, und aus den Pixeln allein ist sie dann eine andere Ziffer.
+
+**Neuer Angriff "verblasster Strich"** (`retrain4/wash.mjs` im Messstand, nicht an diesem Fund entworfen, sondern an
+der Bedrohung): an jedem der 85 Ausschnitte je Ziffer (außer 1) einen von 8 Strichteilen (links oben/unten, rechts
+oben/unten, ganz links, Mitte, oben, unten) ganz oder zu 60 % auf Plattenfarbe, dazu 6 Lagen (unverschoben, 0,25/0,5
+px waagrecht und senkrecht, Zoom 1,25); wahr bleibt der Wert des Schilds. 27.456 Bilder, Modell über Kreuz. Ergebnis
+am Stand `retrain-final`: **1 falsche Sofort-Lesung** (25,980 ohne Mittelstrich der 9, Zoom 1,25 -> 25080 `both`,
+tagFit 0,045, also auch über `TAG_FIT_MIN`).
+
+**Änderung** (`signatures.ts`, `STABILITY_SHIFTS`): Bevor eine Lesung herausgeht, wird das Schild um einen halben
+Pixel nach oben und nach unten verschoben neu abgetastet (bilinear) und mit beiden Lesern noch einmal gelesen; jede
+Lage muss denselben Wert auf derselben Stufe ergeben (alle bisherigen Bedingungen), sonst nichts (`unstable`).
+Keine neue Schwelle, sondern die Forderung, dass die vorhandenen auch in der Umgebung des Bilds gelten; ein Schild im
+Spiel bewegt sich und landet in jedem Bild auf einer anderen Teilpixel-Lage. Geprüfte Formen (am Stand mit Probe,
+über Kreuz, Angriffe "verblasster Strich" und die Nachprüfung `subst2`, 78.705 Fälle):
+
+| Probe | falsch subst2 / verblasst | richtig subst2 / verblasst (Stärke) | über Kreuz je Kasten F1->F2 / F2->F1 | x4 angezeigt F1->F2 / F2->F1 |
+|---|---|---|---|---|
+| keine, ohne `TAG_FIT_MIN` | 5 / 1 | 243 / 5.442 | 14 / 14 | 74 / 103 |
+| keine (`retrain-final`) | 2 / 1 | 178 / 4.402 | 13 / 9 | 70 / 67 |
+| senkrecht ±0,5 px, ohne `TAG_FIT_MIN` | 0 / 0 | 119 / 3.567 | 9 / 11 | 50 / 96 |
+| **senkrecht ±0,5 px (Endstand)** | **0 / 0** | 74 / 2.540 | **7 / 7** | **38 / 56** |
+| senkrecht ±0,25 px | – / 0 | – / 2.470 | – | – |
+| waagrecht und senkrecht ±0,5 px | – / 0 | – / 1.184 | 2 / 3 | – |
+
+Waagrecht verwischt der halbe Pixel die 1 px breiten Lücken zwischen den Ziffern und das Komma, die Schild-Schrift
+findet die Zeile nicht mehr; deshalb nur senkrecht. `TAG_FIT_MIN` bleibt: Ohne sie lässt die Probe allein im Angriff
+`render-near` 3,535 -> 3585 durch (neu gesetzt; tagFit 0,000 über Kreuz, 0,013 ausgeliefert). Die Schwelle ist ein
+schwacher Zusatzfilter, gewählt an genau den Fällen, die sie aufhält (siehe 5. oben); getragen wird die Sicherheit von
+den Lexikon-Schwellen, der Einigkeit beider Leser und der Probe. Ein Regressionsbild (25,580 mit verblasster 8, 0,25 px)
+liegt in `test/fixtures/hud/signature/attacks/` mit Test (ohne Probe 25530, mit ihr nichts); dazu die sechs 25,980 um
+Teilpixel verschoben (nie ein Wert).
+
+**Ergebnis Endstand** (Build `builds/retrain-fixed`; je Kasten richtig / falsch / nichts; Tracker real / seq / x4):
+
+| Lauf | gemessen | je Kasten | von Hand | Negative falsch | FALSCH bestätigt | angezeigt während sichtbar | bis Bestätigung (Median) | nie bestätigt (x4) |
+|---|---|---|---|---|---|---|---|---|
+| **über Kreuz**, Flug 1 gelernt | Flug 2 | **7 / 0 / 45** (vorher 13/0/39) | 2/0/1 | 0/881 | **0 / 0 / 0** | 9/54, 14/54, 38/216 (vorher 17, 22, 70) | 0 / 1,4 / 3,6 s | 7080, 4000, 2000, 21350, 12765, 17200, 16960, 25530, (25980) |
+| **über Kreuz**, Flug 2 gelernt | Flug 1 | **7 / 0 / 24** (vorher 9/0/22) | 0/0/1 | 0/501 | **0 / 0 / 0** | 14/31, 21/31, 56/124 (vorher 16, 23, 67) | 0 / 0 / 0 s | 19275, 10620, 17080, 15360, 17200 |
+| je Wert ohne ihn (beide Flüge) | beide | 14 / 0 / 69 (vorher 24/0/59) | 1/0/3 | 0/1407 | 0 / 0 / 0 | F1 16, 17, 68 (vorher 19, 20, 83); F2 8, 12, 34 (vorher 15, 21, 70) | – | F1 19275, 10620, 17080, 3540, 15360, 17200; F2 4000, 2000, 21350, 12765, 17200, 16960, 25530, (25980) |
+| optimistisch, ausgeliefert | Flug 1 | 8 / 0 / 23 (vorher 13/0/18) | 0/0/1 | 0 | 0 / 0 / 0 | 20, 23, 84 /124 (vorher 23, 24, 99) | 0 / 0 / 0 s | 19275, 17080, 3540, 15360, 17200 |
+| optimistisch, ausgeliefert | Flug 2 | 11 / 0 / 41 (vorher 17/0/35) | 1/0/2 | 0 | 0 / 0 / 0 | 12, 17, 54 /216 (vorher 23, 28, 98) | 2,3 / 0,9 / 3,6 s | 4000, 2000, 21350, 12765, 17200, 16960, 25530, (25980) |
+
+`unstable` kostet je Kasten: über Kreuz 6 (Flug 2) bzw. 2 (Flug 1), ausgeliefert 5 bzw. 7. Zeit pro Bild (Median,
+4 CPUs): 83–108 ms (Detektor 59–80, Erkennung + Schild-Schrift + Probe 19–24 ms; die Probe rechnet nur für Schilder,
+die sonst gelesen wären, 2 Erkennungen mehr).
+
+**Belastung Endstand** (nacheinander; über Kreuz / ausgeliefert; "richtig" = Stärke des Angriffs: wie viele Bilder
+mit bekanntem Ziel richtig gelesen werden. Ein Angriff, der fast nichts liest, beweist mit "0 falsch" wenig):
+
+| Angriff | Fälle | falsch Endstand (über Kreuz / ausgeliefert) | richtig (Stärke) | zum Vergleich ohne Probe und ohne `TAG_FIT_MIN`: falsch |
+|---|---|---|---|---|
+| Nachprüfung `subst2`: eine echte Ziffer eingesetzt (Nachbar dabei angeschnitten) x 15 Störungen (Teilpixel, Zoom, Unschärfe, JPEG, Kontrast, Tönung) | 78.705 | **0 / 0** | 74 / 105 von 3.645 mit bekanntem Ziel | 5 / 5 (25,580 -> 25530; 9,000 -> 8000 `tag`; ausgeliefert auch 15,460 -> 15480 und 16,760 -> 16780) |
+| neu: verblasster Strich (8 Strichteile x 2 Stärken x 6 Lagen) | 27.456 | **0 / 0** | 2.540 / 2.696 (ohne Probe 5.442 / 5.833) | 1 / 2 (25,980 ohne Mittelstrich der 9 -> 25080, tagFit 0,045 / 0,034) |
+| eine Ziffer eingesetzt (`subst`), zwei Ziffern, unscharf 0,6, JPEG 85 | 1.749 / 2.268 / 1.749 / 1.749 | 0 / 0 je | gering (Nachprüfung: 5 von 81 bekannten Zielen) | siehe oben (Stand `retrain-final`) |
+| unbekannte Nachbarn neu gesetzt (`render-near`), auch JPEG 85 | 18.642 je | 0 / 0 je | 0 (nur unbekannte Ziele) | 2 / 4 |
+| bekannte Werte neu gesetzt (`render-known`) | 966 | 0 / 0 | 4 / 3 | – |
+| Asteroid hinter jeder Ziffer (`rock`) | 16.164 | 0 / 0 | 961 / 1.186 (vorher 1.708 / 2.202) | – |
+| X,000 mit geschwächter erster Ziffer (`lead`) | 2.940 | 0 / 0 | – | – |
+| Pin neben Cockpit-Zahlen (`cockpit`, ganze Bilder) | 2.052 | 0 / 0 | – | – |
+
+Mit `TAG_FIT_MIN`, aber ohne Probe (Stand `retrain-final`) blieben davon über Kreuz 2 (`subst2`, 25,580 -> 25530 bei
+0,25 und 0,5 px) und 1 (verblasst, 25080); ausgeliefert hätte er nach den tagFit-Werten mindestens 25,580 -> 25530
+(zweimal), 15,460 -> 15480 (0,042) und 25,980 -> 25080 (0,034) gezeigt. Laufzeit aller Angriffe je Modell ~70 min.
+
+**Bilanz.** Die Probe kostet viel: über Kreuz an Flug 2 halbiert sich, was angezeigt wird (x4 70 -> 38 von 216), an
+Flug 1 gut ein Sechstel weniger (67 -> 56 von 124); optimistisch an Flug 2 98 -> 54. Dafür schließt sie beide
+gemeinsamen Fehllesungen, die die Angriffe am Stand davor fanden (verblasste 8 -> 3, verblasste 9 -> 0), mit jedem
+Modell. Nichts lesen ist erlaubt, Falsches anzeigen nicht. Der dritte Flug zeigt, ob die Probe an echten Bildern so
+viel kostet; zurückdrehen hieße, diese Fehllesungen wieder zuzulassen.
+
+**Grenzen.** Die Probe prüft nur senkrechte Teilpixel-Lagen. Eine Ziffer, der ein Strich so fehlt, dass sie an jeder
+Lage und für beide Leser klar eine andere bekannte Ziffer ist, liest auch die Probe falsch; dagegen hilft nur, dass
+der Fehler nicht in jedem Bild gleich ist (das Schild bewegt sich vor dem Hintergrund). Die Angriffe bleiben
+künstlich (eingesetzte, neu gesetzte, ausgewaschene Ziffern) und finden bei jeder Änderung an einem Leser neue Fälle;
+jede Änderung muss wieder durch alle Angriffe über Kreuz (`retrain3/attacks/sweep.sh`, `retrain4/subst2c.mjs`,
+`retrain4/wash.mjs`).
+
+### Unberührte Prüfsätze 3 bis 5 (2026-11-28)
+
+Drei neue Flüge, an nichts davon gelernt oder eingestellt: Satz 3 Weltraum (45 Bilder, 35 Schilder), Satz 4 Planet
+Nachtseite (62 Bilder, 16 Schilder), Satz 5 Planet Tagseite (44 Bilder, 30 lesbare Schilder). Angezeigt während
+sichtbar, Zeitachsen real / x4 (jedes Bild viermal, wie stehendes Schiff); "falsch" = falsch bestätigter Kontakt.
+
+| Stand | Weltraum | Planet Nacht | Planet Tag | falsch (x4) |
+|---|---|---|---|---|
+| alt (2bfc1ec, ohne Pin/Schild-Schrift) | – / 4 falsch angezeigt | 6 % / 63 % | – / 7 falsch | 7 / 0 / 7 |
+| a25ecb4 (Pin, Lexikon, Schild-Schrift Flug 1) | 51 % / 56 % | 38 % / 42 % | 3 % / 6 % | 0 / 0 / 0 |
+| jetzt (beide Flüge, TAG_FIT_MIN, Teilpixel-Probe) | 29 % / 42 % | 31 % / 31 % | 7 % / 7 % | 0 / 0 / 0 |
+
+- Kein falsch bestätigter Wert in keinem Satz und keiner Zeitachse. Der jetzige Stand ist sicherer (die Probe schließt
+  25,580 -> 25530 und den verblassten Strich), zeigt aber im Weltraum deutlich weniger.
+- Nie bestätigt bleiben die großen Bodenwerte (42.000 bis 80.000) und fast die ganze Tagseite (weiße Ziffern auf
+  heller Platte): Davon ist nichts im Lernmaterial. Zeit pro Bild 68–88 ms (alt 168–288 ms).
+- Nächster Schritt statt weiterer Schwellen: die Probe aus echten Folgebildern statt aus künstlicher Verschiebung (das
+  Schild liegt im nächsten Bild ohnehin auf anderer Teilpixel-Lage), und Lernmaterial von der Tagseite.

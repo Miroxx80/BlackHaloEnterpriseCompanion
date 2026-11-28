@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import type { LineReader, TextDetector } from './engine.js';
 import { cropPadded, type Rgb } from './image.js';
 import type { Box } from './layout.js';
-import { buildLexicon, differByOne1, freeCovers, LEXICON_CHARS, type LexiconEntry, readLexicon, signatureFormats } from './lexicon.js';
+import { buildLexicon, differByOne1, freeCovers, LEXICON_CHARS, type LexiconEntry, type LexiconResult, readLexicon, signatureFormats } from './lexicon.js';
 import { findPin, type PinMatch } from './pin.js';
 import { loadTagFont, readTag, type TagFontModel } from './tagfont.js';
 
@@ -81,8 +81,12 @@ export interface SignatureTrace {
    * tag-conflict: Schild-Schrift liest einen anderen Wert als das Lexikon (oder zwei Kästen verschiedene).
    * no-tag: Lexikon-Schwellen erfüllt, aber die Schild-Schrift liest keinen Wert (Schild nicht gefunden oder nicht
    * eindeutig); das Lexikon allein reicht nicht (siehe readSignatures).
+   * tag-weak: Lexikon und Schild-Schrift lesen denselben Wert, die Schild-Schrift aber nur knapp (tagFit < TAG_FIT_MIN).
+   * unstable: alles erfüllt, aber dasselbe Schild um einen halben Pixel verschoben liest anders (STABILITY_SHIFTS).
    */
-  dropped?: 'size' | 'no-pin' | 'same-pin' | 'empty' | 'no-match' | 'not-sure' | 'tag-conflict' | 'no-tag';
+  dropped?: 'size' | 'no-pin' | 'same-pin' | 'empty' | 'no-match' | 'not-sure' | 'tag-conflict' | 'no-tag' | 'tag-weak' | 'unstable';
+  /** Bei unstable: die erste Verschiebung, die anders las, und was dort gelesen wurde ('other': anderer Wert, 'tier': andere Stufe). */
+  unstable?: { dx: number; dy: number; best?: number; tag?: number | null | 'disagree'; tagFit?: number | null; dropped?: string };
 }
 
 /** Schwellen der Lexikon-Lesung (Abstände in natürlichem Logarithmus, siehe lexicon.ts). */
@@ -132,6 +136,43 @@ export const DEFAULT_LEXICON: LexiconOptions = { maxGap: 2, minMargin: 4, minOpe
  * Erkennung nicht sieht); an den echten Bildern eine (17,200 in 08-56-53 bleibt).
  */
 export const TAG_LEXICON: LexiconOptions = { maxGap: 2, minMargin: 1, minOpen: 2, maxOther: 0.1 };
+/**
+ * Mindestabstand der Schild-Schrift für den Wert des Lexikons (tagFit: schwächste Ziffer gegen die beste andere Ziffer
+ * an ihrer Stelle). Nur ein schwacher Zusatzfilter: Die Sicherheit tragen die Lexikon-Schwellen, die Einigkeit beider
+ * Leser und die Teilpixel-Probe (STABILITY_SHIFTS). Gewählt 2026-11-28 knapp über den gemeinsamen Fehllesungen, die
+ * die damaligen Angriffe fanden (4,370 / 4,320 -> 4300, 3,535 -> 3585, 4,160 -> 4180, 16,760 -> 16780: tagFit
+ * 0,000–0,015), also an genau diesen Fällen, nicht an einer unabhängigen Prüfung. Die Nachprüfung fand mit einem
+ * breiteren Angriff (78.705 Fälle) 708 gemeinsam falsche Paare mit tagFit >= 0,02 (bis 0,166), die nur die
+ * Lexikon-Schwellen aufhielten; als Grenze zwischen richtig und falsch taugt der Wert also nicht. Er bleibt, weil die
+ * Teilpixel-Probe allein 3,535 -> 3585 (tagFit 0,000 / 0,013) nicht aufhält. Preis an echten
+ * Bildern: über Kreuz bzw. je Wert ohne ihn gelernt fällt etwa jede fünfte richtige Lesung darunter (Flug 1: 5 von 14),
+ * mit dem ausgelieferten Modell (optimistisch) etwa jede achte; kleinste richtige 0,007.
+ */
+export const TAG_FIT_MIN = 0.02;
+/**
+ * Teilpixel-Probe: Bevor eine Lesung herausgeht, wird dasselbe Schild zweimal neu abgetastet (um einen halben Pixel nach
+ * oben und nach unten verschoben, bilinear) und mit beiden Lesern noch einmal gelesen. Jede Lage muss denselben Wert
+ * auf derselben Stufe ergeben (alle Bedingungen von readSignatures), sonst nichts (unstable). Ein Schild im Spiel
+ * bewegt sich und landet in jedem Bild auf einer anderen Teilpixel-Lage; eine Lesung, die schon an einem halben Pixel
+ * kippt, liegt auf der Kante zwischen zwei Ziffern und ist keine Lesung. Das ist eine Bedingung an die Lesung, keine
+ * neue Schwelle: Sie verlangt, dass die vorhandenen Schwellen auch in der Umgebung des Bilds gelten.
+ *
+ * Anlass (Nachprüfung 2026-11-28): Summe 25,980 mit echter 5 statt der 9, dabei die linke Kante der 8 überschrieben
+ * (sieht wie eine 3 aus; = 25,580, unbekannt), um 0,25 / 0,5 px verschoben: beide Leser lasen 25530 (sicher, sofort
+ * angezeigt), mit jedem Modell, TAG_FIT_MIN hielt es nicht auf. Danach ein neuer Angriff "verblasster Strich" (Teil
+ * einer Ziffer auf Plattenfarbe): 25,980 ohne Mittelstrich der 9, Zoom 1,25 -> 25080, beide sicher (tagFit 0,045).
+ * Beide hält die Probe auf, TAG_FIT_MIN nicht. Umgekehrt hält die Probe allein die früheren Fälle 3,535 -> 3585
+ * (neu gesetzt, tagFit 0,000 / 0,013) nicht auf, TAG_FIT_MIN schon; deshalb gilt beides (docs/research/mining-companion.md,
+ * "Teilpixel-Probe").
+ * Nur senkrecht: Waagrecht verwischt der halbe Pixel die 1 px breiten Lücken zwischen den Ziffern und das Komma, die
+ * Schild-Schrift findet dann die Zeile nicht mehr (über Kreuz, Flug 1 -> Flug 2: von 16 richtigen Kästen blieben 4,
+ * mit der senkrechten Probe 9).
+ * Kostet je Lesung 2 Erkennungen mehr (nur für Schilder, die sonst gelesen wären).
+ */
+export const STABILITY_SHIFTS: readonly (readonly [number, number])[] = [
+  [0, -0.5],
+  [0, 0.5],
+];
 /** Erfüllt eine Lexikon-Lesung die Schwellen? */
 export const lexiconPasses = (r: { gap: number; margin: number; open: number; other: number }, o: LexiconOptions) =>
   r.gap <= o.maxGap && r.margin >= o.minMargin && r.open >= o.minOpen && r.other <= o.maxOther;
@@ -141,6 +182,34 @@ export interface ReadSignatureOptions extends Partial<LexiconOptions> {
   known?: number[];
   /** Modell der Schild-Schrift; Standard ist das mitgelieferte (data/ocr/tagfont.json), null schaltet sie ab. */
   tagFont?: TagFontModel | null;
+  /** Nur für Messungen: statt TAG_FIT_MIN / STABILITY_SHIFTS ([] = ohne Teilpixel-Probe). */
+  tagFitMin?: number;
+  shifts?: readonly (readonly [number, number])[];
+}
+
+/** Ausschnitt box, um (dx, dy) px verschoben neu abgetastet (bilinear; Pixel x des Ergebnisses zeigt Bildstelle x - dx). */
+export function shiftedCrop(img: Rgb, [bx, by, bw, bh]: Box, dx: number, dy: number): Rgb {
+  const data = Buffer.alloc(bw * bh * 3);
+  const px = (x: number, y: number, c: number) => {
+    const xi = x < 0 ? 0 : x >= img.width ? img.width - 1 : x;
+    const yi = y < 0 ? 0 : y >= img.height ? img.height - 1 : y;
+    return img.data[(yi * img.width + xi) * 3 + c];
+  };
+  for (let y = 0; y < bh; y++) {
+    const sy = by + y - dy;
+    const y0 = Math.floor(sy);
+    const wy = sy - y0;
+    for (let x = 0; x < bw; x++) {
+      const sx = bx + x - dx;
+      const x0 = Math.floor(sx);
+      const wx = sx - x0;
+      for (let c = 0; c < 3; c++) {
+        const v = (1 - wy) * ((1 - wx) * px(x0, y0, c) + wx * px(x0 + 1, y0, c)) + wy * ((1 - wx) * px(x0, y0 + 1, c) + wx * px(x0 + 1, y0 + 1, c));
+        data[(y * bw + x) * 3 + c] = Math.round(v);
+      }
+    }
+  }
+  return { width: bw, height: bh, data };
 }
 
 let bundled: TagFontModel | null | undefined;
@@ -205,6 +274,7 @@ function lexiconFor(isKnown: (v: number) => boolean, known?: number[]): Lexicon 
  * Erkennungen) -> je Pin einmal der Bereich vom Pin bis zum Ende der Zahl (so gehört eine vom Detektor
  * abgetrennte "11" dazu) -> Lexikon-Lesung mit Abständen -> Schild-Schrift als zweite Meinung:
  * - liest sie einen anderen Wert als das Lexikon: nichts (tag-conflict);
+ * - liest sie denselben Wert, aber nur knapp (tagFit < TAG_FIT_MIN): nichts (tag-weak);
  * - liest sie denselben Wert und erfüllt das Lexikon seine Schwellen: Lesung, eine genügt (source 'both', sure);
  * - liest sie denselben Wert, und das Lexikon ist nur gegen einen Wert mit einer 1 mehr/weniger knapp (TAG_LEXICON):
  *   Lesung, 2 Bilder nötig (source 'tag');
@@ -262,6 +332,45 @@ export async function readSignatures(
     return out;
   }
   const lexicon = lexiconFor(isKnown, options.known);
+  const fitMin = options.tagFitMin ?? TAG_FIT_MIN;
+  const shifts = options.shifts ?? STABILITY_SHIFTS;
+  /** Ein Schild (Bereich region, Kästen boxes) mit beiden Lesern beurteilen; ohne dropped: Lesung. */
+  const judge = async (src: Rgb, region: Box, boxes: Box[], t: SignatureTrace): Promise<{ value: number; passes: boolean; r: LexiconResult } | null> => {
+    const lp = await reader.logProbs!(cropPadded(src, region, 3), LEXICON_CHARS);
+    const r = lp ? readLexicon(lp, lexicon.entries) : null;
+    if (!r) {
+      t.dropped = 'empty';
+      return null;
+    }
+    Object.assign(t, { text: r.free, confidence: Math.exp(-Math.max(0, r.gap)), best: r.value, second: r.second, margin: r.margin, gap: r.gap, open: r.open, rival: r.rival, other: r.other });
+    if (r.value < MIN_VALUE) {
+      t.dropped = 'no-match';
+      return null;
+    }
+    // Zweite Meinung: eigene Lesung der Schild-Schrift an den Kästen dieses Pins
+    const tag = tagFont ? tagOpinion(src, boxes, tagFont, lexicon.values, r.value) : undefined;
+    if (tag) Object.assign(t, { tag: tag.value, tagFit: tag.fit });
+    if (tag && tag.value !== null && tag.value !== r.value) {
+      t.dropped = 'tag-conflict';
+      return null;
+    }
+    const passes = lexiconPasses(r, opts);
+    if (tag?.value !== r.value) {
+      t.dropped = passes ? 'no-tag' : 'not-sure';
+      return null;
+    }
+    const oneShort = r.second !== null && differByOne1(r.value, r.second);
+    if (!passes && (!oneShort || !lexiconPasses(r, TAG_LEXICON) || !freeCovers(r.free, r.value))) {
+      t.dropped = 'not-sure';
+      return null;
+    }
+    // Schild-Schrift nur knapp vorn: kein zweiter Leser, auf den Verlass ist (TAG_FIT_MIN)
+    if ((tag.fit ?? -1) < fitMin) {
+      t.dropped = 'tag-weak';
+      return null;
+    }
+    return { value: r.value, passes, r };
+  };
   for (const g of groups) {
     const { pin } = g;
     const left = pin.right;
@@ -279,34 +388,35 @@ export async function readSignatures(
       first.dropped = 'empty';
       continue;
     }
-    const lp = await reader.logProbs(cropPadded(img, region, 3), LEXICON_CHARS);
-    const r = lp ? readLexicon(lp, lexicon.entries) : null;
-    if (!r) {
-      first.dropped = 'empty';
-      continue;
+    const j = await judge(img, region, g.boxes, first);
+    if (!j) continue;
+    // Dieselbe Lesung um Teilpixel verschoben (STABILITY_SHIFTS): Jede Lage muss denselben Wert auf derselben Stufe
+    // ergeben, sonst nichts (unstable). Ausschnitt mit Rand, damit Pin und Platte für die Schild-Schrift drin sind.
+    if (shifts.length) {
+      const hMax = Math.max(pin.box[3], ...g.boxes.map((b) => b[3]));
+      const all = [region, ...g.boxes, pin.box];
+      const x0 = Math.max(0, Math.floor(Math.min(...all.map((b) => b[0])) - 6 * hMax));
+      const y0 = Math.max(0, Math.floor(Math.min(...all.map((b) => b[1])) - 2 * hMax));
+      const x1 = Math.min(img.width, Math.ceil(Math.max(...all.map((b) => b[0] + b[2])) + 3 * hMax));
+      const y1 = Math.min(img.height, Math.ceil(Math.max(...all.map((b) => b[1] + b[3])) + 2 * hMax));
+      const patch: Box = [x0, y0, x1 - x0, y1 - y0];
+      const local = (b: Box): Box => [b[0] - x0, b[1] - y0, b[2], b[3]];
+      let stable = true;
+      for (const [dx, dy] of shifts) {
+        const tv: SignatureTrace = { box: first.box };
+        const v = await judge(shiftedCrop(img, patch, dx, dy), local(region), g.boxes.map(local), tv);
+        if (!v || v.value !== j.value || v.passes !== j.passes) {
+          stable = false;
+          first.unstable = { dx, dy, best: tv.best, tag: tv.tag, tagFit: tv.tagFit, dropped: tv.dropped ?? (v ? (v.value !== j.value ? 'other' : 'tier') : undefined) };
+          break;
+        }
+      }
+      if (!stable) {
+        first.dropped = 'unstable';
+        continue;
+      }
     }
-    Object.assign(first, { text: r.free, confidence: Math.exp(-Math.max(0, r.gap)), best: r.value, second: r.second, margin: r.margin, gap: r.gap, open: r.open, rival: r.rival, other: r.other });
-    if (r.value < MIN_VALUE) {
-      first.dropped = 'no-match';
-      continue;
-    }
-    // Zweite Meinung: eigene Lesung der Schild-Schrift an den Kästen dieses Pins
-    const tag = tagFont ? tagOpinion(img, g.boxes, tagFont, lexicon.values, r.value) : undefined;
-    if (tag) Object.assign(first, { tag: tag.value, tagFit: tag.fit });
-    if (tag && tag.value !== null && tag.value !== r.value) {
-      first.dropped = 'tag-conflict';
-      continue;
-    }
-    const passes = lexiconPasses(r, opts);
-    if (tag?.value !== r.value) {
-      first.dropped = passes ? 'no-tag' : 'not-sure';
-      continue;
-    }
-    const oneShort = r.second !== null && differByOne1(r.value, r.second);
-    if (!passes && (!oneShort || !lexiconPasses(r, TAG_LEXICON) || !freeCovers(r.free, r.value))) {
-      first.dropped = 'not-sure';
-      continue;
-    }
+    const { r, passes } = j;
     out.push({
       value: r.value,
       text: signatureFormats(r.value)[0],

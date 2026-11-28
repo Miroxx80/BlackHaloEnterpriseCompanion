@@ -138,10 +138,13 @@ const percentile = (vals: number[], p: number) => {
 /**
  * Ziffernzeilen mit Komma am Kasten finden. Die Zeile darf über den Kasten hinausgehen (der Detektor findet manchmal
  * nur ",565"). Mehrere Ergebnisse, wenn das Komma nicht eindeutig ist; welches passt, entscheidet die Lesung.
+ * pad: Hell/Dunkel nicht nur im Kasten messen, sondern ringsum um pad Kastenhöhen mehr (siehe readTag).
  */
-export function locateTag(img: Rgb, [bx, by, bw, bh]: Box): TagGeometry[] {
+export function locateTag(img: Rgb, [bx, by, bw, bh]: Box, pad = 0): TagGeometry[] {
   const vals: number[] = [];
-  for (let y = by; y < by + bh; y++) for (let x = bx; x < bx + bw; x++) vals.push(minAt(img, x, y));
+  const p = Math.round(pad * bh);
+  for (let y = Math.max(0, by - p); y < Math.min(img.height, by + bh + p); y++)
+    for (let x = Math.max(0, bx - p); x < Math.min(img.width, bx + bw + p); x++) vals.push(minAt(img, x, y));
   if (!vals.length) return [];
   // Platte (dunkleres Drittel) und Schrift (hellste Pixel): Schwelle in der Mitte
   const lo = percentile(vals, 0.3);
@@ -278,9 +281,18 @@ export function layoutValue(g: TagGeometry, value: number, adv1: number): { slot
   return { slots, ratio: Math.abs(Math.log(uPre / uSuf)) };
 }
 
+/** Rand (Kastenhöhen) für die zweite Suche in readTag, wenn der Kasten eng auf den Ziffern liegt. */
+const TIGHT_PAD = 0.3;
+
 /** Zulässiges Verhältnis der Ziffernbreiten vor/nach dem Komma (log). */
 const MAX_RATIO = 0.35;
-/** Verschiebungen je Ziffer (px), die beste zählt. */
+/**
+ * Verschiebungen je Ziffer (px), die beste zählt (Lage aus Zeilenanfang/Komma/-ende ist auf ±1 px genau). Mehr Freiheit
+ * heißt mehr Möglichkeiten, eine falsche Ziffer passend zu schieben: Viertelpixel und ±1,5 px lasen die Summe 25,980 als
+ * 25080 (Flug 1 gelernt, Flug 2 gelesen); zusätzlich ±0,5 px senkrecht las über Kreuz 3 Schilder mehr, aber im
+ * Angriff (16,960 mit eingesetzter 7 = 16,760, unscharf 0,6, Modell nur aus Flug 1 mit einer einzigen 8) die 6 wie
+ * die Erkennung als 8 -> 16780, bekannt, sofort angezeigt. Deshalb nur waagrecht.
+ */
 const JITTER = [-1, -0.5, 0, 0.5, 1];
 
 /** Korrelation einer Stelle mit einer Vorlage, beste Verschiebung. */
@@ -342,9 +354,16 @@ export interface TagReading {
  */
 export function readTag(img: Rgb, box: Box, model: TagFontModel, lexicon: readonly number[]): TagReading | null {
   const digits = Object.keys(model.templates);
-  const found = locateTag(img, box)
-    .map((g) => ({ g, pin: dot(pinFeatures(img, g, model.pin), model.pinTemplate) }))
-    .filter((x) => x.pin >= model.thresholds.pin);
+  const look = (pad: number) =>
+    locateTag(img, box, pad)
+      .map((g) => ({ g, pin: dot(pinFeatures(img, g, model.pin), model.pinTemplate) }))
+      .filter((x) => x.pin >= model.thresholds.pin);
+  // Liegt der Kasten eng auf den Ziffern (Detektor schneidet die erste an, Flug 2: 4,000 in 09-07-49, 2,000 in
+  // 09-12-57), fehlt in ihm die Platte: die Schwelle Hell/Dunkel liegt zu hoch, die Zeile wird zu niedrig und der Pin
+  // liegt neben dem Raster. Dann noch einmal mit Platte ringsum (nur, wenn ohne sie kein Schild passt; ändert keine
+  // Lesung, die es schon gab). Gemessen an beiden Flügen (je der andere gelernt): 1–2 Schilder mehr gelesen, 0 falsch.
+  let found = look(0);
+  if (!found.length) found = look(TIGHT_PAD);
   if (!found.length) return null;
   const caches = found.map(() => new Map<string, Record<string, number>>());
   const evaluate = (k: number, value: number): TagValueCheck | null => {
@@ -422,6 +441,16 @@ export interface TagSample {
   value: number;
 }
 
+/**
+ * Raster je Ziffer 6x10 und Breite der 1 0,55 wie bisher, Lage ohne Abschneiden an den Enden. Alle drei wurden
+ * 2026-11-28 mit Flug 2 neu geprüft und verworfen, obwohl sie über Kreuz etwas mehr lasen (Schild-Schrift allein):
+ * Angriffe aus echten Ziffern (Modell je Empfänger aus dem anderen Flug) fanden jeweils eine falsche Sofort-Lesung, bei
+ * der die Schild-Schrift dieselbe Verwechslung machte wie die Erkennung. Feiner 8x12: 25,770 (unbekannt) -> 25710;
+ * gemessene Breite der 1 (0,60): 16,760 unscharf -> 16780 (Abstand 0,001); kleine Stücke am Zeilenanfang/-ende
+ * abschneiden (gegen Felsbrocken): die blasse führende 1 von 13,200 fiel mit weg -> 3200 (genau der Fehler der
+ * Erkennung, den die Schild-Schrift abfangen soll), am Ende 9,570 -> 8570. Siehe docs/research/mining-companion.md,
+ * "Nachlernen mit Flug 2".
+ */
 const GLYPH: [number, number] = [6, 10];
 const PIN: [number, number] = [12, 16];
 const ADV1 = 0.55;

@@ -24,9 +24,31 @@ nicht -> keine Lesung (`no-tag`; das Lexikon allein zählt nicht mehr).
 
 ## `tags/`: markierte Schilder (Schild-Schrift, `scripts/ocr-train-tagfont.mjs`)
 
-31 Ausschnitte aus 31 Bildern derselben Aufnahme (Aaron Halo, 2026-11-28), je ein Schild mit Pin und Zahl, von Hand
-geprüft. `labels.json`: `value` (wahre Signatur), `box` (Kasten der Zahl im Ausschnitt, wie der Detektor ihn fand;
-`kind` `partial` = nur ein Teil wie „,565“, `undetected` = Detektor fand nichts, Kasten von Hand), `frame` (Uhrzeit des
-Bilds), `at` (Lage des Ausschnitts bei 1920x1080). Werte: 11520, 19275, 2000, 10620, 21425, 17080, 11565, 3540, 15360,
-21275, 17200. Daraus und aus den Bändern oben lernt das Skript `src/modules/mining/data/ocr/tagfont.json`. Die vier
-`band-*-aaron-halo*.webp` stammen aus denselben Bildern; Tests, die ehrlich messen sollen, lernen ohne den geprüften Wert.
+85 Ausschnitte aus zwei Flügen des Besitzers im Aaron Halo (2026-11-28, Prospector, 1080p, orangenes HUD), je ein
+Schild mit Pin und Zahl, von Hand geprüft (je Bild und Wert ein Ausschnitt, Rand 45 px links, 15 px sonst):
+
+- `session: "flight1"` (08:55–08:57, 31 Ausschnitte aus 31 Bildern). Werte: 11520, 19275, 2000, 10620, 21425, 17080,
+  11565, 3540, 15360, 21275, 17200.
+- `session: "flight2"` (09:07–09:13, 54 Ausschnitte aus 54 von 68 Bildern; alle 68 Bilder durchgesehen). Werte: 3170,
+  7080, 17020, 4000, 11565, 2000, 21350, 6340, 11520, 15420, 12765 (rotes HUD bei G-Kräften), 17200, 16960, 25530 und
+  **25980 = Summe zweier Kontakte (Aslarite x4 + Beryl x3), keine bekannte Signatur** (6 Ausschnitte; für die Ziffern
+  echt, als Lesung nie gültig). 09-10-55 fehlt (12,7.. hinter einem Asteroiden, nicht lesbar).
+
+`labels.json`: `value` (wahre Zahl auf dem Schild), `box` (Kasten der Zahl im Ausschnitt), `kind`, `frame` (Uhrzeit des
+Bilds), `at` (Lage des Ausschnitts bei 1920x1080), `session`, bei Flug 2 teils `note` (Asteroid, rotes HUD, Summe) und
+`detBox`. `kind`: `full` = Detektor-Kasten über der ganzen Zahl; `partial` = der Detektor fand nur einen Teil (Flug 1:
+„,565“, `box` = dieser Teil; Flug 2: der Kasten schneidet die erste Ziffer an, `box` = ganze Zahl von Hand, `detBox` =
+Kasten des Detektors); `undetected` = sichtbar, aber vom Detektor nicht gefunden, Kasten von Hand (Flug 1: 3,540;
+Flug 2: 4,000 09-07-45, 2,000 09-10-09, 11,565 09-13-01). Daraus und aus den Bändern oben lernt das Skript
+`src/modules/mining/data/ocr/tagfont.json` (seit 2026-11-28 an beiden Flügen gelernt). Die vier
+`band-*-aaron-halo*.webp` stammen aus Flug 1; Tests, die ehrlich messen sollen, lernen ohne den geprüften Wert oder nur
+am anderen Flug (`session`). Tests an Flug-2-Ausschnitten: `detBox` von 09-07-49 (enger Kasten), die sechs 25,980 (Summe
+nie ein Wert), 09-10-59 (rotes HUD, nie ein Wert), 09-07-45 und 09-12-03 (Pin mit blassem Hals).
+
+## `attacks/`: künstliche Angriffsbilder (Regression)
+
+- `25580-faded8-shift025.png` (103x48, Kasten der Zahl [45,15,43,18]): Flug-2-Ausschnitt 09-12-48 (Summe 25,980) mit
+  der echten 5 aus 09-12-07 statt der 9; beim Einsetzen wurde die linke Kante der 8 überschrieben (sieht dann wie eine
+  3 aus), danach um 0,25 px waagrecht verschoben (bilinear). Zeigt 25,580 (unbekannt) mit verblasster 8. Ohne
+  Teilpixel-Probe lesen Erkennung und Schild-Schrift beide 25530 (bekannt, sicher, sofort angezeigt); mit ihr nichts
+  (`unstable`). Erzeugt mit `retrain4/mkfix.mjs` im Messstand (Nachprüfung 2026-11-28).

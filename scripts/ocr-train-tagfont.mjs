@@ -29,6 +29,14 @@ const dry = process.argv.includes('--dry');
  *   lockerere Schwelle trennt nicht: falsch gelesen wurde 3,840 statt 3,540 mit -0,081, richtige 19,275 lagen bei
  *   Modellen ohne dieses Bild bei -0,061/-0,073. In den echten Bildern kam keine richtige Lesung über diesen Weg.
  * - pin 0,4: richtige Schilder ab 0,48. Allein nicht trennscharf (Cockpit-Kästen bis ~0,5), entscheidend ist slot.
+ *
+ * Nachgeprüft 2026-11-28 mit beiden Flügen (85 Ausschnitte, labels.json `session`), Schwellen unverändert. Schild-Schrift
+ * allein, gelernt am einen Flug, gemessen am anderen: Flug 1 -> Flug 2 27 richtig / 1 falsch (von 57 Kästen; 16,960
+ * als 10800, ein Felsbrocken links wird zur 1), Flug 2 -> Flug 1 20 / 0 (von 31); je Wert ohne ihn 55 / 0 (von 91).
+ * Vertauschte Ziffern, Schild-Schrift allein: das Modell aus Flug 1 liest an Flug 2 einmal einen anderen bekannten Wert
+ * (17,020 mit 1<->2 = 10,720 als 16720, Abstand 0,001), das aus Flug 2 an Flug 1 dreimal (19,275 mit 1<->2 = 12,975
+ * als 12675, 10,620 mit 1<->3 = 12,600 als 12810; Abstand 0,010–0,029), das aus beiden Flügen zweimal (12675, 0,001).
+ * slot 0 allein schützt also nicht; geschützt wird durch signatures.ts (die Lexikon-Lesung muss denselben Wert lesen).
  */
 const THRESHOLDS = { pin: 0.4, slot: 0.0, veto: 0.0 };
 
