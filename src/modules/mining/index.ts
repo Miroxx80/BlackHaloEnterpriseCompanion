@@ -284,10 +284,12 @@ const mod: BhModule = {
     // Texterkennung: PaddleOCR (Modell in data/ocr). Abschaltbar per Config modules.mining.ocr = false.
     const ocrDir = join(ctx.dir, 'data', 'ocr');
     // Zeilenerkennung wählbar (Dev-Schalter "Texterkennung: BlackHaloOCR"), bei jedem Aufruf neu gelesen: wirkt ohne Neustart.
-    // Fehlt das eigene Modell, bleibt es bei PaddleOCR.
+    // Fehlt das eigene Modell, bleibt es bei PaddleOCR. Mit BlackHaloOCR liest PaddleOCR weiter die Beschriftungen des Panels
+    // (Panel finden, HUD-Maßstab; ohne das an 122 Scans nur 43,5 % richtige Felder, viele still falsch) und gibt die zweite
+    // Meinung zu jeder 0/6/8/9 (fallback/confirm in blackhalo.ts).
     const paddleReader: LineReader = ctx.config.ocr === false ? noReader : createPaddleReader(ocrDir);
     const blackHaloDir = join(ocrDir, 'blackhalo');
-    const blackHaloReader: LineReader | null = ctx.config.ocr === false || !existsSync(join(blackHaloDir, BLACKHALO_MODEL)) ? null : createBlackHaloReader(blackHaloDir);
+    const blackHaloReader: LineReader | null = ctx.config.ocr === false || !existsSync(join(blackHaloDir, BLACKHALO_MODEL)) ? null : createBlackHaloReader(blackHaloDir, { fallback: paddleReader, confirm: paddleReader });
     const activeReader = (): LineReader => (blackHaloReader && devSetting('ocrBlackHalo') ? blackHaloReader : paddleReader);
     const reader: LineReader = {
       get name() {

@@ -109,7 +109,7 @@ export interface DevSettings {
   saveSignatureFrames: boolean;
   /** Messung: beim Live-Lesen jedes Bild mit Kästen, Lesungen und Entscheidungen des Trackers speichern (signature-frames-dense). */
   saveSignatureFramesDense: boolean;
-  /** Texterkennung BlackHaloOCR (eigenes Modell, Test) statt PaddleOCR für Scans und Radar-Signaturen; Detektion bleibt PaddleOCR. */
+  /** Texterkennung BlackHaloOCR (eigenes Modell, Test) statt PaddleOCR für Scans und Radar-Signaturen; Detektion und Panel-Beschriftungen bleiben PaddleOCR. */
   ocrBlackHalo: boolean;
 }
 export const DEV_DEFAULTS: DevSettings = { saveOcrSamples: false, saveSignatureSamples: false, saveSignatureFrames: false, saveSignatureFramesDense: false, ocrBlackHalo: false };

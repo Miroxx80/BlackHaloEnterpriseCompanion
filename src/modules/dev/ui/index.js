@@ -57,7 +57,7 @@ const TOGGLES = [
   {
     key: 'ocrBlackHalo',
     title: 'Texterkennung: BlackHaloOCR (eigenes Modell, Test)',
-    text: 'Liest Scans und Radar-Signaturen mit dem eigenen, auf die Star-Citizen-Schrift trainierten Modell statt mit PaddleOCR. Wirkt sofort, ohne Neustart. Vorläufig vorsichtig eingestellt: Eine Signatur wird nie nach einem einzelnen Bild bestätigt, nur über mehrere Blicke, und jede 0, 6, 8 oder 9 in einem Scan gilt als zu prüfen. Aus = PaddleOCR (Standard).',
+    text: 'Liest Stein-Scans und Radar-Signaturen mit dem eigenen, auf die Star-Citizen-Schrift trainierten Modell statt mit PaddleOCR. Wirkt sofort, ohne Neustart. PaddleOCR findet weiter das Scan-Panel (Beschriftungen) und gibt eine zweite Meinung zu jeder 0, 6, 8 und 9; liest es dort etwas anderes, bleibt die Ziffer gelb. Eine Radar-Signatur wird vorläufig nie nach einem einzelnen Bild bestätigt, nur über mehrere Blicke. Aus = PaddleOCR (Standard).',
   },
 ];
 

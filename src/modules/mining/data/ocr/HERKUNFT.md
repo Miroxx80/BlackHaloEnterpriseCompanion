@@ -31,7 +31,7 @@ und ergibt so genau dieses Modell (geprüft: Vorlagen und Pin gleich). Siehe doc
 Eigenes Zeilen-OCR von Miroxx80 (Black Halo Enterprises), Version 1 vom 2026-11-29, selbst gelernt auf eigenen
 Screenshots der Star-Citizen-HUD-Schrift (Mining-HUD und Radar-Signaturen; 1920x1080, Prospector, FOV 86 und 100).
 Kein PaddleOCR und keine fremden Gewichte. Wählbar im Menü Dev ("Texterkennung: BlackHaloOCR"); Standard bleibt
-PaddleOCR, die Text-Detektion bleibt PaddleOCR.
+PaddleOCR; Text-Detektion und Panel-Beschriftungen bleiben PaddleOCR, das auch jede 0/6/8/9 gegenliest.
 
 | Datei | Inhalt |
 |---|---|

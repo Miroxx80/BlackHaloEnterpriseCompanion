@@ -168,10 +168,12 @@ export const FIT_MARGIN = 2;
 
 /**
  * Bereich der Schrift im Ausschnitt: Helligkeit (größter Kanal; die HUD-Schrift ist auch grün oder rot) über einer
- * Schwelle zwischen Hintergrund (30-%-Quantil) und Schrift (98-%-Quantil), mindestens 80. Zeilen und Spalten zählen,
- * wenn mindestens ein Pixel hell ist; die Zeilen nur als ein zusammenhängender Block um die vollste Zeile (Lücken bis 1
- * Zeile), damit fremde Striche darüber oder darunter den Ausschnitt nicht wieder aufweiten. null = keine Schrift
- * gefunden oder zu klein (dann bleibt der Ausschnitt, wie er ist).
+ * Schwelle zwischen Hintergrund (30-%-Quantil) und Schrift (98-%-Quantil), mindestens 80. Zeilen mit hellen Pixeln
+ * bilden Blöcke (Lücken bis 1 Zeile). Genommen wird der Block, der die mittlere Zeile des Ausschnitts enthält (sonst der
+ * ihr nächste): Ein Kasten der Detektion steht mittig auf seiner Zeile, ein Stück der Nachbarzeile ragt oft oben oder
+ * unten hinein (gemessen: sonst las die Erkennung in einem 30 px hohen Kasten die Nachbarzeile, und eine Qualität
+ * landete still in der falschen Zeile). Spalten nur über den Zeilen dieses Blocks. null = keine Schrift oder zu klein
+ * (dann bleibt der Ausschnitt, wie er ist).
  */
 export function inkBounds(img: Rgb): { x0: number; y0: number; x1: number; y1: number } | null {
   const { width: w, height: h, data } = img;
@@ -185,26 +187,20 @@ export function inkBounds(img: Rgb): { x0: number; y0: number; x1: number; y1: n
   if (hi - lo < 40) return null;
   const th = Math.max(80, lo + 0.45 * (hi - lo));
   const rowN = new Array<number>(h).fill(0);
-  const colN = new Array<number>(w).fill(0);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (m[y * w + x] >= th) rowN[y]++;
+  // Blöcke von Zeilen mit Schrift (eine leere Zeile dazwischen erlaubt)
+  const blocks: { y0: number; y1: number }[] = [];
   for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      if (m[y * w + x] >= th) {
-        rowN[y]++;
-        colN[x]++;
-      }
-    }
+    if (!rowN[y]) continue;
+    const last = blocks[blocks.length - 1];
+    if (last && y - last.y1 <= 2) last.y1 = y;
+    else blocks.push({ y0: y, y1: y });
   }
-  let peak = 0;
-  for (let y = 1; y < h; y++) if (rowN[y] > rowN[peak]) peak = y;
-  if (!rowN[peak]) return null;
-  let y0 = peak;
-  let y1 = peak;
-  while (y0 > 0 && (rowN[y0 - 1] > 0 || (y0 > 1 && rowN[y0 - 2] > 0))) y0--;
-  while (y1 < h - 1 && (rowN[y1 + 1] > 0 || (y1 < h - 2 && rowN[y1 + 2] > 0))) y1++;
-  while (rowN[y0] === 0) y0++;
-  while (rowN[y1] === 0) y1--;
-  // Spalten nur über den Zeilen der Schrift
-  colN.fill(0);
+  if (!blocks.length) return null;
+  const mid = (h - 1) / 2;
+  const dist = (b: { y0: number; y1: number }) => (mid >= b.y0 && mid <= b.y1 ? 0 : Math.min(Math.abs(b.y0 - mid), Math.abs(b.y1 - mid)));
+  const { y0, y1 } = blocks.reduce((a, b) => (dist(b) < dist(a) || (dist(b) === dist(a) && b.y1 - b.y0 > a.y1 - a.y0) ? b : a));
+  const colN = new Array<number>(w).fill(0);
   for (let y = y0; y <= y1; y++) for (let x = 0; x < w; x++) if (m[y * w + x] >= th) colN[x]++;
   let x0 = 0;
   let x1 = w - 1;
@@ -254,10 +250,39 @@ export interface BlackHaloOptions {
   lookalikeAlways?: boolean;
   /** Fehlersuche: Wahrscheinlichkeiten je Zeitschritt mitliefern. */
   debug?: boolean;
+  /**
+   * Leser für die Beschriftungen des Panels ('label': "MASS:", "RESISTANCE:", ...), die das Modell nie gelernt hat (es
+   * kennt nur Werte, Erznamen, Zeilen und Signaturen). Gemessen: Mit BlackHaloOCR auch für die Beschriftungen fand die
+   * Auswertung das Panel oft im falschen Maßstab (43,5 % richtige Felder, viele still falsch); mit PaddleOCR für die
+   * Beschriftungen siehe Forschungsnotiz. Ohne fallback liest das Modell auch sie.
+   */
+  fallback?: LineReader;
+  /**
+   * Zweite Erkennung für 0/6/8/9 (in der App PaddleOCR): Weil jede 0/6/8/9 zweifelhaft ist (lookalikeAlways), wäre
+   * sonst fast jedes Feld gelb. Liest confirm im selben Ausschnitt genau denselben Text, entscheidet für jede 0/6/8/9
+   * deren eigene Regel (paddle.ts: LOOKALIKE_SURE/MIN_P), und ihre Sicherheit gilt für die Ziffer mit. Eine Ziffer wird
+   * so nur eindeutig, wenn beide Erkennungen sie lesen und PaddleOCR sie auch allein nicht markiert hätte. Kostet eine
+   * Lesung mehr je Feld mit 0/6/8/9.
+   */
+  confirm?: LineReader;
+  /** Nur für Messungen: statt AT_SHIFT. */
+  atShift?: number;
 }
 
+/**
+ * Lage eines Zeichens (ReadResult.chars[].at): Zeitschritt, an dem das Modell es ausgibt, plus AT_SHIFT Schritte. Das
+ * Modell gibt Ziffern etwa 1,8 px weiter links aus als PaddleOCR (Median an 330 gleich gelesenen Ziffern, mit AT_SHIFT
+ * 0,1 px; Widersprüche der eigenen Ziffernerkennung an diesen Ziffern 52 -> 10, PaddleOCR 16); die eigene
+ * Ziffernerkennung (glyphs.ts) und das Teilen einer Zeile (pipeline.ts, splitPercent) erwarten die Lage wie bei
+ * PaddleOCR. Gewählt an den HUD-Scans (docs/research/mining-companion.md, "BlackHaloOCR").
+ */
+export const AT_SHIFT = 1;
+
+/** Arten, die das Modell nicht gelernt hat: gehen an BlackHaloOptions.fallback, wenn gesetzt. */
+const UNTRAINED: ReadonlySet<ReadKind> = new Set(['label']);
+
 /** Lädt Modell und Zeichensatz beim ersten Gebrauch, danach wenige ms pro Zeile (Messung in der Forschungsnotiz). */
-export function createBlackHaloReader(modelDir: string, { fit = true, lookalikeAlways = true, debug = false }: BlackHaloOptions = {}): LineReader {
+export function createBlackHaloReader(modelDir: string, { fit = true, lookalikeAlways = true, debug = false, fallback, confirm, atShift = AT_SHIFT }: BlackHaloOptions = {}): LineReader {
   let ready: Promise<{ ort: Ort; session: Session; chars: string[]; lookalike: number[]; allow: Record<ReadKind, number[]> }> | null = null;
   const init = () =>
     (ready ??= (async () => {
@@ -296,6 +321,7 @@ export function createBlackHaloReader(modelDir: string, { fit = true, lookalikeA
     // Vorläufig: Sicherheit des Modells bei 0/6/8/9 unzuverlässig (LIESMICH), Einmessung läuft; bis dahin nur Mehrbild-Bestätigung
     singleFrameSure: false,
     async read(img, kind, options) {
+      if (fallback && UNTRAINED.has(kind)) return fallback.read(img, kind, options);
       const { m, probs, steps, classes, nw, fitted } = await run(img, options?.variant);
       const allowed = m.allow[kind];
       const checkLookalike = kind !== 'text' && kind !== 'label';
@@ -341,9 +367,30 @@ export function createBlackHaloReader(modelDir: string, { fit = true, lookalikeA
           }
         }
         // Zeitschritt -> Lage im übergebenen Ausschnitt (0..1); 4 px je Schritt im auf nw skalierten Bild
-        const xFit = (((p.at + 0.5) * 4) / nw) * fitted.image.width;
+        const xFit = (((p.at + 0.5 + atShift) * 4) / nw) * fitted.image.width;
         p.at = Math.min(1, (fitted.left + xFit) / img.width);
         delete p.lk;
+      }
+      // Zweite Meinung für 0/6/8/9 (confirm, in der App PaddleOCR): Liest sie im selben Ausschnitt genau denselben Text,
+      // gilt eine 0/6/8/9 nur dann als eindeutig, wenn sie es auch nach den Regeln der zweiten Erkennung ist (deren
+      // Zweifel, deren Sicherheit für die strengere Schwelle der Pipeline). Sonst bleibt jede 0/6/8/9 zweifelhaft.
+      if (confirm && checkLookalike && ambiguous && kind !== 'signature' && options?.variant !== 'bright') {
+        const other = await confirm.read(img, kind, options);
+        const same = other?.chars && other.text.replace(/\s/g, '') === text.replace(/\s/g, '');
+        if (same) {
+          const oc = other.chars!.filter((c) => c.c !== ' ');
+          const mine = pos.filter((c) => c.c !== ' ');
+          if (oc.length === mine.length) {
+            ambiguous = false;
+            mine.forEach((c, i) => {
+              if (!c.amb) return;
+              c.p = Math.min(c.p, oc[i].p);
+              if (oc[i].amb) ambiguous = true;
+              else delete c.amb;
+            });
+            conf = Math.min(...pos.map((c) => c.p));
+          }
+        }
       }
       return { text, confidence: text ? conf : 0, ambiguous, chars: pos };
     },

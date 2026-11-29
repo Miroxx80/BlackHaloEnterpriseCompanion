@@ -162,14 +162,16 @@ test('Dev: Texterkennung umschaltbar (Standard PaddleOCR, BlackHaloOCR ohne Neus
   const dataRoot = mkdtempSync(join(tmpdir(), 'bh-dev-ocr-'));
   const app = await startApp(opts(dataRoot));
   const base = `http://127.0.0.1:${app.port}/api`;
+  const engine = async () => (await (await fetch(`${base}/mining/ocr`)).json()).engine;
   try {
-    assert.equal((await (await fetch(`${base}/mining/ocr`)).json()).engine, 'PaddleOCR v4');
+    assert.equal(await engine(), 'PaddleOCR v4');
     await fetch(`${base}/dev/settings`, json({ ocrBlackHalo: true }));
-    assert.equal((await (await fetch(`${base}/mining/ocr`)).json()).engine, 'BlackHaloOCR');
-    const res = await fetch(`${base}/mining/ocr`, { method: 'POST', headers: { 'content-type': 'image/webp' }, body: HUD });
-    assert.equal(res.status, 200);
+    assert.equal(await engine(), 'BlackHaloOCR');
+    const res = await (await fetch(`${base}/mining/ocr`, { method: 'POST', headers: { 'content-type': 'image/webp' }, body: HUD })).json();
+    assert.equal(res.engine, 'BlackHaloOCR');
+    assert.ok(res.scan?.parts?.length > 0 || res.result || res.applied !== undefined, 'Scan liefert ein Ergebnis');
     await fetch(`${base}/dev/settings`, json({ ocrBlackHalo: false }));
-    assert.equal((await (await fetch(`${base}/mining/ocr`)).json()).engine, 'PaddleOCR v4');
+    assert.equal(await engine(), 'PaddleOCR v4');
   } finally {
     await app.stop();
   }
