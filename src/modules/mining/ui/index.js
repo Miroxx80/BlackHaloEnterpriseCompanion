@@ -41,6 +41,12 @@ const STYLE = `
 .mn-alt b { font-family: var(--font-head); font-size: 15px; color: var(--warn); overflow-wrap: anywhere; }
 .mn-alt small { display: block; font-family: var(--font-mono, monospace); font-size: var(--fs-xs, 11px); color: var(--text-dim); }
 .mn-alt.twin { border-style: dotted; }
+/* Wahrscheinlichste Möglichkeit groß vorn, die übrigen klein dahinter */
+.mn-alt.lead b { font-size: 18px; }
+.mn-alt.lead small { font-size: 13px; color: var(--text); }
+.mn-alt.minor { padding: 2px 5px; opacity: .8; }
+.mn-alt.minor b { font-size: 12px; }
+.mn-alt.minor small { font-size: 10px; }
 .mn .page-actions .select { min-width: 220px; }
 .mn .verdict { cursor: default; }
 .mn .result { scroll-margin-top: 20px; }
@@ -436,7 +442,8 @@ export async function mount(root, api) {
     };
     /**
      * Unsicher (gelb, gestrichelt, "?"): die Alternativen nach Beleg, jede als Deutung ("2× Beryl") mit der Zahl klein
-     * darunter; die Klasse ohne Zahl. Tippen auf eine Alternative übernimmt ihren Wert oben.
+     * darunter; die wahrscheinlichste groß vorn, die übrigen klein dahinter; die Klasse ohne Zahl. Tippen auf eine
+     * Alternative übernimmt ihren Wert oben.
      */
     const uncertainItem = (c) => {
       const alts = [];
@@ -449,7 +456,7 @@ export async function mount(root, api) {
             'button',
             {
               type: 'button',
-              class: `mn-alt${a.seen === 'twin' ? ' twin' : ''}`,
+              class: `mn-alt ${i ? 'minor' : 'lead'}${a.seen === 'twin' ? ' twin' : ''}`,
               title: a.value === null ? `${a.note}` : `${a.label}${more}: Wert oben übernehmen${a.seen === 'twin' ? ' (nicht gelesen, aber leicht verwechselbar)' : ''}`,
               onclick: () => takeOver(a.value, a),
             },
