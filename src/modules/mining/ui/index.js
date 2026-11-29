@@ -65,6 +65,8 @@ const STYLE = `
 .mn-checkbar b { color: var(--warn); font-family: var(--font-head); letter-spacing: .08em; text-transform: uppercase; }
 .mn-checkbar .grow { flex: 1; min-width: 160px; }
 .mn-ocr-notes { display: grid; gap: 8px; margin: 0 0 16px; }
+.mn-engine { margin: 0 0 16px; align-items: end; }
+.mn-engine .mn-dim { margin: 0; align-self: center; }
 .mn-variants { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: var(--fs-s); color: var(--text-dim); }
 .mn-variants b { font-family: var(--font-head); letter-spacing: .06em; text-transform: uppercase; font-weight: 700; }
 .mn-c-ok { color: var(--ok); }
@@ -374,12 +376,17 @@ export async function mount(root, api) {
     const liveStatus = el('span', { class: 'mn-dim', role: 'status' });
     const liveList = el('ul', { class: 'mn-live-list', 'aria-label': 'Live gelesene Signaturen' });
     let liveState = null;
+    /** Texterkennung gewechselt (anderes Gerät oder hier): kurz sagen, warum die Liste leer ist. */
+    let liveEngineSwitch = 0;
+    let liveEngine = null;
     const age = (t) => {
       const s = Math.max(0, Math.round((Date.now() - t) / 1000));
       return s < 60 ? `vor ${s} s` : `vor ${Math.floor(s / 60)} min`;
     };
     const renderLive = () => {
       if (!liveState) return;
+      if (liveEngine && liveState.engine && liveEngine !== liveState.engine) liveEngineSwitch = Date.now();
+      liveEngine = liveState.engine ?? liveEngine;
       liveButton.hidden = !liveState.capture;
       const text = liveState.on ? 'Live aus' : 'Live lesen';
       liveButton.querySelector('.lbl').textContent = text;
@@ -389,8 +396,10 @@ export async function mount(root, api) {
       const how = liveState.method ? ` ${liveState.method === 'Screenshot' ? 'per Screenshot' : `per ${liveState.method}`}` : '';
       const why = liveState.method === 'Screenshot' && liveState.note ? `, ${liveState.note}` : '';
       const fps = liveState.fps ? ` · ${String(liveState.fps).replace('.', ',')} Bilder/s` : '';
+      const engine = liveState.engine ? ` · ${liveState.engine}` : '';
+      const switched = Date.now() - liveEngineSwitch < 15000 ? ` · Texterkennung gewechselt – Liste neu` : '';
       liveStatus.textContent = liveState.on
-        ? `Live: ${liveState.status}${liveState.ms ? ` · ${liveState.ms} ms pro Bild (Aufnahme ${liveState.captureMs}${how}${why}, Erkennung ${liveState.readMs})${fps}` : ''}`
+        ? `Live: ${liveState.status}${engine}${switched}${liveState.ms ? ` · ${liveState.ms} ms pro Bild (Aufnahme ${liveState.captureMs}${how}${why}, Erkennung ${liveState.readMs})${fps}` : ''}`
         : '';
       liveList.replaceChildren(...liveState.contacts.map((c) => (c.state === 'uncertain' ? uncertainItem(c) : confirmedItem(c))));
     };
@@ -731,7 +740,7 @@ export async function mount(root, api) {
 
     scanPanel.replaceChildren(
       el('div', { class: 'panel-head' }, el('h2', {}, el('span', { class: 'idx' }, '01'), 'Scan', el('span', { class: 'tag' }, 'auf allen Geräten gleich')), syncState, resetButton),
-      el('div', { class: 'panel-body' }, el('div', { class: 'mn-actions', style: { marginBottom: '16px' } }, captureButton, ocrButton, fileInput), ocrNotes, checkBar, fields),
+      el('div', { class: 'panel-body' }, el('div', { class: 'mn-actions', style: { marginBottom: '16px' } }, captureButton, ocrButton, fileInput), engineField, ocrNotes, checkBar, fields),
       el('hr', { class: 'panel-sep' }),
       el('div', { class: 'panel-head' }, el('h2', {}, el('span', { class: 'idx' }, '02'), 'Zusammensetzung', el('span', { class: 'tag' }, 'optional')), addButton),
       el(
@@ -814,9 +823,54 @@ export async function mount(root, api) {
   });
   captureButton.title = 'Nimmt den Hauptbildschirm des Spiel-PCs auf und liest den Scan (z. B. vom Handy aus, während du im Spiel bist)';
   captureButton.hidden = true;
+  // Texterkennung wählen (für alle Geräte, am PC gespeichert): PaddleOCR (Standard) oder BlackHaloOCR (eigenes Modell).
+  // Wirkt sofort für Screenshot und Live-Lesen der Radar-Signaturen.
+  const engineSelect = el('select', { class: 'select', 'aria-label': 'Texterkennung' });
+  const engineNote = el('small', { class: 'mn-dim' });
+  const engineField = el(
+    'div',
+    { class: 'fields mn-engine', hidden: true },
+    el('label', { class: 'field' }, el('span', { class: 'field-label' }, 'Texterkennung'), engineSelect),
+    engineNote,
+  );
+  const showEngine = (info) => {
+    if (!info?.engines) return;
+    // Texterkennung abgeschaltet (modules.mining.ocr = false): nichts zu wählen
+    if (!info.engines.some((e) => e.available)) {
+      engineField.hidden = true;
+      return;
+    }
+    const broken = info.engines.find((e) => e.id === 'blackhalo')?.error;
+    engineSelect.replaceChildren(
+      ...info.engines.map((e) => el('option', { value: e.id, disabled: !e.available, selected: e.id === info.engineId }, e.available ? e.label : `${e.label} – ${e.error ? 'lädt nicht' : 'nicht installiert'}`)),
+    );
+    engineSelect.value = info.engineId;
+    engineNote.textContent = broken
+      ? `${broken} PaddleOCR liest.`
+      : info.engineId === 'blackhalo'
+        ? 'BlackHaloOCR ist unser eigenes Modell, neu und nur an unseren eigenen Bildern geprüft (1920x1080, Prospector). Gelb markierte Felder und unsichere Signaturen weiter prüfen. Gilt auch fürs Live-Lesen.'
+        : 'Standard. BlackHaloOCR ist unser eigenes, auf die HUD-Schrift gelerntes Modell (Test). Gilt auch fürs Live-Lesen.';
+    engineField.hidden = false;
+  };
+  engineSelect.addEventListener('change', async () => {
+    const want = engineSelect.value;
+    engineSelect.disabled = true;
+    try {
+      showEngine(await api.post('/api/mining/ocr/engine', { engine: want }));
+    } catch (err) {
+      ocrNotes.replaceChildren(notice('alert', err.message));
+      api.get('/api/mining/ocr').then(showEngine).catch(() => {});
+    } finally {
+      engineSelect.disabled = false;
+    }
+  });
+  api.on('ocr-engine', showEngine);
   api
     .get('/api/mining/ocr')
-    .then((info) => (captureButton.hidden = !info.capture))
+    .then((info) => {
+      captureButton.hidden = !info.capture;
+      showEngine(info);
+    })
     .catch(() => {});
 
   const readScreenshot = (file) =>

@@ -16,7 +16,7 @@ test('Dev: Standard aus, OCR speichert kein Bild, Schutz vor veralteten Änderun
   const base = `http://127.0.0.1:${app.port}/api`;
   try {
     const dev = await (await fetch(`${base}/dev`)).json();
-    assert.deepEqual(dev.settings, { saveOcrSamples: false, saveSignatureSamples: false, saveSignatureFrames: false, saveSignatureFramesDense: false, ocrBlackHalo: false });
+    assert.deepEqual(dev.settings, { saveOcrSamples: false, saveSignatureSamples: false, saveSignatureFrames: false, saveSignatureFramesDense: false });
     assert.deepEqual(dev.stores.map((s) => s.id), ['ocr', 'ocr-confirmed', 'ocr-witness', 'signature', 'signature-frames', 'signature-frames-dense']);
     assert.ok(dev.stores.every((s) => s.files === 0 && s.bytes === 0));
 
@@ -121,7 +121,7 @@ test('Dev: Startwert aus der Config, kaputte settings.json -> Standard, Änderun
   const app = await startApp(opts(dataRoot, { dev: { saveSignatureSamples: true, saveOcrSamples: 'egal' } }));
   const base = `http://127.0.0.1:${app.port}/api`;
   try {
-    assert.deepEqual((await (await fetch(`${base}/dev`)).json()).settings, { saveOcrSamples: false, saveSignatureSamples: true, saveSignatureFrames: false, saveSignatureFramesDense: false, ocrBlackHalo: false });
+    assert.deepEqual((await (await fetch(`${base}/dev`)).json()).settings, { saveOcrSamples: false, saveSignatureSamples: true, saveSignatureFrames: false, saveSignatureFramesDense: false });
     const ws = new WebSocket(`ws://127.0.0.1:${app.port}/ws`);
     const got = new Promise((resolve, reject) => {
       const t = setTimeout(() => reject(new Error('keine dev:state-Nachricht')), 3000);
@@ -138,7 +138,7 @@ test('Dev: Startwert aus der Config, kaputte settings.json -> Standard, Änderun
     assert.equal((await got).settings.saveOcrSamples, true);
     ws.close();
     // Datei wurde sauber neu geschrieben
-    assert.deepEqual(JSON.parse(readFileSync(join(dataRoot, 'dev', 'settings.json'), 'utf8')), { saveOcrSamples: true, saveSignatureSamples: true, saveSignatureFrames: false, saveSignatureFramesDense: false, ocrBlackHalo: false });
+    assert.deepEqual(JSON.parse(readFileSync(join(dataRoot, 'dev', 'settings.json'), 'utf8')), { saveOcrSamples: true, saveSignatureSamples: true, saveSignatureFrames: false, saveSignatureFramesDense: false });
   } finally {
     await app.stop();
   }
@@ -153,25 +153,6 @@ test('Dev: Modul abgeschaltet -> Mining speichert nichts (Standard aus)', async 
     const out = await (await fetch(`${base}/mining/ocr?apply=1`, { method: 'POST', headers: { 'content-type': 'image/webp' }, body: HUD })).json();
     assert.equal(out.applied, true);
     assert.equal(existsSync(join(dataRoot, 'mining', 'ocr-samples')), false);
-  } finally {
-    await app.stop();
-  }
-});
-
-test('Dev: Texterkennung umschaltbar (Standard PaddleOCR, BlackHaloOCR ohne Neustart, Scan liest weiter)', async () => {
-  const dataRoot = mkdtempSync(join(tmpdir(), 'bh-dev-ocr-'));
-  const app = await startApp(opts(dataRoot));
-  const base = `http://127.0.0.1:${app.port}/api`;
-  const engine = async () => (await (await fetch(`${base}/mining/ocr`)).json()).engine;
-  try {
-    assert.equal(await engine(), 'PaddleOCR v4');
-    await fetch(`${base}/dev/settings`, json({ ocrBlackHalo: true }));
-    assert.equal(await engine(), 'BlackHaloOCR');
-    const res = await (await fetch(`${base}/mining/ocr`, { method: 'POST', headers: { 'content-type': 'image/webp' }, body: HUD })).json();
-    assert.equal(res.engine, 'BlackHaloOCR');
-    assert.ok(res.scan?.parts?.length > 0 || res.result || res.applied !== undefined, 'Scan liefert ein Ergebnis');
-    await fetch(`${base}/dev/settings`, json({ ocrBlackHalo: false }));
-    assert.equal(await engine(), 'PaddleOCR v4');
   } finally {
     await app.stop();
   }

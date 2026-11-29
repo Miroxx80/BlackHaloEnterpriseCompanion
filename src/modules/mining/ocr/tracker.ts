@@ -78,10 +78,12 @@ function oneTwins(v: number): number[] {
 
 /**
  * Ziffernpaare, die ein Glyphen-Fehler in jedem Bild gleich machen kann (ein Strich der Ziffer verblasst oder wird
- * überstrahlt): 8/6 (obere rechte Ecke, Angriff wash86), 5/6, 8/0, 9/0, 6/0 (Mittelstrich: 25,980 -> 25080), 3/8, 8/9.
+ * überstrahlt): 8/6 (obere rechte Ecke, Angriff wash86), 5/6, 8/0, 9/0, 6/0 (Mittelstrich: 25,980 -> 25080), 3/8, 8/9,
+ * 6/9 (Bildangriff 8,390 überblendet zu 8,360: mit BlackHaloOCR ab 60 %, mit PaddleOCR ab 80 % sonst falsch bestätigt,
+ * docs/research/mining-companion.md, "BlackHaloOCR"). Damit sind alle Paare aus 0/6/8/9 dabei.
  * Dazu kommt immer die führende oder eingeschobene 1 (verblasst, abgeschnitten, Strich vor der Zahl).
  */
-const STROKE_PAIRS = new Set(['86', '68', '56', '65', '80', '08', '90', '09', '60', '06', '38', '83', '89', '98']);
+const STROKE_PAIRS = new Set(['86', '68', '56', '65', '80', '08', '90', '09', '60', '06', '38', '83', '89', '98', '69', '96']);
 // (welche davon auch ungesehen als Zwilling gelten, siehe twinsOf)
 /**
  * Strichpaare, deren Zwillinge auch ungesehen als Alternative gelten (twinsOf): zwischen zwei Erz-Werten alle
@@ -225,6 +227,12 @@ export interface TrackerOptions {
   /** Zwillinge zwischen zwei Erz-Werten: alle Strichpaare (STROKE_PAIRS) statt nur 8/6 und 5/6 (twinsOf). */
   oreStrokeTwins: boolean;
   /**
+   * Zwillinge zwischen zwei Werten auf ,000 (die Zahl einer Klasse): alle Strichpaare (STROKE_PAIRS) statt nur 8/6 und
+   * 5/6. Für BlackHaloOCR (verwechselt 0/6/8/9 auch sicher, Bildangriff 6,000 -> 9,000: Zahl sonst falsch bestätigt, die
+   * Klasse stimmte); mit PaddleOCR aus (dort im selben Angriff kein Fehler). Siehe kiloStrokeTwinsFor.
+   */
+  kiloStrokeTwins: boolean;
+  /**
    * Reihenfolge der Alternativen: Werte, die ein Leser im Fenster wirklich gelesen oder gemeldet hat, vor ungesehenen
    * Zwillingen und lockeren Kandidaten (sonst drängen die Zwillinge eines oft gelesenen Fehlers die gemeldete Wahrheit
    * hinter das "…").
@@ -312,6 +320,16 @@ export interface TrackerOptions {
 //   (gegen zwei falsche Glyphen, die beide Leser sicher lesen: 16,960 -> 8,360). Kostete dicht 200 -> 188 Erz- und
 //   57 -> 49 Klassen-Paare und half im Fall selbst nicht (16,960 hat jetzt den Strich-Zwilling 16,900, ist also nie
 //   bestätigt). Dieser Fall bleibt offen (wie vor dem Umbau).
+/**
+ * Einstellungen des Trackers, die von der Zeilenerkennung abhängen (sonst DEFAULT_TRACKER). confidentLookalikes
+ * (BlackHaloOCR): kiloStrokeTwins. Gemessen im Bildangriff Werte auf ,000 mit einer 0/6/8/9 anders (6,000 -> 9,000,
+ * 30,000 -> 39,000 ...): BlackHaloOCR bestätigte die Zahl bei 80 % Überblendung falsch (die Klasse stimmte), PaddleOCR
+ * nie; docs/research/mining-companion.md, "BlackHaloOCR".
+ */
+export function trackerOptionsFor(reader: { confidentLookalikes?: boolean }): Partial<TrackerOptions> {
+  return reader.confidentLookalikes ? { kiloStrokeTwins: true } : {};
+}
+
 export const DEFAULT_TRACKER: TrackerOptions = {
   windowMs: 20_000,
   holdMs: 45_000,
@@ -332,6 +350,7 @@ export const DEFAULT_TRACKER: TrackerOptions = {
   domLooks: 4,
   crossTwins: 'confusable',
   oreStrokeTwins: true,
+  kiloStrokeTwins: false,
   observedFirst: 'loose',
   looseTwins: true,
   offFrames: 2,
@@ -506,7 +525,7 @@ export class SignatureTracker {
   private skew = 0;
   private lastT = -Infinity;
   private knownMemo = new Map<number, boolean>();
-  private readonly opts: TrackerOptions;
+  private opts: TrackerOptions;
 
   /** opts: fehlende Werte aus DEFAULT_TRACKER. */
   constructor(
@@ -532,7 +551,7 @@ export class SignatureTracker {
       const out = new Set<number>();
       for (const w of oneTwinsCached(v)) if (this.known(w)) out.add(w);
       const s = String(v);
-      const oreStroke = !isKiloValue(v) && this.opts.oreStrokeTwins;
+      const stroke = isKiloValue(v) ? this.opts.kiloStrokeTwins : this.opts.oreStrokeTwins;
       for (let i = 0; i < s.length; i++) {
         for (const d of '0123456789') {
           if (d === s[i] || (i === 0 && d === '0')) continue;
@@ -540,7 +559,7 @@ export class SignatureTracker {
           if (!this.known(w)) continue;
           const pair = s[i] + d;
           const cross = isKiloValue(w) !== isKiloValue(v);
-          if (cross ? this.opts.crossTwins === 'confusable' || AUTO_CROSS.has(pair) : (oreStroke ? STROKE_PAIRS : AUTO_PAIRS).has(pair)) out.add(w);
+          if (cross ? this.opts.crossTwins === 'confusable' || AUTO_CROSS.has(pair) : (stroke ? STROKE_PAIRS : AUTO_PAIRS).has(pair)) out.add(w);
         }
       }
       // Doppelfehler aus der 1 und einem Strich (14,160 ohne 1 und 6 -> 8: 4,180), in beide Richtungen
@@ -1212,6 +1231,13 @@ export class SignatureTracker {
     this.lastVotes = [];
     this.retired = [];
     this.stuck.clear();
+  }
+
+  /** Einstellungen ändern (fehlende bleiben) und neu beginnen wie clear(); z. B. beim Wechsel der Texterkennung. */
+  configure(opts: Partial<TrackerOptions>) {
+    this.opts = { ...this.opts, ...opts };
+    this.twinCache.clear();
+    this.clear();
   }
 }
 

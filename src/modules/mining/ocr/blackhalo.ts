@@ -12,11 +12,11 @@
  * - Signaturen: nur die Zahl, rechts vom Pin (mit Pin wurde nie gelernt), Schreibweise mit Komma ("17,080").
  *
  * Bekannte Schwäche laut Paket: 0, 6, 8, 9 werden verwechselt, oft mit 100 % Sicherheit. Die Sicherheit des Modells
- * trennt dort also nicht; siehe LOOKALIKE_* und docs/research/mining-companion.md ("BlackHaloOCR").
+ * trennt dort also nicht; siehe LOOKALIKE_DIGITS und docs/research/mining-companion.md ("BlackHaloOCR").
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { LineReader, ReadKind, ReadOptions } from './engine.js';
+import { READ_CHARSETS, renormLogProbs, type LineReader, type ReadKind, type ReadOptions } from './engine.js';
 import type { Rgb } from './image.js';
 
 export const BLACKHALO_NAME = 'BlackHaloOCR';
@@ -25,22 +25,14 @@ const HEIGHT = 32;
 const MIN_WIDTH = 8;
 const MAX_WIDTH = 512;
 
-const DIGITS = '0123456789';
-const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 /**
- * Erlaubte Zeichen je Art (wie in paddle.ts). Das Modell kennt kein kleines "m" (Milli-SCU "901.80m SCU"); bei
- * 'number' und 'scu' zählt deshalb ein "M" und wird als "m" ausgegeben.
+ * Erlaubte Zeichen je Art (wie PaddleOCR, engine.ts READ_CHARSETS). Das Modell kennt kein kleines "m" (Milli-SCU
+ * "901.80m SCU"); bei 'number' und 'scu' zählt deshalb ein "M" und wird als "m" ausgegeben.
  */
-const CHARSETS: Record<ReadKind, string> = {
-  number: DIGITS + '.%M',
-  integer: DIGITS,
-  text: LETTERS + '() ',
-  scu: DIGITS + '.MSCU ',
-  label: LETTERS + ':.',
-  row: DIGITS + LETTERS + '.%() ',
-  signature: DIGITS + LETTERS + ',.',
-};
 const LOWER_M: ReadonlySet<ReadKind> = new Set(['number', 'scu']);
+const CHARSETS = Object.fromEntries(
+  Object.entries(READ_CHARSETS).map(([k, set]) => [k, LOWER_M.has(k as ReadKind) ? set.replace('m', 'M') : set]),
+) as Record<ReadKind, string>;
 
 type Ort = typeof import('onnxruntime-node');
 type Session = import('onnxruntime-node').InferenceSession;
@@ -166,6 +158,9 @@ export function blackHaloTensor(img: Rgb, variant: ReadOptions['variant'] = 'nor
 
 export const FIT_MARGIN = 2;
 
+/** Ganzzahlige, positive Größe, zu der die Daten passen (sonst liest die Erkennung nichts, statt abzustürzen). */
+const validSize = (img: Rgb) => Number.isInteger(img.width) && Number.isInteger(img.height) && img.width > 0 && img.height > 0 && img.data.length >= img.width * img.height * 3;
+
 /**
  * Bereich der Schrift im Ausschnitt: Helligkeit (größter Kanal; die HUD-Schrift ist auch grün oder rot) über einer
  * Schwelle zwischen Hintergrund (30-%-Quantil) und Schrift (98-%-Quantil), mindestens 80. Zeilen mit hellen Pixeln
@@ -177,7 +172,7 @@ export const FIT_MARGIN = 2;
  */
 export function inkBounds(img: Rgb): { x0: number; y0: number; x1: number; y1: number } | null {
   const { width: w, height: h, data } = img;
-  if (w < 4 || h < 4) return null;
+  if (!validSize(img) || w < 4 || h < 4) return null;
   const m = new Uint8Array(w * h);
   for (let i = 0, k = 0; k < w * h; i += 3, k++) m[k] = Math.max(data[i], data[i + 1], data[i + 2]);
   const sorted = Uint8Array.from(m).sort();
@@ -230,24 +225,27 @@ export function fitToInk(img: Rgb, margin = FIT_MARGIN): { image: Rgb; left: num
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * 0/6/8/9 zweifelhaft (ReadResult.ambiguous): Das Modell ist bei Verwechslungen oft zu 100 % sicher, eine Schwelle auf
- * die Sicherheit fängt dort nichts ab. Sie bleibt trotzdem für die Fälle, in denen es selbst schwankt: Anteil unter
- * den vier Ziffern (über alle Zeitschritte des Zeichens, bester Schritt) unter LOOKALIKE_SURE oder eigene Sicherheit
- * unter LOOKALIKE_MIN_P. Gewählt an den HUD-Scans (siehe docs/research/mining-companion.md, "BlackHaloOCR"); die
- * eigentliche Absicherung gegen sichere Verwechslungen kommt aus den Prüfungen danach (Summe der Anteile, Dichte,
- * Form) und aus LOOKALIKE_ALWAYS.
+ * Ziffern, die BlackHaloOCR immer als zweifelhaft meldet (ReadResult.ambiguous, chars[].amb), egal wie sicher: Das
+ * Modell verwechselt 0/6/8/9 laut Paket und an den HUD-Scans auch mit Sicherheit 1,0, eine Schwelle auf die Sicherheit
+ * fängt dort nichts ab. Die 5 kam dazu, nachdem ein verkleinerter, stärker komprimierter Scan (Maßstab 0,9, JPEG 60)
+ * eine Qualität 652 still als 552 las (PaddleOCR markierte sie); die 3 (3/8 ist ein bekanntes Strichpaar) vorsorglich,
+ * gemessen kostet sie an den 122 HUD-Scans 6 gelbe Felder mehr (960 -> 966) und fing dort nichts zusätzlich. Eindeutig wird eine solche Ziffer nur über confirm
+ * (PaddleOCR liest im selben Ausschnitt genau denselben Text ohne eigenen Zweifel) oder die eigene Ziffernerkennung
+ * (glyphs.ts, nur 0/6/8/9) und die übrigen Prüfungen der Pipeline. Messung: docs/research/mining-companion.md.
  */
-export const LOOKALIKE_SURE = 0.98;
-export const LOOKALIKE_MIN_P = 0.995;
+export const LOOKALIKE_DIGITS = '035689';
+
+/** Modell, Zeichensatz oder Vertrag passen nicht: BlackHaloOCR kann nicht lesen (die App liest dann mit PaddleOCR). */
+export class BlackHaloLoadError extends Error {
+  constructor(message: string, readonly detail?: string) {
+    super(message);
+    this.name = 'BlackHaloLoadError';
+  }
+}
 
 export interface BlackHaloOptions {
   /** Ausschnitt auf die Schrift zuschneiden (Standard: ja, FIT_MARGIN). Nur für Messungen abschaltbar. */
   fit?: boolean;
-  /**
-   * Jede 0/6/8/9 gilt als zweifelhaft, egal wie sicher (Standard: ja). Gemessen: Das Modell verwechselt 0/6/8/9 an den
-   * HUD-Scans auch mit Sicherheit 1,0; ohne diese Regel gäbe es dort still falsche Werte.
-   */
-  lookalikeAlways?: boolean;
   /** Fehlersuche: Wahrscheinlichkeiten je Zeitschritt mitliefern. */
   debug?: boolean;
   /**
@@ -258,11 +256,11 @@ export interface BlackHaloOptions {
    */
   fallback?: LineReader;
   /**
-   * Zweite Erkennung für 0/6/8/9 (in der App PaddleOCR): Weil jede 0/6/8/9 zweifelhaft ist (lookalikeAlways), wäre
-   * sonst fast jedes Feld gelb. Liest confirm im selben Ausschnitt genau denselben Text, entscheidet für jede 0/6/8/9
-   * deren eigene Regel (paddle.ts: LOOKALIKE_SURE/MIN_P), und ihre Sicherheit gilt für die Ziffer mit. Eine Ziffer wird
-   * so nur eindeutig, wenn beide Erkennungen sie lesen und PaddleOCR sie auch allein nicht markiert hätte. Kostet eine
-   * Lesung mehr je Feld mit 0/6/8/9.
+   * Zweite Erkennung für die Ziffern aus LOOKALIKE_DIGITS (in der App PaddleOCR): Weil jede dieser Ziffern zweifelhaft
+   * ist, wäre sonst fast jedes Feld gelb. Liest confirm im selben Ausschnitt genau denselben Text, entscheidet für jede
+   * dieser Ziffern deren eigene Regel (paddle.ts: 0/6/8/9 über LOOKALIKE_SURE/MIN_P, 3 und 5 markiert PaddleOCR nie), und
+   * ihre Sicherheit gilt für die Ziffer mit. Eine Ziffer wird so nur eindeutig, wenn beide Erkennungen sie lesen und
+   * PaddleOCR sie auch allein nicht markiert hätte. Kostet eine Lesung mehr je Feld mit einer solchen Ziffer.
    */
   confirm?: LineReader;
   /** Nur für Messungen: statt AT_SHIFT. */
@@ -281,34 +279,76 @@ export const AT_SHIFT = 1;
 /** Arten, die das Modell nicht gelernt hat: gehen an BlackHaloOptions.fallback, wenn gesetzt. */
 const UNTRAINED: ReadonlySet<ReadKind> = new Set(['label']);
 
-/** Lädt Modell und Zeichensatz beim ersten Gebrauch, danach wenige ms pro Zeile (Messung in der Forschungsnotiz). */
-export function createBlackHaloReader(modelDir: string, { fit = true, lookalikeAlways = true, debug = false, fallback, confirm, atShift = AT_SHIFT }: BlackHaloOptions = {}): LineReader {
-  let ready: Promise<{ ort: Ort; session: Session; chars: string[]; lookalike: number[]; allow: Record<ReadKind, number[]> }> | null = null;
-  const init = () =>
-    (ready ??= (async () => {
-      const ort = (await import('onnxruntime-node')) as unknown as Ort;
-      const session = await ort.InferenceSession.create(join(modelDir, BLACKHALO_MODEL), {
-        intraOpNumThreads: 1,
-        graphOptimizationLevel: 'all',
-      });
-      // Zeichensatz: eine Zeile, enthält ein Leerzeichen; ein angehängter Zeilenumbruch (Editor) zählt nicht
-      const charset = readFileSync(join(modelDir, 'charset.txt'), 'utf8').replace(/\r?\n$/, '');
-      const chars = ['<blank>', ...charset];
-      const indices = (set: string) => chars.map((c, i) => (i > 0 && set.includes(c) ? i : -1)).filter((i) => i > 0);
-      const lookalike = ['0', '6', '8', '9'].map((c) => chars.indexOf(c));
-      const allow = Object.fromEntries(Object.entries(CHARSETS).map(([k, set]) => [k, indices(set)])) as Record<ReadKind, number[]>;
-      return { ort, session, chars, lookalike, allow };
-    })());
+/** LineReader plus load(): Modell jetzt laden und prüfen (wirft BlackHaloLoadError). */
+export interface BlackHaloReader extends LineReader {
+  load(): Promise<void>;
+}
 
-  /** Ausschnitt lesen: Wahrscheinlichkeiten (nicht logarithmiert) je gültigem Zeitschritt. */
+type Loaded = { ort: Ort; session: Session; chars: string[]; lookalike: number[]; allow: Record<ReadKind, number[]> };
+
+/**
+ * Modell laden und den Vertrag prüfen: charset.txt vorhanden, Sitzung lädt, eine Probe-Lesung (32 x 8) liefert
+ * [1, 2, Zeichen + 1]. Jeder Fehler -> BlackHaloLoadError (Meldung deutsch, ohne Pfad; Einzelheiten in detail).
+ */
+async function loadModel(modelDir: string): Promise<Loaded> {
+  const charsetFile = join(modelDir, 'charset.txt');
+  if (!existsSync(join(modelDir, BLACKHALO_MODEL))) throw new BlackHaloLoadError('BlackHaloOCR ist nicht installiert (Modell fehlt).');
+  if (!existsSync(charsetFile)) throw new BlackHaloLoadError('BlackHaloOCR kann nicht laden: charset.txt fehlt.');
+  // Zeichensatz: eine Zeile, enthält ein Leerzeichen; ein angehängter Zeilenumbruch (Editor) zählt nicht
+  const charset = readFileSync(charsetFile, 'utf8').replace(/\r?\n$/, '');
+  if (!charset.length) throw new BlackHaloLoadError('BlackHaloOCR kann nicht laden: charset.txt ist leer.');
+  const ort = (await import('onnxruntime-node')) as unknown as Ort;
+  let session: Session;
+  try {
+    session = await ort.InferenceSession.create(join(modelDir, BLACKHALO_MODEL), { intraOpNumThreads: 1, graphOptimizationLevel: 'all' });
+  } catch (err) {
+    throw new BlackHaloLoadError('BlackHaloOCR kann nicht laden: Die Modelldatei ist beschädigt oder unvollständig.', (err as Error).message);
+  }
+  const chars = ['<blank>', ...charset];
+  let dims: readonly number[];
+  try {
+    const probe = await session.run({ [session.inputNames[0]]: new ort.Tensor('float32', new Float32Array(3 * HEIGHT * MIN_WIDTH), [1, 3, HEIGHT, MIN_WIDTH]) });
+    dims = probe[session.outputNames[0]].dims;
+  } catch (err) {
+    throw new BlackHaloLoadError('BlackHaloOCR kann nicht laden: Das Modell passt nicht zum erwarteten Eingang [1, 3, 32, Breite].', (err as Error).message);
+  }
+  if (dims.length !== 3 || dims[2] !== chars.length) {
+    throw new BlackHaloLoadError(
+      `BlackHaloOCR kann nicht laden: Modell und charset.txt passen nicht zusammen (${dims[2] ?? '?'} Klassen, ${charset.length} Zeichen + blank).`,
+    );
+  }
+  const indices = (set: string) => chars.map((c, i) => (i > 0 && set.includes(c) ? i : -1)).filter((i) => i > 0);
+  const lookalike = [...LOOKALIKE_DIGITS].map((c) => chars.indexOf(c)).filter((i) => i > 0);
+  const allow = Object.fromEntries(Object.entries(CHARSETS).map(([k, set]) => [k, indices(set)])) as Record<ReadKind, number[]>;
+  return { ort, session, chars, lookalike, allow };
+}
+
+/**
+ * Lädt Modell und Zeichensatz beim ersten Gebrauch (oder mit load()), danach wenige ms pro Zeile (Messung in der
+ * Forschungsnotiz). Scheitert das Laden, wirft jede Lesung BlackHaloLoadError, und der nächste Versuch lädt neu (eine
+ * ersetzte Modelldatei hilft also ohne Neustart).
+ */
+export function createBlackHaloReader(modelDir: string, { fit = true, debug = false, fallback, confirm, atShift = AT_SHIFT }: BlackHaloOptions = {}): BlackHaloReader {
+  let ready: Promise<Loaded> | null = null;
+  const init = () => {
+    if (!ready) {
+      ready = loadModel(modelDir);
+      ready.catch(() => {
+        ready = null;
+      });
+    }
+    return ready;
+  };
+
+  /** Ausschnitt lesen: Wahrscheinlichkeiten (nicht logarithmiert) je gültigem Zeitschritt; null = kein lesbarer Ausschnitt. */
   const run = async (img: Rgb, variant?: ReadOptions['variant']) => {
     const m = await init();
+    if (!validSize(img)) return null;
     const fitted = fit ? fitToInk(img) : { image: img, left: 0 };
     const { data, width, nw, steps } = blackHaloTensor(fitted.image, variant);
     const result = await m.session.run({ [m.session.inputNames[0]]: new m.ort.Tensor('float32', data, [1, 3, HEIGHT, width]) });
     const out = result[m.session.outputNames[0]];
     const classes = (out.dims as number[])[2];
-    if (classes !== m.chars.length) throw new Error(`BlackHaloOCR: Modell hat ${classes} Klassen, charset.txt ${m.chars.length - 1} Zeichen + blank`);
     const lp = out.data as Float32Array;
     const probs = new Float32Array(steps * classes);
     for (let i = 0; i < probs.length; i++) probs[i] = Math.exp(lp[i]);
@@ -318,18 +358,22 @@ export function createBlackHaloReader(modelDir: string, { fit = true, lookalikeA
   return {
     name: BLACKHALO_NAME,
     signatureCrop: 'right-of-pin',
-    // Vorläufig: Sicherheit des Modells bei 0/6/8/9 unzuverlässig (LIESMICH), Einmessung läuft; bis dahin nur Mehrbild-Bestätigung
-    singleFrameSure: false,
+    confidentLookalikes: true,
+    async load() {
+      await init();
+    },
     async read(img, kind, options) {
       if (fallback && UNTRAINED.has(kind)) return fallback.read(img, kind, options);
-      const { m, probs, steps, classes, nw, fitted } = await run(img, options?.variant);
+      const r = await run(img, options?.variant);
+      if (!r) return null;
+      const { m, probs, steps, classes, nw, fitted } = r;
       const allowed = m.allow[kind];
       const checkLookalike = kind !== 'text' && kind !== 'label';
       let text = '';
       let conf = 1;
       let ambiguous = false;
       let prev = 0;
-      const pos: { c: string; at: number; p: number; amb?: boolean; lk?: number; frames?: number[][] }[] = [];
+      const pos: { c: string; at: number; p: number; amb?: boolean; frames?: number[][] }[] = [];
       for (let t = 0; t < steps; t++) {
         let best = 0;
         let bestP = probs[t * classes];
@@ -343,37 +387,25 @@ export function createBlackHaloReader(modelDir: string, { fit = true, lookalikeA
         if (best !== 0 && best !== prev) {
           const c = LOWER_M.has(kind) && m.chars[best] === 'M' ? 'm' : m.chars[best];
           text += c;
-          pos.push({ c, at: t, p: bestP });
+          pos.push({ c, at: t, p: bestP, ...(checkLookalike && m.lookalike.includes(best) ? { amb: true } : {}) });
         } else if (best !== 0 && pos.length) {
           // Wiederholung desselben Zeichens: bester Schritt zählt (wie greedy() der Referenz)
           const last = pos[pos.length - 1];
           if (bestP > last.p) last.p = bestP;
-        }
-        if (best !== 0 && pos.length && m.lookalike.includes(best)) {
-          const total = m.lookalike.reduce((s, i) => s + probs[t * classes + i], 0);
-          const last = pos[pos.length - 1];
-          last.lk = Math.max(last.lk ?? 0, bestP / Math.max(total, 1e-12));
         }
         if (debug && best !== 0 && pos.length) (pos[pos.length - 1].frames ??= []).push([t, bestP, probs[t * classes], ...m.lookalike.map((i) => probs[t * classes + i])]);
         prev = best;
       }
       for (const p of pos) {
         conf = Math.min(conf, p.p);
-        if (checkLookalike && p.lk !== undefined) {
-          const amb = lookalikeAlways || p.lk < LOOKALIKE_SURE || p.p < LOOKALIKE_MIN_P;
-          if (amb) {
-            p.amb = true;
-            ambiguous = true;
-          }
-        }
+        if (p.amb) ambiguous = true;
         // Zeitschritt -> Lage im übergebenen Ausschnitt (0..1); 4 px je Schritt im auf nw skalierten Bild
         const xFit = (((p.at + 0.5 + atShift) * 4) / nw) * fitted.image.width;
         p.at = Math.min(1, (fitted.left + xFit) / img.width);
-        delete p.lk;
       }
-      // Zweite Meinung für 0/6/8/9 (confirm, in der App PaddleOCR): Liest sie im selben Ausschnitt genau denselben Text,
-      // gilt eine 0/6/8/9 nur dann als eindeutig, wenn sie es auch nach den Regeln der zweiten Erkennung ist (deren
-      // Zweifel, deren Sicherheit für die strengere Schwelle der Pipeline). Sonst bleibt jede 0/6/8/9 zweifelhaft.
+      // Zweite Meinung (confirm, in der App PaddleOCR): Liest sie im selben Ausschnitt genau denselben Text, gilt eine
+      // zweifelhafte Ziffer nur dann als eindeutig, wenn sie es auch nach den Regeln der zweiten Erkennung ist (deren
+      // Zweifel, deren Sicherheit für die strengere Schwelle der Pipeline). Sonst bleibt jede solche Ziffer zweifelhaft.
       if (confirm && checkLookalike && ambiguous && kind !== 'signature' && options?.variant !== 'bright') {
         const other = await confirm.read(img, kind, options);
         const same = other?.chars && other.text.replace(/\s/g, '') === text.replace(/\s/g, '');
@@ -395,19 +427,12 @@ export function createBlackHaloReader(modelDir: string, { fit = true, lookalikeA
       return { text, confidence: text ? conf : 0, ambiguous, chars: pos };
     },
     async logProbs(img, chars) {
-      const { m, probs, steps, classes } = await run(img);
+      const r = await run(img);
+      if (!r) return null;
+      const { m, probs, steps, classes } = r;
       const ids = [0, ...[...chars].map((c) => m.chars.indexOf(c))];
       if (ids.some((i) => i < 0)) return null;
-      const k = ids.length;
-      const lp = new Float64Array(steps * k);
-      let other = 0;
-      for (let t = 0; t < steps; t++) {
-        let s = 0;
-        for (const i of ids) s += probs[t * classes + i];
-        other += 1 - s;
-        for (let j = 0; j < k; j++) lp[t * k + j] = Math.log(Math.max(1e-12, probs[t * classes + ids[j]] / Math.max(s, 1e-12)));
-      }
-      return { chars, steps, lp, other: steps ? other / steps : 0 };
+      return renormLogProbs(probs, steps, classes, ids, chars);
     },
   };
 }

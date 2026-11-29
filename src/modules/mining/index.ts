@@ -21,9 +21,9 @@ import { ScreenError } from './ocr/image.js';
 import { readScan, type OcrResult } from './ocr/pipeline.js';
 import { confirmByWitnesses, fieldValue, type WitnessRead } from './ocr/witness.js';
 import { createPaddleDetector, createPaddleReader } from './ocr/paddle.js';
-import { BLACKHALO_MODEL, createBlackHaloReader } from './ocr/blackhalo.js';
+import { BLACKHALO_MODEL, BlackHaloLoadError, createBlackHaloReader, type BlackHaloReader } from './ocr/blackhalo.js';
 import { loadGlyphModel } from './ocr/glyphs.js';
-import { liveFrame, readSignatures, SIGNATURE_BAND, SignatureTracker, type LiveContact, type LiveFrameState, type SignatureTrace } from './ocr/signatures.js';
+import { DEFAULT_TRACKER, liveFrame, readSignatures, SIGNATURE_BAND, SignatureTracker, trackerOptionsFor, type LiveContact, type LiveFrameState, type SignatureTrace } from './ocr/signatures.js';
 import { frameHash } from '../../core/frameHash.js';
 import { loadTagFont } from './ocr/tagfont.js';
 import { DEFAULT_LIVE_PACING, FrameRate, liveInterval, livePause } from './livePacing.js';
@@ -60,6 +60,11 @@ interface LoadoutStore {
 }
 
 const MAX_LOADOUTS = 50;
+
+/** Wählbare Texterkennung (Zeilenerkennung): PaddleOCR (Standard) oder BlackHaloOCR (eigenes Modell, Test). */
+type OcrEngineId = 'paddle' | 'blackhalo';
+/** Live-Bild verworfen, weil während des Lesens die Texterkennung gewechselt hat (kein Fehler). */
+class EngineSwitched extends Error {}
 
 /** Ausstehendes Speichern beim Beenden sofort erledigen (gesetzt in setup). */
 let flushPending: (() => void) | null = null;
@@ -281,31 +286,67 @@ const mod: BhModule = {
     ctx.http.get('/scan', async () => current);
 
     // ---------- OCR: Screenshot einlesen ----------
-    // Texterkennung: PaddleOCR (Modell in data/ocr). Abschaltbar per Config modules.mining.ocr = false.
+    // Texterkennung: PaddleOCR (Modell in data/ocr) oder BlackHaloOCR (eigenes Modell, data/ocr/blackhalo), wählbar in der
+    // Oberfläche (Einstellung "Texterkennung", für alle Geräte, bleibt nach Neustart: data/mining/ocr-engine.json; Start-
+    // wert modules.mining.ocrEngine, sonst PaddleOCR). Die Text-Detektion ist immer PaddleOCR; BlackHaloOCR liest nur
+    // Zeilen, die Beschriftungen des Panels ("MASS:") liest weiter PaddleOCR (hat das Modell nie gelernt). Umschalten
+    // wirkt sofort (Modell wird beim Umschalten geladen und geprüft). Lässt sich BlackHaloOCR nicht laden (Datei fehlt,
+    // beschädigt, Zeichensatz passt nicht), liest PaddleOCR, und alle Geräte sehen den Grund (ocrInfo, 'ocr-engine').
+    // Abschaltbar per Config modules.mining.ocr = false.
     const ocrDir = join(ctx.dir, 'data', 'ocr');
-    // Zeilenerkennung wählbar (Dev-Schalter "Texterkennung: BlackHaloOCR"), bei jedem Aufruf neu gelesen: wirkt ohne Neustart.
-    // Fehlt das eigene Modell, bleibt es bei PaddleOCR. Mit BlackHaloOCR liest PaddleOCR weiter die Beschriftungen des Panels
-    // (Panel finden, HUD-Maßstab; ohne das an 122 Scans nur 43,5 % richtige Felder, viele still falsch) und gibt die zweite
-    // Meinung zu jeder 0/6/8/9 (fallback/confirm in blackhalo.ts).
     const paddleReader: LineReader = ctx.config.ocr === false ? noReader : createPaddleReader(ocrDir);
-    const blackHaloDir = join(ocrDir, 'blackhalo');
-    const blackHaloReader: LineReader | null = ctx.config.ocr === false || !existsSync(join(blackHaloDir, BLACKHALO_MODEL)) ? null : createBlackHaloReader(blackHaloDir, { fallback: paddleReader, confirm: paddleReader });
-    const activeReader = (): LineReader => (blackHaloReader && devSetting('ocrBlackHalo') ? blackHaloReader : paddleReader);
-    const reader: LineReader = {
-      get name() {
-        return activeReader().name;
-      },
-      get signatureCrop() {
-        return activeReader().signatureCrop;
-      },
-      get singleFrameSure() {
-        return activeReader().singleFrameSure;
-      },
-      read: (img, kind, options) => activeReader().read(img, kind, options),
-      logProbs: (img, chars) => {
-        const r = activeReader();
-        return r.logProbs ? r.logProbs(img, chars) : Promise.resolve(null);
-      },
+    // Modellordner: Standard data/ocr/blackhalo; modules.mining.blackHaloDir (absoluter Pfad) zum Ausprobieren eines neuen
+    // Modells ohne die mitgelieferten Dateien zu ersetzen (und für Tests: fehlendes oder beschädigtes Modell)
+    const blackHaloDir = typeof ctx.config.blackHaloDir === 'string' && ctx.config.blackHaloDir ? ctx.config.blackHaloDir : join(ocrDir, 'blackhalo');
+    /** Modelldatei vorhanden? (bei jeder Frage neu: nachträglich kopiert zählt ohne Neustart) */
+    const blackHaloInstalled = () => ctx.config.ocr !== false && existsSync(join(blackHaloDir, BLACKHALO_MODEL));
+    let blackHaloReader: BlackHaloReader | null = null;
+    /** Grund, warum BlackHaloOCR zuletzt nicht geladen werden konnte (null = kein Fehler bekannt). */
+    let blackHaloError: string | null = null;
+    const blackHalo = () => (blackHaloReader ??= createBlackHaloReader(blackHaloDir, { fallback: paddleReader, confirm: paddleReader }));
+    /** Zähler der Umschaltungen: Ein Live-Bild, während dessen umgeschaltet wurde, zählt nicht (liveTick). */
+    let engineGen = 0;
+    const engineFile = join(ctx.dataDir, 'ocr-engine.json');
+    const validEngine = (v: unknown): v is OcrEngineId => v === 'paddle' || v === 'blackhalo';
+    let engine: OcrEngineId = validEngine(ctx.config.ocrEngine) ? ctx.config.ocrEngine : 'paddle';
+    try {
+      if (existsSync(engineFile)) {
+        const saved = JSON.parse(readFileSync(engineFile, 'utf8')).engine;
+        if (validEngine(saved)) engine = saved;
+      }
+    } catch (err) {
+      ctx.log.warn(`Einstellung Texterkennung nicht lesbar: ${(err as Error).message}`);
+    }
+    if (engine === 'blackhalo' && !blackHaloInstalled()) {
+      ctx.log.warn('BlackHaloOCR gewählt, aber das Modell fehlt (data/ocr/blackhalo): PaddleOCR wird benutzt.');
+      engine = 'paddle';
+    }
+    /** Zeilenerkennung der gewählten Texterkennung (zur Zeit des Aufrufs, ohne zu laden). */
+    const activeReader = (): LineReader => (engine === 'blackhalo' ? blackHalo() : paddleReader);
+    /**
+     * Zeilenerkennung zum Lesen: BlackHaloOCR erst laden und prüfen (einmal, danach sofort). Scheitert das, liest ab
+     * jetzt PaddleOCR (gewählt bleibt BlackHaloOCR in ocr-engine.json, ein Neustart oder erneutes Wählen versucht es neu).
+     */
+    const readerNow = async (): Promise<LineReader> => {
+      if (engine !== 'blackhalo') return paddleReader;
+      try {
+        await blackHalo().load();
+        return blackHalo();
+      } catch (err) {
+        if (!(err instanceof BlackHaloLoadError)) throw err;
+        blackHaloBroken(err);
+        return paddleReader;
+      }
+    };
+    /** BlackHaloOCR lässt sich nicht laden: melden, auf PaddleOCR umstellen (nur im Speicher), allen Geräten sagen. */
+    const blackHaloBroken = (err: BlackHaloLoadError) => {
+      if (blackHaloError !== err.message) ctx.log.warn(`${err.message}${err.detail ? ` (${err.detail})` : ''} PaddleOCR liest.`);
+      blackHaloError = err.message;
+      if (engine === 'blackhalo') {
+        engine = 'paddle';
+        onEngineChange();
+        ctx.ws.broadcast('ocr-engine', ocrInfo());
+      }
     };
     const detector: TextDetector = ctx.config.ocr === false ? noDetector : createPaddleDetector(ocrDir);
     // Eigene Ziffernerkennung (bestätigt nur zweifelhafte Ziffern); fehlt das Modell, bleibt alles markiert wie bisher
@@ -347,7 +388,7 @@ const mod: BhModule = {
       try {
         mkdirSync(dir, { recursive: true });
         writeFileSync(join(dir, `${id}-panel.png`), panelPng);
-        writeFileSync(join(dir, `${id}-result.json`), JSON.stringify({ ...(result as object), engine: reader.name }, null, 2));
+        writeFileSync(join(dir, `${id}-result.json`), JSON.stringify(result, null, 2));
         rotate(dir, max);
       } catch (err) {
         ctx.log.warn(`OCR-Beispiel nicht gespeichert: ${(err as Error).message}`);
@@ -385,8 +426,9 @@ const mod: BhModule = {
      * Screenshot lesen; apply: Ergebnis in den gemeinsamen Scan übernehmen (nur wenn das Panel gefunden wurde).
      * afterApply: nach dem Übernehmen aufgerufen (Vergleichsbilder starten), gibt die Zahl der geplanten Bilder zurück.
      */
-    async function ocrImage(image: Buffer, apply: boolean, reply: FastifyReply, afterApply?: (sample: string, result: OcrResult) => number) {
+    async function ocrImage(image: Buffer, apply: boolean, reply: FastifyReply, afterApply?: (sample: string, result: OcrResult, reader: LineReader) => number) {
       try {
+        const reader = await readerNow();
         const { result, panelPng } = await readScan(image, reader, data.ores, { detector, glyphs });
         const sample = newOcrId();
         // Beispielbild nur, wenn im Menü "Dev" eingeschaltet (sonst wächst der Ordner bei jedem Scan).
@@ -399,7 +441,7 @@ const mod: BhModule = {
           witnessGen++; // neuer Scan: Vergleichsbilder zum alten sind überholt
         }
         ctx.log.info(`OCR (${result.engine}, ${result.ms} ms): Panel ${result.panelFound ? 'gefunden' : 'nicht gefunden'}${result.scale !== 1 ? ` (HUD-Maßstab ${result.scale.toFixed(2)})` : ''}, ${Object.keys(result.marks).length} Feld(er) zu prüfen`);
-        const witnesses = applied && afterApply ? afterApply(sample, result) : 0;
+        const witnesses = applied && afterApply ? afterApply(sample, result, reader) : 0;
         return { ...result, applied, sample, ...(witnesses ? { witnesses } : {}) };
       } catch (err) {
         if (err instanceof ScreenError) return reply.code(400).send({ error: err.message });
@@ -446,9 +488,10 @@ const mod: BhModule = {
 
     /**
      * Vergleichsbilder zur OCR sample aufnehmen, lesen und bestätigte Markierungen im gemeinsamen Scan entfernen.
-     * Bricht still ab, sobald gen veraltet ist (neue OCR). rowsAt: Stand von rowEdits beim Übernehmen der OCR.
+     * Bricht still ab, sobald gen veraltet ist (neue OCR). rowsAt: Stand von rowEdits beim Übernehmen der OCR. reader: die
+     * Erkennung der ersten Lesung (Vergleichsbilder lesen mit derselben, auch wenn inzwischen umgeschaltet wurde).
      */
-    async function runWitnesses(gen: number, sample: string, primary: WitnessRead, rowsAt: number) {
+    async function runWitnesses(gen: number, sample: string, primary: WitnessRead, rowsAt: number, reader: LineReader) {
       const stale = () => gen !== witnessGen;
       const t0 = Date.now();
       const reads: WitnessRead[] = [];
@@ -503,19 +546,71 @@ const mod: BhModule = {
     }
 
     /** Vergleichsbilder im Hintergrund starten (nur bei gelben Feldern). Gibt die Zahl der geplanten Bilder zurück. */
-    function startWitnesses(sample: string, result: OcrResult): number {
+    function startWitnesses(sample: string, result: OcrResult, reader: LineReader): number {
       if (!screen || Object.keys(result.marks).length === 0) return 0;
       const gen = ++witnessGen;
       const primary: WitnessRead = structuredClone({ panelFound: result.panelFound, draft: result.draft, marks: result.marks });
-      runWitnesses(gen, sample, primary, rowEdits).catch((err) => {
+      runWitnesses(gen, sample, primary, rowEdits, reader).catch((err) => {
         ctx.log.error('Vergleichsbilder fehlgeschlagen:', err);
         if (gen === witnessGen) ctx.ws.broadcast('ocr-witness', { sample, shots: 0, counted: 0, cleared: 0, marks: Object.keys(primary.marks).length, skipped: 'Fehler beim Lesen' });
       });
       return WITNESS_SHOTS;
     }
 
-    /** GET /api/mining/ocr: Was ist möglich? */
-    ctx.http.get('/ocr', async () => ({ engine: reader.name, capture: Boolean(screen) }));
+    /**
+     * GET /api/mining/ocr: Was ist möglich? engine: Name der aktiven Erkennung (wie OcrResult.engine), engineId: gewählte
+     * Texterkennung, engines: zur Wahl (available false: Modell fehlt oder lässt sich nicht laden, error: warum).
+     */
+    const ocrInfo = () => ({
+      engine: activeReader().name,
+      engineId: engine,
+      engines: [
+        { id: 'paddle', label: 'PaddleOCR (Standard)', available: ctx.config.ocr !== false },
+        { id: 'blackhalo', label: 'BlackHaloOCR (Test)', available: blackHaloInstalled() && !blackHaloError, ...(blackHaloError ? { error: blackHaloError } : {}) },
+      ],
+      capture: Boolean(screen),
+    });
+    ctx.http.get('/ocr', async () => ocrInfo());
+
+    /**
+     * POST /api/mining/ocr/engine { engine: "paddle" | "blackhalo" }: Texterkennung wählen (für alle Geräte, gespeichert).
+     * BlackHaloOCR wird dabei geladen und geprüft (409 mit Grund, wenn das nicht geht). Wirkt ab der nächsten Lesung; das
+     * Live-Lesen beginnt mit leerer Kontaktliste (ein Bild, während dessen umgeschaltet wurde, wird verworfen: Lesungen
+     * zweier Erkennungen werden nicht gemischt).
+     */
+    ctx.http.post('/ocr/engine', async (req, reply) => {
+      const next = ((req.body ?? {}) as { engine?: unknown }).engine;
+      if (!validEngine(next)) return reply.code(400).send({ error: 'engine: "paddle" oder "blackhalo"' });
+      if (ctx.config.ocr === false) return reply.code(409).send({ error: 'Texterkennung ist abgeschaltet (modules.mining.ocr = false).' });
+      if (next === 'blackhalo' && !blackHaloInstalled()) return reply.code(409).send({ error: 'BlackHaloOCR ist nicht installiert (Modell fehlt).' });
+      if (next === 'blackhalo') {
+        try {
+          await blackHalo().load();
+          if (blackHaloError) ctx.log.info('BlackHaloOCR lädt wieder.');
+          blackHaloError = null;
+        } catch (err) {
+          if (!(err instanceof BlackHaloLoadError)) throw err;
+          blackHaloBroken(err);
+          ctx.ws.broadcast('ocr-engine', ocrInfo());
+          return reply.code(409).send({ error: `${err.message} PaddleOCR liest weiter.` });
+        }
+      }
+      // Die Wahl immer speichern (auch wenn PaddleOCR schon liest, weil BlackHaloOCR nicht lud: dann gilt sie ab jetzt)
+      try {
+        writeFileSync(engineFile, JSON.stringify({ engine: next }));
+      } catch (err) {
+        ctx.log.warn(`Einstellung Texterkennung nicht gespeichert: ${(err as Error).message}`);
+      }
+      if (next !== engine) {
+        engine = next;
+        ctx.log.info(`Texterkennung: ${activeReader().name}`);
+        onEngineChange();
+        ctx.ws.broadcast('ocr-engine', ocrInfo());
+      }
+      return ocrInfo();
+    });
+    /** Wird unten gesetzt (Live-Lesen neu beginnen). */
+    let onEngineChange = () => {};
 
     /** POST /api/mining/ocr/capture: Screenshot am Spiel-PC aufnehmen, lesen und übernehmen. */
     ctx.http.post('/ocr/capture', async (_req, reply) => {
@@ -551,7 +646,8 @@ const mod: BhModule = {
     const known = knownSignatures(data);
     const knownSet = new Set(known);
     const isKnown = (v: number) => knownSet.has(v);
-    const tracker = new SignatureTracker(isKnown);
+    // Einstellungen je Texterkennung (trackerOptionsFor): beim Umschalten neu gesetzt (onEngineChange)
+    const tracker = new SignatureTracker(isKnown, trackerOptionsFor(activeReader()));
     // Uhr des Live-Lesens (Tracker, Bildzeiten, Overlay): monoton, beim Start an der Wanduhr ausgerichtet. Mit Date.now
     // bliebe nach einem Rücksprung der Uhr (NTP, von Hand gestellt) ein Kontakt so lange stehen, wie der Sprung war.
     const clockBase = Date.now() - performance.now();
@@ -636,6 +732,8 @@ const mod: BhModule = {
       capture: Boolean(screen),
       // null: noch nie gewählt; '': bewusst "Ort: egal"
       location: locationChosen ? (liveLocation ?? '') : null,
+      /** Name der Texterkennung, die liest (wie OcrResult.engine). */
+      engine: activeReader().name,
       contacts: tracker.contacts(liveClock()).map(present),
     });
     let lastBroadcast = '';
@@ -658,7 +756,7 @@ const mod: BhModule = {
         mkdirSync(sigSamplesDir, { recursive: true });
         const id = new Date().toISOString().replace(/[:.]/g, '-');
         writeFileSync(join(sigSamplesDir, `${id}-band.png`), png);
-        writeFileSync(join(sigSamplesDir, `${id}-reads.json`), JSON.stringify({ ...(info as object), engine: reader.name }, null, 2));
+        writeFileSync(join(sigSamplesDir, `${id}-reads.json`), JSON.stringify(info, null, 2));
         rotate(sigSamplesDir, MAX_SAMPLES, '-band.png');
       } catch (err) {
         ctx.log.warn(`Signatur-Beispiel nicht gespeichert: ${(err as Error).message}`);
@@ -708,7 +806,7 @@ const mod: BhModule = {
         mkdirSync(sigFramesDir, { recursive: true });
         const id = new Date().toISOString().replace(/[:.]/g, '-');
         writeFileSync(join(sigFramesDir, `${id}-band.png`), png);
-        writeFileSync(join(sigFramesDir, `${id}-trace.json`), JSON.stringify({ ...(info as object), engine: reader.name }, null, 2));
+        writeFileSync(join(sigFramesDir, `${id}-trace.json`), JSON.stringify(info, null, 2));
         rotate(sigFramesDir, MAX_FRAMES, '-band.png');
       } catch (err) {
         ctx.log.warn(`Radar-Bild (Fehlersuche) nicht gespeichert: ${(err as Error).message}`);
@@ -731,7 +829,7 @@ const mod: BhModule = {
           mkdirSync(sigDenseDir, { recursive: true });
           const id = new Date(Number(info.t)).toISOString().replace(/[:.]/g, '-');
           writeFileSync(join(sigDenseDir, `${id}-band.png`), png);
-          writeFileSync(join(sigDenseDir, `${id}-trace.json`), JSON.stringify({ ...info, engine: reader.name, skippedBefore: skipped }));
+          writeFileSync(join(sigDenseDir, `${id}-trace.json`), JSON.stringify({ ...info, skippedBefore: skipped }));
           // beim ersten Bild nach dem Start und dann alle DENSE_ROTATE_EVERY: die Grenze hält auch über viele kurze Aufnahmen
           if (++dense.saved % DENSE_ROTATE_EVERY === 1) rotate(sigDenseDir, MAX_DENSE_FRAMES, '-band.png');
         })
@@ -774,31 +872,42 @@ const mod: BhModule = {
           // sieht es trotzdem als Wiederholung. hints: was ein Leser allein gelesen hätte (Widerspruchs-Kandidaten).
           const frameAt = liveClock();
           const img = { width: band.width, height: band.height, data: band.data };
+          const gen = engineGen;
+          const reader = await readerNow();
           const step = await liveFrame(tracker, lastFrame, frameHash(band.data), frameAt, (hints, pins) => readSignatures(img, reader, detector, isKnown, [0, 0, band.width, band.height], [x, y], trace, { known, tagFont, hints, pins }), frames);
+          if (gen !== engineGen) {
+            // Während dieses Bilds umgeschaltet: Seine Lesungen (alte Erkennung) sind schon im Tracker, also nochmal leeren
+            tracker.clear();
+            lastFrame = null;
+            live.status = 'läuft';
+            throw new EngineSwitched();
+          }
           const { reads, hints, pins, repeat } = step;
           lastFrame = step;
           live.frameAt = frameAt;
           frameRate.add(live.frameAt);
           const contacts = tracker.contacts(liveClock());
           const fresh = contacts.filter((c) => c.state === 'confirmed' && !before.has(c.id));
-          if (fresh.length && devSetting('saveSignatureSamples')) keepSignatureSample(await bandPng(band), { reads, confirmed: fresh.map((c) => c.value ?? 'klasse') });
+          if (fresh.length && devSetting('saveSignatureSamples')) keepSignatureSample(await bandPng(band), { engine: reader.name, reads, confirmed: fresh.map((c) => c.value ?? 'klasse') });
           // Trace: je Kontakt Zustand, Alternativen und warum (noch) nicht bestätigt; votes: je Kontakt die Kandidaten
           const shownTrace = contacts.map((c) => ({ id: c.id, state: c.state, value: c.value, alt: c.alternatives.map((a) => a.value ?? `k${(a.values ?? []).join('/')}`), more: c.more, why: c.why }));
           if (frames) {
             lastFrameSaved = Date.now();
-            keepFrame(await bandPng(band), { band: SIGNATURE_BAND, capture: band.method, ms: Date.now() - t0, repeat, boxes: trace, reads, hints, pins, votes: tracker.votes(), contacts: shownTrace });
+            keepFrame(await bandPng(band), { band: SIGNATURE_BAND, engine: reader.name, capture: band.method, ms: Date.now() - t0, repeat, boxes: trace, reads, hints, pins, votes: tracker.votes(), contacts: shownTrace });
           }
           // votes: Entscheidung des Trackers je Lesung (neuer Blick?, lookDiff, Grund fürs Warten), siehe SignatureVote
-          if (denseOn) keepDenseFrame(band, { band: SIGNATURE_BAND, t: live.frameAt, capture: band.method, ms: Date.now() - t0, repeat, boxes: step.reused ? null : trace, reads, hints, pins, votes: tracker.votes(), contacts: shownTrace });
+          if (denseOn) keepDenseFrame(band, { band: SIGNATURE_BAND, engine: reader.name, t: live.frameAt, capture: band.method, ms: Date.now() - t0, repeat, boxes: step.reused ? null : trace, reads, hints, pins, votes: tracker.votes(), contacts: shownTrace });
           live.ms = Date.now() - t0;
           live.readMs = live.ms - live.captureMs;
           live.status = 'läuft';
         }
         liveErrors = 0;
       } catch (err) {
-        live.status = `Fehler: ${(err as Error).message}`;
-        failed = true;
-        liveErrors++;
+        if (!(err instanceof EngineSwitched)) {
+          live.status = `Fehler: ${(err as Error).message}`;
+          failed = true;
+          liveErrors++;
+        }
       }
       broadcastLive();
       notifyOverlay();
@@ -807,6 +916,16 @@ const mod: BhModule = {
         liveTimer = setTimeout(liveTick, livePause(Date.now() - t0, (cpu.user + cpu.system) / 1000, pacing, screenshot, failed ? liveErrors : 0));
       }
     };
+    // Andere Texterkennung: Kontakte und letztes Bild verwerfen (Lesungen zweier Erkennungen nicht mischen)
+    onEngineChange = () => {
+      engineGen++;
+      tracker.configure({ ...DEFAULT_TRACKER, ...trackerOptionsFor(activeReader()) });
+      lastFrame = null;
+      broadcastLive(true);
+      notifyOverlay();
+    };
+    // Gespeicherte Wahl BlackHaloOCR: gleich beim Start laden und prüfen (scheitert es, liest PaddleOCR, siehe readerNow)
+    if (engine === 'blackhalo') void readerNow().catch((err) => ctx.log.warn(`BlackHaloOCR: ${(err as Error).message}`));
     const setLive = (on: boolean) => {
       live.on = on;
       live.status = on ? 'startet' : 'aus';
