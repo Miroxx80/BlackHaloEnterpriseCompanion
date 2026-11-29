@@ -85,6 +85,7 @@ if (!app.requestSingleInstanceLock()) {
     if (settings.get().overlay) overlay.show();
   });
   supervisor.on('state', (state) => {
+    overlay.setServerRunning(state === 'running');
     if (state === 'failed') {
       window.setServerUnavailable(
         `${supervisor.lastError || 'Unbekannter Fehler'}. Über das Tray-Menü kannst du den Server neu starten ` +
@@ -110,6 +111,14 @@ if (!app.requestSingleInstanceLock()) {
   };
 
   app.on('second-instance', () => window.show());
+  // Hilfsprozesse von Chromium (Grafik, Netzwerk ...) ins Log; den Server meldet der Supervisor selbst.
+  // Grafikprozess abgestürzt: Das durchsichtige Overlay bleibt danach gern leer, ohne selbst abzustürzen.
+  app.on('child-process-gone', (_e, d) => {
+    if (d.serviceName === 'Black Halo Server' || d.name === 'Black Halo Server') return;
+    const name = d.name ? ` (${d.name})` : '';
+    log.line(d.reason === 'clean-exit' ? 'INFO' : 'WARN', `Hilfsprozess beendet: ${d.type}${name}, ${d.reason}, Code ${d.exitCode}`);
+    if (d.type === 'GPU' && d.reason !== 'clean-exit') overlay.gpuGone(d.reason);
+  });
   // Alle Fenster zu heißt nicht beenden: Die App lebt im Tray weiter.
   app.on('window-all-closed', () => {});
   app.on('before-quit', (e) => {

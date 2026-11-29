@@ -17,9 +17,35 @@
 // Overlay über dem Spiel: nur Anzeige (Fenster ist durchklickbar und nimmt keinen Fokus an). Zeichnet die Deutung
 // live gelesener Radar-Signaturen neben den Marker, in Bildschirm-Koordinaten (1920x1080). Daten: /api/mining/overlay + WebSocket.
 const token = new URLSearchParams(location.search).get('token') || '';
+const authHeaders = token ? { 'x-bh-token': token } : {};
 const svg = document.getElementById('o');
 const NS = 'http://www.w3.org/2000/svg';
 let state = null;
+
+// Herzschlag für den Wachhund der Desktop-App (liest ihn alle 5 s, siehe src/desktop/overlay.ts und overlayWatchdog.ts):
+// Steht der Takt, ist die Verbindung trotz laufendem Server lange weg oder wird der Schlüssel abgelehnt, lädt die App
+// die Seite neu bzw. baut das Fenster neu auf.
+const beat = { tick: Date.now(), ws: false, wsChanged: Date.now(), authFailed: false, errors: 0, lastMessage: 0 };
+window.__bhOverlay = beat;
+
+// Fehler nie still schlucken: Die Desktop-App schreibt Meldungen mit "[overlay]" ins Log (Ursache beim nächsten Ausfall)
+const report = (what, err) => {
+  try {
+    beat.errors++;
+  } catch {
+    /* Herzschlag kaputt: das meldet der Wachhund */
+  }
+  const text = err && typeof err === 'object' ? err.stack || err.message || String(err) : String(err);
+  console.error(`[overlay] ${what}: ${text}`);
+};
+window.addEventListener('error', (e) => {
+  e.preventDefault();
+  report('Fehler', e.error || `${e.message} (${e.filename}:${e.lineno})`);
+});
+window.addEventListener('unhandledrejection', (e) => {
+  e.preventDefault();
+  report('Unbehandelt', e.reason);
+});
 
 const node = (tag, attrs = {}, text) => {
   const n = document.createElementNS(NS, tag);
@@ -27,42 +53,119 @@ const node = (tag, attrs = {}, text) => {
   if (text != null) n.textContent = text;
   return n;
 };
-const fmt = (v) => v.toLocaleString('de-DE');
+const fmt = (v) => (typeof v === 'number' ? v.toLocaleString('de-DE') : String(v ?? ''));
 
 function render() {
   svg.replaceChildren();
   if (!state || !state.visible) return;
   // Radar-Signaturen: Deutung neben dem Marker (nur frisch gelesene); nah beieinander nur eine (sonst überlappen sie)
   const placed = [];
-  for (const c of state.contacts || []) {
-    if (Date.now() - c.lastSeen > 3000) continue;
+  for (const c of Array.isArray(state.contacts) ? state.contacts : []) {
+    // Ein unerwarteter Eintrag darf die anderen nicht verhindern
+    if (!c || !Number.isFinite(c.x) || !Number.isFinite(c.y) || !(Date.now() - c.lastSeen <= 3000)) continue;
     if (placed.some(([x, y]) => Math.abs(x - c.x) < 160 && Math.abs(y - c.y) < 40)) continue;
     placed.push([c.x, c.y]);
-    const top = c.candidates?.[0];
-    const label = top ? top.label + (c.outOfPlace ? ' (passt nicht zum Ort)' : c.candidates.length > 1 ? ' (?)' : '') : 'unbekannt';
-    svg.append(node('text', { x: c.x + 40, y: c.y + 6, fill: '#ffd28c', 'font-size': 19 }, `${label}`));
+    const candidates = Array.isArray(c.candidates) ? c.candidates : [];
+    const top = candidates[0];
+    const label = top ? String(top.label ?? '?') + (c.outOfPlace ? ' (passt nicht zum Ort)' : candidates.length > 1 ? ' (?)' : '') : 'unbekannt';
+    svg.append(node('text', { x: c.x + 40, y: c.y + 6, fill: '#ffd28c', 'font-size': 19 }, label));
     svg.append(node('text', { x: c.x + 40, y: c.y + 26, fill: '#ffffff', 'font-size': 13, opacity: 0.8 }, fmt(c.value)));
   }
 }
+const draw = () => {
+  try {
+    render();
+  } catch (err) {
+    report('Zeichnen', err);
+  }
+};
+const setState = (s) => {
+  if (!s || typeof s !== 'object') return;
+  state = s;
+  draw();
+};
 
+/** Ganzen Stand holen (nach jedem Verbinden, und als Abgleich, wenn lange nichts kam). */
 async function load() {
   try {
-    const res = await fetch('/api/mining/overlay', { headers: token ? { 'x-bh-token': token } : {} });
-    if (res.ok) { state = await res.json(); render(); }
-  } catch { /* Server noch nicht da */ }
+    const res = await fetch('/api/mining/overlay', { headers: authHeaders, cache: 'no-store' });
+    beat.authFailed = res.status === 401 || res.status === 403;
+    if (beat.authFailed) report('Zugangsschlüssel abgelehnt', `HTTP ${res.status}`);
+    else if (res.ok) setState(await res.json());
+  } catch {
+    /* Server noch nicht da */
+  }
+}
+
+// WebSocket mit wachsendem Abstand beim Neuverbinden (1, 2, 5, 10 s). Hängt der Aufbau, nach 10 s abbrechen und neu.
+const RETRY_MS = [1000, 2000, 5000, 10000];
+let ws = null;
+let retries = 0;
+let retryTimer = null;
+const setWsOpen = (open) => {
+  if (beat.ws === open) return;
+  beat.ws = open;
+  beat.wsChanged = Date.now();
+};
+function scheduleConnect() {
+  if (retryTimer) return;
+  retryTimer = setTimeout(connect, RETRY_MS[Math.min(retries++, RETRY_MS.length - 1)]);
 }
 function connect() {
-  const ws = new WebSocket(`ws://${location.host}/ws${token ? '?token=' + encodeURIComponent(token) : ''}`);
-  ws.onmessage = (ev) => {
-    let msg; try { msg = JSON.parse(ev.data); } catch { return; }
-    if (msg.type === 'mining:overlay') { state = msg.payload; render(); }
+  retryTimer = null;
+  let sock;
+  try {
+    sock = new WebSocket(`ws://${location.host}/ws${token ? '?token=' + encodeURIComponent(token) : ''}`);
+  } catch (err) {
+    report('Verbinden', err);
+    scheduleConnect();
+    return;
+  }
+  ws = sock;
+  let opened = false;
+  const openTimer = setTimeout(() => {
+    if (sock.readyState === WebSocket.CONNECTING) sock.close();
+  }, 10000);
+  sock.onopen = () => {
+    clearTimeout(openTimer);
+    opened = true;
+    retries = 0;
+    setWsOpen(true);
+    void load();
   };
-  ws.onopen = load;
-  ws.onclose = () => setTimeout(connect, 2000);
+  sock.onmessage = (ev) => {
+    beat.lastMessage = Date.now();
+    let msg;
+    try {
+      msg = JSON.parse(ev.data);
+    } catch {
+      return;
+    }
+    if (msg?.type === 'mining:overlay') setState(msg.payload);
+  };
+  sock.onclose = () => {
+    clearTimeout(openTimer);
+    if (ws !== sock) return;
+    ws = null;
+    setWsOpen(false);
+    // Nie verbunden: per HTTP nachsehen, ob der Schlüssel abgelehnt wird (das sagt der WebSocket nicht)
+    if (!opened) void load();
+    scheduleConnect();
+  };
 }
 connect();
-// Signatur-Beschriftungen nach 3 s ausblenden, auch ohne neue Nachricht
-setInterval(() => { if (state?.contacts?.length) render(); }, 500);
+
+setInterval(() => {
+  beat.tick = Date.now();
+  // Signatur-Beschriftungen nach 3 s ausblenden, auch ohne neue Nachricht
+  if (state?.contacts?.length) draw();
+  // Abgleich: Verbunden, aber 30 s keine Nachricht (Server schickt nur Änderungen): ganzen Stand holen
+  if (beat.ws && Date.now() - Math.max(beat.lastMessage, beat.wsChanged) > 30000) {
+    beat.lastMessage = Date.now();
+    void load();
+  }
+}, 500);
+document.addEventListener('visibilitychange', draw);
 </script>
 </body>
 </html>

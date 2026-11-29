@@ -54,6 +54,7 @@ Das Tool liest das Scan-Panel aus einem Bild des Bildschirms (1920×1080, englis
 - Der Hotkey Alt+Shift+S kommt nicht an, solange das Spiel den Fokus hat. Im Spiel deshalb den Knopf am Handy nutzen.
 - Alternativ im Rechner: „Screenshot einlesen“ (Bilddatei) oder ein Bild mit **Strg+V** einfügen.
 - Unsichere Werte (v. a. 0/6/8/9) sind **gelb markiert**. Prüfen, ggf. korrigieren, dann „Alles geprüft“. Vor hellem Planetenboden ist mehr gelb. Bei einem anderen FOV als 86 ist ebenfalls mehr gelb: Die eigene Ziffernerkennung, die viele Zweifel bei FOV 86 ausräumt, ist nur dafür gelernt. Erkennt das Tool die Größe des Panels nicht sicher, ist alles gelb. Ein JPEG oder ein Bild in anderer Auflösung ergibt ebenfalls deutlich mehr gelb (die Kompression verändert die Ziffern); am besten „Am PC einlesen“ oder ein PNG in 1920×1080.
+- **Führende 0:** Eine Zahl, die mit 0 und einer weiteren Ziffer beginnt („055“, „05.56“, „0972“), zeigt das HUD nie; das ist die durchgestrichene Null der HUD-Schrift statt einer 8. Das Tool ersetzt diese 0 durch eine 8 („055“ wird 855), wenn der Wert dann möglich ist (Qualität dreistellig, Resistenz bis 100 %, Masse passt zu SCU), und schreibt einen Hinweis dazu („Führende 0 durch 8 ersetzt …“). Das Feld bleibt **gelb**: Bitte prüfen, es könnte auch eine andere Ziffer sein (gemessen an 195 Scans: alle 8 Fälle mit bekanntem Wert waren eine 8). Grün wird es nur, wenn ein Vergleichsbild den Wert selbst sicher liest. Echte Nullen wie Resistenz „0“, Qualität „0“ (Inert) oder Instabilität „0.45“ bleiben, wie sie sind. Beginnt eine Resistenz oder Instabilität mit „00“ (doppelt gelesene Null, z. B. „00“ statt 0 %), ersetzt das Tool nichts. Bei Anteilen behält es die Lesung, wenn die Summe nur so auf 100 % kommt. Wurde Masse oder SCU ersetzt, bitte beide Werte prüfen.
 - **Vergleichsbilder:** Bleiben nach „Am PC einlesen“ Felder gelb, nimmt die App danach automatisch noch 2 Bilder auf und liest sie genauso (die Werte stehen schon vorher da). Das Scan-Panel dafür noch etwa 2 s im Blick halten; leichte Bewegung hilft sogar, weil die Ziffern dann anders auf den Pixeln liegen. Grün wird ein gelbes Feld nur, wenn ein anderes Bild denselben Stein zeigt und genau dieses Feld dort sicher mit demselben Wert liest (bei Resistenz und Instabilität Wert und Farbe zusammen). Werte werden dabei nie geändert, es fällt nur die Markierung weg (gemessen an 11 Steinen: etwa 20 % weniger gelb, kein falscher Wert grün). Hast du ein Feld inzwischen selbst geändert, bleibt es, wie du es eingetragen hast. Nur mit Star Citizen im Vordergrund, nicht bei hochgeladenen Screenshots.
 - Bilder werden standardmäßig **nicht** gespeichert. Wer beim Verbessern der Texterkennung hilft, schaltet im Menü **Dev** „OCR-Scans als Bild speichern“ ein. Dann liegen die letzten 60 Lesungen in `data\mining\ocr-samples` (Vergleichsbilder getrennt in `ocr-samples\witness`, die letzten 120), und „Alles geprüft“ legt den Scan mit Bildausschnitt in `data\mining\ocr-samples\confirmed` ab (bis 200 Stück, ca. 0,5 MB pro Scan). Im Menü Dev steht auch, wie viel Platz die Ordner belegen, und man kann sie dort leeren.
 - Die Texterkennung (PaddleOCR) läuft lokal auf der CPU, ca. 0,5–0,7 s pro Bild (bei anderem FOV etwas länger, ohne Scan-Panel im Bild bis ~1 s).
@@ -68,6 +69,29 @@ Oben im Mining-Bereich: Zahl vom Radar eintippen (z. B. 16.960), optional den Or
 ### Overlay über dem Spiel
 
 Tray-Menü, „Overlay über dem Spiel“, oder vom Handy (Mining, „Overlay“). Ein durchsichtiges, durchklickbares Fenster über dem Hauptbildschirm (Star Citizen im Modus „Randloses Fenster“). Beim Live-Lesen steht die Deutung jeder Radar-Signatur direkt neben dem Marker. Kein Eingriff ins Spiel, nur Anzeige. Das Overlay ist von Bildschirmaufnahmen ausgenommen, damit die eigene Texterkennung es nicht mitliest.
+
+**Wenn das Overlay ausfällt:** Es heilt sich selbst, meist innerhalb von 10–30 Sekunden. Erst wenn es danach immer noch leer bleibt: Tray-Menü, „Overlay über dem Spiel“ aus und wieder an. Jede Heilung steht mit Grund im Log (Tray-Menü, „Log-Ordner öffnen“, `blackhalo.log`, Zeilen mit `Overlay`). Bitte bei Problemen diese Zeilen schicken, sie zeigen die Ursache:
+
+| Logzeile (Anfang) | Bedeutung | Was die App tut |
+| --- | --- | --- |
+| `Overlay: Darstellung beendet (…)` | Darstellung der Overlay-Seite abgestürzt (z. B. Grafiktreiber-Reset, Speicher) | Fenster neu aufbauen |
+| `Overlay: Fenster reagiert nicht` | Seite hängt | Fenster neu aufbauen |
+| `Hilfsprozess beendet: GPU …` und `Overlay: Grafikprozess beendet …` | Grafikteil der App abgestürzt; durchsichtige Fenster bleiben danach oft leer | Fenster neu aufbauen |
+| `Overlay: Laden fehlgeschlagen …` | Seite nicht geladen (Server kurz weg oder gestoppt) | erneut laden, Abstand wächst 2, 4, 8, 16 bis 30 s; ins Log nur die ersten 5 Versuche, danach einer alle 5 Minuten. Nach dem Serverstart lädt das Overlay sofort neu |
+| `Overlay: Seite geladen (nach … Fehlschlägen)` | Server wieder erreichbar | – |
+| `Overlay: Seite nicht verfügbar (HTTP 404 …)` | Server läuft, hat die Overlay-Seite aber nicht (Mining-Modul ausgeschaltet oder nicht geladen) | jede Minute nachsehen (im Log nur alle 5 Minuten), sonst nichts; in `config\local.json` prüfen, ob `modules.mining` `"enabled": false` steht, sonst Server-Log nach einem Fehler beim Laden des Mining-Moduls durchsehen |
+| `Overlay: Fenster wurde von außen geschlossen` | etwas anderes als das Tray hat das Overlay-Fenster geschlossen (z. B. ein anderes Programm oder „Task beenden“) | nach 1 s neu öffnen |
+| `Overlay: Seite steht …` / `Seite antwortet nicht` / `Overlay-Skript läuft nicht` / `Seite lädt seit …` | Wachhund: Overlay-Seite arbeitet nicht mehr | Seite neu laden, hilft das nicht, Fenster neu aufbauen |
+| `Overlay: keine Verbindung zum Server seit …` | Server läuft, aber das Overlay ist nicht mit ihm verbunden | Seite neu laden (holt Adresse und Schlüssel neu) |
+| `Overlay: Zugangsschlüssel abgelehnt` | Overlay hat einen alten Zugangsschlüssel | Seite neu laden |
+| `Overlay: Seite gilt als verdeckt …` | Windows hält das Overlay für verdeckt, es zeichnet nicht | Seite neu laden, dann neu aufbauen |
+| `Overlay: Größe passte nicht zum Hauptbildschirm …` | Auflösung, Skalierung oder Monitor geändert | Fenster wieder auf den Hauptbildschirm legen |
+| `Overlay: Hauptbildschirm geändert …` / `Größe ließ sich nicht anpassen …` | anderer Hauptbildschirm oder andere Skalierung | Fenster neu aufbauen |
+| `Overlay: "immer im Vordergrund" verloren` / `Fenster war unsichtbar` | Spiel oder ein anderes Fenster hat sich davor geschoben | wieder nach vorn, ohne dem Spiel den Fokus zu nehmen |
+| `Overlay-Seite: …` | Fehlermeldung aus der Overlay-Seite selbst (gleiche Meldung höchstens einmal pro Minute) | nur Hinweis für die Fehlersuche |
+| `Overlay: … wiederholt; neuer Aufbau in …` / `… Heilungen in 600 s ohne Erfolg …` | Heilung hilft nicht dauerhaft | Fenster höchstens alle 10 s neu; nach 5 Heilungen in 10 Minuten (gleich welcher Art) nur noch alle 5 Minuten ein Versuch |
+
+Der Zugangsschlüssel steht nie im Log (`token=***`). Die Dev-Schalter (Menü „Dev“) wirken nicht auf das Overlay: Sie ändern nur, was der Server speichert.
 
 ## Sprunghilfen: Aaron Halo
 
