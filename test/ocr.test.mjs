@@ -2,7 +2,7 @@
 // Die Texterkennung selbst ist austauschbar; hier wird alles geprüft, was unabhängig davon funktioniert.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -15,7 +15,7 @@ import { noReader } from '../dist/modules/mining/ocr/engine.js';
 import { createPaddleDetector, createPaddleReader } from '../dist/modules/mining/ocr/paddle.js';
 import { loadGlyphModel, validModel, glyphFeatures, classify, trainClassifier, PIXEL_DIMS, SHAPE_DIMS } from '../dist/modules/mining/ocr/glyphs.js';
 import { matchParts, compareScan } from '../scripts/ocr-compare.mjs';
-import { DEFAULT_LEXICON, DEFAULT_TRACKER, lexiconPasses, readSignatures, shiftedCrop, SignatureTracker, TAG_FIT_MIN } from '../dist/modules/mining/ocr/signatures.js';
+import { confusableSignatures, conflictingSignatures, DEFAULT_LEXICON, DEFAULT_TRACKER, lexiconPasses, liveFrame, lookDiff, readSignatures, shiftedCrop, signatureLook, SignatureTracker, TAG_FIT_MIN } from '../dist/modules/mining/ocr/signatures.js';
 import { buildLexicon, ctcLogLik, differByOne1, digitNeighbours, freeCovers, LEXICON_CHARS, plausibleDigits, readLexicon, signatureFormats } from '../dist/modules/mining/ocr/lexicon.js';
 import { findPin } from '../dist/modules/mining/ocr/pin.js';
 import { layoutValue, loadTagFont, locateTag, RATIO_TIE, readTag, trainTagFont } from '../dist/modules/mining/ocr/tagfont.js';
@@ -483,6 +483,9 @@ test('Radar-Signatur live: Marker im Band gefunden (orange, grün, blau), kein F
   }
 });
 
+/** Lesungen der Stufe 'strong' (die frühere Lesung; nur sie kann aus einem Bild angezeigt werden). */
+const strong = (reads) => reads.filter((r) => r.tier === 'strong');
+
 test('Radar-Signatur: Bilder aus dem Aaron Halo (9 px Ziffern, Farbsäume) - lieber nichts als ein falscher Wert', async () => {
   // Früher (freie Lesung): "1.520" -> 1520, "10,275" -> 10275, "1,565" -> 1565 (falsch bestätigt). Jetzt: Lexikon
   // bekannter Signaturen mit Abständen, und nur, wenn die Schild-Schrift denselben Wert liest (ohne sie: nichts).
@@ -499,8 +502,10 @@ test('Radar-Signatur: Bilder aus dem Aaron Halo (9 px Ziffern, Farbsäume) - lie
     for (const [tagFont, want] of [[null, lexOnly], [undefined, both]]) {
       const trace = [];
       const reads = await readSignatures(await signatureBand(file), paddle.reader, paddle.detector, isKnown, undefined, undefined, trace, { known, tagFont });
+      // Jede Stufe liest nur den wahren Wert; angezeigt aus einem Bild wird höchstens 'strong' (wie früher)
       assert.ok(reads.every((r) => r.value === truth), `${file}: ${JSON.stringify(reads)}`);
-      assert.deepEqual(reads.map((r) => `${r.value}/${r.source}`), want, `${file} ${tagFont === null ? 'ohne' : 'mit'} Schild-Schrift`);
+      assert.deepEqual(strong(reads).map((r) => `${r.value}/${r.source}`), want, `${file} ${tagFont === null ? 'ohne' : 'mit'} Schild-Schrift`);
+      if (tagFont === null) assert.deepEqual(reads, [], 'ohne Schild-Schrift keine Stufe');
       // Gelesen wird nur das Schild (eine Erkennung statt ~15 pro Bild)
       assert.equal(trace.filter((b) => b.best !== undefined).length, 1, file);
     }
@@ -631,6 +636,7 @@ test('Radar-Schild: vertauschte Ziffern ergeben nie den alten Wert, unbekannte W
   const known = knownSignatures(data);
   let n = 0;
   const tagOnly = [];
+  const lower = [];
   for (const s of (await loadTags()).filter((x) => x.kind === 'full')) {
     for (let a = 0; a < 6; a++)
       for (let b = a + 1; b < 6; b++) {
@@ -642,9 +648,13 @@ test('Radar-Schild: vertauschte Ziffern ergeben nie den alten Wert, unbekannte W
         assert.notEqual(r?.value, s.value, what);
         if (r?.value != null && r.value !== sw.value) tagOnly.push(`${what}: ${r.value}`);
         const reads = await readSignatures(sw.img, paddle.reader, { name: 'fest', detect: async () => [s.box] }, isKnown, undefined, undefined, [], { known });
-        assert.ok(reads.every((x) => x.value === sw.value), `${what}: Kette liest ${JSON.stringify(reads.map((x) => x.value))}`);
+        assert.ok(strong(reads).every((x) => x.value === sw.value), `${what}: Kette liest ${JSON.stringify(reads.map((x) => `${x.value}/${x.tier}`))}`);
+        for (const x of reads) if (x.value !== sw.value) lower.push(`${what}: ${x.value}/${x.tier}`);
       }
   }
+  // Stufen unter 'strong' lesen hier vereinzelt einen Nachbarn (eine 9 knapp als 6), nur 'weak': Der Tracker zeigt ihn
+  // nie aus 'weak'-Blicken allein (mindestens ein Blick 'firm', siehe Tracker-Tests), egal wie oft er wiederkommt.
+  assert.ok(lower.every((x) => x.endsWith('/weak')) && lower.length <= 3, lower.join('; '));
   assert.ok(n >= 40, String(n));
   assert.ok(tagOnly.length <= 12, tagOnly.join('; '));
   // Pin übermalt: kein Schild
@@ -707,7 +717,9 @@ test('Radar-Schild: Lage-Entscheid nie bei blasser führender 1 (17,200 ohne obe
   for (const ratioTie of [undefined, 0]) {
     const trace = [];
     const reads = await readSignatures(img, paddle.reader, { name: 'fest', detect: async () => [box] }, isKnown, undefined, undefined, trace, { known, ratioTie });
-    assert.deepEqual(reads, [], JSON.stringify(trace[0]));
+    // Höchstens 'weak' (die Probe kippt): nie aus einem Bild angezeigt, und ohne einen Blick 'firm' auch nie über
+    // mehrere (7200 hat dazu den Zwilling 17200: es bräuchte einen Blick 'strong')
+    assert.deepEqual(reads.filter((r) => r.tier !== 'weak').map((r) => `${r.value}/${r.tier}`), [], JSON.stringify(trace[0]));
   }
 });
 
@@ -825,8 +837,9 @@ test('Radar-Signatur: Teilpixel-Probe - verblasste 8 in unbekannter Zahl (25,580
   for (const tagFont of [undefined, flight1]) {
     const trace = [];
     const reads = await readSignatures(img, paddle.reader, box, isKnown, undefined, undefined, trace, { known, tagFont });
-    assert.deepEqual(reads, [], JSON.stringify(trace[0]));
-    assert.equal(trace[0].dropped, 'unstable', JSON.stringify(trace[0]));
+    // Die Probe kippt: nur Stufe 'weak' (zählt im Tracker nie ohne einen Blick 'firm')
+    assert.deepEqual(reads.filter((r) => r.tier !== 'weak').map((r) => `${r.value}/${r.tier}`), [], JSON.stringify(trace[0]));
+    assert.equal(trace[0].why, 'unstable', JSON.stringify(trace[0]));
     // Ohne Probe: die Lücke, die sie schließt (beide lesen 25530)
     const loose = await readSignatures(img, paddle.reader, box, isKnown, undefined, undefined, [], { known, tagFont, shifts: [] });
     assert.deepEqual(loose.map((r) => r.value), [25530]);
@@ -836,7 +849,7 @@ test('Radar-Signatur: Teilpixel-Probe - verblasste 8 in unbekannter Zahl (25,580
     for (const [dx, dy] of [[0.25, 0], [0.5, 0], [0, 0.5], [0.5, 0.5]]) {
       const im = shiftedCrop(s.img, [0, 0, s.img.width, s.img.height], dx, dy);
       const reads = await readSignatures(im, paddle.reader, { name: 'fest', detect: async () => [s.box] }, isKnown, undefined, undefined, [], { known });
-      assert.deepEqual(reads, [], `${s.file} ${dx}/${dy}`);
+      assert.deepEqual(reads.map((r) => `${r.value}/${r.tier}`), [], `${s.file} ${dx}/${dy}`);
     }
 });
 
@@ -882,7 +895,7 @@ test('Radar-Signatur: Schild-Schrift als zweite Meinung (bestätigt, entscheidet
   const run = async (reader, tagFont, img = s.img) => {
     const trace = [];
     const reads = await readSignatures(img, reader, box, isKnown, undefined, undefined, trace, { known, tagFont });
-    return { reads: reads.map((r) => `${r.value}/${r.source}${r.sure ? '!' : ''}`), dropped: trace[0].dropped };
+    return { reads: reads.map((r) => `${r.value}/${r.source}${r.sure ? '!' : ''}/${r.tier}`), dropped: trace[0].dropped ?? trace[0].why };
   };
   // Echte Erkennung: "55", Lexikon allein zu knapp; die Schild-Schrift liest 11565, aber die Erkennung hat die 6 nicht
   // gesehen -> nichts (die Schild-Schrift ergänzt keine Ziffer, die die Erkennung nicht sah)
@@ -896,8 +909,9 @@ test('Radar-Signatur: Schild-Schrift als zweite Meinung (bestätigt, entscheidet
   const r172 = await readSignatures(s172.img, paddle.reader, { name: 'fest', detect: async () => [s172.box] }, isKnown, undefined, undefined, [], { known, tagFont: model172, shifts: [] });
   assert.deepEqual(r172.map((r) => `${r.value}/${r.source}${r.sure ? '!' : ''}`), ['17200/tag']);
   const t172 = [];
-  assert.deepEqual(await readSignatures(s172.img, paddle.reader, { name: 'fest', detect: async () => [s172.box] }, isKnown, undefined, undefined, t172, { known, tagFont: model172 }), []);
-  assert.equal(t172[0].dropped, 'unstable', JSON.stringify(t172[0]));
+  const p172 = await readSignatures(s172.img, paddle.reader, { name: 'fest', detect: async () => [s172.box] }, isKnown, undefined, undefined, t172, { known, tagFont: model172 });
+  assert.deepEqual(p172.map((r) => `${r.value}/${r.tier}`), ['17200/weak'], 'mit Probe: kippt -> nur eine Stimme (weak)');
+  assert.equal(t172[0].why, 'unstable', JSON.stringify(t172[0]));
   // Ohne Pin keine Lesung, auch nicht über die Schild-Schrift
   assert.deepEqual((await run(paddle.reader, model, erasePin(s))).reads, []);
   // Künstliche Erkennung: klar 11,565 -> Lexikon und Schild-Schrift gleich, eine Lesung genügt
@@ -911,11 +925,16 @@ test('Radar-Signatur: Schild-Schrift als zweite Meinung (bestätigt, entscheidet
   const r21 = await run21(says('11,565'));
   assert.deepEqual(r21.reads, ['11565/both!']);
   assert.ok(r21.trace.tagFit >= TAG_FIT_MIN, JSON.stringify(r21.trace));
-  // Dasselbe an 08-57-30: die Schild-Schrift liest 11565 nur knapp (Abstand ~0,015 < TAG_FIT_MIN) -> nichts. So knapp
-  // lagen alle gemeinsamen Fehllesungen der Angriffe (z. B. 4,370 -> 4300).
-  assert.deepEqual(await run(says('11,565'), model), { reads: [], dropped: 'tag-weak' });
+  // Dasselbe an 08-57-30: die Schild-Schrift liest 11565 nur knapp (Abstand ~0,015 < TAG_FIT_MIN) -> nur Stufe 'firm',
+  // nie aus einem Bild angezeigt. So knapp lagen alle gemeinsamen Fehllesungen der Angriffe (z. B. 4,370 -> 4300).
+  assert.deepEqual(await run(says('11,565'), model), { reads: ['11565/both/firm'], dropped: 'tag-weak' });
   // Klar 11,520 (Lexikon sicher), Schild-Schrift liest 11565: Widerspruch -> nichts
   assert.deepEqual(await run(says('11,520'), model), { reads: [], dropped: 'tag-conflict' });
+  // ... aber beide Werte sind Widerspruchs-Kandidaten für den Tracker (11520 und 11565 sind keine Nachbarn; hier nur,
+  // dass jeder Leser allein seinen Wert meldet)
+  const hints = [];
+  await readSignatures(s.img, says('11,520'), box, isKnown, undefined, undefined, [], { known, tagFont: model, hints });
+  assert.deepEqual([...new Set(hints.map((h) => `${h.value}/${h.from}`))].sort(), ['11520/lexicon', '11565/tag']);
   // Ohne Schild-Schrift genügt auch eine sehr sichere Lexikon-Lesung nicht (Fehler der Erkennung wiederholen sich)
   assert.deepEqual(await run(says('11,520'), null), { reads: [], dropped: 'no-tag' });
   // Erkennung sieht die führende Ziffer gar nicht ("0,000"): alle X,000 fast gleich, die Schild-Schrift entscheidet
@@ -933,6 +952,28 @@ test('Radar-Signatur: Schild-Schrift als zweite Meinung (bestätigt, entscheidet
   assert.deepEqual((await run2000(says('2,000'), bundledFont)).reads, ['2000/both']);
   // Die Schild-Schrift macht aus einer unbekannten Zahl nie eine bekannte: "16,620" bleibt ungelesen
   assert.deepEqual((await run(says('16,620'), model)).reads, []);
+});
+
+test("Radar-Signatur: Stufe 'strong' braucht TAG_FIT_MIN schon in der Hauptlage, 'weak' nie aus dem Lage-Entscheid", async () => {
+  const isKnown = (v) => matchSignature(v, data).exact;
+  const known = knownSignatures(data);
+  // 3,400 (orange): sonst 'strong'. Ohne Teilpixel-Lagen (shifts []) prüft nur die Hauptlage die Schild-Schrift; mit
+  // unerreichbarer Schwelle bleibt es 'firm' (tag-weak), nie 'strong' und nie sure
+  const img = await signatureBand('band-3400-orange.png');
+  const base = await readSignatures(img, paddle.reader, paddle.detector, isKnown, undefined, undefined, undefined, { known });
+  assert.deepEqual(base.map((r) => `${r.value}/${r.tier}/${r.sure}`), ['3400/strong/true']);
+  const trace = [];
+  const main = await readSignatures(img, paddle.reader, paddle.detector, isKnown, undefined, undefined, trace, { known, tagFitMin: 1e9, shifts: [] });
+  assert.deepEqual(main.map((r) => `${r.value}/${r.tier}/${r.sure}`), ['3400/firm/false']);
+  assert.ok(trace.some((b) => b.tier === 'firm' && b.why === 'tag-weak'));
+  // Lage-Entscheid (72,000 oder 122,000 nach der Breite, Satz 4, 13-05-07): auch wenn beide Leser 72000 lesen, keine
+  // Lesung, auch nicht 'weak' (der Lage-Entscheid hat schon "verblasste 1 -> 7200" und "Strich -> 142000" gewählt).
+  // Nur zur Messung (weakTie) wird daraus 'weak'.
+  const s = (await loadTags()).find((x) => x.file.includes('13-05-07-72000'));
+  const det = { name: 'fest', detect: async () => [s.box] };
+  assert.deepEqual(await readSignatures(s.img, paddle.reader, det, isKnown, undefined, undefined, undefined, { known }), []);
+  const tie = await readSignatures(s.img, paddle.reader, det, isKnown, undefined, undefined, undefined, { known, weakTie: true });
+  assert.deepEqual(tie.map((r) => `${r.value}/${r.tier}`), ['72000/weak']);
 });
 
 test('Radar-Signatur: Pin farbunabhängig, nicht an Cockpit-Texten', async () => {
@@ -1039,44 +1080,283 @@ test('Radar-Signatur: Lexikon-Lesung (CTC) mit Abständen, unbekannte Zahlen wer
   for (let v = 1000; v <= 30000; v += 5) assert.equal(known.has(v), matchSignature(v, data).exact, String(v));
 });
 
-test('Radar-Signatur: Bestätigung über mehrere Bilder, Halten, feste Anzeigen ignorieren', () => {
+// Hilfen für die Tracker-Tests: Lesung mit Stufe und "Blick" (Hintergrund ums Schild). bgId: gleicher Wert = gleicher
+// Hintergrund (lookDiff 0), anderer Wert = anderes Muster (lookDiff weit über lookMinBg).
+const fakeLook = (bgId, pin = [880, 390]) => {
+  const look = { pin, ox: -20, oy: -16, w: 40, h: 24 };
+  const bg = new Uint8Array(look.w * look.h);
+  for (let i = 0; i < bg.length; i++) bg[i] = (i * 37 + bgId * 101 + ((i * bgId) % 17) * 7) % 200;
+  Object.defineProperty(look, 'bg', { value: bg, enumerable: false });
+  return look;
+};
+const tr = (value, tier, bgId, extra = {}) => ({ value, text: String(value), confidence: 1, separator: true, ambiguous: false, margin: 3, gap: 0, open: 3, sure: tier === 'strong' && extra.sure !== false, source: 'both', tier, look: bgId === null ? undefined : fakeLook(bgId), x: 900, y: 400, ...extra });
+
+test('Radar-Signatur: lookDiff misst den Hintergrund ums Schild (am Pin ausgerichtet, ohne Helligkeitsversatz, ohne HUD-Striche)', () => {
+  const W = 200, H = 80;
+  const mk = (f) => {
+    const data = Buffer.alloc(W * H * 3);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) for (let k = 0; k < 3; k++) data[(y * W + x) * 3 + k] = Math.max(0, Math.min(255, Math.round(f(x, y))));
+    return { width: W, height: H, data };
+  };
+  // flächiger Hintergrund (Asteroid, Nebel): weich, keine dünnen Striche
+  const tex = (x, y) => 70 + 45 * Math.sin(x / 9) + 35 * Math.cos(y / 7);
+  const a = mk(tex);
+  const pin = [60, 30, 14, 18], region = [75, 33, 50, 12];
+  const la = signatureLook(a, pin, region, [100, 200]);
+  assert.deepEqual(la.pin, [160, 230]);
+  assert.equal(JSON.parse(JSON.stringify(la)).bg, undefined, 'Hintergrund nicht im JSON');
+  assert.equal(lookDiff(la, signatureLook(a, pin, region)), 0, 'gleiches Bild');
+  // Ganze Szene heller: kein neuer Blick
+  assert.ok(lookDiff(la, signatureLook(mk((x, y) => tex(x, y) + 30), pin, region)) < 1);
+  // Schild 3 px weiter, Hintergrund wandert mit (Kontakt bewegt sich mit dem Asteroiden dahinter): kaum Änderung
+  const moved = mk((x, y) => tex(x - 3, y));
+  assert.ok(lookDiff(la, signatureLook(moved, [63, 30, 14, 18], [78, 33, 50, 12])) < 1);
+  // Anderer Hintergrund: deutlich über lookMinBg
+  const other = lookDiff(la, signatureLook(mk((x, y) => 70 + 45 * Math.sin(x / 11 + 2) + 35 * Math.sin(y / 8 + 1)), pin, region));
+  assert.ok(other > 2 * DEFAULT_TRACKER.lookMinBg, String(other));
+  // Ein heller Fleck (Asteroid) zieht durch den Rand: neuer Blick
+  const blob = lookDiff(la, signatureLook(mk((x, y) => tex(x, y) + 160 * Math.exp(-((x - 140) ** 2 + (y - 40) ** 2) / 300)), pin, region));
+  assert.ok(blob >= DEFAULT_TRACKER.lookMinBg, String(blob));
+  // Platte selbst (Ziffern) zählt nicht
+  const digits = mk((x, y) => (x >= 57 && x < 128 && y >= 27 && y < 51 ? 250 : tex(x, y)));
+  assert.equal(lookDiff(la, signatureLook(digits, pin, region)), 0);
+  // HUD im Rand (Kursband: dünne helle Striche und Ziffern eine Pinhöhe unter dem Schild), das beim leichten Gieren
+  // weiterscrollt, während der Hintergrund gleich bleibt: kein neuer Blick (Nachprüfung 2026-11-29, Angriff "hud")
+  const tape = (k) => mk((x, y) => (y >= 55 && y < 61 && (x + 3 * k) % 9 === 0 ? 230 : tex(x, y)));
+  const l0 = signatureLook(tape(0), pin, region);
+  for (const k of [1, 2]) assert.ok(lookDiff(l0, signatureLook(tape(k), pin, region)) < 1, `Kursband ${k}`);
+});
+
+test('Radar-Signatur: Tracker - sofort nur sure ohne 1-Zwilling, sonst mehrere verschiedene Blicke', () => {
+  const known = new Set([3400, 7200, 17200, 2000, 48000, 46000, 11565, 10620]);
+  const isKnown = (v) => known.has(v);
+  // 3400 hat keinen bekannten Zwilling mit einer 1 mehr/weniger: sure genügt (wie bisher)
+  const t = new SignatureTracker(isKnown);
+  t.add([tr(3400, 'strong', 1)], 0);
+  assert.deepEqual(t.contacts(0).map((c) => c.value), [3400]);
+  assert.equal(t.votes()[0].why, 'sure');
+  // 7200 hat den Zwilling 17200: auch sure nicht aus einem Bild
+  const z = new SignatureTracker(isKnown);
+  assert.ok(z.hasOneTwin(7200) && z.hasOneTwin(17200) && !z.hasOneTwin(3400));
+  z.add([tr(7200, 'strong', 1)], 0);
+  assert.equal(z.contacts(0).length, 0);
+  assert.equal(z.votes()[0].why, 'looks');
+  z.add([tr(7200, 'strong', 2)], 700);
+  assert.equal(z.contacts(700).length, 0, 'zwei Blicke reichen nicht');
+  z.add([tr(7200, 'firm', 3)], 1400);
+  assert.deepEqual(z.contacts(1400).map((c) => c.value), [7200], 'drei Blicke, zwei strong');
+  assert.equal(z.votes()[0].why, 'looks');
+
+  // Nur 'weak' (beide Leser einig, Lexikon knapp): nie, auch nicht nach vielen Blicken
+  const w = new SignatureTracker(isKnown);
+  for (let i = 0; i < 6; i++) w.add([tr(11565, 'weak', i + 1)], i * 700);
+  assert.equal(w.contacts(4000).length, 0);
+  assert.equal(w.votes()[0].why, 'no-firm');
+  w.add([tr(11565, 'firm', 50)], 4200);
+  assert.deepEqual(w.contacts(4200).map((c) => c.value), [11565], "ein Blick 'firm' dazu genügt");
+
+  // Wert mit 1-Zwilling: Blicke 'firm' reichen nicht, zwei müssen 'strong' sein (twinStrongLooks 2)
+  assert.equal(DEFAULT_TRACKER.twinStrongLooks, 2);
+  const o = new SignatureTracker(isKnown);
+  for (let i = 0; i < 4; i++) o.add([tr(17200, 'firm', i + 1)], i * 700);
+  assert.equal(o.contacts(3000).length, 0);
+  assert.equal(o.votes()[0].why, 'one1');
+  o.add([tr(17200, 'strong', 9, { sure: false })], 3000);
+  assert.equal(o.contacts(3000).length, 0, 'ein Blick strong reicht nicht');
+  assert.equal(o.votes()[0].why, 'one1');
+  o.add([tr(17200, 'strong', 10, { sure: false })], 3700);
+  assert.deepEqual(o.contacts(3700).map((c) => c.value), [17200]);
+});
+
+test('Radar-Signatur: Tracker - gleicher Hintergrund oder zu kurz danach ist kein neuer Blick', () => {
+  const isKnown = (v) => [10620, 2000].includes(v);
+  // 3,5 Bilder/s, Schild und Hintergrund unverändert (Fehllesung wiederholt sich in jedem Bild): nie bestätigt
+  const same = new SignatureTracker(isKnown);
+  for (let i = 0; i < 40; i++) same.add([tr(10620, 'firm', 7)], i * 285);
+  assert.equal(same.contacts(11_400).length, 0);
+  assert.equal(same.votes()[0].look, 'same');
+  assert.equal(same.votes()[0].bgDiff, 0);
+  // Anderer Hintergrund in jedem Bild, aber nur 285 ms auseinander: erst ab lookMinMs ein neuer Blick
+  const fast = new SignatureTracker(isKnown);
+  fast.add([tr(10620, 'firm', 1)], 0);
+  fast.add([tr(10620, 'firm', 2)], 285);
+  assert.equal(fast.votes()[0].look, 'same');
+  fast.add([tr(10620, 'firm', 3)], 600);
+  assert.equal(fast.votes()[0].look, 'new');
+  fast.add([tr(10620, 'firm', 4)], 900);
+  fast.add([tr(10620, 'firm', 5)], 1200);
+  assert.deepEqual(fast.contacts(1200).map((c) => c.value), [10620]);
+  // Hintergrund nur wenig anders (Rauschen, Teilpixel, Helligkeit: lookDiff 3, unter lookMinBg 5): kein neuer Blick
+  assert.equal(DEFAULT_TRACKER.lookMinBg, 5);
+  const base = fakeLook(7);
+  const noisy = { ...base };
+  const nb = Uint8Array.from(base.bg, (v, i) => Math.min(254, v + (i % 2) * 6));
+  Object.defineProperty(noisy, 'bg', { value: nb, enumerable: false });
+  const small = new SignatureTracker(isKnown);
+  small.add([tr(10620, 'firm', 7)], 0);
+  small.add([tr(10620, 'firm', 7, { look: noisy })], 700);
+  assert.equal(small.votes()[0].look, 'same');
+  assert.ok(Math.abs(small.votes()[0].bgDiff - 3) < 0.5, String(small.votes()[0].bgDiff));
+  // Zurück zu einem schon gezählten Hintergrund: kein neuer Blick (jeder gezählte zählt, nicht nur der letzte)
+  const back = new SignatureTracker(isKnown);
+  back.add([tr(10620, 'firm', 1)], 0);
+  back.add([tr(10620, 'firm', 2)], 700);
+  back.add([tr(10620, 'firm', 1)], 1400);
+  assert.equal(back.votes()[0].look, 'same');
+  assert.equal(back.contacts(1400).length, 0);
+  // Bitgleiche Bilder (repeat) zählen nie, halten aber einen angezeigten Kontakt
+  const rep = new SignatureTracker(isKnown, { holdMs: 5000 });
+  rep.add([tr(2000, 'strong', 1)], 0);
+  for (let now = 250; now <= 10_000; now += 250) rep.add([tr(2000, 'strong', 1)], now, true);
+  assert.deepEqual(rep.contacts(10_000).map((c) => c.value), [2000]);
+  const rep2 = new SignatureTracker(isKnown);
+  rep2.add([tr(10620, 'firm', 1)], 0);
+  for (let i = 1; i < 10; i++) rep2.add([tr(10620, 'firm', i + 1)], i * 700, true);
+  assert.equal(rep2.contacts(7000).length, 0);
+  assert.equal(rep2.votes()[0].why, 'repeat');
+  // Ohne Hintergrund (Lesung von außen): nur die Zeit zählt
+  const nolook = new SignatureTracker(isKnown);
+  for (let i = 0; i < 3; i++) nolook.add([tr(10620, 'firm', null)], i * 700);
+  assert.deepEqual(nolook.contacts(1400).map((c) => c.value), [10620]);
+});
+
+test('Radar-Signatur: Tracker - verwechselbarer Wert im Fenster blockiert hart (auch als Kandidat, auch sure)', () => {
+  const isKnown = (v) => [48000, 46000, 3400, 3470, 17080, 7080, 25080].includes(v);
+  const hint = (value) => ({ value, from: 'tag', x: 900, y: 400 });
+  // 48,000 mit verwischter 8: drei Blicke lesen 46000, einer zeigt als Kandidat die 48000 -> 46000 nie
+  const t = new SignatureTracker(isKnown);
+  t.add([tr(46000, 'firm', 1)], 0, false, [hint(48000)]);
+  t.add([tr(46000, 'strong', 2, { sure: false })], 700);
+  t.add([tr(46000, 'firm', 3)], 1400);
+  t.add([tr(46000, 'firm', 4)], 2100);
+  assert.equal(t.contacts(2100).length, 0);
+  assert.equal(t.votes()[0].why, 'conflict:48000');
+  // Nach windowMs ohne den Widerspruch zählen die Blicke wieder (alte Blicke sind dann auch weg)
+  for (let i = 0; i < 3; i++) t.add([tr(46000, 'firm', 10 + i)], 23_000 + i * 700);
+  assert.deepEqual(t.contacts(24_400).map((c) => c.value), [46000]);
+  // Sofort-Weg ebenso: sure ohne Zwilling, aber ein Nachbar (eine Ziffer anders) als Lesung im Fenster
+  const s = new SignatureTracker(isKnown);
+  s.add([tr(3470, 'weak', 1)], 0);
+  s.add([tr(3400, 'strong', 2)], 300);
+  assert.equal(s.contacts(300).length, 0);
+  assert.equal(s.votes()[0].why, 'conflict:3470');
+  // Wechselnde Störung (die Annahme des Mehrbild-Prinzips): Liest ein Blick die führende 1 (17080), wird 7080 nie
+  // bestätigt, und 17080 auch nicht, solange 7080 im Fenster ist. Lieber nichts.
+  const v = new SignatureTracker(isKnown);
+  v.add([tr(7080, 'strong', 1, { sure: false })], 0);
+  v.add([tr(7080, 'firm', 2)], 700);
+  v.add([tr(17080, 'weak', 3)], 1400);
+  v.add([tr(7080, 'firm', 4)], 2100);
+  v.add([tr(7080, 'strong', 5, { sure: false })], 2800);
+  v.add([tr(17080, 'strong', 6)], 3500);
+  assert.equal(v.contacts(3500).length, 0);
+});
+
+test('Radar-Signatur: Tracker - Doppelfehler, angezeigter Zwilling, Blicke je Spur, zwei Blicke nie (Nachprüfung 2026-11-29)', () => {
+  const isKnown = (v) => [14160, 4180, 17080, 7080, 10620].includes(v);
+  const hint = (value, x = 900, y = 400) => ({ value, from: 'lexicon', x, y });
+  // 1. Doppelfehler (überstrahlte 1 und 6 -> 8): 14,160 wird 4180. Keine Ziffer/1 allein, sondern beides; trotzdem ein
+  //    Widerspruch (conflictingSignatures), 4180 nie bestätigt, solange 14160 im Fenster gelesen oder gemeldet wurde.
+  assert.ok(!confusableSignatures(14160, 4180) && conflictingSignatures(14160, 4180) && conflictingSignatures(4180, 14160));
+  assert.ok(!conflictingSignatures(14160, 4189) && !conflictingSignatures(4180, 4180));
+  const d = new SignatureTracker(isKnown);
+  d.add([tr(14160, 'weak', 1)], 0, false, [hint(14160)]);
+  for (let k = 0; k < 4; k++) d.add([tr(4180, k === 1 ? 'firm' : 'weak', 10 + k)], 300 + 650 * k, false, [hint(4180)]);
+  assert.equal(d.contacts(2250).length, 0);
+  assert.equal(d.votes()[0].why, 'conflict:14160');
+  // 2. 17,080 angezeigt, dann bleibt die 1 länger als windowMs überstrahlt: 7080 nie daneben (Widerspruch zum
+  //    angezeigten Kontakt, auch ohne Lesung im Fenster)
+  const z = new SignatureTracker(isKnown);
+  let t = 0;
+  for (let k = 0; k < 4; k++, t += 650) z.add([tr(17080, 'strong', 20 + k)], t);
+  assert.deepEqual(z.contacts(t).map((c) => c.value), [17080]);
+  for (let k = 0; k < 40; k++, t += 650) z.add([tr(7080, k % 3 === 0 ? 'strong' : 'weak', 30 + k)], t, false, [hint(7080)]);
+  assert.ok(!z.contacts(t).some((c) => c.value === 7080));
+  assert.equal(z.votes()[0].why, 'conflict:17080');
+  // 3. Blicke zählen je Spur (Wert und Lage): je eine Fehllesung an drei verschiedenen Schildern ist kein Kontakt
+  const p = new SignatureTracker(isKnown);
+  p.add([tr(4180, 'firm', 1, { x: 100, y: 50 })], 0);
+  p.add([tr(4180, 'weak', 2, { x: 500, y: 250 })], 700);
+  p.add([tr(4180, 'weak', 3, { x: 1000, y: 450 })], 1400);
+  assert.equal(p.contacts(1400).length, 0);
+  assert.equal(p.votes()[0].look, 'first', 'eigene Spur');
+  // dieselbe Stelle (Anflug: Radius wächst mit der Zeit) zählt weiter zusammen
+  const q = new SignatureTracker(isKnown);
+  q.add([tr(4180, 'firm', 1, { x: 100, y: 50 })], 0);
+  q.add([tr(4180, 'weak', 2, { x: 140, y: 60 })], 700);
+  q.add([tr(4180, 'weak', 3, { x: 200, y: 80 })], 1400);
+  assert.deepEqual(q.contacts(1400).map((c) => c.value), [4180]);
+  // 4. Zwei verschiedene Blicke, weit genug auseinander, Wert ohne Zwilling: nie (minLooks 3)
+  const two = new SignatureTracker(isKnown);
+  two.add([tr(10620, 'strong', 1, { sure: false })], 0);
+  two.add([tr(10620, 'strong', 2, { sure: false })], 5000);
+  assert.equal(two.contacts(5000).length, 0);
+  assert.equal(two.votes()[0].why, 'looks');
+  assert.equal(DEFAULT_TRACKER.minLooks, 3);
+});
+
+test('Radar-Signatur: liveFrame gibt dem Tracker die Kandidaten, Wiederholungen bleiben Wiederholungen (auch beim Neulesen)', async () => {
+  const isKnown = (v) => [46000, 48000].includes(v);
+  const t = new SignatureTracker(isKnown);
+  let calls = 0;
+  // Jedes Bild liest 46000 ('firm', neuer Hintergrund); ein Leser allein sieht im ersten Bild 48000 (Kandidat)
+  const read = (k) => async (hints) => {
+    calls++;
+    if (k === 0) hints.push({ value: 48000, from: 'tag', x: 900, y: 400 });
+    return [tr(46000, 'firm', k + 1)];
+  };
+  let st = await liveFrame(t, null, 1, 0, read(0));
+  assert.equal(st.repeat, false);
+  assert.deepEqual(st.hints.map((h) => h.value), [48000]);
+  for (let k = 1; k < 5; k++) st = await liveFrame(t, st, 1 + k, k * 700, read(k));
+  assert.equal(t.contacts(2800).length, 0, 'Kandidat 48000 aus dem ersten Bild blockiert');
+  assert.equal(t.votes()[0].why, 'conflict:48000');
+  // Bitgleiches Bild: nicht neu gelesen, für den Tracker eine Wiederholung; mit reread (Fehlersuche-Bild) neu gelesen,
+  // für den Tracker trotzdem eine Wiederholung
+  const n = calls;
+  const again = await liveFrame(t, st, st.hash, 3000, read(9));
+  assert.ok(again.repeat && again.reused && calls === n && again.reads === st.reads);
+  assert.equal(t.votes()[0].why, 'repeat');
+  const reread = await liveFrame(t, st, st.hash, 3300, read(9), true);
+  assert.ok(reread.repeat && !reread.reused && calls === n + 1);
+  assert.equal(t.votes()[0].why, 'repeat');
+});
+
+test('Radar-Signatur: Tracker - gleichbleibender Glyphen-Fehler (Grenze des Mehrbild-Prinzips)', () => {
+  // 17,080 hinter einem hellen Asteroiden: die führende 1 fehlt in JEDEM Blick, der Hintergrund wechselt. Weder 17080
+  // noch ein anderer Nachbar taucht je auf. Ohne zwei Blicke der Stufe 'strong' bestätigt der Tracker 7080 nie (Wert
+  // mit 1-Zwilling); liest die Kette aber auch 'strong' falsch, bestätigt er nach drei Blicken. Das ist die bekannte
+  // Grenze (docs/research/mining-companion.md, "Mehrbild-Prinzip"); früher genügte dafür ein Bild.
+  const isKnown = (v) => [17080, 7080].includes(v);
+  const firmOnly = new SignatureTracker(isKnown);
+  for (let i = 0; i < 12; i++) firmOnly.add([tr(7080, i === 4 ? 'strong' : i % 3 ? 'firm' : 'weak', i + 1, { sure: false })], i * 700);
+  assert.equal(firmOnly.contacts(8000).length, 0);
+  const strong = new SignatureTracker(isKnown);
+  strong.add([tr(7080, 'strong', 1)], 0);
+  assert.equal(strong.contacts(0).length, 0, 'früher sofort angezeigt, jetzt nicht mehr');
+  strong.add([tr(7080, 'strong', 2)], 700);
+  strong.add([tr(7080, 'strong', 3)], 1400);
+  assert.deepEqual(strong.contacts(1400).map((c) => c.value), [7080]);
+});
+
+test('Radar-Signatur: Tracker - freie Lesungen, Halten, feste Anzeigen ignorieren', () => {
   const isKnown = (v) => matchSignature(v, data).exact;
   const r = (value, extra = {}) => ({ value, text: String(value), confidence: 0.9, separator: true, ambiguous: false, x: 900, y: 400, ...extra });
-  // Abstand der Lesungen hier egal (minSpreadMs: eigener Test unten)
+  // Freie Lesungen (ohne Stufe und margin): alte Regel
   const t = new SignatureTracker(isKnown, { windowMs: 20000, holdMs: 45000, singleConfidence: 0.97, stuckFrames: 5, stuckMs: 3000, minSpreadMs: 0 });
   t.add([r(16960)], 0);
   assert.equal(t.contacts(0).length, 0, 'eine unsichere Lesung reicht nicht');
   t.add([r(16960)], 800);
   assert.deepEqual(t.contacts(800).map((c) => c.value), [16960]);
-  // Einmal sehr sicher, mit Komma und bekannter Signatur: sofort
   t.add([r(6370, { confidence: 0.99, x: 700 })], 1000);
   assert.ok(t.contacts(1000).some((c) => c.value === 6370));
-  // Sicher, aber mit 0/6/8/9-Zweifel: nicht sofort
   t.add([r(12000, { confidence: 0.99, ambiguous: true, x: 600 })], 1200);
   assert.ok(!t.contacts(1200).some((c) => c.value === 12000));
-  // Unbekannter Wert (auch mit Komma) braucht 3 Lesungen
   t.add([r(12345, { x: 500 })], 1300);
   t.add([r(12345, { x: 500 })], 1400);
   assert.ok(!t.contacts(1400).some((c) => c.value === 12345));
   t.add([r(12345, { x: 500 })], 1500);
   assert.ok(t.contacts(1500).some((c) => c.value === 12345));
-  // Lexikon-Lesung (mit margin): sicher -> sofort, sonst 2 Lesungen; die Sicherheit der freien Lesung zählt nicht
-  t.add([r(3400, { margin: 9, gap: -1, open: 4, sure: true, x: 400 })], 1600);
-  assert.ok(t.contacts(1600).some((c) => c.value === 3400));
-  t.add([r(4180, { margin: 4.5, gap: 0, open: 2.5, sure: false, confidence: 1, x: 300 })], 1700);
-  assert.ok(!t.contacts(1700).some((c) => c.value === 4180));
-  t.add([r(4180, { margin: 4.5, gap: 0, open: 2.5, sure: false, confidence: 1, x: 300 })], 1800);
-  assert.ok(t.contacts(1800).some((c) => c.value === 4180));
-  // Knapper Fall, den die Schild-Schrift entschied (source 'tag', nie sure): 2 Lesungen
-  t.add([r(17200, { margin: 2, gap: -0.8, open: 2, sure: false, source: 'tag', x: 200 })], 1850);
-  assert.ok(!t.contacts(1850).some((c) => c.value === 17200));
-  t.add([r(17200, { margin: 2, gap: -0.8, open: 2, sure: false, source: 'tag', x: 200 })], 1900);
-  assert.ok(t.contacts(1900).some((c) => c.value === 17200));
-  // Zwei Lesungen desselben Werts aus einem Bild (ein Schild in zwei Pin-Gruppen) sind dieselben Pixel: zählt einmal
-  t.add([r(10620, { margin: 2, sure: false, source: 'tag', x: 100 }), r(10620, { margin: 2, sure: false, source: 'tag', x: 104 })], 1950);
-  assert.ok(!t.contacts(1950).some((c) => c.value === 10620));
-  t.add([r(10620, { margin: 2, sure: false, source: 'tag', x: 100 })], 2000);
-  assert.ok(t.contacts(2000).some((c) => c.value === 10620));
   // Halten und verfallen
   assert.ok(t.contacts(40000).some((c) => c.value === 16960));
   assert.ok(!t.contacts(50000).some((c) => c.value === 16960));
@@ -1084,67 +1364,38 @@ test('Radar-Signatur: Bestätigung über mehrere Bilder, Halten, feste Anzeigen 
   const s = new SignatureTracker(isKnown, { stuckFrames: 5, stuckMs: 3000 });
   for (let i = 0; i < 6; i++) s.add([r(8390, { x: 1200, y: 300 })], i * 800);
   assert.equal(s.contacts(5000).length, 0);
-  // Bei höherem Takt (4 Bilder/s) zählt die Zeit: 6 Bilder in 1,25 s sind noch keine feste Anzeige
   const fast = new SignatureTracker(isKnown, { stuckFrames: 5, stuckMs: 3000 });
   for (let i = 0; i < 6; i++) fast.add([r(8390, { x: 1200, y: 300 })], i * 250);
   assert.deepEqual(fast.contacts(1250).map((c) => c.value), [8390]);
   for (let i = 6; i < 14; i++) fast.add([r(8390, { x: 1200, y: 300 })], i * 250);
   assert.equal(fast.contacts(3250).length, 0, 'nach 3 s ohne Unterbrechung: feste Anzeige');
-  // Standard: 2 Minuten, unabhängig vom Takt
   assert.equal(DEFAULT_TRACKER.stuckMs, 120_000);
 });
 
-test('Radar-Signatur: Tracker bei 4 Bildern/s (Abstand der Bestätigung, feste Anzeige mit Lücken, bitgleiche Bilder)', () => {
+test('Radar-Signatur: Tracker bei 4 Bildern/s (feste Anzeige mit Lücken, langer Blick auf echten Kontakt)', () => {
   const isKnown = (v) => [7200, 17200, 2000, 3400].includes(v);
-  const rd = (value, sure, x = 900, y = 400) => ({ value, text: String(value), confidence: 0.9, separator: true, ambiguous: false, margin: 1, gap: 0.1, sure, source: sure ? 'both' : 'tag', x, y });
-  // Unsichere Lesung (source 'tag') in zwei Bildern 250 ms auseinander: noch nicht, erst wenn >= 800 ms dazwischen
-  const t = new SignatureTracker(isKnown);
-  t.add([rd(7200, false)], 0);
-  t.add([rd(7200, false)], 250);
-  t.add([rd(7200, false)], 500);
-  assert.equal(t.contacts(500).length, 0, 'Fehllesung über 0,5 s wird nicht bestätigt');
-  t.add([rd(7200, false)], 1000);
-  assert.deepEqual(t.contacts(1000).map((c) => c.value), [7200], 'nach 1 s schon');
-  // Wie früher bei ~1 Bild/s: zwei Bilder 1,3 s auseinander genügen
-  const slow = new SignatureTracker(isKnown);
-  slow.add([rd(17200, false)], 0);
-  slow.add([rd(17200, false)], 1300);
-  assert.deepEqual(slow.contacts(1300).map((c) => c.value), [17200]);
-
-  // Feste Anzeige bei 4 Bildern/s, in 1 von 100 Bildern nicht gelesen: nach gut 2 Minuten ignoriert
+  const rd = (value, x = 900, y = 400) => tr(value, 'strong', 1, { x, y });
+  // Feste Anzeige (sure, ohne 1-Zwilling) bei 4 Bildern/s, in 1 von 100 Bildern nicht gelesen: nach gut 2 Minuten ignoriert
   let seed = 7;
   const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
   const fixed = new SignatureTracker(isKnown);
   let goneAt = null;
   for (let now = 0; now <= 300_000 && goneAt === null; now += 250) {
-    fixed.add(rnd() < 0.01 ? [] : [rd(2000, true, 100, 100)], now);
+    fixed.add(rnd() < 0.01 ? [] : [rd(2000, 100, 100)], now);
     if (now > 1000 && !fixed.contacts(now).length) goneAt = now;
   }
   assert.ok(goneAt !== null && goneAt >= 120_000 && goneAt <= 130_000, `feste Anzeige ignoriert nach ${goneAt} ms`);
-  // Echter Kontakt, 60 s lang ohne Lücke angeschaut: bleibt
   const watched = new SignatureTracker(isKnown);
-  for (let now = 0; now <= 60_000; now += 250) watched.add([rd(3400, true)], now);
+  for (let now = 0; now <= 60_000; now += 250) watched.add([rd(3400)], now);
   assert.deepEqual(watched.contacts(60_000).map((c) => c.value), [3400]);
-  // Längere Lücke (5 s ohne den Wert) beendet die Folge: danach zählt die Zeit neu
   const gap = new SignatureTracker(isKnown, { stuckFrames: 5, stuckMs: 3000 });
-  for (let now = 0; now <= 2000; now += 250) gap.add([rd(2000, true, 100, 100)], now);
+  for (let now = 0; now <= 2000; now += 250) gap.add([rd(2000, 100, 100)], now);
   for (let now = 2250; now <= 7000; now += 250) gap.add([], now);
-  for (let now = 7250; now <= 9000; now += 250) gap.add([rd(2000, true, 100, 100)], now);
+  for (let now = 7250; now <= 9000; now += 250) gap.add([rd(2000, 100, 100)], now);
   assert.deepEqual(gap.contacts(9000).map((c) => c.value), [2000], 'nach der Lücke erst 1,75 s am Stück');
-  // Langsamer Takt (5 s je Bild): jedes Bild hat eine "Lücke" > 3 s, aber nur ein Bild -> die Folge läuft weiter
   const veryslow = new SignatureTracker(isKnown, { stuckFrames: 5, stuckMs: 20_000 });
-  for (let now = 0; now <= 25_000; now += 5000) veryslow.add([rd(2000, true, 100, 100)], now);
+  for (let now = 0; now <= 25_000; now += 5000) veryslow.add([rd(2000, 100, 100)], now);
   assert.equal(veryslow.contacts(25_000).length, 0);
-
-  // Bitgleiche Bilder (repeat): halten einen angezeigten Kontakt, zählen aber nicht zur Bestätigung
-  const rep = new SignatureTracker(isKnown);
-  rep.add([rd(7200, false)], 0);
-  for (let now = 250; now <= 2000; now += 250) rep.add([rd(7200, false)], now, true);
-  assert.equal(rep.contacts(2000).length, 0, 'eingefrorenes Bild mit unsicherer Lesung: nie bestätigt');
-  const held = new SignatureTracker(isKnown, { holdMs: 5000 });
-  held.add([rd(3400, true)], 0);
-  for (let now = 250; now <= 10_000; now += 250) held.add([rd(3400, true)], now, true);
-  assert.deepEqual(held.contacts(10_000).map((c) => c.value), [3400], 'stilles Bild: Kontakt bleibt sichtbar');
 });
 
 test('API: Live-Lesen über die Desktop-App (Attrappe), an/aus, Kontakte an alle Geräte', async () => {
@@ -1174,6 +1425,8 @@ test('API: Live-Lesen über die Desktop-App (Attrappe), an/aus, Kontakte an alle
     assert.equal(state.contacts[0].candidates[0].label, 'Lindinium');
     assert.deepEqual(regions[0], { x: 636, y: 230, width: 648, height: 352 });
     const framesDir = join(opts.dataRoot, 'mining', 'signature-frames');
+    // Das Bild wird nach dem Lesen gespeichert (PNG kodieren): der Kontakt kann schon da sein, bevor die Datei liegt
+    for (let i = 0; i < 40 && !(existsSync(framesDir) && readdirSync(framesDir).some((f) => f.endsWith('-trace.json'))); i++) await new Promise((r) => setTimeout(r, 50));
     const traces = readdirSync(framesDir).filter((f) => f.endsWith('-trace.json'));
     assert.ok(traces.length >= 1 && traces.length <= 2, `höchstens alle 3 s ein Bild (${traces.length})`);
     assert.ok(readdirSync(framesDir).some((f) => f.endsWith('-band.png')));
@@ -1184,6 +1437,12 @@ test('API: Live-Lesen über die Desktop-App (Attrappe), an/aus, Kontakte an alle
     assert.ok(tr.boxes.some((b) => !b.dropped && b.best === 3400 && b.margin > 0 && b.pin), 'Lexikon-Lesung mit Pin und Abständen');
     assert.ok(tr.boxes.every((b) => b.box[0] >= 636 && b.box[1] >= 230), 'Kästen in Bildschirm-Koordinaten');
     assert.ok(!existsSync(join(opts.dataRoot, 'mining', 'signature-samples')), 'Treffer-Bilder nur mit eigenem Schalter');
+    assert.ok(!existsSync(join(opts.dataRoot, 'mining', 'signature-frames-dense')), 'dichtes Speichern nur mit eigenem Schalter (Standard aus)');
+    // Die Attrappe liefert immer dieselben Pixel: auch mit dem Fehlersuche-Schalter sieht der Tracker ab dem zweiten
+    // Bild eine Wiederholung (wie live; der Trace hält das fest, die Kästen werden fürs Fehlersuche-Bild neu gelesen)
+    const sorted = [...traces].sort().map((f) => JSON.parse(readFileSync(join(framesDir, f), 'utf8')));
+    assert.equal(sorted[0].repeat, false);
+    if (sorted.length > 1) assert.ok(sorted[1].repeat === true && sorted[1].boxes.length >= 1);
     assert.equal((await (await post(false)).json()).on, false);
     const n = regions.length;
     await new Promise((r) => setTimeout(r, 800));
@@ -1195,9 +1454,15 @@ test('API: Live-Lesen über die Desktop-App (Attrappe), an/aus, Kontakte an alle
   const raw = await sharp(fixture('hud/signature/band-3400-orange.png')).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   let pngCalls = 0;
   let rawCalls = 0;
+  // Dazu der Dev-Schalter "Radar: jedes Bild speichern (dicht)": jedes Bild landet in signature-frames-dense. Liegen
+  // dort schon mehr als 1.200 Bilder (frühere Aufnahmen), rotiert schon das erste Bild nach dem Start auf die Grenze.
+  const fastRoot = mkdtempSync(join(tmpdir(), 'bh-live-'));
+  const denseDir = join(fastRoot, 'mining', 'signature-frames-dense');
+  mkdirSync(denseDir, { recursive: true });
+  for (let i = 0; i < 1210; i++) writeFileSync(join(denseDir, `1999-01-01T00-00-${String(i).padStart(4, '0')}Z-band.png`), '');
   const fast = await startApp({
-    ...opts,
-    dataRoot: mkdtempSync(join(tmpdir(), 'bh-live-')),
+    overrides: { ...opts.overrides, modules: { ...opts.overrides.modules, dev: { saveSignatureFramesDense: true } } },
+    dataRoot: fastRoot,
     services: {
       'desktop.screen': {
         capture: async () => {
@@ -1226,6 +1491,26 @@ test('API: Live-Lesen über die Desktop-App (Attrappe), an/aus, Kontakte an alle
     assert.ok(rawCalls >= 1);
     assert.equal(pngCalls, 0, 'kein Screenshot, wenn die schnelle Aufnahme da ist');
     await fetch(`${fbase}/signature/live`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"on":false}' });
+    await new Promise((r) => setTimeout(r, 400));
+    const dtr = readdirSync(denseDir).filter((f) => f.endsWith('-trace.json')).sort();
+    const bands = readdirSync(denseDir).filter((f) => f.endsWith('-band.png'));
+    assert.equal(bands.filter((f) => !f.startsWith('1999')).length, dtr.length);
+    assert.ok(bands.filter((f) => f.startsWith('1999')).length <= 1199, `auf die Grenze rotiert (${bands.length})`);
+    assert.ok(!bands.includes('1999-01-01T00-00-0000Z-band.png'), 'die ältesten zuerst');
+    assert.ok(dtr.length >= rawCalls - 1 && dtr.length >= 1, `jedes Bild gespeichert (${dtr.length} von ${rawCalls})`);
+    assert.ok(!existsSync(join(fastRoot, 'mining', 'signature-frames')), 'die alten Fehlersuche-Bilder nur mit ihrem Schalter');
+    const first = JSON.parse(readFileSync(join(denseDir, dtr[0]), 'utf8'));
+    assert.equal(first.repeat, false);
+    assert.ok(first.t > 0 && first.boxes.some((b) => b.tier === 'strong' && b.best === 3400), JSON.stringify(first.boxes));
+    assert.ok(first.reads.some((r) => r.value === 3400 && r.tier === 'strong' && r.look && r.look.bg === undefined), 'Lesung mit Lage, ohne Hintergrund-Pixel');
+    assert.deepEqual(first.votes.map((v) => `${v.value}:${v.result}:${v.why}`), ['3400:confirmed:sure']);
+    if (dtr.length > 1) {
+      // Die Attrappe liefert immer dieselben Pixel: bitgleich, nicht neu gelesen, kein neuer Blick
+      const second = JSON.parse(readFileSync(join(denseDir, dtr[1]), 'utf8'));
+      assert.equal(second.repeat, true);
+      assert.equal(second.boxes, null);
+      assert.deepEqual(second.votes.map((v) => `${v.value}:${v.result}`), ['3400:shown']);
+    }
   } finally {
     await fast.stop();
   }

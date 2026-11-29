@@ -22,7 +22,7 @@ import { readScan, type OcrResult } from './ocr/pipeline.js';
 import { confirmByWitnesses, fieldValue, type WitnessRead } from './ocr/witness.js';
 import { createPaddleDetector, createPaddleReader } from './ocr/paddle.js';
 import { loadGlyphModel } from './ocr/glyphs.js';
-import { readSignatures, SIGNATURE_BAND, SignatureTracker, type SignatureReading, type SignatureTrace } from './ocr/signatures.js';
+import { liveFrame, readSignatures, SIGNATURE_BAND, SignatureTracker, type LiveFrameState, type SignatureTrace } from './ocr/signatures.js';
 import { frameHash } from '../../core/frameHash.js';
 import { loadTagFont } from './ocr/tagfont.js';
 import { DEFAULT_LIVE_PACING, FrameRate, liveInterval, livePause } from './livePacing.js';
@@ -533,6 +533,18 @@ const mod: BhModule = {
     const FRAME_EVERY_MS = 3000;
     const MAX_FRAMES = 200;
     let lastFrameSaved = 0;
+    // Dev-Schalter "Radar: jedes Bild speichern (dicht)": jedes gelesene Bild, für die Messung der Bestätigung über
+    // mehrere Blicke (die Fehlersuche-Bilder oben sind ~3 s auseinander, live laufen ~3,5 Bilder/s). Eigener Ordner,
+    // damit das Ausschalten des dichten Speicherns die Aufnahme nicht über die kleinere Grenze oben wegrotiert.
+    // Band-PNG 250–300 KB (gemessen an 100 Bändern zweier Flüge, Kompression 3: ~9 ms je Bild), Trace 3–10 KB:
+    // MAX_DENSE_FRAMES = 1200 sind bei 3,5 Bildern/s gut 5,5 Minuten und etwa 350 MB.
+    const sigDenseDir = join(ctx.dataDir, 'signature-frames-dense');
+    const MAX_DENSE_FRAMES = 1200;
+    /** Rotieren nicht bei jedem Bild (Ordner mit ~2400 Dateien lesen), sondern alle so viele Bilder. */
+    const DENSE_ROTATE_EVERY = 25;
+    /** Höchstens so viele Bilder gleichzeitig im Speichern; mehr (Platte zu langsam): Bild auslassen und zählen. */
+    const DENSE_MAX_PENDING = 3;
+    const dense = { pending: 0, skipped: 0, saved: 0, chain: Promise.resolve() };
     const live = { on: false, status: 'aus', ms: 0, captureMs: 0, readMs: 0, frameAt: 0, method: '', note: '' };
     // Notschalter modules.mining.signatureFastCapture: false = immer der alte Screenshot (z. B. falls die schnelle
     // Aufnahme auf einem PC Probleme macht)
@@ -543,9 +555,9 @@ const mod: BhModule = {
       const { data, info } = await sharp(await screen!.capture(region)).removeAlpha().raw().toBuffer({ resolveWithObject: true });
       return { width: info.width, height: info.height, channels: 3 as const, data, method: 'Screenshot' };
     };
-    /** RGB des Bands als PNG (nur zum Speichern von Beispielen, also selten). */
-    const bandPng = (img: { width: number; height: number; data: Buffer }) =>
-      sharp(img.data, { raw: { width: img.width, height: img.height, channels: 3 } }).png().toBuffer();
+    /** RGB des Bands als PNG (zum Speichern von Beispielen; compressionLevel 3 für das dichte Speichern, schneller). */
+    const bandPng = (img: { width: number; height: number; data: Buffer }, compressionLevel = 6) =>
+      sharp(img.data, { raw: { width: img.width, height: img.height, channels: 3 } }).png({ compressionLevel }).toBuffer();
     let liveTimer: NodeJS.Timeout | null = null;
     // Ort fürs Live-Lesen (für alle Geräte gleich, bleibt nach Neustart): Deutungen, die dort nicht vorkommen, fallen weg
     const locationFile = join(ctx.dataDir, 'signature-location.json');
@@ -637,6 +649,7 @@ const mod: BhModule = {
       sampleStore('ocr-witness', 'OCR-Vergleichsbilder', witnessSamplesDir, '-panel.png'),
       sampleStore('signature', 'Radar-Signaturen', sigSamplesDir, '-band.png'),
       sampleStore('signature-frames', 'Radar-Bilder (Fehlersuche)', sigFramesDir, '-band.png'),
+      sampleStore('signature-frames-dense', 'Radar-Bilder dicht (Mehrbild-Messung)', sigDenseDir, '-band.png'),
     ]);
     /** Fehlersuche: Bild des Suchbands mit allen Kästen und Lesungen aufheben (auch ohne Treffer). */
     const keepFrame = (png: Buffer, info: unknown) => {
@@ -650,10 +663,36 @@ const mod: BhModule = {
         ctx.log.warn(`Radar-Bild (Fehlersuche) nicht gespeichert: ${(err as Error).message}`);
       }
     };
+    /**
+     * Dichtes Speichern (Dev): jedes Bild, ohne auf die Platte zu warten (das Lesen läuft weiter; die CPU-Zeit des
+     * PNG-Kodierens, ~9 ms je Bild, kann den Takt über die CPU-Grenze leicht senken). Kennung mit Millisekunden.
+     */
+    const keepDenseFrame = (band: { width: number; height: number; data: Buffer }, info: Record<string, unknown>) => {
+      if (dense.pending >= DENSE_MAX_PENDING) {
+        dense.skipped++;
+        return;
+      }
+      dense.pending++;
+      const skipped = dense.skipped;
+      dense.chain = dense.chain
+        .then(async () => {
+          const png = await bandPng(band, 3);
+          mkdirSync(sigDenseDir, { recursive: true });
+          const id = new Date(Number(info.t)).toISOString().replace(/[:.]/g, '-');
+          writeFileSync(join(sigDenseDir, `${id}-band.png`), png);
+          writeFileSync(join(sigDenseDir, `${id}-trace.json`), JSON.stringify({ ...info, skippedBefore: skipped }));
+          // beim ersten Bild nach dem Start und dann alle DENSE_ROTATE_EVERY: die Grenze hält auch über viele kurze Aufnahmen
+          if (++dense.saved % DENSE_ROTATE_EVERY === 1) rotate(sigDenseDir, MAX_DENSE_FRAMES, '-band.png');
+        })
+        .catch((err) => ctx.log.warn(`Radar-Bild (dicht) nicht gespeichert: ${(err as Error).message}`))
+        .finally(() => {
+          dense.pending--;
+        });
+    };
     /** Fehler hintereinander (für die Pause, siehe livePause). */
     let liveErrors = 0;
     /** Fingerabdruck und Lesungen des letzten Bilds: bitgleiches Bild nicht neu lesen (siehe SignatureTracker.add). */
-    let lastFrame: { hash: number; reads: SignatureReading[] } | null = null;
+    let lastFrame: LiveFrameState | null = null;
     const liveTick = async () => {
       liveTimer = null;
       if (!live.on || !screen) return;
@@ -674,25 +713,29 @@ const mod: BhModule = {
           screenshot = band.method === 'Screenshot';
           const before = new Set(tracker.contacts(Date.now()).map((c) => c.value));
           const frames = devSetting('saveSignatureFrames') && Date.now() - lastFrameSaved >= FRAME_EVERY_MS;
-          const trace: SignatureTrace[] | undefined = frames ? [] : undefined;
+          const denseOn = devSetting('saveSignatureFramesDense');
+          const trace: SignatureTrace[] | undefined = frames || denseOn ? [] : undefined;
           // Bitgleich zum vorigen Bild (Spiel steht still, Menü): dieselben Lesungen, ohne neu zu lesen, und für die
-          // Bestätigung kein neues Bild. Ein laufendes Spiel liefert praktisch nie zweimal dieselben Pixel.
-          const hash = frameHash(band.data);
-          const repeat = !frames && lastFrame?.hash === hash;
-          const reads = repeat
-            ? lastFrame!.reads
-            : await readSignatures({ width: band.width, height: band.height, data: band.data }, reader, detector, isKnown, [0, 0, band.width, band.height], [x, y], trace, { known, tagFont });
-          lastFrame = { hash, reads };
-          live.frameAt = Date.now();
+          // Bestätigung kein neues Bild (liveFrame). Ein laufendes Spiel liefert praktisch nie zweimal dieselben Pixel.
+          // Die Dev-Schalter ändern daran nichts (das dichte Speichern soll genau das Live-Verhalten aufzeichnen): Für ein
+          // Fehlersuche-Bild wird ein bitgleiches Bild nur neu gelesen, damit die Kästen im Trace stehen; der Tracker
+          // sieht es trotzdem als Wiederholung. hints: was ein Leser allein gelesen hätte (Widerspruchs-Kandidaten).
+          const frameAt = Date.now();
+          const img = { width: band.width, height: band.height, data: band.data };
+          const step = await liveFrame(tracker, lastFrame, frameHash(band.data), frameAt, (hints) => readSignatures(img, reader, detector, isKnown, [0, 0, band.width, band.height], [x, y], trace, { known, tagFont, hints }), frames);
+          const { reads, hints, repeat } = step;
+          lastFrame = step;
+          live.frameAt = frameAt;
           frameRate.add(live.frameAt);
-          tracker.add(reads, live.frameAt, repeat);
           const contacts = tracker.contacts(Date.now());
           const fresh = contacts.filter((c) => !before.has(c.value));
           if (fresh.length && devSetting('saveSignatureSamples')) keepSignatureSample(await bandPng(band), { reads, confirmed: fresh.map((c) => c.value) });
           if (frames) {
             lastFrameSaved = Date.now();
-            keepFrame(await bandPng(band), { band: SIGNATURE_BAND, capture: band.method, ms: Date.now() - t0, boxes: trace, reads, contacts: contacts.map((c) => c.value) });
+            keepFrame(await bandPng(band), { band: SIGNATURE_BAND, capture: band.method, ms: Date.now() - t0, repeat, boxes: trace, reads, hints, votes: tracker.votes(), contacts: contacts.map((c) => c.value) });
           }
+          // votes: Entscheidung des Trackers je Lesung (neuer Blick?, lookDiff, Grund fürs Warten), siehe SignatureVote
+          if (denseOn) keepDenseFrame(band, { band: SIGNATURE_BAND, t: live.frameAt, capture: band.method, ms: Date.now() - t0, repeat, boxes: step.reused ? null : trace, reads, hints, votes: tracker.votes(), contacts: contacts.map((c) => c.value) });
           live.ms = Date.now() - t0;
           live.readMs = live.ms - live.captureMs;
           live.status = 'läuft';

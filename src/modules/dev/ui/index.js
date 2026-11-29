@@ -49,6 +49,11 @@ const TOGGLES = [
     title: 'Radar: alle Bilder speichern (Fehlersuche)',
     text: 'Speichert beim Live-Lesen alle 3 Sekunden das Bild, auch wenn keine Zahl erkannt wurde, mit allem, was die Erkennung darin gefunden hat (die letzten 200, ca. 0,3 MB pro Bild). Damit lässt sich nachvollziehen, warum eine Zahl nicht gelesen wurde. Danach wieder ausschalten.',
   },
+  {
+    key: 'saveSignatureFramesDense',
+    title: 'Radar: jedes Bild speichern (dicht, für Mehrbild-Messung)',
+    text: 'Speichert beim Live-Lesen jedes Bild (etwa 3–4 pro Sekunde) mit allen Kästen, Lesungen und der Entscheidung, ob eine Zahl über mehrere Bilder bestätigt wurde, in einen eigenen Ordner (die letzten 1.200, gut 5 Minuten, ca. 350 MB). Damit lässt sich messen, wie gut die Bestätigung über mehrere Bilder mit wechselndem Hintergrund arbeitet. Einen Anflug aufnehmen, dann wieder ausschalten.',
+  },
 ];
 
 /** 1234567 -> "1,2 MB" */

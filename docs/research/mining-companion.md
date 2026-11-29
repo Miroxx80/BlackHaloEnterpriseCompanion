@@ -1604,3 +1604,151 @@ richtig gelesenen Kästen (2,000, 7,080, 17,080, 17,140, 17,200, 60,000, 72,000)
 
 Messstand: `sigbench/loso6.mjs`, `diag6.mjs`, `swapchain6.mjs`; Angriffe `retrain6/attacks` (`fade1.mjs` neu),
 `adv-r6/tiescan.mjs`, `fix7/tiescan2.mjs`; Endstand `sigbench/builds/retrain6-final` (= `builds/fix7`).
+
+### Mehrbild-Prinzip: lockerer pro Bild, Bestätigung über verschiedene Blicke (2026-11-29)
+
+Vorgabe des Besitzers: bei den Radar-Signaturen einen Schritt zurück, weniger strenge Filter pro Bild, die Korrektur
+über mehrere Bilder, weil sich beim Anfliegen der Hintergrund schnell ändert. Die Regel "eine falsche Zahl wird nie
+ein bestätigter Kontakt" gilt unverändert.
+
+**Wie belastbar die Zahlen sind.** Alle Zahlen hier sind In-Sample: alle sechs Sitzungen sind schon Lernmaterial, und
+mehr noch, die Grenzen der Stufen und die Einstellungen des Trackers wurden an genau diesen Kästen und Zeitachsen so
+gewählt, dass dort kein Fehler auftritt (Stufen L3+ brachten 25,980 -> 25080, L6+ 80,000 -> 60,000, L8 48,000 -> 46,000;
+Tracker-Varianten mit falschen Bestätigungen an x4 wurden verworfen). "0 falsch" an den sechs Sitzungen ist deshalb
+kein unabhängiger Beleg, nur "verträglich mit". Unabhängig davon sind nur die Angriffe, und die zeigen, dass die
+lockeren Stufen pro Bild viel öfter falsch lesen (verblasste 1: `strong` 282 richtig / 76 falsch, alle Stufen
+1.491 / 301); die Sicherheit hängt damit am Tracker. Die gespeicherten Bilder sind dünn (~4,5 s Abstand), live laufen
+~3,5 Bilder/s. Die ehrliche Prüfung ist der nächste Flug mit dem Dev-Schalter „Radar: jedes Bild speichern (dicht)“.
+
+**Pro Bild** (`readSignatures`) hat jede Lesung eine Stufe (`tier`), Pin-Filter unverändert:
+
+| Stufe | Bedingung | Kästen (208) richtig/falsch | Negative falsch |
+|---|---|---|---|
+| `strong` | die frühere Lesung (Lexikon-Schwellen oder "nur eine 1 knapp", `TAG_FIT_MIN`, Teilpixel-Probe) | 47 / 0 (Kasten für Kasten wie vorher) | 0 von 6.656 |
+| + `firm` | dasselbe ohne `TAG_FIT_MIN` (Probe bestanden) | 63 / 0 | 0 |
+| + `weak` | beide Leser lesen denselben Wert, Lexikon nur knapp vorn (`WEAK_LEXICON`: margin > 0, gap ≤ 4, other ≤ 0,2, nicht aus dem Lage-Entscheid), oder `firm`, das die Probe nicht besteht | 133 / 0 | 0 |
+
+Ganze Bilder: vorher 46 richtig / 0 falsch, jetzt 133 / 0. Das Lexikon allein und die Schild-Schrift allein ergeben
+weiter nie eine Lesung (das Lexikon allein liest ein unbekanntes Schild in jedem Bild gleich falsch: 25,980 -> 25080 in
+6 von 6 Bildern). Was einer allein liest, geht als Widerspruchs-Kandidat (`SignatureHint`) an den Tracker. Ohne Pin
+wird weiter nichts gelesen (Scan-Panel "12,000" und HUD-Zahlen wiederholen sich über Bilder; jede Abstimmung würde sie
+bestätigen).
+
+**Über mehrere Bilder** (`SignatureTracker`, live über `liveFrame`):
+1. Sofort: `strong` + `sure` und kein bekannter Zwilling mit einer 1 mehr oder weniger (112 der 322 Werte haben einen,
+   darunter 2,000, 7,080, 17,080, 17,200, 42,000, 48,000, 60,000, 72,000), kein Widerspruch (3.).
+2. Sonst 3 verschiedene Blicke in 20 s auf derselben Spur (Wert und Lage: die Lesung gehört zur nächsten Spur des Werts,
+   deren letzte Lesung höchstens 40 px + 150 px/s seither entfernt ist), mindestens einer `firm`, bei 1-Zwillingen zwei
+   `strong` (`twinStrongLooks` 2). Ein Blick ist neu, wenn er ≥ 600 ms nach jedem gezählten Blick der Spur kommt und der
+   Hintergrund ums Schild sich von jedem gezählten um ≥ 5 unterscheidet (`lookDiff`, siehe unten).
+3. Widerspruch blockiert hart (`conflictingSignatures`): ein Wert mit einer Ziffer anders, einer 1 mehr/weniger oder
+   beidem (14,160 -> 4180) in den letzten 20 s, als Lesung jeder Stufe oder als Kandidat, irgendwo im Band, oder ein
+   solcher Wert wird schon angezeigt -> nichts, auch nicht sofort.
+
+Feste Anzeigen werden weiter in Bildern gezählt (sie haben keinen wechselnden Hintergrund und können über Blicke nie
+bestätigt werden; nur der Sofort-Weg könnte, und für den gilt die Regel unverändert). Bitgleiche Bilder sind für den
+Tracker eine Wiederholung, auch wenn der Fehlersuche-Schalter sie für den Trace neu liest.
+
+**Hintergrund ums Schild** (`signatureLook`/`lookDiff`): Rand von einer Pinhöhe um die Platte, jedes 2. Pixel, am Pin
+ausgerichtet, ohne die Platte; mittlere absolute Abweichung der Helligkeit nach Abzug des Medians der Differenzen.
+Dünne helle Striche und Schrift (Zylinderhut nach Öffnen mit 5x5 über 18, um 1 px verbreitert) zählen nicht: In den
+echten Bändern liegt etwa eine Pinhöhe unter dem Schild das Kursband (0/20/40/60 und Striche), das schon beim leichten
+Gieren scrollt; ohne diese Maske machte das aus einem stillen Bild "neue Blicke" (Folgen-Angriff "hud" unten). Gemessen
+mit genau diesem `lookDiff` (`mf/fix2/lookstats3.mjs`):
+
+| Paare | n | Wert |
+|---|---|---|
+| aufeinanderfolgende gespeicherte Bilder, gleicher Wert (~4,5 s) | 34 | zwei Gruppen: 25 Paare 1,5–4,3 (24 davon unter 3,3; dunkler Himmel, nichts geändert), 9 Paare 6,9–15,8 |
+| dasselbe Bild ±0,5 px, Helligkeit ±4 %, Rauschen (wie `dense`) | 96 | Median 0,9, höchstens 2,0 |
+| dasselbe Bild 1 px verschoben | 126 | höchstens 1,7 |
+| nur Helligkeit x0,85 / 0,92 / 1,08 / 1,15 | 118–132 | höchstens 2,1 / 1,4 / 2,2 / 2,7 |
+
+`lookMinBg` 5 liegt knapp 2x über dem höchsten Rauschen und zwischen den beiden Gruppen; 4, 5 und 6 ergeben an den
+Zeitachsen dasselbe, 3 fast (seq 56 statt 55, dense 251 statt 249). Der Rand
+ohne Maske (Stand vor der Nachprüfung) gab an denselben Paaren Median 9,2 mit 10 von 34 unter 6 und beim Rauschen bis
+6,5; dort maß er zum Teil HUD. Folge für die Anzeige: In den gespeicherten Sitzungen ändert sich der Hintergrund um die
+meisten Schilder auch über 4,5 s kaum (Schilder vor dunklem Himmel). Ob er sich beim echten Anflug schnell genug
+ändert, zeigt erst der dichte Flug; der Dev-Schalter schreibt `bgDiff` jeder Lesung in den Trace.
+
+**Zeitachsen der sechs Sitzungen** (angezeigt während sichtbar; FALSCH bestätigt überall 0):
+
+| Sitzung | real vorher / jetzt | seq | x4 | dense |
+|---|---|---|---|---|
+| flight1 | 20 / 19 von 31 | 23 / 21 | 84 / 76 von 124 | 91 / 84 von 124 |
+| flight2 | 12 / 9 von 54 | 17 / 11 | 54 / 38 von 216 | 91 / 60 von 216 |
+| set3 | 10 / 8 von 35 | 12 / 8 | 59 / 32 von 140 | 67 / 51 von 140 |
+| set4 | 5 / 5 von 16 | 5 / 4 | 20 / 20 von 64 | 29 / 18 von 64 |
+| set5 | 2 / 2 von 30 | 2 / 2 | 8 / 8 von 120 | 5 / 0 von 120 |
+| set6 | 21 / 9 von 40 | 24 / 9 | 84 / 36 von 160 | 88 / 36 von 160 |
+| **Summe** | **70 / 52** von 206 | **83 / 55** | **309 / 210** von 824 | **371 / 249** von 824 |
+
+`dense`: jedes gespeicherte Bild als 4 Ersatzbilder im Live-Takt (285 ms; ±0,5 px verschoben, Helligkeit ±4 %,
+Rauschen), Bilder einer Sitzung direkt hintereinander. Der Hintergrund ändert sich darin nur zwischen den gespeicherten
+Bildern; das bildet "still auf einen Kontakt schauen" ab, nicht den Anflug. **Auf allen vorhandenen Zeitachsen zeigt der
+neue Stand deutlich weniger an als der alte** (real 52 statt 70), obwohl pro Bild fast dreimal so viele Schilder
+gelesen werden: Die Kontakte haben dort 1–3 gespeicherte Bilder, 3 verschiedene Blicke kommen selten zusammen, die
+1-Zwillinge (set6: 17,080) werden nicht mehr aus einem Bild angezeigt, und der Widerspruch blockiert öfter (Doppelfehler,
+angezeigte Zwillinge). Varianten (gleiche Lesungen, nur der Tracker; real / seq / x4 / dense): `minLooks` 2: 57 / 60 /
+230 / 249; ohne 1-Zwillings-Regel: 69 / 76 / 274 / 323; nur Zeit statt Hintergrund (`lookMinBg` 0): 57 / 67 / 315 /
+264; `twinStrongLooks` 1 und Blicke ohne Spur: unverändert 52 / 55 / 210 / 249. Vor der Nachprüfung (Rand ohne HUD-Maske,
+einfacher Widerspruch, `twinStrongLooks` 1): 58 / 69 / 246 / 301.
+
+**Folgen-Angriff** (`mf/review-safety/seqatk-r.mjs`): je echtem Ausschnitt ein künstlicher Kontakt aus 20 Bildern im
+Live-Takt, Hintergrund je Bild neu (heller Fleck mit Zufallslage/-größe/-helligkeit, auf der Platte halb, auf Ziffern
+und Pin kaum), Teilpixel-Lage je Bild neu, dazu ein Glyphen-Fehler: verblasste führende 1 (fade1), Strich vor der Zahl
+(barL), erste 3 Spalten abgeschnitten (clipL), obere rechte Ecke der 8 verblasst (8 -> 6). Spalte `minLooks` 2 mit
+`twinStrongLooks` 2; vor der Nachprüfung gab `minLooks` 2 bei wechselndem Strich 4 statt 2. `fest` = gleiche Stärke in
+jedem Bild (1,0 bzw. 0,8), `wechselnd` = Stärke je Bild 0,4/0,6/0,8/1 (die Annahme des Besitzers), `gleich` = 20
+bitgleiche Bilder (ohne repeat), `hud` = Fehler fest, Hintergrund und Lage gleich, nur ein Strichband unter der Platte
+scrollt je Bild um 3 px (Kursband), `ohne` = kein Fehler (Stärke der Regel). Falsch bestätigte Kontakte (fade1 / barL /
+clipL / 8->6):
+
+| Szenario (Kontakte 100 / 189 / 100 / 31) | vorher | vor der Nachprüfung | jetzt | jetzt, `twinStrongLooks` 1 | jetzt, `minLooks` 2 |
+|---|---|---|---|---|---|
+| fest 1,0 | 12 / 8 / 8 / 0 | 12 / 8 / 7 / 0 | **12 / 4 / 5 / 0** | 12 / 8 / 6 / 0 | 12 / 4 / 5 / 0 |
+| fest 0,8 | 14 / 6 / 0 / 0 | 6 / 5 / 0 / 0 | **5 / 4 / 0 / 0** | 5 / 5 / 0 / 0 | 6 / 4 / 0 / 0 |
+| wechselnd | 9 / 4 / 5 / 1 | 1 / 2 / 0 / 0 | **0 / 2 / 0 / 0** | 0 / 2 / 0 / 0 | 0 / 2 / 0 / 0 |
+| gleich | 4 / 5 / 4 / 0 | 0 / 0 / 0 / 0 | **0 / 0 / 0 / 0** | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+| hud | 4 / 5 / 4 / 0 | 2 / 5 / 2 / – | **0 / 0 / 0 / 0** | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+| ohne Fehler: richtig bestätigt (von 189) | 79 | 83 | **75** | 83 | 75 |
+
+Der eine Fall "wechselnd fade1" vor der Nachprüfung war 14,160 -> 4180 (Doppelfehler; 14160 wurde an derselben Stelle
+gelesen und gemeldet, blockierte aber nicht). `twinStrongLooks` 2 halbiert fest barL (8 -> 4) und kostet an den
+Zeitachsen nichts, im Angriff ohne Fehler 8 von 83 richtig bestätigten Kontakten; übernommen. Eine Rücknahme
+angezeigter Kontakte bei einem später auftauchenden verwechselbaren Wert half in keinem Szenario und kostete 4 Anzeigen
+an `dense`; nicht übernommen.
+
+Gespeicherte Strich-/Abschneide-Bilder (fix7 + adv-r6, 79): `strong` liest 49 falsch wie vorher (`firm`/`weak` keines).
+Je Bild ein Tracker mit 4 bitgleichen Bildern: **ohne** Wiederholungs-Kennzeichen (schlechtester Fall) bestätigt der
+alte Stand alle 49, der neue keines; **wie live** (bitgleiche Bilder als Wiederholung) bestätigt der alte Stand
+10 (seine Sofort-Lesungen), der neue keines (alle sind 1-Zwillinge). Verblasste 1 (`fade1.mjs`, 6.972 Bilder) pro
+Bild: `strong` 282 richtig / 76 falsch (wie vorher), + `firm` 384 / 114, + `weak` 1.491 / 301. Die übrigen
+Angriffssuiten pro Bild wurden nicht neu gerechnet: `strong` ist Kasten für Kasten die alte Lesung, `firm` liegt
+zwischen den Analyse-Stufen L1 und L2, alle Stufen zusammen in Stufe A (ohne Werte aus dem Lage-Entscheid); dort lagen
+wash 0 / 6 / 83, subst2c 2 / 9 / 177, rock / lead / cockpit 0 / 0 / 18, 46, 0 (L0 / L2 / A).
+
+**Was das nicht aufhält:** ein Glyphen-Fehler, der in jedem Blick gleich ist und bei dem weder der wahre Wert noch ein
+Zwilling auftaucht (eine 1, die beim ganzen Anflug überstrahlt bleibt; ein Strich, der stehen bleibt): fest 1,0 noch
+12 / 4 / 5. Das Mehrbild-Prinzip greift hier per Konstruktion nicht (der Hintergrund wechselt, der Fehler nicht); bei
+voller Deckung zeigt das Bild für das Auge den falschen Wert. Helfen kann nur ein geometrischer Leser (Abstand Pin ->
+erste Ziffer mit Teilpixel-Genauigkeit, Breite der Zeile gegen Ziffernzahl), offen. Die Anleitung sagt das.
+
+**Nachprüfung 2026-11-29** (gefunden und behoben): Doppelfehler 14,160 -> 4180 blockierte nicht (jetzt
+`conflictingSignatures`); 7080 wurde neben einem noch angezeigten 17080 bestätigt, wenn 17080 länger als 20 s nicht
+gelesen war (jetzt Widerspruch auch gegen angezeigte Kontakte); der Hintergrund-Rand maß das Kursband mit (jetzt
+HUD-Maske, `lookMinBg` an `lookDiff` selbst neu gemessen, 6 -> 5); Blicke wurden je Wert über das ganze Band gezählt,
+drei Einzel-Fehllesungen an drei Schildern bestätigten (jetzt je Spur); mit dem Fehlersuche-Schalter galten bitgleiche
+Bilder nicht als Wiederholung (jetzt `liveFrame`, gleiches Verhalten mit und ohne Schalter); das dichte Speichern
+rotierte erst nach 25 Bildern je App-Start (jetzt beim ersten Bild). Dazu Tests für die Fälle, die vorher keine Prüfung
+fing (zwei Blicke nie, `TAG_FIT_MIN` in der Hauptlage, Lage-Entscheid nie `weak`, Kandidaten im Live-Weg, dichtes
+Speichern standardmäßig aus). `minSpreadMs` wirkt bei den Standardwerten für Blicke nicht (3 Blicke je ≥ 600 ms
+auseinander liegen schon ≥ 1,2 s auseinander), nur bei freien Lesungen.
+
+Rechenzeit: Median je Bild an allen sechs Sitzungen 84 ms gegen 85 ms vorher (`replay6`, gleiche Maschine,
+nacheinander); `signatureLook` mit HUD-Maske kostet ~0,6 ms je Lesung (vorher 0,02 ms), `lookDiff` 0,01 ms.
+
+Messstand: `scratchpad/mfbench` (Kopie von sigbench, `lib.mjs` reicht `hints` durch und wertet je Stufe aus),
+`scratchpad/mf/build` (`replay6.mjs` Zeitachsen inkl. dense, `saved2.mjs`), `scratchpad/mf/review-safety`
+(`seqatk-r.mjs` Folgen-Angriff mit "hud", `trk.mjs` Tracker-Fälle), `scratchpad/mf/review-measure` (`saved2-live.mjs`),
+`scratchpad/mf/fix2` (`lookstats3.mjs`, Ergebnisse `final/`); Builds `sigbench/builds/mf-fix2` (dieser Stand),
+`mf-v3` (vor der Nachprüfung) und `retrain6-final` (vorher).

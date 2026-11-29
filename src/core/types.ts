@@ -107,8 +107,10 @@ export interface DevSettings {
   saveSignatureSamples: boolean;
   /** Fehlersuche: beim Live-Lesen alle paar Sekunden das Bild mit allen gefundenen Kästen speichern, auch ohne Treffer. */
   saveSignatureFrames: boolean;
+  /** Messung: beim Live-Lesen jedes Bild mit Kästen, Lesungen und Entscheidungen des Trackers speichern (signature-frames-dense). */
+  saveSignatureFramesDense: boolean;
 }
-export const DEV_DEFAULTS: DevSettings = { saveOcrSamples: false, saveSignatureSamples: false, saveSignatureFrames: false };
+export const DEV_DEFAULTS: DevSettings = { saveOcrSamples: false, saveSignatureSamples: false, saveSignatureFrames: false, saveSignatureFramesDense: false };
 /** Service "dev.settings": aktueller Stand der Dev-Schalter (Modul "dev"). Fehlt das Modul, gilt DEV_DEFAULTS. */
 export interface DevSettingsService {
   get(): DevSettings;

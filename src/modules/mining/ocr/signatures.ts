@@ -6,10 +6,18 @@
  * die eigene Lesung der Schild-Schrift (tagfont.ts); gelesen ist ein Wert nur, wenn beide ihn lesen. Nur anzeigen,
  * nie steuern.
  *
- * Bestätigung über mehrere Bilder (Marker blitzen manchmal nur kurz auf): ein Wert gilt erst, wenn er in zwei Bildern
- * gelesen wurde, oder in einem, wenn die Lexikon-Lesung sicher ist und die Schild-Schrift denselben Wert liest. Zwei
- * Lesungen schützen nur gegen zufällige Fehler; ein Fehler, den die Erkennung in jedem Bild gleich macht (verdeckte
- * führende 1, 5 als 6), wird dadurch nicht besser. Dagegen hilft nur die zweite Meinung, siehe readSignatures.
+ * Mehrbild-Prinzip (2026-11-29): Pro Bild wird lockerer gelesen als früher, dafür entscheidet der Tracker über
+ * mehrere Bilder mit verschiedenem Hintergrund. Jede Lesung hat eine Stufe (SignatureTier):
+ * - 'strong': die frühere Lesung (beide Leser, Lexikon-Schwellen, TAG_FIT_MIN, Teilpixel-Probe). Ist sie dazu sure
+ *   und hat der Wert keinen bekannten Zwilling mit einer 1 mehr/weniger, genügt ein Bild (wie bisher).
+ * - 'firm': dasselbe ohne TAG_FIT_MIN (Teilpixel-Probe bestanden).
+ * - 'weak': beide Leser lesen denselben Wert, das Lexikon ist aber nur knapp vorn (WEAK_LEXICON), oder die Lesung
+ *   'firm' kippt schon einen halben Pixel daneben (Teilpixel-Probe).
+ * 'firm' und 'weak' werden nie aus einem Bild angezeigt. Der Tracker bestätigt sie erst, wenn derselbe Wert in
+ * mehreren verschiedenen Blicken gelesen wurde (Hintergrund ums Schild hat sich geändert, SignatureLook) und kein
+ * Blick in derselben Zeit einen verwechselbaren Wert gelesen hat (SignatureHint). Das hilft gegen Fehler, die der
+ * Hintergrund macht (er wechselt beim Anfliegen schnell); gegen Fehler, die die Glyphe selbst in jedem Bild gleich
+ * macht (überstrahlte führende 1, Strich vor der Zahl), hilft es nur teilweise, siehe SignatureTracker.
  */
 import { fileURLToPath } from 'node:url';
 import type { LineReader, TextDetector } from './engine.js';
@@ -36,17 +44,64 @@ export interface SignatureReading {
   margin?: number;
   gap?: number;
   open?: number;
-  /** Eine Lesung genügt: Lexikon sicher und die Schild-Schrift liest denselben Wert (source 'both'). */
+  /**
+   * Stufe 'strong' und Lexikon sicher und die Schild-Schrift liest denselben Wert (source 'both'): Eine Lesung genügt,
+   * wenn der Wert keinen bekannten Zwilling mit einer 1 mehr/weniger hat (SignatureTracker).
+   */
   sure?: boolean;
   /**
    * Wer las: 'both' (Lexikon-Schwellen erfüllt und die Schild-Schrift liest denselben Wert), 'tag' (Lexikon allein
-   * zu knapp, aber sein bester Wert ist genau der, den die Schild-Schrift liest). 'lexicon' (Lexikon allein) liefert
-   * readSignatures nicht mehr; der Tracker behandelt es wie 'tag' (2 Bilder).
+   * zu knapp, aber sein bester Wert ist genau der, den die Schild-Schrift liest, Rettung "nur eine 1 knapp"),
+   * 'agree' (beide lesen denselben Wert, das Lexikon nur knapp vorn: WEAK_LEXICON, Stufe 'weak'). 'lexicon'
+   * (Lexikon allein) liefert readSignatures nicht mehr.
    */
-  source?: 'lexicon' | 'both' | 'tag';
+  source?: 'lexicon' | 'both' | 'tag' | 'agree';
+  /** Stufe der Lesung (siehe Kopf der Datei); fehlt nur bei Lesungen von außen (Tests), dann gilt 'strong'. */
+  tier?: SignatureTier;
+  /** Lage des Schilds und Hintergrund darum (für "neuer Blick?" im Tracker). */
+  look?: SignatureLook;
   /** Mitte des Kastens im Bild (1920x1080). */
   x: number;
   y: number;
+}
+
+/**
+ * Stufe einer Lesung: 'strong' (die frühere Lesung: Lexikon-Schwellen oder Rettung "nur eine 1 knapp", TAG_FIT_MIN,
+ * Teilpixel-Probe), 'firm' (dasselbe ohne TAG_FIT_MIN), 'weak' (beide Leser einig, aber das Lexikon nur knapp vorn,
+ * oder eine Lesung 'firm', die die Teilpixel-Probe nicht besteht).
+ */
+export type SignatureTier = 'strong' | 'firm' | 'weak';
+const TIER_RANK: Record<SignatureTier, number> = { weak: 1, firm: 2, strong: 3 };
+
+/**
+ * Was ein Leser allein an einem Schild gelesen hätte (keine Lesung, nur ein Kandidat): die Schild-Schrift mit einem
+ * eindeutigen Wert, oder das Lexikon mit DEFAULT_LEXICON bzw. HINT_LEXICON. Auch die Teilpixel-Lagen der Probe
+ * liefern solche Kandidaten. Der Tracker bestätigt keinen Wert, solange in derselben Zeit ein verwechselbarer Wert
+ * (eine Ziffer anders, eine 1 mehr oder weniger) als Kandidat oder Lesung vorkam. Nie selbst angezeigt.
+ */
+export interface SignatureHint {
+  value: number;
+  /** Wer ihn las. */
+  from: 'tag' | 'lexicon';
+  x: number;
+  y: number;
+}
+
+/**
+ * Lage des Schilds und Hintergrund rings um die Platte (Helligkeit jedes 2. Pixels in einem Rand von einer Pinhöhe,
+ * ohne die Platte selbst und ohne HUD-Striche, Gitter relativ zur linken oberen Ecke des Pins; siehe signatureLook).
+ * bg ist nicht aufzählbar und fehlt deshalb in JSON (Traces, API).
+ */
+export interface SignatureLook {
+  /** Pin links oben im Bild (ganze Pixel). */
+  pin: [number, number];
+  /** Gitter: Ursprung relativ zum Pin (gerade Zahlen), Breite und Höhe in Punkten (Abstand 2 px). */
+  ox: number;
+  oy: number;
+  w: number;
+  h: number;
+  /** Helligkeit 0..254, 255 = Platte, HUD oder außerhalb des Bilds. */
+  bg?: Uint8Array;
 }
 
 export const MIN_VALUE = 1500;
@@ -83,10 +138,19 @@ export interface SignatureTrace {
    * tag-conflict: Schild-Schrift liest einen anderen Wert als das Lexikon (oder zwei Kästen verschiedene).
    * no-tag: Lexikon-Schwellen erfüllt, aber die Schild-Schrift liest keinen Wert (Schild nicht gefunden oder nicht
    * eindeutig); das Lexikon allein reicht nicht (siehe readSignatures).
-   * tag-weak: Lexikon und Schild-Schrift lesen denselben Wert, die Schild-Schrift aber nur knapp (tagFit < TAG_FIT_MIN).
-   * unstable: alles erfüllt, aber dasselbe Schild um einen halben Pixel verschoben liest anders (STABILITY_SHIFTS).
+   * not-sure: beide lesen denselben Wert, aber das Lexikon erfüllt nicht einmal WEAK_LEXICON (oder der Wert der
+   * Schild-Schrift kommt aus dem Lage-Entscheid).
+   * Ohne dropped ist der Kasten eine Lesung mit der Stufe tier (siehe why).
    */
-  dropped?: 'size' | 'no-pin' | 'same-pin' | 'empty' | 'no-match' | 'not-sure' | 'tag-conflict' | 'no-tag' | 'tag-weak' | 'unstable';
+  dropped?: 'size' | 'no-pin' | 'same-pin' | 'empty' | 'no-match' | 'not-sure' | 'tag-conflict' | 'no-tag';
+  /** Stufe der Lesung (nur ohne dropped). */
+  tier?: SignatureTier;
+  /**
+   * Warum nicht 'strong': tag-weak (Stufe 'firm': Schild-Schrift nur knapp vorn, tagFit < TAG_FIT_MIN), unstable
+   * (Stufe 'weak': um einen halben Pixel verschoben liest es anders, STABILITY_SHIFTS), agree (Stufe 'weak': Lexikon
+   * nur knapp vorn).
+   */
+  why?: 'tag-weak' | 'unstable' | 'agree';
   /** Bei unstable: die erste Verschiebung, die anders las, und was dort gelesen wurde ('other': anderer Wert, 'tier': andere Stufe). */
   unstable?: { dx: number; dy: number; best?: number; tag?: number | null | 'disagree'; tagFit?: number | null; dropped?: string };
 }
@@ -178,6 +242,23 @@ export const STABILITY_SHIFTS: readonly (readonly [number, number])[] = [
 /** Erfüllt eine Lexikon-Lesung die Schwellen? */
 export const lexiconPasses = (r: { gap: number; margin: number; open: number; other: number }, o: LexiconOptions) =>
   r.gap <= o.maxGap && r.margin >= o.minMargin && r.open >= o.minOpen && r.other <= o.maxOther;
+/**
+ * Stufe 'weak' (Mehrbild-Prinzip, 2026-11-29): Die Schild-Schrift liest eindeutig genau den besten Wert des Lexikons
+ * (nicht aus ihrem Lage-Entscheid), und das Lexikon zieht ihn überhaupt vor (margin > 0), weicht höchstens 4 vom
+ * freien Pfad ab (gap) und sieht kaum Buchstaben (other <= 0,2). open egal. Gemessen an den sechs Sitzungen (alle
+ * schon Lernmaterial, also optimistisch): mit allen Stufen 133 von 208 Kästen richtig gelesen (nur 'strong': 47), keiner
+ * falsch, keine Fehllesung an 6.656 Kästen ohne Schild; der beste Wert des Lexikons allein dagegen las ein unbekanntes Schild in jedem Bild gleich
+ * falsch (25,980 -> 25080 in 6 von 6 Bildern, margin 2,5–12). Deshalb zählt das Lexikon allein nie als Lesung, auch
+ * nicht als Stimme im Tracker; es liefert nur Widerspruchs-Kandidaten (SignatureHint). An Angriffen liest diese Stufe
+ * pro Bild 4- bis 20-mal öfter falsch als 'strong' (verblasste 1, Strich vor der Zahl): Eine 'weak'-Lesung allein
+ * zeigt der Tracker nie an.
+ */
+export const WEAK_LEXICON: LexiconOptions = { maxGap: 4, minMargin: 1e-6, minOpen: -Infinity, maxOther: 0.2 };
+/**
+ * Widerspruchs-Kandidat aus dem Lexikon allein (SignatureHint), lockerer als DEFAULT_LEXICON: Was die Erkennung mit
+ * diesem Abstand liest, ist plausibel genug, um eine knappe Bestätigung eines Nachbarwerts zu verhindern.
+ */
+export const HINT_LEXICON: LexiconOptions = { maxGap: 3, minMargin: 2, minOpen: 1, maxOther: 0.15 };
 
 export interface ReadSignatureOptions extends Partial<LexiconOptions> {
   /** Bekannte Signaturen (sonst einmalig aus isKnown bestimmt, dauert ~3 s). */
@@ -189,6 +270,17 @@ export interface ReadSignatureOptions extends Partial<LexiconOptions> {
   shifts?: readonly (readonly [number, number])[];
   /** Nur für Messungen: statt RATIO_TIE der Schild-Schrift (0 = ohne Lage-Entscheid, tagfont.ts). */
   ratioTie?: number;
+  /**
+   * Ausgabe: Widerspruchs-Kandidaten dieses Bilds (SignatureHint) werden hier angehängt; für SignatureTracker.add.
+   * Ohne hints sieht der Tracker nur die Lesungen selbst als Widerspruch.
+   */
+  hints?: SignatureHint[];
+  /** Nur für Messungen: nur Lesungen dieser Stufen liefern (z. B. ['strong'] = Stand vor dem Mehrbild-Prinzip). */
+  tiers?: readonly SignatureTier[];
+  /** Nur für Messungen: Stufe 'weak' auch mit einem Wert aus dem Lage-Entscheid der Schild-Schrift. */
+  weakTie?: boolean;
+  /** Nur für Messungen: false = die Teilpixel-Lagen der Probe liefern keine Widerspruchs-Kandidaten. */
+  probeHints?: boolean;
 }
 
 /** Ausschnitt box, um (dx, dy) px verschoben neu abgetastet (bilinear; Pixel x des Ergebnisses zeigt Bildstelle x - dx). */
@@ -274,6 +366,128 @@ function lexiconFor(isKnown: (v: number) => boolean, known?: number[]): Lexicon 
 }
 
 /**
+ * Hintergrund rings um ein Schild (SignatureLook): ein Rand von einer Pinhöhe um die Platte (Platte = vom Pin, 3 px
+ * davor, bis 3 px hinter die Ziffern, oben und unten 3 px), Helligkeit jedes 2. Pixels, ohne die Platte selbst und ohne
+ * HUD. HUD = dünne helle Striche und Schrift (Kursband mit Zahlen und Strichen etwa eine Pinhöhe unter dem Schild,
+ * Nachbarschilder, Entfernungstext, Rahmen): heller als die Umgebung nach einem Öffnen mit 5x5 (Zylinderhut, LOOK_HUD),
+ * um 1 px verbreitert. Sie bewegen sich auch ohne Anflug (Kursband beim leichten Gieren) und sollen keinen neuen Blick
+ * vortäuschen. Flächige Helligkeit (Asteroid, Nebel) bleibt drin, Sterne fallen mit raus. Kostet ~0,6 ms je Lesung.
+ */
+const LOOK_HUD = 18;
+export function signatureLook(img: Rgb, pinBox: Box, region: Box, offset: [number, number] = [0, 0]): SignatureLook {
+  const [px, py, , ph] = pinBox;
+  const left = px - 3;
+  const right = region[0] + region[2] + 3;
+  const top = Math.min(py, region[1]) - 3;
+  const bottom = Math.max(py + ph, region[1] + region[3]) + 3;
+  const ring = Math.max(6, ph);
+  const even = (v: number) => 2 * Math.floor(v / 2);
+  const ox = even(left - ring - px);
+  const oy = even(top - ring - py);
+  const w = Math.ceil((right + ring - px - ox) / 2);
+  const h = Math.ceil((bottom + ring - py - oy) / 2);
+  // volle Auflösung für den Zylinderhut, 2 px Rand mehr (Öffnen mit 5x5)
+  const fx0 = Math.max(0, px + ox - 3);
+  const fy0 = Math.max(0, py + oy - 3);
+  const fx1 = Math.min(img.width, px + ox + 2 * w + 3);
+  const fy1 = Math.min(img.height, py + oy + 2 * h + 3);
+  const fw = Math.max(0, fx1 - fx0);
+  const fh = Math.max(0, fy1 - fy0);
+  const lum = new Uint8Array(fw * fh);
+  for (let y = 0; y < fh; y++) {
+    for (let x = 0; x < fw; x++) {
+      const o = ((fy0 + y) * img.width + fx0 + x) * 3;
+      lum[y * fw + x] = Math.round(0.299 * img.data[o] + 0.587 * img.data[o + 1] + 0.114 * img.data[o + 2]);
+    }
+  }
+  const pass = (src: Uint8Array, horiz: boolean, max: boolean) => {
+    const out = new Uint8Array(src.length);
+    for (let y = 0; y < fh; y++) {
+      for (let x = 0; x < fw; x++) {
+        let v = max ? 0 : 255;
+        for (let k = -2; k <= 2; k++) {
+          const xx = horiz ? x + k : x;
+          const yy = horiz ? y : y + k;
+          if (xx < 0 || xx >= fw || yy < 0 || yy >= fh) continue;
+          const u = src[yy * fw + xx];
+          v = max ? Math.max(v, u) : Math.min(v, u);
+        }
+        out[y * fw + x] = v;
+      }
+    }
+    return out;
+  };
+  const opened = pass(pass(pass(pass(lum, true, false), false, false), true, true), false, true);
+  const hud = new Uint8Array(fw * fh);
+  for (let k = 0; k < lum.length; k++) if (lum[k] - opened[k] > LOOK_HUD) hud[k] = 1;
+  const isHud = (x: number, y: number) => {
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const xx = x - fx0 + dx;
+        const yy = y - fy0 + dy;
+        if (xx >= 0 && xx < fw && yy >= 0 && yy < fh && hud[yy * fw + xx]) return true;
+      }
+    }
+    return false;
+  };
+  const bg = new Uint8Array(w * h).fill(255);
+  for (let j = 0; j < h; j++) {
+    const y = py + oy + 2 * j;
+    if (y < 0 || y >= img.height) continue;
+    for (let i = 0; i < w; i++) {
+      const x = px + ox + 2 * i;
+      if (x < 0 || x >= img.width || (x >= left && x < right && y >= top && y < bottom) || isHud(x, y)) continue;
+      bg[j * w + i] = Math.min(254, lum[(y - fy0) * fw + x - fx0]);
+    }
+  }
+  const look: SignatureLook = { pin: [offset[0] + px, offset[1] + py], ox, oy, w, h };
+  Object.defineProperty(look, 'bg', { value: bg, enumerable: false });
+  return look;
+}
+
+/**
+ * Wie stark hat sich der Hintergrund rings um ein Schild zwischen zwei Blicken geändert? Am Pin ausgerichtet (der
+ * Hintergrund relativ zum Schild), über die Punkte des Rands, die in keinem der beiden Blicke HUD sind: mittlere
+ * absolute Abweichung der Helligkeit nach Abzug der mittleren Verschiebung (Median der Differenzen; so zählt eine
+ * gleichmäßig hellere Szene nicht). null = zu wenige gemeinsame Punkte (unter 40) oder ohne Hintergrund. Gemessen:
+ * siehe DEFAULT_TRACKER (lookMinBg).
+ */
+export function lookDiff(a: SignatureLook, b: SignatureLook): number | null {
+  const A = a.bg;
+  const B = b.bg;
+  if (!A || !B) return null;
+  const hist = new Uint32Array(511);
+  let n = 0;
+  for (let j = 0; j < a.h; j++) {
+    const jb = (a.oy - b.oy) / 2 + j;
+    if (jb < 0 || jb >= b.h) continue;
+    for (let i = 0; i < a.w; i++) {
+      const va = A[j * a.w + i];
+      if (va === 255) continue;
+      const ib = (a.ox - b.ox) / 2 + i;
+      if (ib < 0 || ib >= b.w) continue;
+      const vb = B[jb * b.w + ib];
+      if (vb !== 255) {
+        hist[va - vb + 255]++;
+        n++;
+      }
+    }
+  }
+  if (n < 40) return null;
+  let med = 0;
+  for (let k = 0, c = 0; k < 511; k++) {
+    c += hist[k];
+    if (c > n >> 1) {
+      med = k - 255;
+      break;
+    }
+  }
+  let s = 0;
+  for (let k = 0; k < 511; k++) if (hist[k]) s += hist[k] * Math.abs(k - 255 - med);
+  return s / n;
+}
+
+/**
  * Signaturen im Band lesen. img ist das ganze Bild (1920x1080) oder nur das Band, dann mit offset = Lage des Bands.
  * isKnown: ist der Wert eine bekannte Signatur? Gelesen werden nur bekannte Signaturen (Lexikon).
  *
@@ -281,19 +495,23 @@ function lexiconFor(isKnown: (v: number) => boolean, known?: number[]): Lexicon 
  * Erkennungen) -> je Pin einmal der Bereich vom Pin bis zum Ende der Zahl (so gehört eine vom Detektor
  * abgetrennte "11" dazu) -> Lexikon-Lesung mit Abständen -> Schild-Schrift als zweite Meinung:
  * - liest sie einen anderen Wert als das Lexikon: nichts (tag-conflict);
- * - liest sie denselben Wert, aber nur knapp (tagFit < TAG_FIT_MIN): nichts (tag-weak);
- * - liest sie denselben Wert und erfüllt das Lexikon seine Schwellen: Lesung, eine genügt (source 'both', sure);
- * - liest sie denselben Wert, und das Lexikon ist nur gegen einen Wert mit einer 1 mehr/weniger knapp (TAG_LEXICON):
- *   Lesung, 2 Bilder nötig (source 'tag'), aber nicht, wenn ihr Wert aus dem Lage-Entscheid (RATIO_TIE) kommt;
  * - liest sie keinen Wert (Schild nicht gefunden oder nicht eindeutig): nichts (no-tag), auch wenn das Lexikon sehr
  *   sicher ist. Grund: Fehler, die die Erkennung in jedem Bild gleich macht (eine vom Asteroiden überstrahlte führende
- *   1: 17,080 -> 7,080; eine schwache erste Ziffer: 8,000 -> 4,000; 5 als 6: 11,555 -> 11,655), ergeben einen anderen
- *   bekannten Wert mit gutem Abstand, und zwei Lesungen helfen nicht. Nur ein zweiter, anderer Leser fängt sie ab.
- *   Preis: Wo die Schild-Schrift das Schild nicht findet (bisher: grünes HUD 7200, PC-Testbild 4180, Asteroid direkt
- *   hinter den Ziffern), wird nichts gelesen.
- * Die Schild-Schrift allein ergibt nie eine Lesung. Werte, die keine bekannte Signatur sind (z. B. zwei Kontakte
- * auf einer Zahl), werden nicht gelesen: Die alte freie Lesung lieferte genau dort falsche Werte ("1,565" statt
- * 11,565), und es gibt keine Testbilder, an denen sich eine sichere Schwelle dafür messen ließe.
+ *   1: 17,080 -> 7,080; eine schwache erste Ziffer: 8,000 -> 4,000; 5 als 6: 11,555 -> 11,655; ein unbekanntes Schild
+ *   25,980 -> 25080 in jedem Bild), ergeben einen anderen bekannten Wert mit gutem Abstand, und mehrere Bilder helfen
+ *   nicht. Nur ein zweiter, anderer Leser fängt sie ab;
+ * - liest sie denselben Wert und erfüllt das Lexikon seine Schwellen, oder ist es nur gegen einen Wert mit einer 1
+ *   mehr/weniger knapp (TAG_LEXICON, nicht mit einem Wert aus dem Lage-Entscheid), und besteht das die
+ *   Teilpixel-Probe (STABILITY_SHIFTS): Stufe 'firm' (sonst 'weak'); dazu tagFit >= TAG_FIT_MIN: Stufe 'strong' (das
+ *   ist die frühere Lesung; sure, wenn das Lexikon seine Schwellen erfüllt);
+ * - liest sie denselben Wert und ist das Lexikon nur knapp vorn (WEAK_LEXICON): Stufe 'weak';
+ * - sonst nichts (not-sure).
+ * Die Schild-Schrift allein ergibt nie eine Lesung, das Lexikon allein auch nicht. Was einer von beiden allein gelesen
+ * hätte, landet als Widerspruchs-Kandidat in options.hints (SignatureHint). Ob eine Lesung angezeigt wird, entscheidet
+ * der SignatureTracker: 'firm' und 'weak' nie aus einem Bild. Werte, die keine bekannte Signatur sind (z. B. zwei
+ * Kontakte auf einer Zahl), werden nicht gelesen.
+ * Rechenzeit: wie vor dem Mehrbild-Prinzip, nur läuft die Probe (2 Erkennungen) jetzt auch dort, wo die
+ * Schild-Schrift knapp ist (tag-weak; früher dort Abbruch), dazu der Hintergrund je Lesung (signatureLook, ~0,6 ms).
  */
 export async function readSignatures(
   img: Rgb,
@@ -341,8 +559,12 @@ export async function readSignatures(
   const lexicon = lexiconFor(isKnown, options.known);
   const fitMin = options.tagFitMin ?? TAG_FIT_MIN;
   const shifts = options.shifts ?? STABILITY_SHIFTS;
-  /** Ein Schild (Bereich region, Kästen boxes) mit beiden Lesern beurteilen; ohne dropped: Lesung. */
-  const judge = async (src: Rgb, region: Box, boxes: Box[], t: SignatureTrace): Promise<{ value: number; passes: boolean; r: LexiconResult } | null> => {
+  type Judged = { value: number; passes: boolean; r: LexiconResult; fit: number | null; tier: 'firm' | 'weak' };
+  /**
+   * Ein Schild (Bereich region, Kästen boxes) mit beiden Lesern beurteilen; ohne dropped: Lesung der Stufe 'firm' oder
+   * 'weak'. hint: Widerspruchs-Kandidaten melden (Lage im Bild).
+   */
+  const judge = async (src: Rgb, region: Box, boxes: Box[], t: SignatureTrace, hint?: (value: number, from: SignatureHint['from']) => void): Promise<Judged | null> => {
     const lp = await reader.logProbs!(cropPadded(src, region, 3), LEXICON_CHARS);
     const r = lp ? readLexicon(lp, lexicon.entries) : null;
     if (!r) {
@@ -357,11 +579,16 @@ export async function readSignatures(
     // Zweite Meinung: eigene Lesung der Schild-Schrift an den Kästen dieses Pins
     const tag = tagFont ? tagOpinion(src, boxes, tagFont, lexicon.values, r.value, options.ratioTie) : undefined;
     if (tag) Object.assign(t, { tag: tag.value, tagFit: tag.fit }, tag.tie ? { tagTie: true } : {});
+    const passes = lexiconPasses(r, opts);
+    // Was jeder Leser allein gelesen hätte: nur Widerspruchs-Kandidaten für den Tracker
+    if (hint) {
+      if (passes || lexiconPasses(r, HINT_LEXICON)) hint(r.value, 'lexicon');
+      if (tag && typeof tag.value === 'number' && tag.value >= MIN_VALUE) hint(tag.value, 'tag');
+    }
     if (tag && tag.value !== null && tag.value !== r.value) {
       t.dropped = 'tag-conflict';
       return null;
     }
-    const passes = lexiconPasses(r, opts);
     if (tag?.value !== r.value) {
       t.dropped = passes ? 'no-tag' : 'not-sure';
       return null;
@@ -370,16 +597,12 @@ export async function readSignatures(
     // aus ihrem Lage-Entscheid (RATIO_TIE) entscheidet das nach der Breite, also gerade nicht (ein Strich vor der Zahl
     // macht aus 42,000 genauso gut 142,000); dann nur mit den eigenen Schwellen des Lexikons.
     const oneShort = r.second !== null && differByOne1(r.value, r.second) && !tag.tie;
-    if (!passes && (!oneShort || !lexiconPasses(r, TAG_LEXICON) || !freeCovers(r.free, r.value))) {
-      t.dropped = 'not-sure';
-      return null;
-    }
-    // Schild-Schrift nur knapp vorn: kein zweiter Leser, auf den Verlass ist (TAG_FIT_MIN)
-    if ((tag.fit ?? -1) < fitMin) {
-      t.dropped = 'tag-weak';
-      return null;
-    }
-    return { value: r.value, passes, r };
+    if (passes || (oneShort && lexiconPasses(r, TAG_LEXICON) && freeCovers(r.free, r.value))) return { value: r.value, passes, r, fit: tag.fit, tier: 'firm' };
+    // Beide lesen denselben Wert, das Lexikon nur knapp vorn: Stimme für den Tracker, nie allein angezeigt. Ein Wert
+    // aus dem Lage-Entscheid zählt hier nicht (er entscheidet nach der Breite der Zeile, nicht nach den Ziffern).
+    if ((!tag.tie || options.weakTie) && lexiconPasses(r, WEAK_LEXICON)) return { value: r.value, passes: false, r, fit: tag.fit, tier: 'weak' };
+    t.dropped = 'not-sure';
+    return null;
   };
   for (const g of groups) {
     const { pin } = g;
@@ -398,34 +621,49 @@ export async function readSignatures(
       first.dropped = 'empty';
       continue;
     }
-    const j = await judge(img, region, g.boxes, first);
+    const cx = offset[0] + region[0] + region[2] / 2;
+    const cy = offset[1] + region[1] + region[3] / 2;
+    const hint = options.hints ? (value: number, from: SignatureHint['from']) => options.hints!.push({ value, from, x: cx, y: cy }) : undefined;
+    const j = await judge(img, region, g.boxes, first, hint);
     if (!j) continue;
-    // Dieselbe Lesung um Teilpixel verschoben (STABILITY_SHIFTS): Jede Lage muss denselben Wert auf derselben Stufe
-    // ergeben, sonst nichts (unstable). Ausschnitt mit Rand, damit Pin und Platte für die Schild-Schrift drin sind.
-    if (shifts.length) {
-      const hMax = Math.max(pin.box[3], ...g.boxes.map((b) => b[3]));
-      const all = [region, ...g.boxes, pin.box];
-      const x0 = Math.max(0, Math.floor(Math.min(...all.map((b) => b[0])) - 6 * hMax));
-      const y0 = Math.max(0, Math.floor(Math.min(...all.map((b) => b[1])) - 2 * hMax));
-      const x1 = Math.min(img.width, Math.ceil(Math.max(...all.map((b) => b[0] + b[2])) + 3 * hMax));
-      const y1 = Math.min(img.height, Math.ceil(Math.max(...all.map((b) => b[1] + b[3])) + 2 * hMax));
-      const patch: Box = [x0, y0, x1 - x0, y1 - y0];
-      const local = (b: Box): Box => [b[0] - x0, b[1] - y0, b[2], b[3]];
-      let stable = true;
-      for (const [dx, dy] of shifts) {
-        const tv: SignatureTrace = { box: first.box };
-        const v = await judge(shiftedCrop(img, patch, dx, dy), local(region), g.boxes.map(local), tv);
-        if (!v || v.value !== j.value || v.passes !== j.passes) {
-          stable = false;
-          first.unstable = { dx, dy, best: tv.best, tag: tv.tag, tagFit: tv.tagFit, dropped: tv.dropped ?? (v ? (v.value !== j.value ? 'other' : 'tier') : undefined) };
-          break;
+    let tier: SignatureTier = j.tier;
+    let why: SignatureTrace['why'] = j.tier === 'weak' ? 'agree' : undefined;
+    // Teilpixel-Probe (STABILITY_SHIFTS) für jede Lesung 'firm': dasselbe Schild um einen halben Pixel verschoben muss
+    // denselben Wert auf derselben Stufe ergeben, sonst 'weak' (unstable). Stufe 'strong' wie früher: dazu die
+    // Schild-Schrift nicht nur knapp vorn (TAG_FIT_MIN), in der Hauptlage und in jeder verschobenen. Ausschnitt mit Rand,
+    // damit Pin und Platte für die Schild-Schrift drin sind. Was eine Lage anders liest, ist ein Widerspruchs-Kandidat.
+    if (tier === 'firm') {
+      let weakFit = (j.fit ?? -1) < fitMin;
+      if (shifts.length) {
+        const hMax = Math.max(pin.box[3], ...g.boxes.map((b) => b[3]));
+        const all = [region, ...g.boxes, pin.box];
+        const x0 = Math.max(0, Math.floor(Math.min(...all.map((b) => b[0])) - 6 * hMax));
+        const y0 = Math.max(0, Math.floor(Math.min(...all.map((b) => b[1])) - 2 * hMax));
+        const x1 = Math.min(img.width, Math.ceil(Math.max(...all.map((b) => b[0] + b[2])) + 3 * hMax));
+        const y1 = Math.min(img.height, Math.ceil(Math.max(...all.map((b) => b[1] + b[3])) + 2 * hMax));
+        const patch: Box = [x0, y0, x1 - x0, y1 - y0];
+        const local = (b: Box): Box => [b[0] - x0, b[1] - y0, b[2], b[3]];
+        for (const [dx, dy] of shifts) {
+          const tv: SignatureTrace = { box: first.box };
+          const v = await judge(shiftedCrop(img, patch, dx, dy), local(region), g.boxes.map(local), tv, options.probeHints === false ? undefined : hint);
+          if (!v || v.tier !== 'firm' || v.value !== j.value || v.passes !== j.passes) {
+            why = 'unstable';
+            tier = 'weak';
+            first.unstable = { dx, dy, best: tv.best, tag: tv.tag, tagFit: tv.tagFit, dropped: tv.dropped ?? (v ? (v.value !== j.value ? 'other' : 'tier') : undefined) };
+            if (v && v.value !== j.value && options.probeHints !== false) hint?.(v.value, 'lexicon');
+            break;
+          }
+          if ((v.fit ?? -1) < fitMin) weakFit = true;
         }
       }
-      if (!stable) {
-        first.dropped = 'unstable';
-        continue;
+      if (!why) {
+        if (weakFit) why = 'tag-weak';
+        else tier = 'strong';
       }
     }
+    first.tier = tier;
+    if (why) first.why = why;
+    if (options.tiers && !options.tiers.includes(tier)) continue;
     const { r, passes } = j;
     out.push({
       value: r.value,
@@ -436,10 +674,12 @@ export async function readSignatures(
       margin: r.margin,
       gap: r.gap,
       open: r.open,
-      sure: passes,
-      source: passes ? 'both' : 'tag',
-      x: offset[0] + region[0] + region[2] / 2,
-      y: offset[1] + region[1] + region[3] / 2,
+      sure: tier === 'strong' && passes,
+      source: j.tier === 'weak' ? 'agree' : passes ? 'both' : 'tag',
+      tier,
+      look: signatureLook(img, pin.box, region, offset),
+      x: cx,
+      y: cy,
     });
   }
   return out;
@@ -460,7 +700,7 @@ export interface TrackerOptions {
   windowMs: number;
   /** Bestätigte Kontakte so lange zeigen, nachdem sie zuletzt gelesen wurden. */
   holdMs: number;
-  /** Eine einzelne Lesung genügt ab dieser Sicherheit (nur mit Komma, bekannte Signatur, ohne 0/6/8/9-Zweifel). */
+  /** Freie Lesung (ohne Stufe und margin, nur noch Tests): eine genügt ab dieser Sicherheit (mit Komma, bekannt, ohne 0/6/8/9-Zweifel). */
   singleConfidence: number;
   /**
    * Feste Cockpit-Anzeige (gleicher Wert an gleicher Stelle, ignorieren): mindestens stuckMs lang und mindestens
@@ -472,27 +712,61 @@ export interface TrackerOptions {
   stuckGapMs: number;
   stuckCoverage: number;
   /**
-   * Bestätigung über mehrere Bilder (nicht sure): Die Lesungen müssen mindestens so weit auseinander liegen (erste bis
-   * letzte im Fenster). Siehe DEFAULT_TRACKER.
+   * Erster bis letzter Blick im Fenster mindestens so weit auseinander (Blicke und freie Lesungen). Bei den
+   * Standardwerten für Blicke ohne eigene Wirkung: minLooks 3 Blicke, je lookMinMs nach jedem anderen, liegen schon
+   * mindestens 1,2 s auseinander. Wirkt bei freien Lesungen und wenn lookMinMs kleiner gesetzt wird.
    */
   minSpreadMs: number;
+  /** So viele verschiedene Blicke auf denselben Wert braucht eine Bestätigung über mehrere Bilder (siehe DEFAULT_TRACKER). */
+  minLooks: number;
+  /** Ein neuer Blick liegt mindestens so lange nach jedem schon gezählten. */
+  lookMinMs: number;
+  /** und sein Hintergrund (lookDiff) unterscheidet sich von jedem schon gezählten mindestens so stark. */
+  lookMinBg: number;
+  /**
+   * Wert mit bekanntem 1-Zwilling: so viele der gezählten Blicke müssen 'strong' sein. 2 statt 1 (Folgen-Angriff,
+   * gleichbleibender Strich vor der Zahl: 4 statt 8 falsch bestätigt; Preis: ohne Fehler 75 statt 83 von 189 richtig
+   * bestätigt, an den Zeitachsen der sechs Sitzungen 0).
+   */
+  twinStrongLooks: number;
+  /**
+   * Blicke zählen je Spur (Wert und Lage), nicht je Wert im ganzen Band: Eine Lesung gehört zur nächsten Spur desselben
+   * Werts, deren letzte Lesung höchstens trackPx + trackPxPerS * (Sekunden seither) entfernt ist (Mitte des Kastens).
+   */
+  trackPx: number;
+  trackPxPerS: number;
 }
 
-// Zeiten statt Bildzahlen, damit das Verhalten nicht vom Takt abhängt. Früher lief das Live-Lesen etwa alle 1,4 s
-// (Aufnahme 0,7 s + Erkennung + 0,6 s Pause), jetzt 3–4x pro Sekunde.
+// Zeiten statt Bildzahlen, damit das Verhalten nicht vom Takt abhängt (früher ~1,4 s je Bild, jetzt 3–4 Bilder/s).
 // - Feste Anzeigen: "120 Bilder" hieß früher ~2,5 Minuten; bei 4 Bildern/s wären es 30 s, und ein echter Kontakt, den
 //   man beim Abbau lange still anschaut, würde verworfen. Deshalb zusätzlich stuckMs = 2 Minuten. Und weil bei 4
-//   Bildern/s in 2 Minuten ~480 Lesungen nötig sind, darf nicht jede einzelne verpasste Lesung die Folge beenden (sonst
-//   würde eine feste Anzeige, die in 1 von 100 Bildern nicht gelesen wird, nie erkannt): Lücken bis stuckGapMs zählen
-//   mit, solange der Wert in mindestens 80 % der Bilder gelesen wurde.
-// - Bestätigung: gezählt werden weiter verschiedene Bilder, aber zusätzlich müssen sie minSpreadMs auseinander liegen.
-//   Sonst genügte bei 4 Bildern/s eine Fehllesung, die nur 0,25–0,5 s anhält (Ping blendet ein, Schiff dreht sich,
-//   heller Asteroid hinter der führenden 1), wo früher zwei Bilder ~1,4 s auseinander lagen. 800 ms: Bei 4 Bildern/s
-//   wird ein unsicherer Wert nach ~0,75–1 s bestätigt, bei ~1 Bild/s (Rückfall auf den Screenshot) ändert sich nichts.
-//   Der Prüfsatz (sigbench, 'x4': jedes Bild 4x im Abstand 0,9 s) kann das nicht zeigen: Er hat keine falschen
-//   Einzellesungen und keinen 250-ms-Takt; er belegt nur, dass bitgleiche Wiederholungen nichts Falsches bestätigen.
-// - Bitgleiche Bilder (add mit repeat) sind kein neuer Beleg: Sie halten angezeigte Kontakte und feste Anzeigen fest,
-//   zählen aber nicht zur Bestätigung (eingefrorenes Bild mit einer Fehllesung wird so nicht nach 0,8 s bestätigt).
+//   Bildern/s in 2 Minuten ~480 Lesungen nötig sind, darf nicht jede einzelne verpasste Lesung die Folge beenden: Lücken
+//   bis stuckGapMs zählen mit, solange der Wert in mindestens 80 % der Bilder gelesen wurde. Gezählt werden hier
+//   weiter Bilder, nicht Blicke: Eine feste Anzeige hat keinen wechselnden Hintergrund, über Blicke würde sie also nie
+//   bestätigt; anzeigen könnte sie nur der Sofort-Weg (sure), und für den gilt diese Regel unverändert.
+// - Bestätigung über mehrere Bilder (Mehrbild-Prinzip, 2026-11-29): gezählt werden Blicke, nicht Bilder, und zwar je
+//   Spur (Wert und Lage, trackPx/trackPxPerS), nicht je Wert im ganzen Band: drei einzelne Fehllesungen an drei
+//   Schildern sind kein Kontakt. Ein Bild ist ein neuer Blick, wenn es mindestens lookMinMs nach jedem schon gezählten
+//   Blick der Spur kommt und sein Hintergrund ums Schild (am Pin ausgerichtet, ohne HUD-Striche, lookDiff) sich von
+//   jedem schon gezählten um mindestens lookMinBg unterscheidet. Bei 3–4 Bildern/s sind aufeinanderfolgende Bilder fast
+//   gleich: Ein Lesefehler, den ein heller Fleck hinter einer Ziffer macht, wiederholt sich dort in jedem Bild und darf
+//   nicht als mehrere Stimmen zählen. Beim Anfliegen ändert sich der Hintergrund schnell; dann kommen die Blicke schnell
+//   zusammen.
+//   lookMinBg 5 (gemessen 2026-11-29 mit genau diesem lookDiff; scratchpad mf/fix2): dasselbe gespeicherte Bild um
+//   ±0,5 px verschoben, Helligkeit ±4 %, Rauschen: höchstens 2,0 (96 Paare); nur Helligkeit x0,85–1,15: höchstens 2,7;
+//   1 px verschoben: höchstens 1,7. Aufeinanderfolgende gespeicherte Bilder desselben Kontakts (~4,5 s, 34 Paare):
+//   zwei Gruppen, 25 Paare 1,5–4,3 (dunkler Himmel, nichts geändert) und 9 Paare 6,9–15,8 (der Hintergrund hat sich
+//   geändert); 4, 5 und 6 ergeben an den Zeitachsen dasselbe. 5 liegt knapp 2x über dem Rauschen. Nicht an dichten
+//   Bildern kalibriert (es gab keine): der Dev-Schalter "Radar: jedes Bild speichern" schreibt lookDiff jeder Lesung
+//   in den Trace (votes, bgDiff), der nächste Flug soll die Schwelle prüfen. Der frühere Rand ohne HUD-Maske maß das
+//   Kursband mit (Angriff "hud": Strichband unter der Platte scrollt, sonst alles gleich -> 2 / 5 / 2 falsch bestätigt;
+//   mit Maske 0 / 0 / 0).
+// - minLooks 3 statt 2 (Folgen-Angriff 2026-11-29: künstliche Kontakte aus 20 Bildern im Live-Takt, Hintergrund und
+//   Teilpixel-Lage je Bild neu, Glyphen-Fehler verblasste 1 / Strich vor der Zahl / abgeschnittener Anfang / 8 -> 6):
+//   Schwankt die Stärke des Fehlers von Bild zu Bild, bestätigten 2 Blicke mehr falsche Kontakte (Strich: 4 statt 2 vor
+//   dem Fix der Widerspruchs-Regel). Bleibt der Fehler gleich, helfen weder 2 noch 3 Blicke. Zahlen:
+//   docs/research/mining-companion.md, "Mehrbild-Prinzip".
+// - Bitgleiche Bilder (add mit repeat) sind kein neuer Beleg: Sie halten angezeigte Kontakte und feste Anzeigen fest.
 export const DEFAULT_TRACKER: TrackerOptions = {
   windowMs: 20_000,
   holdMs: 45_000,
@@ -502,17 +776,143 @@ export const DEFAULT_TRACKER: TrackerOptions = {
   stuckGapMs: 3_000,
   stuckCoverage: 0.8,
   minSpreadMs: 800,
+  minLooks: 3,
+  lookMinMs: 600,
+  lookMinBg: 5,
+  twinStrongLooks: 2,
+  trackPx: 40,
+  trackPxPerS: 150,
 };
 
-/** Sammelt Lesungen über mehrere Bilder und liefert bestätigte Kontakte. */
+/**
+ * Entscheidung des Trackers zu einer Lesung (für die Fehlersuche, SignatureTracker.votes()): shown = schon angezeigt,
+ * confirmed = jetzt bestätigt (why 'sure' oder 'looks'), hold = noch nicht (why: Grund), ignored = feste Anzeige.
+ * look: 'first' (erster Blick auf den Wert an dieser Stelle: neue Spur), 'new' (neuer Blick), 'same' (gleicher Blick wie ein
+ * schon gezählter: zu kurz danach oder Hintergrund kaum anders), 'repeat' (bitgleiches Bild). bgDiff: kleinster lookDiff zu
+ * den gezählten Blicken (null = nicht vergleichbar), moved: Weg des Pins zum ähnlichsten in px.
+ */
+export interface SignatureVote {
+  value: number;
+  tier: SignatureTier | 'free';
+  look?: 'first' | 'new' | 'same' | 'repeat';
+  bgDiff?: number | null;
+  moved?: number;
+  /** Gezählte Blicke auf den Wert an dieser Stelle (Spur) im Fenster (mit diesem). */
+  looks?: number;
+  result: 'shown' | 'confirmed' | 'hold' | 'ignored';
+  /**
+   * confirmed: 'sure' (ein Bild 'strong' und sure, Wert ohne 1-Zwilling) oder 'looks' (genug Blicke). hold:
+   * 'conflict:W' (verwechselbarer Wert W im Fenster gelesen, als Kandidat gemeldet oder schon angezeigt), 'looks' (zu
+   * wenige Blicke auf dieser Spur), 'spread' (Blicke zu dicht), 'no-firm' (kein Blick der Stufe 'firm' oder besser),
+   * 'one1' (Wert hat einen bekannten Zwilling mit einer 1 mehr/weniger und zu wenige Blicke sind 'strong'), 'repeat',
+   * 'free' (freie Lesung, alte Regel). looks: gezählte Blicke der Spur.
+   */
+  why?: string;
+}
+
+/** Eine Ziffer anders (gleiche Länge) oder eine 1 mehr/weniger. */
+export function confusableSignatures(a: number, b: number): boolean {
+  if (a === b) return false;
+  const s = String(a);
+  const t = String(b);
+  if (s.length !== t.length) return differByOne1(a, b);
+  let n = 0;
+  for (let i = 0; i < s.length; i++) if (s[i] !== t[i]) n++;
+  return n === 1;
+}
+
+/**
+ * Widerspruch für den Tracker: verwechselbar (confusableSignatures) oder eine 1 mehr/weniger und dazu eine Ziffer
+ * anders (Doppelfehler: überstrahlte führende 1 und 6 -> 8, 14,160 -> 4180).
+ */
+export function conflictingSignatures(a: number, b: number): boolean {
+  if (a === b) return false;
+  if (confusableSignatures(a, b)) return true;
+  const n = String(b).length;
+  return oneTwinsCached(a).some((w) => w !== b && String(w).length === n && confusableSignatures(w, b));
+}
+
+const twinMemo = new Map<number, number[]>();
+function oneTwinsCached(v: number): number[] {
+  let r = twinMemo.get(v);
+  if (!r) {
+    r = oneTwins(v);
+    if (twinMemo.size > 5000) twinMemo.clear();
+    twinMemo.set(v, r);
+  }
+  return r;
+}
+
+/** Werte mit einer 1 mehr oder weniger (ohne führende 0). */
+function oneTwins(v: number): number[] {
+  const s = String(v);
+  const out = new Set<number>();
+  for (let i = 0; i <= s.length; i++) out.add(Number(s.slice(0, i) + '1' + s.slice(i)));
+  for (let i = 0; i < s.length; i++) if (s[i] === '1' && (i > 0 || s.length === 1 || s[1] !== '0')) out.add(Number(s.slice(0, i) + s.slice(i + 1)));
+  out.delete(v);
+  out.delete(0);
+  return [...out];
+}
+
+interface Look {
+  t: number;
+  tier: SignatureTier;
+  look?: SignatureLook;
+}
+
+/** Blicke auf einen Wert an einer Stelle (Spur); x, y, t: letzte Lesung. */
+interface Track {
+  looks: Look[];
+  x: number;
+  y: number;
+  t: number;
+}
+
+/**
+ * Sammelt Lesungen über mehrere Bilder und liefert bestätigte Kontakte. Regeln (Mehrbild-Prinzip, 2026-11-29):
+ *
+ * 1. Sofort (ein Bild): Lesung 'strong' und sure (beide Leser sicher, Teilpixel-Probe bestanden), der Wert hat keinen
+ *    bekannten Zwilling mit einer 1 mehr oder weniger, und kein Widerspruch (Regel 3). Das ist der frühere Sofort-Weg,
+ *    nur ohne die Werte, bei denen der bekannte systematische Fehler (überstrahlte oder abgeschnittene führende 1:
+ *    17,080 -> 7080; Strich vor der Zahl: 42,000 -> 142000) einen anderen bekannten Wert ergibt; das sind 112 der 322
+ *    bekannten Werte, darunter 2,000, 7,080, 17,080, 17,200, 42,000, 48,000, 60,000, 72,000.
+ * 2. Über mehrere Blicke: mindestens minLooks verschiedene Blicke auf denselben Wert an derselben Stelle (Spur; siehe
+ *    DEFAULT_TRACKER: Zeit und Hintergrund) in windowMs, mindestens einer 'firm' oder besser, und bei einem Wert mit
+ *    1-Zwilling mindestens twinStrongLooks 'strong' (der zweite Leser hat dann die Breite der Zeile auch unter der
+ *    Teilpixel-Probe gesehen). 'weak'-Blicke zählen mit, entscheiden aber nie allein.
+ * 3. Widerspruch blockiert, ohne Mehrheitsentscheid (conflictingSignatures: eine Ziffer anders, eine 1 mehr oder
+ *    weniger, oder beides wie 14,160 -> 4180): Hat in windowMs irgendein Bild einen solchen Wert gelesen, als Lesung
+ *    jeder Stufe oder als Kandidat eines Lesers allein (SignatureHint), oder wird ein solcher Wert schon angezeigt (auch
+ *    wenn er seit mehr als windowMs nicht mehr gelesen wurde), wird der Wert nicht bestätigt. Gesucht wird im ganzen
+ *    Band (zwei echte Kontakte mit verwechselbaren Werten gleichzeitig: dann eben nur der erste). Grund: Schwankt die
+ *    Störung von Blick zu Blick, liest irgendein Blick den wahren Wert oder den Zwilling; das hält die Regel auf.
+ *
+ * Was das nicht aufhält: ein Fehler der Glyphe, der in jedem Blick gleich ist und bei dem weder der wahre Wert noch
+ * ein Zwilling je auftaucht (eine 1, die ein Asteroid hinter dem Schild beim ganzen Anflug überstrahlt; ein Strich,
+ * der vor der Zahl stehen bleibt). Dagegen hilft keine Abstimmung (Folgen-Angriff, gleichbleibende Störung, 20 Bilder
+ * je Kontakt: 12 / 4 / 5 falsch bestätigte Kontakte bei verblasster 1 / Strich / abgeschnittenem Anfang, früher
+ * 12 / 8 / 8); bei voller Deckung zeigt das Bild auch für das Auge den falschen Wert. Helfen kann nur ein
+ * geometrischer Leser (Abstand Pin -> erste Ziffer), offen. Bitgleiche Bilder und Bilder, in denen sich ums Schild nur
+ * HUD-Striche bewegen, bestätigen dagegen nichts, was nicht ein Bild schon sofort bestätigt (Folgen-Angriff "gleich"
+ * und "hud": 0). Bestätigte Kontakte bleiben holdMs nach der letzten Lesung stehen; ein später gelesener Widerspruch
+ * nimmt sie nicht zurück (gemessen: half in keinem Angriff, kostete Anzeigen). Freie Lesungen (ohne Stufe und margin,
+ * nur noch Tests) folgen der alten Regel (1 sehr sichere, sonst 2/3).
+ */
 export class SignatureTracker {
+  /** Freie Lesungen (alte Regel). */
   private readings: { value: number; t: number; x: number; y: number }[] = [];
+  /** Spuren je Wert mit den gezählten Blicken im Fenster. */
+  private tracks = new Map<number, Track[]>();
+  /** Alle Lesungen und Kandidaten im Fenster (für den Widerspruch). */
+  private seen: { value: number; t: number }[] = [];
   private confirmed = new Map<number, LiveContact>();
   /** Feste Anzeigen: Schlüssel -> Beginn der Folge, zuletzt gesehen (Zeit, Bildnummer), Bilder mit Lesung. */
   private stuck = new Map<string, { since: number; lastSeen: number; lastFrame: number; firstFrame: number; hits: number }>();
   private ignored = new Set<string>();
   /** Bildnummer (jeder Aufruf von add ist ein Bild). */
   private frame = 0;
+  private lastVotes: SignatureVote[] = [];
+  private twinCache = new Map<number, boolean>();
 
   private readonly opts: TrackerOptions;
 
@@ -524,19 +924,45 @@ export class SignatureTracker {
     this.opts = { ...DEFAULT_TRACKER, ...opts };
   }
 
+  /** Hat v einen bekannten Zwilling mit einer 1 mehr oder weniger? */
+  hasOneTwin(v: number): boolean {
+    let r = this.twinCache.get(v);
+    if (r === undefined) {
+      r = oneTwins(v).some((w) => this.isKnown(w));
+      this.twinCache.set(v, r);
+    }
+    return r;
+  }
+
+  /** Entscheidungen zu den Lesungen des letzten add (Fehlersuche, Dev-Bilder). */
+  votes(): SignatureVote[] {
+    return this.lastVotes;
+  }
+
   /**
    * Lesungen eines Bilds hinzufügen. Gibt true zurück, wenn sich die Liste der Kontakte geändert hat.
    * repeat: Das Bild ist bitgleich zum vorigen (list = dessen Lesungen). Hält angezeigte Kontakte und feste Anzeigen
-   * fest, zählt aber nicht als weiteres Bild für die Bestätigung.
+   * fest, zählt aber nicht als weiteres Bild für die Bestätigung. hints: Widerspruchs-Kandidaten dieses Bilds
+   * (readSignatures, options.hints).
    */
-  add(list: SignatureReading[], now: number, repeat = false): boolean {
+  add(list: SignatureReading[], now: number, repeat = false, hints: readonly SignatureHint[] = []): boolean {
     let changed = this.expire(now);
     const frame = ++this.frame;
     const o = this.opts;
+    const votes: SignatureVote[] = [];
+    this.lastVotes = votes;
+    if (!repeat) {
+      for (const h of hints) this.seen.push({ value: h.value, t: now });
+      for (const r of list) this.seen.push({ value: r.value, t: now });
+    }
     for (const r of list) {
+      const tier: SignatureTier | 'free' = r.tier ?? (r.margin !== undefined ? 'strong' : 'free');
       // Feste Anzeigen erkennen: gleicher Wert an (fast) gleicher Stelle über sehr lange Zeit
       const key = `${r.value}@${Math.round(r.x / 6)}:${Math.round(r.y / 6)}`;
-      if (this.ignored.has(key)) continue;
+      if (this.ignored.has(key)) {
+        votes.push({ value: r.value, tier, result: 'ignored', why: 'stuck' });
+        continue;
+      }
       let run = this.stuck.get(key);
       if (run && run.lastFrame === frame) {
         // zweite Lesung desselben Schlüssels im selben Bild: kein weiteres Bild
@@ -553,6 +979,7 @@ export class SignatureTracker {
         this.ignored.add(key);
         this.stuck.delete(key);
         if (this.confirmed.delete(r.value)) changed = true;
+        votes.push({ value: r.value, tier, result: 'ignored', why: 'stuck' });
         continue;
       }
       const existing = this.confirmed.get(r.value);
@@ -562,23 +989,41 @@ export class SignatureTracker {
         existing.x = r.x;
         existing.y = r.y;
         changed = true;
-        if (!repeat) this.readings.push({ value: r.value, t: now, x: r.x, y: r.y });
+        if (!repeat && tier !== 'free') this.countLook(r, tier, now);
+        votes.push({ value: r.value, tier, result: 'shown' });
         continue;
       }
-      if (repeat) continue;
-      this.readings.push({ value: r.value, t: now, x: r.x, y: r.y });
-      // Gezählt werden Bilder, nicht Lesungen: zwei Lesungen aus demselben Bild (ein Schild in zwei Pin-Gruppen) sind
-      // dieselben Pixel und keine Bestätigung.
-      const times = this.readings.filter((x) => x.value === r.value).map((x) => x.t);
-      const count = new Set(times).size;
-      const spread = Math.max(...times) - Math.min(...times);
-      const known = this.isKnown(r.value);
-      // Lexikon-Lesung: sofort, wenn sure (beide Leser einig), sonst in 2 Bildern. Freie Lesung (ohne margin, nur noch
-      // in Tests): einmal sehr sicher mit Komma, bekannt mit Komma 2, sonst 3 Bilder.
-      const solo = r.margin !== undefined ? Boolean(r.sure) : r.separator && !r.ambiguous && r.confidence >= o.singleConfidence && known;
-      const needed = known && r.separator ? 2 : 3;
-      if ((count >= needed && spread >= o.minSpreadMs) || solo) {
-        this.confirmed.set(r.value, { value: r.value, firstSeen: now, lastSeen: now, hits: count, x: r.x, y: r.y });
+      if (repeat) {
+        votes.push({ value: r.value, tier, look: 'repeat', result: 'hold', why: 'repeat' });
+        continue;
+      }
+      if (tier === 'free') {
+        if (this.addFree(r, now)) changed = true;
+        votes.push({ value: r.value, tier, result: this.confirmed.has(r.value) ? 'confirmed' : 'hold', why: 'free' });
+        continue;
+      }
+      const lk = this.countLook(r, tier, now);
+      const looks = lk.track.looks;
+      const vote: SignatureVote = { value: r.value, tier, look: lk.state, bgDiff: lk.bgDiff, moved: lk.moved, looks: looks.length, result: 'hold' };
+      votes.push(vote);
+      // Widerspruch: im Fenster gelesen oder gemeldet, oder schon angezeigt (auch wenn seine letzte Lesung länger als
+      // windowMs her ist: 17,080 angezeigt, dann bleibt die 1 überstrahlt -> 7080 nicht daneben bestätigen)
+      const conflict =
+        this.seen.find((s) => conflictingSignatures(s.value, r.value)) ?? [...this.confirmed.values()].find((c) => conflictingSignatures(c.value, r.value));
+      const twin = this.hasOneTwin(r.value);
+      const times = looks.map((l) => l.t);
+      const best = Math.max(...looks.map((l) => TIER_RANK[l.tier]));
+      if (conflict) vote.why = `conflict:${conflict.value}`;
+      else if (tier === 'strong' && r.sure && !twin) vote.why = 'sure';
+      else if (looks.length < o.minLooks) vote.why = 'looks';
+      else if (Math.max(...times) - Math.min(...times) < o.minSpreadMs) vote.why = 'spread';
+      else if (best < TIER_RANK.firm) vote.why = 'no-firm';
+      else if (twin && looks.filter((l) => l.tier === 'strong').length < o.twinStrongLooks) vote.why = 'one1';
+      else vote.why = 'looks-ok';
+      if (vote.why === 'sure' || vote.why === 'looks-ok') {
+        if (vote.why === 'looks-ok') vote.why = 'looks';
+        vote.result = 'confirmed';
+        this.confirmed.set(r.value, { value: r.value, firstSeen: now, lastSeen: now, hits: looks.length, x: r.x, y: r.y });
         changed = true;
       }
     }
@@ -587,13 +1032,94 @@ export class SignatureTracker {
     return changed;
   }
 
+  /**
+   * Blick zählen: neu, wenn er mindestens lookMinMs nach jedem gezählten Blick auf denselben Wert kommt und sein
+   * Hintergrund sich von jedem um mindestens lookMinBg unterscheidet (ohne Hintergrund, z. B. in Tests: nur die Zeit;
+   * nicht vergleichbar: gleicher Blick). Sonst gilt er als derselbe Blick wie der ähnlichste und hebt höchstens dessen
+   * Stufe (eine 'strong'-Lesung im selben Blick macht ihn 'strong').
+   */
+  private countLook(r: SignatureReading, tier: SignatureTier, now: number): { state: 'first' | 'new' | 'same'; track: Track; bgDiff?: number | null; moved?: number } {
+    let tracks = this.tracks.get(r.value);
+    if (!tracks) this.tracks.set(r.value, (tracks = []));
+    // Spur: die nächste, deren letzte Lesung nah genug ist (Radius wächst mit der Zeit seither, Anflug/Drehen)
+    let track: Track | undefined;
+    let bestDist = Infinity;
+    for (const tr of tracks) {
+      const dist = Math.hypot(r.x - tr.x, r.y - tr.y);
+      const reach = this.opts.trackPx + (this.opts.trackPxPerS * Math.max(0, now - tr.t)) / 1000;
+      if (dist <= reach && dist < bestDist) {
+        bestDist = dist;
+        track = tr;
+      }
+    }
+    const entry: Look = { t: now, tier, look: r.look };
+    if (!track) {
+      track = { looks: [entry], x: r.x, y: r.y, t: now };
+      tracks.push(track);
+      return { state: 'first', track };
+    }
+    track.x = r.x;
+    track.y = r.y;
+    track.t = Math.max(track.t, now);
+    const list = track.looks;
+    let same: Look | null = null;
+    let minDiff: number | null | undefined;
+    let closest: Look | null = null;
+    for (const l of list) {
+      const d = r.look && l.look ? lookDiff(l.look, r.look) : undefined;
+      if (d !== undefined && d !== null && (minDiff === undefined || minDiff === null || d < minDiff)) {
+        minDiff = d;
+        closest = l;
+      } else if (d === null && minDiff === undefined) minDiff = null;
+      const differs = d === undefined ? true : d !== null && d >= this.opts.lookMinBg;
+      if (now - l.t < this.opts.lookMinMs || !differs) same ??= l;
+    }
+    const ref = closest ?? list[list.length - 1];
+    const moved = r.look && ref.look ? Math.hypot(r.look.pin[0] - ref.look.pin[0], r.look.pin[1] - ref.look.pin[1]) : undefined;
+    if (same) {
+      if (TIER_RANK[tier] > TIER_RANK[same.tier]) same.tier = tier;
+      return { state: 'same', track, bgDiff: minDiff, moved };
+    }
+    list.push(entry);
+    return { state: 'new', track, bgDiff: minDiff, moved };
+  }
+
+  /** Freie Lesung (ohne Stufe und margin): einmal sehr sicher mit Komma und bekannt, bekannt mit Komma 2, sonst 3 Bilder. */
+  private addFree(r: SignatureReading, now: number): boolean {
+    const o = this.opts;
+    this.readings.push({ value: r.value, t: now, x: r.x, y: r.y });
+    // Gezählt werden Bilder, nicht Lesungen: zwei Lesungen aus demselben Bild sind dieselben Pixel.
+    const times = this.readings.filter((x) => x.value === r.value).map((x) => x.t);
+    const count = new Set(times).size;
+    const spread = Math.max(...times) - Math.min(...times);
+    const known = this.isKnown(r.value);
+    const solo = r.separator && !r.ambiguous && r.confidence >= o.singleConfidence && known;
+    const needed = known && r.separator ? 2 : 3;
+    if ((count >= needed && spread >= o.minSpreadMs) || solo) {
+      this.confirmed.set(r.value, { value: r.value, firstSeen: now, lastSeen: now, hits: count, x: r.x, y: r.y });
+      return true;
+    }
+    return false;
+  }
+
   /** Lücke zu groß: mehr als ein Bild ohne den Wert und länger als stuckGapMs. */
   private gapEnds(run: { lastSeen: number; lastFrame: number }, now: number, frame: number): boolean {
     return frame - run.lastFrame > 1 && now - run.lastSeen > this.opts.stuckGapMs;
   }
 
   private expire(now: number): boolean {
-    this.readings = this.readings.filter((r) => now - r.t <= this.opts.windowMs);
+    const w = this.opts.windowMs;
+    this.readings = this.readings.filter((r) => now - r.t <= w);
+    this.seen = this.seen.filter((r) => now - r.t <= w);
+    for (const [v, tracks] of this.tracks) {
+      const keep: Track[] = [];
+      for (const tr of tracks) {
+        tr.looks = tr.looks.filter((l) => now - l.t <= w);
+        if (tr.looks.length) keep.push(tr);
+      }
+      if (keep.length) this.tracks.set(v, keep);
+      else this.tracks.delete(v);
+    }
     let changed = false;
     for (const [v, c] of this.confirmed) {
       if (now - c.lastSeen > this.opts.holdMs) {
@@ -612,7 +1138,40 @@ export class SignatureTracker {
 
   clear() {
     this.readings = [];
+    this.tracks.clear();
+    this.seen = [];
     this.confirmed.clear();
     this.stuck.clear();
   }
+}
+
+/** Stand des Live-Lesens nach einem Bild (für liveFrame). */
+export interface LiveFrameState {
+  /** Fingerabdruck des Bilds (core/frameHash). */
+  hash: number;
+  reads: SignatureReading[];
+  hints: SignatureHint[];
+}
+
+/**
+ * Ein Bild des Live-Lesens: lesen und dem Tracker geben, mit den Widerspruchs-Kandidaten. Bitgleich zum vorigen Bild
+ * (gleicher Fingerabdruck; Spiel steht still, Menü): dessen Lesungen und Kandidaten, ohne neu zu lesen, und für den
+ * Tracker eine Wiederholung (kein neuer Beleg). reread: ein bitgleiches Bild trotzdem neu lesen (Fehlersuche-Bild, damit
+ * die Kästen im Trace stehen); der Tracker sieht es weiter als Wiederholung, so verhält sich das Live-Lesen mit und
+ * ohne Dev-Schalter gleich. read bekommt das Feld, an das readSignatures die Kandidaten hängt (options.hints).
+ */
+export async function liveFrame(
+  tracker: SignatureTracker,
+  last: LiveFrameState | null,
+  hash: number,
+  now: number,
+  read: (hints: SignatureHint[]) => Promise<SignatureReading[]>,
+  reread = false,
+): Promise<LiveFrameState & { repeat: boolean; reused: boolean }> {
+  const repeat = last !== null && last.hash === hash;
+  const reused = repeat && !reread;
+  const hints: SignatureHint[] = reused ? last!.hints : [];
+  const reads = reused ? last!.reads : await read(hints);
+  tracker.add(reads, now, repeat, hints);
+  return { hash, reads, hints, repeat, reused };
 }
