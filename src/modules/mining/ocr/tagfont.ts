@@ -382,6 +382,17 @@ export interface TagReading {
   check(value: number): TagValueCheck | null;
   /** value kommt aus dem Lage-Entscheid (RATIO_TIE): ohne ihn passten mehrere Werte. */
   tie: boolean;
+  /**
+   * Klasse "Tausender" (signatures.ts): Es gibt Werte, die Ziffer für Ziffer passen, alle enden auf ",000", und der
+   * beste davon erfüllt die Schwelle für value. Welcher es ist, ist egal (4,000 / 14,000 / 9,000); die drei Nullen hat
+   * die Schild-Schrift an ihren Stellen selbst als beste Ziffer gesehen. false, wenn ein passender Wert nicht auf ,000
+   * endet (12,900 neben 12,000) oder keiner passt.
+   */
+  kilo: boolean;
+  /** Bei kilo: größter Abstand (slotMargin) unter den passenden Werten, sonst null. */
+  kiloFit: number | null;
+  /** Alle bekannten Werte, deren Ziffern an ihren Stellen alle die besten sind (aufsteigend; leer = keiner). */
+  agreeing: number[];
 }
 
 /** Ist long derselbe Wert wie short mit einer eingefügten 1 (17200 / 7200, 11520 / 1520; wie lexicon.ts differByOne1, gerichtet)? */
@@ -499,6 +510,8 @@ export function readTag(
     }
   }
   const sure = !!best && unique && best.slotMargin >= model.thresholds.slot;
+  const kilo = agreeing.size > 0 && [...agreeing.keys()].every((v) => v % 1000 === 0) && !!best && best.slotMargin >= model.thresholds.slot;
+  const kiloFit = kilo ? Math.max(...[...agreeing.values()].map((a) => a.r.slotMargin)) : null;
   const k = best ? bestK : topK;
   const g = found[k].g;
   return {
@@ -510,6 +523,9 @@ export function readTag(
     y: (g.top + g.bottom) / 2,
     check,
     tie: sure && tie,
+    kilo,
+    kiloFit,
+    agreeing: [...agreeing.keys()].sort((a, b) => a - b),
   };
 }
 

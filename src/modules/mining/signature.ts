@@ -238,8 +238,11 @@ export function matchSignature(value: number, data: Dataset, options: { location
 /** Kurzfassung für Live-Liste und Overlay. */
 export interface SignatureSummary {
   exact: boolean;
-  /** Höchstens 3 Deutungen; mit Ort nur die, die dort vorkommen können (falls es solche gibt). */
-  candidates: { label: string; weight: number; kind: SignatureCandidate['kind'] }[];
+  /**
+   * Höchstens 3 Deutungen; mit Ort nur die, die dort vorkommen können (falls es solche gibt). short: kompakt, Anzahl
+   * vorn ("2× Beryl"), für die Alternativen des Live-Lesens ("2× Beryl oder 3× Copper").
+   */
+  candidates: { label: string; short: string; weight: number; kind: SignatureCandidate['kind'] }[];
   /** Mit Ort: Keine Deutung passt laut Spieldaten zum Ort (gezeigt werden dann die besten ohne Ort). */
   outOfPlace?: boolean;
 }
@@ -255,9 +258,26 @@ export function summarizeSignature(value: number, data: Dataset, location?: stri
   const total = list.reduce((s, c) => s + c.weight, 0) || 1;
   return {
     exact: m.exact,
-    candidates: list.slice(0, 3).map((c) => ({ label: c.label, weight: +(c.weight / total).toFixed(4), kind: c.kind })),
+    candidates: list.slice(0, 3).map((c) => ({ label: c.label, short: shortLabel(c.parts), weight: +(c.weight / total).toFixed(4), kind: c.kind })),
     ...(m.location && !inPlace.length && m.candidates.length ? { outOfPlace: true } : {}),
   };
+}
+
+/** Kompakte Deutung, Anzahl vorn: "2× Beryl", "ROC-Vorkommen (Bodenfahrzeug)", "Beryl + 5× ROC-Vorkommen ...". */
+export const shortLabel = (parts: SignaturePart[]) => parts.map((p) => (p.count > 1 ? `${p.count}× ${p.name}` : p.name)).join(' + ');
+
+/**
+ * Klasse "Bodenvorkommen/Bergung" (Live-Lesen): Alle Signaturen auf ",000" sind Bodenfamilien (ROC 4000, Handabbau 3000,
+ * Bergung/Pflanzen 2000, je mal Anzahl) oder das Wrack 3000; kein Schiffs-Erz endet so. Die Gruppe entscheidet dort nur,
+ * ob sie hinfliegt, die genaue Zahl braucht sie nicht. Bezeichnung je nach Ort: im All nur Bergung (Wrackteile, Wrack),
+ * auf Planeten und Monden die Bodenfamilien, die es dort laut Spieldaten gibt, dazu Bergung und Pflanzen.
+ */
+export function kiloClass(data: Dataset, location?: string): { label: string; note: string } {
+  const loc = location ? data.signatures.locations.find((l) => l.id === location) : undefined;
+  if (loc && !loc.surface) return { label: 'Bergung', note: 'im All: Wrackteile oder ein Wrack (Signatur endet auf ,000)' };
+  const kinds = loc ? [...(loc.ground.includes('roc') ? ['ROC'] : []), ...(loc.ground.includes('fps') ? ['Handabbau'] : []), 'Bergung', 'Pflanzen'] : ['ROC', 'Handabbau', 'Bergung', 'Pflanzen'];
+  const list = `${kinds.slice(0, -1).join(', ')} oder ${kinds[kinds.length - 1]}`;
+  return { label: 'Bodenvorkommen/Bergung', note: `${list} (Signatur endet auf ,000)` };
 }
 
 /** Übersicht für die Oberfläche: alle Schiffs-Erze mit ihren möglichen Werten. */

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startApp } from '../dist/core/app.js';
 import { calculate, distanceTable } from '../dist/modules/mining/calc.js';
-import { matchSignature, parseSignature, signatureTable, summarizeSignature } from '../dist/modules/mining/signature.js';
+import { kiloClass, knownSignatures, matchSignature, parseSignature, shortLabel, signatureTable, summarizeSignature } from '../dist/modules/mining/signature.js';
 
 const data = JSON.parse(readFileSync(new URL('../src/modules/mining/data/dataset.json', import.meta.url), 'utf8'));
 const L = (name) => data.lasers.find((l) => l.name === name).id;
@@ -517,6 +517,24 @@ test('Live-Deutung mit Ort: was dort nicht vorkommt, fällt weg (ROC im Aaron Ha
     const s = summarizeSignature(v, data, halo);
     assert.ok(Math.abs(s.candidates.reduce((a, c) => a + c.weight, 0) - 1) < 0.01 || s.candidates.length === 3, String(v));
   }
+});
+
+test('Live-Lesen: Klasse Bodenvorkommen/Bergung (alle Werte auf ,000) und kurze Deutung "2× Beryl"', () => {
+  // Fakten hinter der Klasse: genau die Bodenfamilien und das Wrack 3000 enden auf ,000, kein Schiffs-Erz
+  const known = knownSignatures(data).filter((v) => v >= 1000);
+  const kilo = known.filter((v) => v % 1000 === 0);
+  assert.equal(kilo.length, 200);
+  for (const v of kilo) assert.ok(matchSignature(v, data).candidates.every((c) => c.kind !== 'ore'), String(v));
+  assert.ok(known.filter((v) => v % 1000 !== 0).every((v) => matchSignature(v, data).candidates.some((c) => c.kind === 'ore' || c.kind === 'debris')));
+  // Bezeichnung je nach Ort: ohne Ort alle Arten, im All nur Bergung, auf einem Mond die dortigen Bodenfamilien
+  assert.deepEqual(kiloClass(data), { label: 'Bodenvorkommen/Bergung', note: 'ROC, Handabbau, Bergung oder Pflanzen (Signatur endet auf ,000)' });
+  assert.equal(kiloClass(data, 'HPP_AaronHalo').label, 'Bergung');
+  const moon = data.signatures.locations.find((l) => l.surface && l.ground.includes('roc') && !l.ground.includes('fps'));
+  if (moon) assert.equal(kiloClass(data, moon.id).note, 'ROC, Bergung oder Pflanzen (Signatur endet auf ,000)');
+  // Kurz, Anzahl vorn: für die Alternativen ("2× Beryl oder 3× Copper")
+  assert.equal(shortLabel([{ id: 'Raw_Beryl', name: 'Beryl', count: 2, base: 3540 }]), '2× Beryl');
+  assert.equal(summarizeSignature(7080, data).candidates[0].short, '2× Beryl');
+  assert.equal(summarizeSignature(3400, data).candidates[0].short, 'Lindinium');
 });
 
 test('API: Ort fürs Live-Lesen (für alle Geräte, bleibt nach Neustart, auch ohne Desktop-App)', async () => {

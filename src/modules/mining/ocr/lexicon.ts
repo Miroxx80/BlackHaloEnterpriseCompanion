@@ -39,7 +39,18 @@ export interface LexiconResult {
   /** Gierig gelesener Text (nur Ziffern, Komma, Punkt), zur Fehlersuche. */
   free: string;
   other: number;
+  /**
+   * Nur wenn der beste Wert auf ",000" endet (Klasse "Tausender", isKiloValue): dieselben Abstände, aber nur gegen Werte
+   * außerhalb der Klasse. margin: gegen den besten bekannten Wert, der nicht auf ,000 endet (ein Erz oder Wrack);
+   * open: gegen die beste mögliche Signatur mit einer Ziffer Unterschied (oder den gierig gelesenen Text), die nicht auf
+   * 000 endet. 4,000 gegen 14,000 zählt hier nicht (beide Klasse), 12,000 gegen 12,900 schon.
+   */
+  kilo?: { margin: number; open: number; rival: string; second: number | null };
 }
+
+/** Endet der Wert auf ",000"? Das sind genau die Bodenfamilien (ROC 4000, FPS 3000, Bergung/Pflanzen 2000) mal Anzahl und das Wrack 3000; kein Erz. */
+export const isKiloValue = (v: number) => v >= 1000 && v % 1000 === 0;
+const kiloDigits = (d: string) => d.length >= 4 && d.endsWith('000');
 
 /** "11,565", "11.565", "11565" (Werte unter 1000 nur als Ziffern). */
 export function signatureFormats(v: number): string[] {
@@ -169,8 +180,11 @@ export function readLexicon(p: CharLogProbs, lexicon: LexiconEntry[]): LexiconRe
   const g = greedy(p);
   let best: { value: number; s: number } | null = null;
   let second: { value: number; s: number } | null = null;
+  // bester Wert außerhalb der Klasse "Tausender" (für LexiconResult.kilo)
+  let outside: { value: number; s: number } | null = null;
   for (const e of lexicon) {
     const s = score(e.labels);
+    if (!isKiloValue(e.value) && (!outside || s > outside.s)) outside = { value: e.value, s };
     if (!best || s > best.s) {
       second = best;
       best = { value: e.value, s };
@@ -189,11 +203,18 @@ export function readLexicon(p: CharLogProbs, lexicon: LexiconEntry[]): LexiconRe
   for (const d of rivals) if (!plausibleDigits(d, min)) rivals.delete(d);
   let rival = '';
   let rivalScore = -Infinity;
+  const kilo = isKiloValue(best.value);
+  let kRival = '';
+  let kRivalScore = -Infinity;
   for (const d of rivals) {
     const s = score(digitFormats(d).map(toCols));
     if (s > rivalScore) {
       rivalScore = s;
       rival = d;
+    }
+    if (kilo && !kiloDigits(d) && s > kRivalScore) {
+      kRivalScore = s;
+      kRival = d;
     }
   }
   return {
@@ -206,5 +227,6 @@ export function readLexicon(p: CharLogProbs, lexicon: LexiconEntry[]): LexiconRe
     rival,
     free: g.text,
     other: p.other,
+    ...(kilo ? { kilo: { margin: outside ? best.s - outside.s : Infinity, open: best.s - kRivalScore, rival: kRival, second: outside?.value ?? null } } : {}),
   };
 }

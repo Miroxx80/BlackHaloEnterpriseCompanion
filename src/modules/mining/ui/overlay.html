@@ -65,9 +65,25 @@ function render() {
     if (!c || !Number.isFinite(c.x) || !Number.isFinite(c.y) || !(Date.now() - c.lastSeen <= 3000)) continue;
     if (placed.some(([x, y]) => Math.abs(x - c.x) < 160 && Math.abs(y - c.y) < 40)) continue;
     placed.push([c.x, c.y]);
+    const alts = Array.isArray(c.alternatives) ? c.alternatives.filter((a) => a && typeof a === 'object') : [];
+    if (c.state === 'uncertain') {
+      // Unsicher: gelb mit "?" vorn, die Deutungen der Möglichkeiten ("2× Beryl oder 3× Copper"), die Zahlen klein darunter
+      const label = '? ' + (alts.map((a) => String(a.label ?? '?')).join(' oder ') || 'unbekannt') + (c.more ? ' …' : '');
+      const nums = alts.map((a) => (a.value === null || a.value === undefined ? '…,000' : fmt(a.value))).join(' / ');
+      svg.append(node('text', { x: c.x + 40, y: c.y + 6, fill: '#ffe14d', 'font-size': 19, 'font-style': 'italic' }, label));
+      svg.append(node('text', { x: c.x + 40, y: c.y + 26, fill: '#ffe14d', 'font-size': 13, opacity: 0.8 }, nums));
+      continue;
+    }
+    if (c.kind === 'class') {
+      // Bestätigt als Bodenvorkommen/Bergung: Zahl nur, wenn genau bestätigt
+      const cls = alts[0] ?? {};
+      svg.append(node('text', { x: c.x + 40, y: c.y + 6, fill: '#ffd28c', 'font-size': 19 }, String(cls.label ?? 'Bodenvorkommen/Bergung')));
+      svg.append(node('text', { x: c.x + 40, y: c.y + 26, fill: '#ffffff', 'font-size': 13, opacity: 0.8 }, c.value === null || c.value === undefined ? '…,000' : fmt(c.value)));
+      continue;
+    }
     const candidates = Array.isArray(c.candidates) ? c.candidates : [];
     const top = candidates[0];
-    const label = top ? String(top.label ?? '?') + (c.outOfPlace ? ' (passt nicht zum Ort)' : candidates.length > 1 ? ' (?)' : '') : 'unbekannt';
+    const label = top ? String(top.short ?? top.label ?? '?') + (c.outOfPlace ? ' (passt nicht zum Ort)' : candidates.length > 1 ? ' (mehrdeutig)' : '') : 'unbekannt';
     svg.append(node('text', { x: c.x + 40, y: c.y + 6, fill: '#ffd28c', 'font-size': 19 }, label));
     svg.append(node('text', { x: c.x + 40, y: c.y + 26, fill: '#ffffff', 'font-size': 13, opacity: 0.8 }, fmt(c.value)));
   }

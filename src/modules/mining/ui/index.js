@@ -22,11 +22,25 @@ const STYLE = `
 .mn-live { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 4px 0 12px; }
 .mn-live .mn-dim { margin: 0; }
 .mn-live-list { display: grid; gap: 6px; margin: 0 0 12px; padding: 0; list-style: none; }
-.mn-live-item { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); cursor: pointer; }
+.mn-live-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); cursor: pointer; }
 .mn-live-item:hover, .mn-live-item:focus-visible { border-color: var(--accent, currentColor); }
+.mn-live-item > span { min-width: 0; }
+.mn-sig .fields { grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); }
+.mn-sig .field, .mn-sig .select { min-width: 0; max-width: 100%; }
+.mn-live-item b, .mn-live-item .mn-sig-notes { overflow-wrap: anywhere; }
 .mn-live-item .val { font-family: var(--font-mono, monospace); font-size: 18px; }
-.mn-live-item .age { font-size: var(--fs-s); color: var(--text-dim); }
+.mn-live-item .age { font-size: var(--fs-s); color: var(--text-dim); white-space: nowrap; }
 .mn-live-item.old { opacity: .55; }
+.mn-live-item.unsure { border-color: var(--warn); border-style: dashed; cursor: default; }
+.mn-live-item.unsure:hover { border-color: var(--warn); }
+.mn-live-q { font-family: var(--font-head); font-size: 20px; font-weight: 700; color: var(--warn); min-width: 1.2em; text-align: center; }
+.mn-live-alts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.mn-live-alts .or { font-size: var(--fs-s); color: var(--text-dim); }
+.mn-alt { appearance: none; font: inherit; color: inherit; text-align: left; background: transparent; border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); padding: 3px 7px; cursor: pointer; max-width: 100%; }
+.mn-alt:hover, .mn-alt:focus-visible { border-color: var(--warn); }
+.mn-alt b { font-family: var(--font-head); font-size: 15px; color: var(--warn); overflow-wrap: anywhere; }
+.mn-alt small { display: block; font-family: var(--font-mono, monospace); font-size: var(--fs-xs, 11px); color: var(--text-dim); }
+.mn-alt.twin { border-style: dotted; }
 .mn .page-actions .select { min-width: 220px; }
 .mn .verdict { cursor: default; }
 .mn .result { scroll-margin-top: 20px; }
@@ -372,40 +386,85 @@ export async function mount(root, api) {
       liveStatus.textContent = liveState.on
         ? `Live: ${liveState.status}${liveState.ms ? ` · ${liveState.ms} ms pro Bild (Aufnahme ${liveState.captureMs}${how}${why}, Erkennung ${liveState.readMs})${fps}` : ''}`
         : '';
-      liveList.replaceChildren(
-        ...liveState.contacts.map((c) => {
-          const top = c.candidates[0];
-          const item = el(
-            'li',
+      liveList.replaceChildren(...liveState.contacts.map((c) => (c.state === 'uncertain' ? uncertainItem(c) : confirmedItem(c))));
+    };
+    /**
+     * Wert oben übernehmen; die Klasse (Signatur auf ,000, Zahl nicht sicher) setzt keine Zahl und lässt das Feld, wie es
+     * ist (eine eigene Eingabe bleibt stehen), sie sagt nur, was sie bedeutet.
+     */
+    const takeOver = (value, cls) => {
+      if (value === null || value === undefined) {
+        out.replaceChildren(el('p', { class: 'mn-dim' }, `${cls?.label ?? 'Bodenvorkommen/Bergung'}: ${cls?.note ?? 'Signatur endet auf ,000'}. Die genaue Zahl ist nicht sicher gelesen.`));
+        return;
+      }
+      input.value = fmtInt(value);
+      lookup();
+    };
+    const activate = (fn) => ({
+      onclick: fn,
+      onkeydown: (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          fn();
+        }
+      },
+    });
+    /** Bestätigt: Zahl (bei der Klasse nur, wenn genau bestätigt), Deutung, Alter. Tippen übernimmt den Wert oben. */
+    const confirmedItem = (c) => {
+      const cls = c.kind === 'class' ? c.alternatives[0] : null;
+      const top = c.candidates?.[0];
+      return el(
+        'li',
+        {
+          class: `mn-live-item${Date.now() - c.lastSeen > 15000 ? ' old' : ''}`,
+          tabindex: '0',
+          role: 'button',
+          title: cls && c.value === null ? 'Bodenvorkommen/Bergung (Zahl nicht sicher)' : 'Wert oben übernehmen',
+          ...activate(() => takeOver(c.value, cls)),
+        },
+        el('span', { class: 'val' }, c.value !== null ? fmtInt(c.value) : '…,000'),
+        el(
+          'span',
+          {},
+          cls ? el('b', {}, cls.label) : top ? el('b', {}, top.short ?? top.label) : 'unbekannt',
+          cls ? el('span', { class: 'mn-sig-notes' }, cls.note) : null,
+          !cls && c.outOfPlace ? el('span', { class: 'mn-sig-notes' }, `kommt laut Spieldaten nicht bei ${placeName()} vor (Ort richtig? Lesefehler?)`) : null,
+          !cls && top && c.candidates.length > 1 ? el('span', { class: 'mn-sig-notes' }, `mehrdeutig: ${c.candidates.map((x) => x.short ?? x.label).join(' / ')}`) : null,
+        ),
+        el('span', { class: 'age' }, age(c.lastSeen)),
+      );
+    };
+    /**
+     * Unsicher (gelb, gestrichelt, "?"): die Alternativen nach Beleg, jede als Deutung ("2× Beryl") mit der Zahl klein
+     * darunter; die Klasse ohne Zahl. Tippen auf eine Alternative übernimmt ihren Wert oben.
+     */
+    const uncertainItem = (c) => {
+      const alts = [];
+      c.alternatives.forEach((a, i) => {
+        if (i) alts.push(el('span', { class: 'or' }, 'oder'));
+        const num = a.value === null ? '…,000' : fmtInt(a.value);
+        const more = a.value !== null && a.candidates?.length > 1 ? ` (auch ${a.candidates.slice(1).map((x) => x.short).join(', ')})` : '';
+        alts.push(
+          el(
+            'button',
             {
-              class: `mn-live-item${Date.now() - c.lastSeen > 15000 ? ' old' : ''}`,
-              tabindex: '0',
-              role: 'button',
-              title: 'Wert oben übernehmen',
-              onclick: () => {
-                input.value = fmtInt(c.value);
-                lookup();
-              },
-              onkeydown: (e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  input.value = fmtInt(c.value);
-                  lookup();
-                }
-              },
+              type: 'button',
+              class: `mn-alt${a.seen === 'twin' ? ' twin' : ''}`,
+              title: a.value === null ? `${a.note}` : `${a.label}${more}: Wert oben übernehmen${a.seen === 'twin' ? ' (nicht gelesen, aber leicht verwechselbar)' : ''}`,
+              onclick: () => takeOver(a.value, a),
             },
-            el('span', { class: 'val' }, fmtInt(c.value)),
-            el(
-              'span',
-              {},
-              top ? el('b', {}, top.label) : 'unbekannt',
-              c.outOfPlace ? el('span', { class: 'mn-sig-notes' }, `kommt laut Spieldaten nicht bei ${placeName()} vor (Ort richtig? Lesefehler?)`) : null,
-              top && c.candidates.length > 1 ? el('span', { class: 'mn-sig-notes' }, `mehrdeutig: ${c.candidates.map((x) => x.label).join(' / ')}`) : null,
-            ),
-            el('span', { class: 'age' }, age(c.lastSeen)),
-          );
-          return item;
-        }),
+            el('b', {}, a.label),
+            el('small', {}, num),
+          ),
+        );
+      });
+      if (c.more) alts.push(el('span', { class: 'or', title: `${c.more} weitere Möglichkeiten` }, '…'));
+      return el(
+        'li',
+        { class: `mn-live-item unsure${Date.now() - c.lastSeen > 15000 ? ' old' : ''}`, title: 'Unsicher gelesen: eine der Möglichkeiten' },
+        el('span', { class: 'mn-live-q', 'aria-label': 'unsicher' }, '?'),
+        el('span', { class: 'mn-live-alts' }, ...alts),
+        el('span', { class: 'age' }, age(c.lastSeen)),
       );
     };
     const toggleLive = async () => {

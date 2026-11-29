@@ -14,7 +14,7 @@ import {
   type ScreenCaptureService,
 } from '../../core/types.js';
 import { calculate, DEFAULT_OPTIONS, InputError, POWER_BONUS_RANGE } from './calc.js';
-import { knownSignatures, matchSignature, parseSignature, signatureTable, summarizeSignature } from './signature.js';
+import { kiloClass, knownSignatures, matchSignature, parseSignature, signatureTable, summarizeSignature } from './signature.js';
 import { createScanValidator, emptyDraft, type ScanDraft } from './scanState.js';
 import { noDetector, noReader, type LineReader, type TextDetector } from './ocr/engine.js';
 import { ScreenError } from './ocr/image.js';
@@ -22,7 +22,7 @@ import { readScan, type OcrResult } from './ocr/pipeline.js';
 import { confirmByWitnesses, fieldValue, type WitnessRead } from './ocr/witness.js';
 import { createPaddleDetector, createPaddleReader } from './ocr/paddle.js';
 import { loadGlyphModel } from './ocr/glyphs.js';
-import { liveFrame, readSignatures, SIGNATURE_BAND, SignatureTracker, type LiveFrameState, type SignatureTrace } from './ocr/signatures.js';
+import { liveFrame, readSignatures, SIGNATURE_BAND, SignatureTracker, type LiveContact, type LiveFrameState, type SignatureTrace } from './ocr/signatures.js';
 import { frameHash } from '../../core/frameHash.js';
 import { loadTagFont } from './ocr/tagfont.js';
 import { DEFAULT_LIVE_PACING, FrameRate, liveInterval, livePause } from './livePacing.js';
@@ -521,10 +521,17 @@ const mod: BhModule = {
     // gelesenen Zahlen werden über mehrere Bilder bestätigt und an alle Geräte verteilt. Nur anzeigen, nie steuern.
     // Takt und CPU-Grenze: livePacing.ts. Aufnahme: schnelle Bereichsaufnahme der Desktop-App (captureRegion), sonst
     // der alte Screenshot.
-    const isKnown = (v: number) => matchSignature(v, data).exact;
-    // Lexikon der Live-Lesung (sonst einmalig aus isKnown bestimmt, ~3 s beim ersten Bild)
+    // Lexikon der Live-Lesung (sonst einmalig aus isKnown bestimmt, ~3 s beim ersten Bild). isKnown über dieselbe Menge
+    // (knownSignatures = genau die Werte mit matchSignature(...).exact): matchSignature kostet ~40 µs, der Tracker fragt
+    // je neuem Wert einige hundert Nachbarn (Zwillinge), mit der Menge sind es Mikrosekunden.
     const known = knownSignatures(data);
+    const knownSet = new Set(known);
+    const isKnown = (v: number) => knownSet.has(v);
     const tracker = new SignatureTracker(isKnown);
+    // Uhr des Live-Lesens (Tracker, Bildzeiten, Overlay): monoton, beim Start an der Wanduhr ausgerichtet. Mit Date.now
+    // bliebe nach einem Rücksprung der Uhr (NTP, von Hand gestellt) ein Kontakt so lange stehen, wie der Sprung war.
+    const clockBase = Date.now() - performance.now();
+    const liveClock = () => clockBase + performance.now();
     const pacing = { ...DEFAULT_LIVE_PACING, intervalMs: liveInterval(ctx.config.signatureIntervalMs) };
     const frameRate = new FrameRate();
     const sigSamplesDir = join(ctx.dataDir, 'signature-samples');
@@ -572,6 +579,26 @@ const mod: BhModule = {
       ctx.log.warn(`Ort fürs Live-Lesen nicht lesbar: ${(err as Error).message}`);
     }
     const summarize = (value: number) => summarizeSignature(value, data, liveLocation);
+    /**
+     * Kontakt fürs Anzeigen (Liste, Handy, Overlay): jede Alternative mit ihrer Deutung (Wert: summarizeSignature, kurz
+     * "2× Beryl"; Klasse: kiloClass je nach Ort, ohne Zahl), dazu label = die ganze Zeile ("2× Beryl oder 3× Copper",
+     * bestätigt: die Deutung). Bestätigt mit genauem Wert: wie früher exact/candidates/outOfPlace der Deutung obendrauf.
+     */
+    const present = (c: LiveContact) => {
+      const alternatives = c.alternatives.map((a) => {
+        if (a.value === null) {
+          const k = kiloClass(data, liveLocation);
+          return { ...a, kind: 'class' as const, label: k.label, note: k.note };
+        }
+        const m = summarize(a.value);
+        return { ...a, kind: 'value' as const, label: m.candidates[0]?.short ?? 'unbekannt', ...m };
+      });
+      // unsicher: "? " vorn wie in Liste und Overlay (wer nur label zeigt, zeigt die Unsicherheit mit)
+      const label = (c.state === 'uncertain' ? '? ' : '') + alternatives.map((a) => a.label).join(' oder ') + (c.more ? ' …' : '');
+      return { ...c, alternatives, label, ...(c.state === 'confirmed' && c.value !== null ? summarize(c.value) : {}) };
+    };
+    /** Kennung für "hat sich die Anzeige geändert?": Zustand und Werte jeder Alternative. */
+    const contactKey = (c: LiveContact) => `${c.id}:${c.state}:${c.value ?? ''}:${c.alternatives.map((a) => a.value ?? 'k').join('/')}${c.more ? '+' : ''}`;
     const liveState = () => ({
       on: live.on,
       status: live.status,
@@ -581,11 +608,11 @@ const mod: BhModule = {
       /** Aufnahme des letzten Bilds: "GDI" (schnell) oder "Screenshot" (langsam), note: Grund für den langsamen Weg. */
       method: live.method,
       note: live.note,
-      fps: Math.round(frameRate.fps(Date.now()) * 10) / 10,
+      fps: Math.round(frameRate.fps(liveClock()) * 10) / 10,
       capture: Boolean(screen),
       // null: noch nie gewählt; '': bewusst "Ort: egal"
       location: locationChosen ? (liveLocation ?? '') : null,
-      contacts: tracker.contacts(Date.now()).map((c) => ({ ...c, ...summarize(c.value) })),
+      contacts: tracker.contacts(liveClock()).map(present),
     });
     let lastBroadcast = '';
     let lastBroadcastAt = 0;
@@ -594,7 +621,7 @@ const mod: BhModule = {
     const broadcastLive = (force = false) => {
       const state = liveState();
       // Zeiten und Messwerte ändern sich jedes Bild; sofort senden nur bei echten Änderungen (Kontakte, Status, Ort)
-      const key = JSON.stringify({ ...state, ms: 0, captureMs: 0, readMs: 0, fps: 0, contacts: state.contacts.map((c) => c.value) });
+      const key = JSON.stringify({ ...state, ms: 0, captureMs: 0, readMs: 0, fps: 0, contacts: state.contacts.map(contactKey) });
       const now = Date.now();
       if (!force && key === lastBroadcast && now - lastBroadcastAt < SEEN_BROADCAST_MS) return;
       lastBroadcast = key;
@@ -703,7 +730,7 @@ const mod: BhModule = {
       try {
         if (!(await gameInFront())) {
           live.status = 'pausiert: Star Citizen ist nicht im Vordergrund';
-          if (tracker.contacts(Date.now()).length === 0) tracker.clear();
+          if (tracker.contacts(liveClock()).length === 0) tracker.clear();
         } else {
           const [x, y, width, height] = SIGNATURE_BAND;
           const band = await captureBand({ x, y, width, height });
@@ -711,7 +738,8 @@ const mod: BhModule = {
           live.method = band.method;
           live.note = band.note ?? '';
           screenshot = band.method === 'Screenshot';
-          const before = new Set(tracker.contacts(Date.now()).map((c) => c.value));
+          // bestätigte Kontakte vorher (Beispiele speichern: nur neu bestätigte)
+          const before = new Set(tracker.contacts(liveClock()).filter((c) => c.state === 'confirmed').map((c) => c.id));
           const frames = devSetting('saveSignatureFrames') && Date.now() - lastFrameSaved >= FRAME_EVERY_MS;
           const denseOn = devSetting('saveSignatureFramesDense');
           const trace: SignatureTrace[] | undefined = frames || denseOn ? [] : undefined;
@@ -720,22 +748,24 @@ const mod: BhModule = {
           // Die Dev-Schalter ändern daran nichts (das dichte Speichern soll genau das Live-Verhalten aufzeichnen): Für ein
           // Fehlersuche-Bild wird ein bitgleiches Bild nur neu gelesen, damit die Kästen im Trace stehen; der Tracker
           // sieht es trotzdem als Wiederholung. hints: was ein Leser allein gelesen hätte (Widerspruchs-Kandidaten).
-          const frameAt = Date.now();
+          const frameAt = liveClock();
           const img = { width: band.width, height: band.height, data: band.data };
-          const step = await liveFrame(tracker, lastFrame, frameHash(band.data), frameAt, (hints) => readSignatures(img, reader, detector, isKnown, [0, 0, band.width, band.height], [x, y], trace, { known, tagFont, hints }), frames);
-          const { reads, hints, repeat } = step;
+          const step = await liveFrame(tracker, lastFrame, frameHash(band.data), frameAt, (hints, pins) => readSignatures(img, reader, detector, isKnown, [0, 0, band.width, band.height], [x, y], trace, { known, tagFont, hints, pins }), frames);
+          const { reads, hints, pins, repeat } = step;
           lastFrame = step;
           live.frameAt = frameAt;
           frameRate.add(live.frameAt);
-          const contacts = tracker.contacts(Date.now());
-          const fresh = contacts.filter((c) => !before.has(c.value));
-          if (fresh.length && devSetting('saveSignatureSamples')) keepSignatureSample(await bandPng(band), { reads, confirmed: fresh.map((c) => c.value) });
+          const contacts = tracker.contacts(liveClock());
+          const fresh = contacts.filter((c) => c.state === 'confirmed' && !before.has(c.id));
+          if (fresh.length && devSetting('saveSignatureSamples')) keepSignatureSample(await bandPng(band), { reads, confirmed: fresh.map((c) => c.value ?? 'klasse') });
+          // Trace: je Kontakt Zustand, Alternativen und warum (noch) nicht bestätigt; votes: je Kontakt die Kandidaten
+          const shownTrace = contacts.map((c) => ({ id: c.id, state: c.state, value: c.value, alt: c.alternatives.map((a) => a.value ?? `k${(a.values ?? []).join('/')}`), more: c.more, why: c.why }));
           if (frames) {
             lastFrameSaved = Date.now();
-            keepFrame(await bandPng(band), { band: SIGNATURE_BAND, capture: band.method, ms: Date.now() - t0, repeat, boxes: trace, reads, hints, votes: tracker.votes(), contacts: contacts.map((c) => c.value) });
+            keepFrame(await bandPng(band), { band: SIGNATURE_BAND, capture: band.method, ms: Date.now() - t0, repeat, boxes: trace, reads, hints, pins, votes: tracker.votes(), contacts: shownTrace });
           }
           // votes: Entscheidung des Trackers je Lesung (neuer Blick?, lookDiff, Grund fürs Warten), siehe SignatureVote
-          if (denseOn) keepDenseFrame(band, { band: SIGNATURE_BAND, t: live.frameAt, capture: band.method, ms: Date.now() - t0, repeat, boxes: step.reused ? null : trace, reads, hints, votes: tracker.votes(), contacts: contacts.map((c) => c.value) });
+          if (denseOn) keepDenseFrame(band, { band: SIGNATURE_BAND, t: live.frameAt, capture: band.method, ms: Date.now() - t0, repeat, boxes: step.reused ? null : trace, reads, hints, pins, votes: tracker.votes(), contacts: shownTrace });
           live.ms = Date.now() - t0;
           live.readMs = live.ms - live.captureMs;
           live.status = 'läuft';
@@ -816,9 +846,12 @@ const mod: BhModule = {
     const overlayState = () => ({
       ...overlayPrefs,
       contacts: tracker
-        .contacts(Date.now())
-        .filter((c) => live.on && c.lastSeen >= live.frameAt - OVERLAY_GRACE_MS && Date.now() - c.lastSeen < 3000)
-        .map((c) => ({ value: c.value, x: c.x, y: c.y, lastSeen: c.lastSeen, ...summarize(c.value) })),
+        .contacts(liveClock())
+        .filter((c) => live.on && c.lastSeen >= live.frameAt - OVERLAY_GRACE_MS && liveClock() - c.lastSeen < 3000)
+        .map((c) => {
+          const p = present(c);
+          return { id: p.id, state: p.state, kind: p.kind, value: p.value, label: p.label, alternatives: p.alternatives, more: p.more, x: p.x, y: p.y, lastSeen: p.lastSeen, ...(p.state === 'confirmed' && p.value !== null ? summarize(p.value) : {}) };
+        }),
     });
     // Signatur-Beschriftungen nach 3 s ausblenden, auch wenn kein neues Bild kommt (z. B. Spiel nicht vorne)
     const overlayClock = setInterval(() => notifyOverlay(), 1000);

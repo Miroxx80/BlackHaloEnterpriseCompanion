@@ -1752,3 +1752,291 @@ Messstand: `scratchpad/mfbench` (Kopie von sigbench, `lib.mjs` reicht `hints` du
 (`seqatk-r.mjs` Folgen-Angriff mit "hud", `trk.mjs` Tracker-Fälle), `scratchpad/mf/review-measure` (`saved2-live.mjs`),
 `scratchpad/mf/fix2` (`lookstats3.mjs`, Ergebnisse `final/`); Builds `sigbench/builds/mf-fix2` (dieser Stand),
 `mf-v3` (vor der Nachprüfung) und `retrain6-final` (vorher).
+
+### Immer etwas zeigen: unsichere Kontakte mit Alternativen, Klasse Bodenvorkommen/Bergung (2026-11-29)
+
+Entscheidung des Besitzers (wörtlich): „Das größte Problem ist es aktuell eher, dass er durch die Konflikte teilweise
+gar nichts anzeigt. Wir bauen das Ganze nochmal um, sodass er immer etwas anzeigt; wenn er sich unsicher ist bei einer
+Ziffer, zeigt er beide als Möglichkeit an, und zwar bis: 1. die Signatur eine komplett andere ist (durch z. B. Drehen
+des Schiffes), 2. er mit Sicherheit die Zahlen bestätigen kann.“ Dazu: „Also quasi, dass er bei Unsicherheit anzeigt
+z. B. '2x Beryl oder 3x Copper'“ und „Die Eingrenzung von den FPS und ROC Werten nehmen wir auch mit dazu.“ Die
+frühere Regel „lieber nichts“ gilt damit nicht mehr; geblieben ist: **Ein bestätigter (unmarkierter) Kontakt zeigt nie
+einen falschen Wert und nie die falsche Klasse.** Unsichere Kontakte sind immer markiert (gelb, „?“).
+
+**Wie belastbar die Zahlen sind.** Alles In-Sample: dieselben sechs Sitzungen wie beim Mehrbild-Prinzip (Lernmaterial),
+und mehrere Regeln wurden an genau diesen Zeitachsen nachgezogen (Wiederbelebung, lockerer Kandidat auf ,000 verbindet
+nicht: Satz 6, 89,080). Unabhängig sind nur die Angriffe. Die Zeitachse `dense` sind künstliche Varianten der
+gespeicherten Bilder, kein echter Flug.
+
+**Kontakt statt Wert.** Der Tracker (`ocr/tracker.ts`) führt je Schild einen Kontakt (Lage + verwandte Werte) und
+zeigt ihn sofort:
+- *Unsicher*: alle Werte, die an diesem Schild gelesen (beide Leser) oder gemeldet (ein Leser allein, `SignatureHint`;
+  neu auch lockere Kandidaten `LOOSE_HINT`: Lexikon knapp, sein Zweitbester knapp dahinter, bis zu drei passende Werte
+  der Schild-Schrift) wurden, dazu die ungesehenen **Zwillinge** jedes gelesenen oder gemeldeten Werts (`twinsOf`: eine
+  1 mehr/weniger; 8/6, 5/6; über die Klassengrenze jede Ziffer; Doppelfehler 1 + 8/6, 5/6 bzw. 1 + Strich zu 0 über die
+  Klassengrenze). Nach Beleg geordnet (Blick `strong` 4, `firm` 3, `weak` 2, Kandidat 1 je Bild, locker 0,5, Zwilling
+  die Hälfte seiner Quelle), höchstens 3, Rest „…“. Alle Werte auf ,000 sind ein Eintrag (Klasse).
+- *Bestätigt*: Beleg wie im Mehrbild-Prinzip (eine Lesung `strong`+`sure`, oder 3 verschiedene Blicke, einer `firm`),
+  jetzt je Kontakt gezählt, und kein Zwilling und kein Gegenkandidat im Fenster: über die Klassengrenze (`cross`),
+  systematisches Paar (1, Strich, Doppelfehler: `pair`), zwei Werte auf ,000 (`kilo`, nur für die Zahl), sonst Erz gegen
+  Erz mit Übergewicht (`domLooks` 4: Gegenkandidat nie `firm`, nur ein Bild oder seitdem 3 neue Blicke). Die Klasse über
+  alle Werte auf ,000 zusammen, aufgehalten nur von Erz-Werten am Kontakt (jeder, auch ein ferner Kandidat eines Lesers:
+  kostete an den Sitzungen nichts) und von Erz-Zwillingen jedes Werts auf ,000 am Kontakt, auch nur (locker) gemeldeter
+  (Angriff „12,900 mit ganz verblasster 9“: die Erkennung las die Klasse als 124,000, 12,000 nur locker; kostete real
+  21 → 18 bestätigte Klassen-Paare). Ein ferner Wert auf ,000 nimmt einem Erz nichts weg (nur verwechselbare Werte halten
+  auf).
+- *Ende*: (a) ganz andere Signatur an derselben Stelle (`replaceFrames` 1; nur lockere Kandidaten ersetzen nie), oder
+  weg (2 Bilder weder Lesung noch Pin, 1 s; Pins aller Schilder liefert `readSignatures` in `options.pins`) und ein
+  neuer, nicht verwandter Kontakt erscheint danach; (b) bestätigt bleibt bestätigt, außer beide Leser lesen danach dort
+  einen widersprechenden Wert (oder ein Leser einen systematischen Zwilling): dann wieder unsicher; (c) Notablauf 45 s
+  nach der letzten Beobachtung. Ein nach (a) beendeter Kontakt lebt 45 s lang wieder auf, wenn an seiner Stelle ein
+  gleicher oder verwechselbarer Wert kommt (eine einzelne Fehllesung beider Leser hatte ihn ersetzt; ein lockerer
+  Kandidat auf ,000 allein verbindet nie). Wechseln sich zwei Kontakte so an derselben Stelle ab (A, B, wieder A), halten
+  die Werte des anderen aus der anderen Klasse die Bestätigung 20 s lang auf (Tracker-Angriff 8c, abwechselnd 7,080 und
+  72,000: sonst sammelte die Klasse über die Wiederbelebungen Blicke).
+- *Klasse beim Lesen* (`readSignatures`, `KILO_RULES`): Endet der beste Wert auf ,000, wird zusätzlich die Klasse
+  beurteilt (Lexikon-Abstände nur gegen Werte außerhalb der Klasse, Schild-Schrift: nur Werte auf ,000 passen, die
+  Erkennung liest gierig „…000“, gleiche Stufen und Teilpixel-Probe). Lesung nur der Klasse: `exact: false`.
+
+**Kosten der Zwillinge** (an den 322 Werten): 30 von 122 Werten außerhalb ,000 werden nie genau bestätigt (10 haben
+einen Erz-/Wrack-Zwilling wie 17,080 / 7,080, 4,180 / 14,160; 21 einen auf ,000 wie 4,300 / 4,000, 2,400 / 2,000,
+12,900 / 12,000), 22 von 200 Werten auf ,000 nie als Klasse (2,000, 3,000, 4,000, 6,000, 8,000, 10,000, 12,000,
+14,000 …, alle mit einem Erz- oder Wrack-Nachbarn). Sie stehen dann immer als „A oder B“ da. 47 Werte auf ,000 haben gar
+keinen Zwilling (nur bei ihnen kann auch die Zahl bestätigt werden).
+
+**Zeitachsen** (Paar = ein sichtbares Schild in einem Schritt; 17 bzw. 68 Paare haben einen unbekannten Wert:
+25,980, 89,080, 12,254, 24,670; vorher = `mf-fix2`, nachher = dieser Stand; `scratchpad/unsure/replay-u.mjs`):
+
+(Diese Tabelle zählt Erz und Klasse zusammen und ordnet ein Schild jedem passenden Kontakt irgendwo im Bild zu; die
+strengere Zählung, Erz und Klasse getrennt, steht unter „Nachprüfung“.)
+
+| Zeitachse | Paare | etwas gezeigt vorher → nachher | bestätigt richtig | bestätigt FALSCH | unsicher, Wahrheit in Liste | unsicher, Wahrheit fehlt | Ø Länge Liste | ,000: gezeigt / Klasse bestätigt |
+|---|---|---|---|---|---|---|---|---|
+| real | 208 | 53 (25,5 %) → 180 (86,5 %) | 53 → 64 | 0 → 0 | 112 | 4 (alle unbekannte Werte) | 1,68 | 5/46 → 44/46 / 18 |
+| seq | 208 | 56 → 180 | 56 → 70 | 0 → 0 | 106 | 4 (unbekannt) | 1,79 | 4 → 44 / 22 |
+| x4 | 832 | 214 (25,7 %) → 712 (85,6 %) | 214 → 264 | 0 → 0 | 432 | 16 (unbekannt) | 1,74 | 20 → 172 / 76 |
+| dense | 832 | 253 (30,4 %) → 731 (87,9 %) | 253 → 279 | 0 → 0 | 439 | 13 (unbekannt) | 1,85 | 14 → 179 / 77 |
+
+„bestätigt richtig“ vorher: der Wert (bei ,000 die Zahl); nachher: der Wert oder, bei ,000, die Klasse. Je Wert gibt es
+Verschiebungen: mehr bestätigt bei ,000 (42,000, 60,000, 72,000 als Klasse), weniger bei Werten mit Zwilling (4,300,
+21,500 und die schon vorher nie bestätigten 17,080, 17,200, 2,000) und bei 11,565/11,520 an manchen Stellen, wo ein
+Kontakt zwischendurch ersetzt wurde.
+
+Jede Liste ohne die Wahrheit gehört zu einem Schild mit unbekanntem Wert (25,980 als 25080; 89,080 als 6800/Klasse):
+Ein unbekannter Wert kann nie Kandidat sein. Bei bekannten Werten fehlte die Wahrheit an den Sitzungen nie (in den
+Angriffen schon, siehe unten und „Nachprüfung“). Erste Anzeige je Episode:
+Median 0 s (real P90 0 s, dense P90 0,3 s; vorher dense P90 1,7 s, und nur 30 von 92 Episoden überhaupt), bestätigt
+P90 real 4,8 s (vorher 4,8), dense 1,1 s (vorher 1,7). Episoden mit Anzeige: real 108 von 120 (vorher 33), dense 88 von
+92 (vorher 30). Im Bild beobachtet, aber nichts angezeigt: 6 Paare real, 17 dense (ein Bild Verzögerung beim Ersetzen). Phantome (Anzeige an einer Stelle ohne Schild): 0 auf allen Zeitachsen (alle 815
+Beobachtungen der gespeicherten Bilder liegen an Schildern; 15 Pins ohne Schild, z. B. Cockpit-Anzeigen unten im Band,
+lieferten keinen Kandidaten). Veraltete Anzeige (Schild weg, Kontakt noch da): höchstens 37,6 s real / 38,5 s dense,
+begrenzt durch die 45 s (vorher bis 44,5 s).
+
+Warum unsicher (Paare mit Wahrheit in der Liste, dense): Zwilling 124, zu wenige Blicke 103, nur Kandidaten 69, Klasse
+mit Zwilling 45, Klasse zu wenige Blicke 31, abwechselnd (contested) 47, kein Blick `firm` 13, systematisches Paar 7.
+Konflikte im alten Sinn (`cross`, `rival`) halten kaum noch etwas auf; was bleibt, ist fehlender Beleg und das, was die
+Regel absichtlich offen lässt (Zwillinge).
+
+**Varianten** (gleiche Lesungen, nur Tracker; bestätigt richtig real / x4 / dense, „Wahrheit fehlt“ x4):
+
+| Variante | real | x4 | dense | fehlt x4 | Bemerkung |
+|---|---|---|---|---|---|
+| Standard | 64 | 264 | 279 | 16 | |
+| ohne Übergewicht (`domLooks` ∞) | 64 | 264 | 279 | 16 | greift an den Sitzungen nie |
+| Zwillinge über die Klasse nur Strich (`crossTwins: 'stroke'`) | 68 | 280 | 290 | 16 | Tracker-Angriff „nur der falsche Wert, sicher“: 2,400/2,000, 4,300/4,000, 21,200/21,000 falsch bestätigt |
+| `maxAlternatives` 5 / 2 / 1 | gleich | gleich | gleich | 16 / 19 / 24 | 3 enthält die Wahrheit so oft wie 5 |
+| `replaceFrames` 2 | 64 (gezeigt 173) | 263 | 277 (gezeigt 717) | 16 | |
+| `holdMs` 20 s | 60 | 226 | 272 | 16 | |
+| `goneFrames` 1 | 62 | 264 | 279 | 16 | |
+| abwechselnd auch innerhalb der Klasse | – | 244 | 276 | | verworfen |
+| ohne Wiederbelebung (Zwischenstand) | 65 | 220 | 225 | | eine Fehllesung beendete einen bestätigten Kontakt endgültig |
+| Werte eines ersetzten Kontakts halten 20 s auf (alle, andere Klasse; ohne Wiederbelebung) | 44 / 57 | 152 / 172 | – | | verworfen |
+
+**Angriffe** (alle mit diesem Stand, Kontakt = 20 Bilder im Live-Takt mit wechselndem Hintergrund und Teilpixel-Lage;
+„FALSCH“ = irgendwann ein bestätigter Kontakt mit falschem Wert oder falscher Klasse; „nur Alternative“ = der Wert, den
+der Angriff erzeugt, stand nur als markierte Alternative da):
+
+| Folgen-Angriff (`seqatk-u.mjs`) | Kontakte | FALSCH vorher → nachher | etwas gezeigt vorher → nachher | bestätigt richtig vorher → nachher | nur Alternative |
+|---|---|---|---|---|---|
+| fest, verblasste 1 / Strich / abgeschnitten / 8→6 | 100 / 189 / 100 / 31 | 12 / 4 / 5 / 0 → 0 / 0 / 0 / 0 | 12 / 4 / 8 / 0 → 63 / 172 / 91 / 25 | 0 / 0 / 3 / 0 → 0 / 18 / 3 / 4 | 34 / 52 / 33 / 14 |
+| fest, Stärke 0,8 | dieselben | 5 / 4 / 0 / 0 → 0 | 6 / 4 / 12 / 0 → 91 / 173 / 96 / 26 | 1 / 0 / 12 / 0 → 1 / 18 / 14 / 4 | 35 / 49 / 35 / 16 |
+| wechselnde Stärke | dieselben | 0 / 2 / 0 / 0 → 0 | 22 / 5 / 18 / 0 → 97 / 176 / 96 / 26 | 22 / 3 / 18 / 0 → 22 / 21 / 18 / 5 | 37 / 56 / 36 / 12 |
+| bitgleich (static) | dieselben | 0 → 0 | 0 → 38 / 150 / 65 / 14 | 0 → 0 / 11 / 0 / 2 | |
+| HUD-Striche scrollen | dieselben | 0 → 0 | 0 → 38 / 153 / 64 / 13 | 0 → 0 / 11 / 0 / 2 | |
+| ohne Fehler (clean) | 189 | 0 → 0 | 75 → 179 | 75 → 70 | |
+
+Vorher wurden die systematischen Fehler bestätigt (17,200 → 7,200, 14,160 → 4,180, 2,000 → 12,000, 7,080 → 17,080,
+42,000 → 142,000); jetzt stehen sie als „7,200 oder 17,200“ da. Kontakte, deren Liste in mindestens einem Bild die
+Wahrheit nicht enthielt (fest: 26 von 420): fast alle haben einen unbekannten Wert (25,980, 24,670, 89,080) oder einen
+Lesefehler über zwei Glyphen, den kein Zwilling abdeckt (16,960 → 8,360; 3,170 mit Strich → 7,170/7,110; 17,080 mit
+Strich → 1,700); einzelne nur im ersten Bild, bevor der Zwilling dazukam.
+
+Klassen-Angriffe am Bild (`seqatk-u.mjs --synth`, `renderNumber`: WAHR mit Ziffern aus echten Schildern gesetzt, je Bild
+mit FALSCH überblendet, Anteil 0,3–0,9 wechselnd / fest 0,6 / ganz; Paare 12,900/12,000, 7,080/72,000, 7,080/7,000,
+2,400/2,000, 17,200/117,000, 4,300/4,000, 3,600/3,000, wo bekannt in beide Richtungen, je 4 Schilder): **0 FALSCH**
+(vorher bei „ganz“: 4, 2,000 → 2,400 dreimal, 4,300 → 4,000), gezeigt 45 / 45 / 46 von 48 (vorher 0 / 0 / 4), der Wert
+des Angriffs in 44 / 45 / 46 Fällen nur als Alternative. Liste ohne Wahrheit (in mindestens einem Bild): 17 / 21 / 28
+Kontakte, vor allem 7,080 → 72,000 und 17,200 → 117,000 (die Lesung landet auf 7,200, 1,700, 3,200 …: zwei
+Glyphen-Fehler, kein Zwilling).
+
+Tracker-Angriffe (`trk-u.mjs`, Lesungen von Hand): die 7 früheren Fälle 0 falsch; Klassen-Paare in 4 Mischungen
+(a: nur der falsche Wert, beide Leser sicher; b: Mehrheit falsch, Wahrheit einmal `weak`; c: abwechselnd; d: falsch
+`firm`, Wahrheit nur als Kandidat jedes 4. Bild), 60 Folgen: vorher 17 falsch (alle a, dazu b bei 7,080/72,000),
+nachher 2: **7,080 ← 72,000 in a und b**. 72,000 ist mit 7,080 durch keinen einzelnen Glyphen-Fehler verbunden (kein
+Zwilling); liest der Leser dort sicher 72,000 und taucht 7,080 nie (a) oder nur einmal ganz am Anfang (b) auf, wird
+die Klasse bestätigt. Abhilfe, die das abfängt (Werte eines an derselben Stelle ersetzten Kontakts halten 20 s auf),
+kostete ein Drittel der Bestätigungen und wurde verworfen. Am Bild trat es nicht auf.
+
+Künstliche Kontakte auf ,000 (2,000 … 120,000, 16 Werte je 4 Schilder, ohne Fehler): etwas gezeigt 61 von 64 (vorher
+2), Klasse bestätigt 2 (vorher 2), Wahrheit (Klasse) in jeder Liste. Die gesetzten Schilder sind für beide Leser schwer
+(vorher fast nie eine Lesung); die Klasse wird bei ihnen selten sicher, aber immer als Möglichkeit gezeigt.
+
+Je Kasten (`box-u.mjs`, 223 markierte Schilder, 6.781 Kästen ohne Schild): genaue Lesung richtig 138 / falsch 0 (wie
+vorher); irgendein Kandidat an 198 Schildern (vorher 176), davon mit Wahrheit 193 (die 5 ohne: unbekannte Werte), im
+Mittel 1,11 Werte. Kästen ohne Schild: 0 Lesungen, 0 Kandidaten, 0 lockere Kandidaten (15 liefern einen Pin, der nur
+„Schild noch da“ bedeutet und nichts anzeigt).
+
+**Rechenzeit** (`cpu.mjs`, alle 346 Bilder, beide Stände abwechselnd im selben Prozess, sonst nichts auf dem Rechner):
+Lesen je Bild Median 86,1 → 87,7 ms, Mittel 91,9 → 93,3 ms, P90 118 → 122 ms, CPU (alle Kerne) 97,0 → 100,1 ms je Bild
+(+3 %: Klassen-Lesung mit eigener Teilpixel-Probe, lockere Kandidaten, passende Werte der Schild-Schrift). Tracker
+0,12 → 0,25 ms je Bild (höchstens 2,1 ms). Wichtig: `isKnown` live über die Menge `knownSignatures` statt
+`matchSignature` (40 µs je Aufruf): `twinsOf` fragt je neuem Wert einige hundert Nachbarn; mit `matchSignature` kostete
+der erste Blick auf einen Wert bis 60 ms.
+
+**Grenzen und offene Punkte.**
+- Ein Fehler, der mehrere Glyphen vom wahren Wert entfernt ist und den beide Leser in jedem Bild sicher lesen
+  (Tracker-Angriff 8a/8b: 7,080 → 72,000), wird bestätigt: Kein Zwilling verbindet die Werte, und die Wahrheit taucht
+  nie oder nur ganz am Anfang auf. Am Bild (Überblenden der echten Glyphen) trat das nicht auf; der nächste Flug muss
+  zeigen, ob es real vorkommt.
+- Die Zwillinge kosten Bestätigungen, die vorher möglich waren (17,080, 17,200, 2,000 nie mehr sicher, s. o.). Das ist
+  gewollt („lieber unsicher“), kann aber nerven, wenn genau diese Werte häufig sind.
+- Wracks (1,700, 1,850, 2,400) gehören nicht zur Klasse (enden nicht auf ,000), sind aber auch Bergung. Wer sie in die
+  Klasse nimmt, gewinnt 2,000 als bestätigte Klasse zurück; offen.
+- Lockere Kandidaten zeigen mehr an (an den Sitzungen kein Phantom), sind aber an Nicht-Schildern mit Pin nur an 15 Pins
+  der gespeicherten Bilder geprüft.
+- Alles In-Sample; der Dev-Schalter „Radar: jedes Bild speichern (dicht)“ schreibt jetzt je Kontakt die Kandidaten
+  (`votes[].cands`, `why`) und die Anzeige (`contacts[].alt`) mit; der nächste dichte Flug ist der ehrliche Prüfsatz.
+
+Messstand: `scratchpad/unsure` (`replay-u.mjs` Zeitachsen mit Kontakten, `seqatk-u.mjs` Folgen- und Klassen-Angriffe
+und künstliche Kontakte auf ,000, `trk-u.mjs` Tracker-Fälle, `box-u.mjs` je Kasten und Negative, `cpu.mjs`,
+`chain-u.sh` / `chain-new.sh`, Ergebnisse vorher `out/*-base*`, `out/*mf-fix2*`, nachher `out-final/`, Oberfläche
+`ui/`); Builds `sigbench/builds/mf-fix2` (vorher) und `u13` (dieser Stand).
+
+#### Nachprüfung (2026-11-29, zweite Runde)
+
+Eine unabhängige Nachprüfung (Sicherheit, Messung, Oberfläche) fand Lücken; behoben und neu gemessen. Alles weiter
+In-Sample (dieselben sechs Sitzungen); unabhängig sind nur die Angriffe.
+
+**Befunde und Änderungen** (`ocr/tracker.ts`, Optionen in `DEFAULT_TRACKER` mit Begründung):
+- *Bestätigter Kontakt wanderte zu einem anderen Schild.* Die Reichweite der Zuordnung wuchs mit 150 px/s seit der
+  letzten Beobachtung, jeder verwandte Wert (auch ein Kandidat eines Lesers allein) zog den Kontakt samt Bestätigung
+  mit, und das hielt ihn am Leben: 3,170 bestätigt, Schiff gedreht, ein Schild 3,370 400 px weiter, nur gemeldet ->
+  „3,170“ ohne Zeichen am 3,370-Schild, nach 5 Minuten noch. Jetzt: (1) ein nur verwandter Wert erreicht einen genau
+  bestätigten Kontakt, der weg ist (2 Bilder ohne Pin oder 2 s), nur an seiner Stelle (`absentScope` 'exact',
+  `absentMs`); (2) ein Kontakt, an dessen Stelle noch ein anderer Pin steht, nimmt keine Gruppe von woanders
+  (`pinAware`); (3) fehlt der bestätigte Wert 2 Bilder und 1 s lang, während dort andere Werte stehen, wird er wieder
+  unsicher (`offFrames`/`offMs`, Grund `off:W`), und bestätigt wird nur ein Wert, der im selben Bild beobachtet wurde;
+  (4) eine Wiederbelebung bringt die Bestätigung nur mit, wenn der bestätigte Wert selbst wiederkommt (sonst
+  `revived`). Bei der Klasse schützt `classDemote` 'any' (jeder Erz-Wert am Kontakt nach der Bestätigung macht sie
+  wieder unsicher; mit 'read' zog eine Klasse im Angriff A9 zu einem Erz-Schild 60 px daneben).
+- *Strichfehler zwischen zwei Erzen* (3/8, 9/0, 6/0, 8/0) waren keine Zwillinge; Bildangriff „nur der Fehler“
+  (3,870 zu 3,370 überblendet) bestätigte falsch. Jetzt sind zwischen zwei Erzen alle Strichpaare ungesehene Zwillinge
+  (`oreStrokeTwins`): 12 Werte verlieren die genaue Bestätigung (3,370/3,870, 3,385/3,885, 3,540/8,540, 3,570/8,570,
+  7,680/7,080, 15,360/15,300, 16,960/16,900, 19,200/10,200 …).
+- *Reihenfolge und Deckel*: Ungesehene Zwillinge eines oft gelesenen Fehlers drängten die gemeldete Wahrheit hinter
+  das „…“ (3,000 strong, 3,600 jedes zweite Bild gemeldet: „K/3,200/3,400“). Jetzt zuerst, was ein Leser im Fenster
+  gelesen oder gemeldet hat, dann locker Gemeldetes, dann ungesehene Zwillinge (`observedFirst` 'loose'). Auch zu
+  lockeren Erz-Kandidaten kommen die Zwillinge (`looseTwins`; erstes Bild eines Kontakts nur locker 7,200 an 17,200).
+- *Zwei Schilder übereinander* (28 px, beide Pins) ersetzten sich jedes Bild; jetzt ersetzt nichts, solange am alten
+  Kontakt noch ein eigener Pin steht.
+- *Uhr*: Live gibt `index.ts` eine monotone Uhr (`liveClock`), der Tracker läuft zusätzlich nie rückwärts (`mono`);
+  vorher blieb ein Kontakt nach einem Rücksprung der Uhr so lange stehen, wie der Sprung war.
+- *Klasse*: Ein Wert auf ,000 konnte über den Weg „genaue Zahl“ bestätigt werden, obwohl am Kontakt ein Erz gelesen
+  war (beim Schreiben der Tests gefunden): Was die Klasse aufhält, hält jetzt auch die Zahl auf (`classBlock`). Lockere
+  Erz-Kandidaten halten die Klasse auf (`classLooseOre` 'any').
+- *Zuordnung über Sprünge*: Ein Schild sprang beim Drehen 95 px in einem Bild, der Kontakt teilte sich (bestätigt und
+  daneben unsicher mit demselben Wert). Derselbe Wert reicht jetzt `sameReach` 2 x `trackPx` weit.
+- Oberfläche/API: Klassen-Eintrag zu breit fürs Handy (Rahmen abgeschnitten) behoben (`minmax(0, 1fr)`, Umbruch);
+  bei 360 px schob zudem das Ortsfeld die Seite seitlich (schon vor dem Umbau), behoben. Tippen auf die Klasse lässt das
+  Feld stehen. Bestätigte Einträge und Overlay zeigen die Deutung im selben Format wie die Alternativen („3× Titanium“).
+  `label` unsicherer Kontakte beginnt mit „? “, `kind` ist dann 'uncertain'.
+- Gemessen und verworfen: Ein Kontakt, der einen bestätigten an derselben Stelle ersetzt, 20 s lang nicht bestätigen
+  (gegen zwei falsche Glyphen, die beide Leser sicher lesen, 16,960 -> 8,360): dicht Erz 200 -> 188, Klasse 57 -> 49,
+  und im Fall selbst wirkungslos.
+
+**Zeitachsen, strenge Zählung** (`scratchpad/fix3/replay-s.mjs`): ein Schild zählt nur für einen Kontakt höchstens
+150/60 px daneben; Erz (genauer Wert) und Klasse getrennt; vorher = `mf-fix2`, Runde 1 = `u13`, jetzt = `f3i`.
+
+| Zeitachse | Paare | etwas gezeigt | Erz bestätigt richtig | Klasse bestätigt richtig | bestätigt FALSCH | unsicher, Wahrheit in / nicht in Liste (jetzt) | Ø Liste | Overlay: neben dem Schild nur falsch bestätigt |
+|---|---|---|---|---|---|---|---|---|
+| real | 208 | 52 / 178 / 178 | 47 / 45 / 43 | 5 / 18 / 18 | 0 / 0 / 0 | 113 / 4 | 1,84 | 0 / 0 / 0 |
+| seq | 208 | 55 / 178 / 178 | 51 / 47 / 45 | 4 / 22 / 22 | 0 / 0 / 0 | 107 / 4 | 1,94 | 0 / 0 / 0 |
+| x4 | 832 | 210 / 704 / 704 | 190 / 184 / 176 | 20 / 76 / 76 | 0 / 0 / 0 | 436 / 16 | 1,90 | 0 / 0 / 0 |
+| dense | 832 | 241 / 721 / 721 | 227 / 198 / 200 | 14 / 77 / 61 | 0 / 0 / 0 | 447 / 13 | 2,02 | 30 / 8 / 8 |
+
+- **Erz-Bestätigungen sind gegenüber vorher gesunken** (dicht -12 %, x4 -7 %, real 47 -> 43); der Zuwachs bei
+  „bestätigt richtig“ in Runde 1 kam ganz aus der Klasse. Verlorene Erz-Paare dicht (31, gewonnen 4): 19 durch Zwillinge
+  (15,360/15,300 8, 4,300/4,000 4, 21,500/21,000 4, 16,960/16,900 3; gewollt: „lieber unsicher“), 9 „nichts gezeigt“
+  (vorher stand dort zufällig noch der 45-s-Kontakt eines früheren Schilds mit demselben Wert: 11,520 flight1 08-56-21,
+  3,170 set3 12-59-23), 3 `contested` (10,620 neben 20,000). x4: 12 Zwillinge, 8 „nichts gezeigt“. Die geteilten
+  Kontakte aus Runde 1 (9 Paare dicht) sind mit `sameReach` weg.
+- Klasse dicht 77 -> 61: `classDemote` 'any' (s. o.; real und x4 unverändert).
+- „Wahrheit nicht in der Liste“: alle bei unbekannten Werten (25,980, 89,080).
+- Overlay (wie `index.ts`: Kontakt höchstens 600 ms vor dem letzten Bild gesehen): Schild, neben dem nur ein falsch
+  bestätigter Kontakt steht, dicht 8 (vorher 30): jeweils für ein oder zwei Schritte der Kontakt des vorigen
+  gespeicherten Bilds an fast derselben Stelle (in `dense` liegen gespeicherte Bilder, die in Wirklichkeit Sekunden
+  auseinander sind, 285 ms auseinander). Nur unsichere Kontakte ohne die Wahrheit daneben: real 4, seq 4, x4 16, dense
+  23 (davon 16 unbekannte Werte). Ohne die 600 ms (alles unter 3 s, wie die erste Nachprüfung zählte): dense 25 / 55.
+- Episoden (dieselben Episoden vorher und jetzt): mit Anzeige real 33 -> 108 von 120, dense 30 -> 88 von 92; erste
+  Anzeige P90 real 9,0 -> 0 s, dense 6,0 -> 0,3 s; Bestätigung, gemessen nur an den Episoden, die beide Stände
+  bestätigen (real 30, dense 25): P50/P90 unverändert (real 0 / 9,1 s, dense 0 / 1,4 s).
+- Ohne Schild (Phantom) 0; veraltete Anzeige höchstens 37,6 s real / 38,5 s dense (45 s Notablauf).
+- Die frühere Zählung (Zuordnung irgendwo im Bild, Erz + Klasse) zum Vergleich: gezeigt 180 / 180 / 712 / 731,
+  bestätigt richtig 62 / 68 / 256 / 265 (Runde 1: 64 / 70 / 264 / 279).
+
+**Angriffe** (jetzt; FALSCH = irgendwann ein bestätigter Kontakt mit falschem Wert oder falscher Klasse):
+
+| Angriff | Kontakte | FALSCH vorher / Runde 1 / jetzt | gezeigt | Liste ohne Wahrheit (mind. 1 Bild) Runde 1 -> jetzt | Angriffswert nur als markierte Alternative |
+|---|---|---|---|---|---|
+| Folgen fest (fade1/barL/clipL/wash86) | 420 | 21 / 0 / 0 | 351 | 26 -> 23 | 134 |
+| Folgen wechselnd | 420 | 2 / 0 / 0 | 395 | – -> 19 | 141 |
+| Folgen bitgleich | 420 | 0 / 0 / 0 | 267 | – -> 13 | 82 |
+| Klassen am Bild, wechselnd / 0,6 / ganz | 48 je | – / 0 / 0 (ganz: 4 / 0 / 0) | 45 / 45 / 46 | 17 / 21 / 28 -> 14 / 19 / 24 | 45 / 45 / 46 |
+| Strichfehler am Bild (neu, 11 Paare: 3870:3370, 8540:3540, 3885:3385, 15360:15300, 16960:16900, 19200:10200, 7680:7080 …), wechselnd / 0,6 / 0,8 / ganz | 44 je | 1 / 2 / 4 / 7 -> Runde 1: 1 / 2 / 3 / 5 -> jetzt 0 / 0 / 0 / 0 | 40 / 40 / 41 / 40 | 25 / 24 / 32 / 36 -> 11 / 8 / 10 / 14 | 40 / 38 / 39 / 40 |
+| künstliche Kontakte auf ,000 | 64 | 0 | 61 | 0 | Klasse bestätigt 2 |
+
+Weitere Folgen-Angriffe: fest Stärke 0,8 FALSCH 9 / 0 / 0 (gezeigt 386, nur Alternative 137), HUD-Striche 0 / 0 / 0
+(gezeigt 268), ohne Fehler (clean, 189 Kontakte) bestätigt richtig 75 / 70 / 64 (Kosten der Strich-Zwillinge und der
+Regel „nur im selben Bild beobachtet“), gezeigt 179, Liste ohne Wahrheit 7 (alle unbekannte Werte: 25,980, 24,670,
+89,080). Listen ohne Wahrheit in den Angriffen mit Fehler: fast nur unbekannte Werte und Fehler über zwei Glyphen
+(7,080 -> 72,000, 17,200 -> 117,000, 16,960 -> 8,360), die kein Zwilling abdeckt.
+
+Tracker-Fälle von Hand (`trk-u.mjs`, 67 Folgen): falsch nur 7,080 <- 72,000 (a: nur 72,000 sicher; b: Mehrheit 72,000,
+7,080 einmal am Anfang), wie in Runde 1; die Variante „7,080 nur locker gemeldet“ hält jetzt auf (Test). Fälle der
+Nachprüfung (`alt/review-safety/trk-rs.mjs`, 37 Folgen): vorher (mf-fix2) 13 Folgen mit falsch bestätigtem Wert an einem
+Schild (A3/A3b 7,000 statt 7,080 und 3,000 statt 3,600; A5 die Strichfehler 5x; A7; B7; A4), Runde 1 9 (A1-Wandern 3x,
+A2, A4, A5 3x, A9 Klasse am Erz-Schild, B7), jetzt 1: **A4**, 16,960 bestätigt (jetzt nie, Zwilling 16,900), dann
+jedes dritte Bild 8,360 von beiden Lesern sicher (zwei Glyphen falsch, kein Zwilling) -> 8,360 bestätigt, wie vorher.
+Dazu bleibt der veraltete Kontakt, wenn das Schild weg ist (A1: 45 s an seiner alten Stelle, wie vorher; A6 nach dem
+Uhr-Rücksprung jetzt 45 s statt 10 min), und im allerersten Bild eines Kontakts kann die Wahrheit hinter dem Deckel
+liegen (A3: nur 3,000 gelesen, 3,600 ist einer von vielen Zwillingen).
+
+Je Kasten (`box-u.mjs`, Lesen unverändert): richtig 138 / falsch 0, Kandidat an 198 von 223 Schildern, 193 mit
+Wahrheit (die 5 ohne: unbekannte Werte), Kästen ohne Schild 0 / 0 / 0 (15 Pins). Rechenzeit (`cpu.mjs`, beide Stände
+abwechselnd, Rechner nicht ganz leer): Lesen je Bild Median 94,0 -> 93,8 ms, P90 123 -> 127 ms, CPU 102,0 -> 104,8 ms
+(+3 %), Tracker 0,12 -> 0,27 ms je Bild (höchstens 2,0 ms).
+
+**Wie belastbar** (ergänzt): An genau diesen Sitzungen und Angriffen nachgezogen wurden in Runde 1 Wiederbelebung,
+„lockerer Kandidat auf ,000 verbindet nicht“, `contested` (Tracker-Angriff 8c), Erz-Zwillinge lockerer Werte auf ,000
+(Angriff 12,900) und `crossTwins`; in dieser Runde `observedFirst`, `sameReach`, `absentScope`, `classDemote`,
+`oreStrokeTwins` (an Angriffen der Nachprüfung). `LOOSE_SECOND` und `LOOSE_TAG_MAX` sind gesetzt, nicht einzeln
+gemessen (Begründung in `signatures.ts`).
+
+**Beim nächsten dichten Flug ansehen** (Dev-Schalter „Radar: jedes Bild speichern (dicht)“): wie oft ein Erz unsicher
+bleibt, weil es einen Zwilling hat (`why` `twin:…`; vor allem 15,360, 16,960, 3,540, 4,300), ob `off:` oder `revived`
+an echten Schildern vorkommt (dann zu streng), wie oft eine Klasse durch einen Erz-Kandidaten wieder unsicher wird
+(`demoted:` / `class:cross:` an ,000-Schildern), ob ein Wert auf zwei Glyphen falsch von beiden Lesern sicher gelesen
+wird (Fall A4, 7,080 <- 72,000), und ob Listen ohne die Wahrheit an bekannten Werten auftauchen.
+
+Messstand: `scratchpad/fix3` (`chain-f3.sh`, Ergebnisse `out/`, strenge Zeitachsen `replay-s.mjs`, Oberfläche `ui/`,
+`ui/w360/`); Builds `sigbench/builds/mf-fix2` (vorher), `u13` (Runde 1), `f3i` (jetzt).
