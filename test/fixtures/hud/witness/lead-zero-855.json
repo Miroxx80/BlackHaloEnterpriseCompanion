@@ -1,0 +1,221 @@
+{
+ "_info": "Echter Stein (28.11.2026, COPPER 855 als \"055\" gelesen), primäres Bild und 2 Vergleichsbilder, gelesen mit readScan nach der Regel \"führende 0 -> 8\" (Stand 29.11.2026). truth: vom Nutzer bestätigt. Bilder nicht im Repo.",
+ "truth": {
+  "parts.0.quality": "855"
+ },
+ "primary": {
+  "file": "2026-11-28T21-37-44-810Z",
+  "panelFound": true,
+  "draft": {
+   "mass": "4972",
+   "resistance": "",
+   "resColor": "white",
+   "instability": "5.12",
+   "instColor": "white",
+   "scu": "5.54",
+   "gadget": "",
+   "parts": [
+    {
+     "pct": "20.75",
+     "ore": "Ore_Copper",
+     "quality": "855"
+    },
+    {
+     "pct": "45.59",
+     "ore": "Ore_Copper",
+     "quality": "359"
+    },
+    {
+     "pct": "33.65",
+     "ore": "inert",
+     "quality": ""
+    }
+   ]
+  },
+  "marks": {
+   "mass": "check",
+   "resistance": "check",
+   "parts.0.pct": "check",
+   "parts.0.quality": "check",
+   "parts.2.pct": "check",
+   "parts.1.pct": "check"
+  },
+  "reasons": {
+   "mass": [
+    "conf",
+    "amb",
+    "glyph"
+   ],
+   "resistance": [
+    "conf",
+    "format",
+    "empty"
+   ],
+   "parts.0.pct": [
+    "conf",
+    "amb",
+    "glyph",
+    "sum"
+   ],
+   "parts.0.quality": [
+    "conf",
+    "amb",
+    "glyph",
+    "format"
+   ],
+   "parts.2.pct": [
+    "glyph",
+    "sum"
+   ],
+   "parts.1.pct": [
+    "sum"
+   ]
+  },
+  "rawQuality": {
+   "parts.0.quality": "055",
+   "parts.1.quality": "359",
+   "parts.2.quality": ""
+  }
+ },
+ "witnesses": [
+  {
+   "file": "2026-11-28T21-37-46-741Z",
+   "panelFound": true,
+   "draft": {
+    "mass": "4972",
+    "resistance": "0",
+    "resColor": "white",
+    "instability": "5.12",
+    "instColor": "white",
+    "scu": "5.54",
+    "gadget": "",
+    "parts": [
+     {
+      "pct": "20.75",
+      "ore": "Ore_Copper",
+      "quality": "855"
+     },
+     {
+      "pct": "45.59",
+      "ore": "Ore_Copper",
+      "quality": "359"
+     },
+     {
+      "pct": "33.65",
+      "ore": "inert",
+      "quality": ""
+     }
+    ]
+   },
+   "marks": {
+    "mass": "check",
+    "resistance": "check",
+    "parts.0.pct": "check",
+    "parts.0.quality": "check",
+    "parts.1.pct": "check",
+    "parts.1.quality": "check",
+    "parts.2.pct": "check"
+   },
+   "reasons": {
+    "mass": [
+     "glyph"
+    ],
+    "resistance": [
+     "conf",
+     "amb"
+    ],
+    "parts.0.pct": [
+     "amb"
+    ],
+    "parts.0.quality": [
+     "amb",
+     "glyph",
+     "format"
+    ],
+    "parts.1.pct": [
+     "amb",
+     "glyph"
+    ],
+    "parts.1.quality": [
+     "amb",
+     "glyph"
+    ],
+    "parts.2.pct": [
+     "conf",
+     "amb"
+    ]
+   },
+   "rawQuality": {
+    "parts.0.quality": "055",
+    "parts.1.quality": "359",
+    "parts.2.quality": ""
+   }
+  },
+  {
+   "file": "2026-11-28T21-37-48-673Z",
+   "panelFound": true,
+   "draft": {
+    "mass": "4972",
+    "resistance": "0",
+    "resColor": "white",
+    "instability": "5.12",
+    "instColor": "white",
+    "scu": "5.54",
+    "gadget": "",
+    "parts": [
+     {
+      "pct": "20.75",
+      "ore": "Ore_Copper",
+      "quality": "855"
+     },
+     {
+      "pct": "45.59",
+      "ore": "Ore_Copper",
+      "quality": "359"
+     },
+     {
+      "pct": "33.65",
+      "ore": "inert",
+      "quality": ""
+     }
+    ]
+   },
+   "marks": {
+    "instColor": "check",
+    "resistance": "check",
+    "instability": "check",
+    "parts.0.pct": "check",
+    "parts.0.quality": "check",
+    "parts.2.pct": "check"
+   },
+   "reasons": {
+    "instColor": [
+     "color"
+    ],
+    "resistance": [
+     "amb"
+    ],
+    "instability": [
+     "glyph"
+    ],
+    "parts.0.pct": [
+     "conf",
+     "amb"
+    ],
+    "parts.0.quality": [
+     "conf",
+     "amb"
+    ],
+    "parts.2.pct": [
+     "conf",
+     "amb"
+    ]
+   },
+   "rawQuality": {
+    "parts.0.quality": "855",
+    "parts.1.quality": "359",
+    "parts.2.quality": ""
+   }
+  }
+ ]
+}

@@ -9,8 +9,8 @@ import sharp from 'sharp';
 import { startApp } from '../dist/core/app.js';
 import { loadScreen, crop, textColor, blockArtifacts } from '../dist/modules/mining/ocr/image.js';
 import { PROSPECTOR_1080 } from '../dist/modules/mining/ocr/layout.js';
-import { cleanNumber, matchOre, resolvePercents, zeroEightVariants, massScuPlausible } from '../dist/modules/mining/ocr/parse.js';
-import { readScan } from '../dist/modules/mining/ocr/pipeline.js';
+import { cleanNumber, impossibleLeadingZero, leadingZeroAsEight, matchOre, resolvePercents, zeroEightVariants, massScuPlausible } from '../dist/modules/mining/ocr/parse.js';
+import { expectedMass, readScan } from '../dist/modules/mining/ocr/pipeline.js';
 import { noReader } from '../dist/modules/mining/ocr/engine.js';
 import { createPaddleDetector, createPaddleReader } from '../dist/modules/mining/ocr/paddle.js';
 import { loadGlyphModel, validModel, glyphFeatures, classify, trainClassifier, PIXEL_DIMS, SHAPE_DIMS } from '../dist/modules/mining/ocr/glyphs.js';
@@ -120,6 +120,33 @@ const OCR_DIR = new URL('../src/modules/mining/data/ocr', import.meta.url).pathn
 // Mit der eigenen Ziffernerkennung wie in der App. Sie hat die Testbilder nie gelernt (ocr-train-glyphs.mjs nimmt
 // Scans aus, deren Bild in test/fixtures liegt): Die Tests prüfen sie also an fremden Bildern.
 const paddle = { reader: createPaddleReader(OCR_DIR), detector: createPaddleDetector(OCR_DIR), glyphs: loadGlyphModel(OCR_DIR) };
+
+test('Führende 0: an echten Lesungen gemessen fast immer eine 8, echte Nullen ("0", "0.45") nie verändert', () => {
+  const lz = JSON.parse(readFileSync(new URL('./fixtures/hud/lead-zero.json', import.meta.url), 'utf8'));
+  let right = 0;
+  for (const c of lz.cases) {
+    assert.ok(impossibleLeadingZero(c.raw), c.scan);
+    const alt = leadingZeroAsEight(c.raw);
+    assert.equal(alt, `8${c.raw.slice(1)}`, c.scan);
+    if (c.truth == null) continue;
+    if (c.lost) assert.notEqual(alt, c.truth, `${c.scan}: Ziffern verloren, bleibt falsch (aber gelb)`);
+    else assert.equal(alt, c.truth, `${c.scan} ${c.field}`);
+    if (alt === c.truth) right++;
+    // Die eigene Ziffernerkennung (beste Ziffer außer 0) wäre nie besser als die 8 gewesen
+    if (!c.lost) assert.ok(c.glyph.every((g) => g === '8') || alt === c.truth, c.scan);
+  }
+  assert.equal(right, 8);
+  assert.ok(lz.cases.some((c) => c.glyph.includes('9') && c.truth === '853'), 'Ziffernerkennung hätte dort 9 gewählt (falsch)');
+  for (const v of [...lz.legit, '0.31', '0.5', '100', '1000', '8.31']) {
+    assert.equal(impossibleLeadingZero(v), false, v);
+    assert.equal(leadingZeroAsEight(v), null, v);
+  }
+  // Die Summe der Anteile wählt nie eine Variante mit führender Null ("83.53" -> "03.53")
+  const r = resolvePercents(['83.53', '96.47']);
+  assert.deepEqual(r.values, ['83.53', '96.47']);
+  assert.equal(r.ok, false);
+  assert.deepEqual(resolvePercents(['0.31', '91.69']).values, ['8.31', '91.69'], '"0.31" ist erlaubt, die Tauschung bleibt');
+});
 
 /** Ganzen Screenshot um dx/dy verschieben (so wie das Panel im Spiel wandert). */
 async function shiftScreen(buf, dx, dy) {
@@ -1354,10 +1381,85 @@ test('Anteil einer Zeile unlesbar: Qualität dieser Zeile wird mitmarkiert (kön
   for (const i of rows) assert.ok(result.reasons[`parts.${i}.quality`]?.includes('box'), `Zeile ${i}: ${result.reasons[`parts.${i}.quality`]}`);
 });
 
-test('Formprüfung: führende Null ("05.56" statt 85.56) wird markiert, auch neben bestätigten Ziffern', async () => {
+test('Formprüfung: führende Null ("05.56" statt 85.56) wird durch 8 ersetzt und bleibt markiert', async () => {
   const { result } = await readScan(await pcTestScreen('region-confirmed-inst-85.png'), paddle.reader, data.ores, { detector: paddle.detector, glyphs: paddle.glyphs });
   if (result.draft.instability !== '85.56') assert.ok(result.marks.instability, `Instabilität ${result.draft.instability} unmarkiert`);
-  if (/^0\d/.test(result.draft.instability)) assert.ok(result.reasons.instability.includes('format'));
+  assert.ok(!/^0\d/.test(result.draft.instability), result.draft.instability);
+  if (/^0\d/.test(result.raw.instability)) {
+    // Echte Lesung dieses Bilds: "05.56"
+    assert.equal(result.draft.instability, '85.56');
+    assert.ok(result.marks.instability && result.reasons.instability.includes('format'));
+    assert.ok(result.notes.some((n) => /Führende 0 durch 8 ersetzt.*Instabilität/.test(n)), result.notes.join(' | '));
+  }
+});
+
+test('Führende 0 statt 8 ("055" statt 855): ersetzt, bleibt gelb; falsch geraten bleibt ebenfalls gelb', async () => {
+  // Jede 8 am Anfang einer Zahl sicher als 0 lesen (schlimmster Fall: PaddleOCR ohne Zweifel, wie "055" mit 0,99)
+  const eightToZero = forgingReader((chars) => (chars[0]?.c === '8' ? chars.map((c, k) => (k ? c : { ...c, c: '0', p: 0.999, amb: undefined })) : null));
+  const truths = JSON.parse(readFileSync(new URL('./fixtures/hud/panel-2026-11-26/regions.json', import.meta.url), 'utf8'));
+  const file = 'region-confirmed-inst-85.png'; // Instabilität 85.56, Anteil 88.04, Qualität 854
+  const { result } = await readScan(await pcTestScreen(file), eightToZero, data.ores, { detector: paddle.detector, glyphs: paddle.glyphs });
+  assert.ok(eightToZero.counts.changed >= 2, `verfälscht: ${eightToZero.counts.changed}`); // Instabilität liest PaddleOCR hier schon selbst als "05.56"
+  assert.deepEqual(silentErrors(result, truths[file]), [], file);
+  const row = (q) => result.draft.parts.findIndex((p) => p.quality === q);
+  const i854 = row('854');
+  assert.ok(i854 >= 0, JSON.stringify(result.draft.parts));
+  assert.equal(result.raw[`parts.${i854}.quality`], '054');
+  assert.ok(result.reasons[`parts.${i854}.quality`].includes('format'), 'Qualität bleibt gelb');
+  assert.equal(result.draft.instability, '85.56');
+  assert.ok(result.reasons.instability.includes('format'));
+  const pct = result.draft.parts.findIndex((p) => p.pct === '88.04');
+  assert.ok(pct >= 0, JSON.stringify(result.draft.parts));
+  // Ein ersetzter Anteil: wie bei einer Tauschung über die Summe alle Anteile prüfen lassen
+  result.draft.parts.forEach((_, i) => assert.ok(result.reasons[`parts.${i}.pct`]?.includes('sum'), `Anteil ${i}`));
+  assert.ok(result.notes.some((n) => n.startsWith('Führende 0 durch 8 ersetzt (0/8-Verwechslung): ') && n.includes(`Qualität Zeile ${i854 + 1}`) && n.includes('Instabilität')), result.notes.join(' | '));
+  assert.ok(result.notes.includes('Anteile wurden automatisch korrigiert (0/8-Verwechslung). Bitte alle Anteile prüfen.'));
+
+  // Falsch geraten: Masse 6859 (PaddleOCR liest dort auch 6059) als "0..." gelesen -> "8...", falsch: muss gelb bleiben
+  const sixToZero = forgingReader((chars) => (/^6\d{3}$/.test(chars.map((c) => c.c).join('')) ? chars.map((c, k) => (k ? c : { ...c, c: '0', p: 0.999 })) : null));
+  const wrong = (await readScan(await pcTestScreen('region-confirmed-6859kg.png'), sixToZero, data.ores, { detector: paddle.detector, glyphs: paddle.glyphs })).result;
+  assert.equal(sixToZero.counts.changed, 1);
+  assert.match(wrong.raw.mass, /^0/);
+  assert.match(wrong.draft.mass, /^8\d{3}$/);
+  assert.ok(wrong.reasons.mass.includes('format') && wrong.marks.scu, JSON.stringify(wrong.reasons));
+  assert.deepEqual(silentErrors(wrong, truths['region-confirmed-6859kg.png']), []);
+  // SCU bleibt gelb: der Hinweis nennt sie mit (Review)
+  assert.ok(wrong.notes.some((n) => /Führende 0 durch 8 ersetzt.*Masse.*Masse und SCU/.test(n)), wrong.notes.join(' | '));
+});
+
+test('Führende 0 bei Anteilen: geht die Summe nur wie gelesen auf, bleibt die Lesung und mit ihr die Dichte-Prüfung', async () => {
+  // Review: "00.55"/"04.14" -> 80.55/84.14 ergab 179.98 %, damit fiel die Dichte-Prüfung weg und die Masse wurde grün.
+  // Hier jeden einstelligen Anteil mit führender 0 lesen ("4.54" -> "04.54"): ersetzt ginge die Summe weit daneben.
+  const file = 'region-confirmed-10323kg.png'; // 4.54/3.95/9.87/62.88/18.74, Instabilität 22.65, SCU 18.62
+  const truths = JSON.parse(readFileSync(new URL('./fixtures/hud/panel-2026-11-26/regions.json', import.meta.url), 'utf8'));
+  const pre0 = forgingReader((chars) => (/^\d\.\d{2}%$/.test(chars.map((c) => c.c).join('')) ? [{ ...chars[0], c: '0', p: 0.999, amb: undefined }, ...chars] : null));
+  const opts = { detector: paddle.detector, glyphs: paddle.glyphs };
+  const plain = (await readScan(await pcTestScreen(file), paddle.reader, data.ores, opts)).result;
+  const { result } = await readScan(await pcTestScreen(file), pre0, data.ores, opts);
+  assert.ok(pre0.counts.changed >= 2, `verfälscht: ${pre0.counts.changed}`);
+  const forged = result.draft.parts.filter((p) => /^0\d/.test(p.pct));
+  assert.ok(forged.length >= 2, JSON.stringify(result.draft.parts));
+  assert.ok(!result.draft.parts.some((p) => /^8\d\./.test(p.pct)), 'keine 8 vor einem einstelligen Anteil');
+  result.draft.parts.forEach((p, i) => /^0\d/.test(p.pct) && assert.ok(result.reasons[`parts.${i}.pct`].includes('format'), `Anteil ${i}`));
+  assert.notEqual(expectedMass(result.draft, data.ores), null, 'Dichte-Prüfung bleibt');
+  for (const k of ['mass', 'scu']) for (const r of plain.reasons[k] ?? []) assert.ok(result.reasons[k]?.includes(r), `${k}: ${r} fehlt (${result.reasons[k]})`);
+  assert.deepEqual(silentErrors(result, truths[file]), [], file);
+});
+
+test('Doppelte Null bei Resistenz und Instabilität ("00", "00.00") wird nicht zu 80 / 80.00', async () => {
+  const file = 'region-dark-ice-3312kg.png'; // Resistenz 0, Instabilität 0
+  const truths = JSON.parse(readFileSync(new URL('./fixtures/hud/panel-2026-11-26/regions.json', import.meta.url), 'utf8'));
+  const dbl = forgingReader((chars) => (/^0(\.00)?%?$/.test(chars.map((c) => c.c).join('')) ? [{ ...chars[0], c: '0', p: 0.999, amb: undefined }, ...chars] : null));
+  const { result } = await readScan(await pcTestScreen(file), dbl, data.ores, { detector: paddle.detector, glyphs: paddle.glyphs });
+  assert.ok(dbl.counts.changed >= 1, `verfälscht: ${dbl.counts.changed}`);
+  for (const k of ['resistance', 'instability']) {
+    if (!/^00/.test(result.raw[k] ?? '')) continue;
+    assert.ok(!result.draft[k].startsWith('8'), `${k}: ${result.raw[k]} -> ${result.draft[k]}`);
+    assert.ok(result.reasons[k]?.includes('format'), `${k} bleibt gelb`);
+  }
+  assert.ok(['resistance', 'instability'].some((k) => /^00/.test(result.raw[k] ?? '')), JSON.stringify(result.raw));
+  assert.ok(!result.notes.some((n) => /Führende 0.*(Resistenz|Instabilität)/.test(n)), result.notes.join(' | '));
+  assert.deepEqual(silentErrors(result, truths[file]), [], file);
 });
 
 test('Auswertung (ocr-eval): Zeilen ohne Rücksicht auf die Reihenfolge zuordnen, leere Wahrheit zählt nicht', () => {

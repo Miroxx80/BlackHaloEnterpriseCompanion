@@ -961,6 +961,48 @@ ausgewertet, nie fürs Lernen benutzt. Alter Stand (HEAD) / neu / neu ohne Ziffe
 (84,1 %), unnötig gelb 79 / 76 / 79, falsch ohne Markierung 0 / 0 / 0. Die Ziffernerkennung spart auf neuen Daten
 also nur wenig Gelb; der Gewinn dieser Runde liegt bei FOV 100 und in der Absicherung gegen stille Fehler.
 
+**Führende 0 -> 8 (2026-11-29, Stein-Scan):** Nutzerwunsch: viele gelbe Felder wie Qualität "055" statt 855 oder
+eine Masse mit 0 am Anfang; das HUD zeigt nie eine führende Null vor einer Ziffer, und dort war die 0 fast immer eine 8.
+Gemessen an allen verfügbaren Scans (195 verschiedene Bilder nach SHA-1: ocr-all, ocr-set3/4, train, 2811-Paket,
+11 Steine mit Vergleichsbildern; 172 mit Wahrheit, bei den Stein-Vergleichsbildern nur Masse/SCU/Zusammensetzung):
+- Führende 0 gelesen: 11-mal (Fixture `test/fixtures/hud/lead-zero.json`). Mit Wahrheit 9: Qualität 055 -> 855 (2x),
+  053 -> 853, Instabilität 05.56 -> 85.56, Anteile 00.20 -> 80.20 und 03.53 -> 83.53, Masse 0256 -> 8256 und
+  0095 -> 8095, Masse "00" (Wahrheit 8800, Ziffern verloren). Alle 9 Wahrheiten beginnen mit 8; ohne Wahrheit 2x
+  Qualität 055 (beide derselbe COPPER-Stein 855). Nie eine Wahrheit mit führender Null; echte Nullen in den
+  Wahrheiten: "0" (Resistenz 79x, Qualität Inert 89x) und Instabilität "0.xx" (13 Lesungen) passen nicht auf `^0\d`.
+- Zweite Meinung: Die eigene Ziffernerkennung (beste Ziffer außer 0, beide Modelle) sah 8-mal eine 8 und bei "053"
+  eine 9 (falsch, Wahrheit 853); gegenüber der festen 8 also nie besser, einmal schlechter (und das Modell kennt die
+  meisten dieser Scans aus dem Lernen, ist dort also eher noch geschönt). PaddleOCR liefert nur die beste Ziffer.
+  Deshalb immer 8 (`leadingZeroAsEight`, parse.ts).
+- Regel (pipeline.ts): führende 0 durch 8 ersetzen, wenn der Wert danach Form und Plausibilität erfüllt: Qualität
+  `[1-9]\d{2}|1000` (nicht Inert), Anteil zwei Nachkommastellen bis 100, Resistenz ganzzahlig bis 100, Instabilität
+  zwei Nachkommastellen, SCU bis 500 und Masse/SCU-Dichte nicht unmöglich (bei fehlendem Partner ohne diese Probe).
+  Sonst bleibt der Wert wie gelesen. Die Markierung `format` bleibt immer, dazu der Hinweis "Führende 0 durch 8
+  ersetzt (0/8-Verwechslung): Qualität Zeile 1. Bitte prüfen." Ersetzter Anteil: alle Anteile `sum` wie bei einer
+  Tauschung über die Summe (Hinweis "Anteile wurden automatisch korrigiert"); ersetzte Masse oder SCU: beide `plaus`
+  und von der Ziffernerkennung aufgehobene Zweifel gelten nicht (die Dichte bestätigt mit einer geratenen Ziffer das
+  andere Feld nicht unabhängig). Die Tauschungen über Summe, Resistenz > 100 und Masse/SCU wählen keine Variante mit
+  führender Null mehr.
+- Ergebnis (gleiche 195 Bilder, vorher/nachher): richtige Felder 2561 -> 2565 (Qualität 853, 855, 855, Instabilität
+  85.56; dazu die beiden 055 ohne Wahrheit jetzt 855), falsch ersetzt 0 (Masse "00" bleibt "00", gelb), gelbe Felder
+  1902 -> 1902 (keine Markierung mehr oder weniger), still falsch 5 -> 5 (die bekannten Fehler der Freund-Wahrheit).
+- Vergleichsbilder (witness.ts, unverändert): Ein ersetzter Wert ist immer markiert und zählt deshalb nie als
+  Bestätigung. Grün wird er nur, wenn ein Vergleichsbild denselben Wert selbst ohne Zweifel liest (eine echte,
+  unabhängige Lesung wie ein grünes Feld aus einem Bild). Am echten Stein (primär 055, Vergleichsbilder 055 und 855
+  unsicher) bleibt die Qualität gelb (`test/fixtures/hud/witness/lead-zero-855.json`). Die 11 Steine in
+  `stones.json` ändern sich nicht (Stein 1 "0095" wurde schon vorher über Masse/SCU zu 8095).
+- Nach Review (gleicher Tag): (1) Ersetzter Anteil, Summe geht damit nicht auf: Liegt sie wie gelesen (samt
+  Tauschung) im Fenster oder näher an 100, gilt die Lesung (bleibt `format`). Sonst fiel mit der Summe die
+  Dichte-Prüfung weg: Bei einer Fälschung 3/5/6/9 -> 0 (p 0,999) wurde so eine Masse grün (00.55/04.14 -> 80.55/84.14,
+  179.98 %). Jetzt wie vorher 00.55/84.14 mit Masse `plaus`. (2) Resistenz und Instabilität mit "00" am Anfang werden
+  nicht ersetzt (doppelt gelesene Null: Resistenz 0 ist der häufigste Wert, "00" -> 80 wäre glaubwürdig falsch).
+  (3) Ersetzte Masse/SCU: Der Hinweis nennt beide ("... : Masse. Bitte Masse und SCU prüfen."). Gemessen an den
+  195 Bildern: echt 2561 -> 2565 richtig, 1902 -> 1902 gelb, 5 -> 5 still falsch, 0 richtige Werte falsch ersetzt,
+  keine Markierung weniger. Mit Fälschung (gegen den Stand vor der Regel): 3/5/6/9 -> 0: 0 Markierungen weniger (vorher
+  1), 0 richtig -> falsch; 8 -> 0: 17 Felder richtig mehr; jeder Zahl eine 0 voran (Extrem-Fall): richtig -> falsch
+  (gelb) 523 -> 215 Felder (übrig v. a. Instabilität/Masse/SCU mit Ziffer nach der 0, Regel wie gemessen); in keinem
+  Modus ein neues still falsches Feld oder eine aufgehobene Markierung.
+
 ## Abstand -> Leistung (2026-11-27)
 
 Der Rechner zeigt jetzt eine Tabelle "Abstand -> nötige Leistung": durchkommende Leistung P x f(d), f = 1 bis

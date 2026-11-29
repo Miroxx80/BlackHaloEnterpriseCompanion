@@ -115,6 +115,31 @@ test('Vergleichsbilder: unbekannte Felder bleiben markiert', () => {
   assert.deepEqual(res.marks, { foo: 'check', 'parts.x.pct': 'check' });
 });
 
+test('Vergleichsbilder und ersetzte führende 0 ("055" -> 855): nur eine unabhängige sichere Lesung macht sie grün', () => {
+  // Echter Stein: primär und Vergleichsbild 1 lasen "055" (zu 855 ersetzt, gelb wegen format), Vergleichsbild 2 las
+  // 855 selbst, aber unsicher. Ein ersetzter Wert ist immer markiert und zählt deshalb nie als Bestätigung.
+  const lz = JSON.parse(readFileSync(new URL('./fixtures/hud/witness/lead-zero-855.json', import.meta.url), 'utf8'));
+  const K = 'parts.0.quality';
+  const [w1, w2] = lz.witnesses;
+  assert.equal(fieldValue(lz.primary.draft, K), lz.truth[K]);
+  assert.ok(lz.primary.marks[K] && lz.primary.reasons[K].includes('format'), 'ersetzter Wert bleibt gelb');
+  assert.equal(lz.primary.rawQuality[K], '055');
+  assert.ok(w1.marks[K] && w1.reasons[K].includes('format') && w1.rawQuality[K] === '055');
+  const real = confirmByWitnesses(lz.primary, lz.witnesses);
+  assert.equal(real.counted, 2, 'derselbe Stein');
+  assert.ok(real.marks[K], 'kein Bild hat 855 sicher gelesen: bleibt gelb');
+  // Ein Vergleichsbild, das selbst "055" las und ersetzte, bestätigt nie, auch wenn sonst alles gleich ist
+  assert.ok(confirmByWitnesses(lz.primary, [w1]).marks[K]);
+  // Liest ein Vergleichsbild 855 ohne jeden Zweifel, ist das eine echte Bestätigung (wie ein grünes Feld aus einem Bild)
+  const sure = { ...w2, marks: Object.fromEntries(Object.entries(w2.marks).filter(([k]) => k !== K)) };
+  const ok = confirmByWitnesses(lz.primary, [w1, sure]);
+  assert.ok(!ok.marks[K] && ok.cleared.includes(K));
+  assert.equal(fieldValue(lz.primary.draft, K), '855', 'Werte bleiben');
+  // Sicher gelesen, aber anders (z. B. 955): bleibt gelb
+  const other = { ...sure, draft: { ...sure.draft, parts: sure.draft.parts.map((p, i) => (i === 0 ? { ...p, quality: '955' } : p)) } };
+  assert.ok(confirmByWitnesses(lz.primary, [other]).marks[K]);
+});
+
 test('Vergleichsbilder an 11 echten Steinen (je 4 Bilder): kein falscher Wert grün, 474 -> 381 gelb mit 1 + 2', () => {
   const stones = loadStones();
   assert.equal(Object.keys(stones).length, 11);

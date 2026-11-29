@@ -9,7 +9,17 @@ import { noDetector, type LineReader, type ReadKind, type ReadResult, type TextD
 import { blockArtifacts, crop, cropPadded, findBand, loadScreen, rescaleRegion, textColor, toPng, type Rgb } from './image.js';
 import { PANEL_LABELS, PROSPECTOR_1080, type Box, type HudLayout, type PanelLabel } from './layout.js';
 import { judgeDigits, validModel, type DigitJudgement, type GlyphModel } from './glyphs.js';
-import { cleanNumber, levenshtein, massScuPlausible, matchOre, resolvePercents, scuValue, zeroEightVariants } from './parse.js';
+import {
+  cleanNumber,
+  impossibleLeadingZero,
+  leadingZeroAsEight,
+  levenshtein,
+  massScuPlausible,
+  matchOre,
+  resolvePercents,
+  scuValue,
+  zeroEightVariants,
+} from './parse.js';
 
 /** Unter dieser Sicherheit der Erkennung wird ein Feld zum Prüfen markiert. */
 const MIN_CONFIDENCE = 0.8;
@@ -523,6 +533,18 @@ export async function readScan(
     if (v == null) flag(k, 'empty'); // nichts oder keine Zahl gelesen
   }
   for (const k of boxDoubt) flag(k, 'box');
+  /** Felder, deren führende 0 durch 8 ersetzt wurde (für den Hinweis). */
+  const leadFixed: string[] = [];
+  /** Masse oder SCU ersetzt: Dann bestätigt die Dichte-Prüfung das jeweils andere Feld nicht (siehe unten). */
+  let massScuGuessed = false;
+  /** Ein Anteil ersetzt: Wie bei einer Tauschung über die Summe werden alle Anteile geprüft. */
+  let pctGuessed = false;
+  /**
+   * Doppelt gelesene Null ("00" statt 0 %, "00.45" statt 0.45): Bei Resistenz (häufigster Wert 0) und Instabilität
+   * (oft 0.xx) ist das mindestens so wahrscheinlich wie eine 8; eine 8 davor ergäbe einen glaubwürdigen falschen Wert
+   * (80 %, 80.45). Dort nicht ersetzen, die Lesung bleibt mit "format" gelb und fällt als Doppel-Null auf.
+   */
+  const doubledZero = (v: string) => v.startsWith('00');
   // Das HUD zeigt die Instabilität immer mit zwei Nachkommastellen; fehlt eine Ziffer, ist etwas verloren gegangen
   if (inst != null && !/^\d+\.\d{2}$/.test(inst)) flag('instability', 'format');
   // Die Resistenz steht immer mit "%" da; fehlt es, ist etwas verloren gegangen (z. B. "0%" als "3" gelesen)
@@ -532,20 +554,45 @@ export async function readScan(
   if (scu != null && !/^\d+\.\d{2}m?$/.test(scu)) flag('scu', 'format');
   if (res != null && !/^\d+$/.test(res)) flag('resistance', 'format');
   for (const [k, v] of [['mass', mass], ['resistance', res], ['instability', inst], ['scu', scu]] as const) {
-    if (v != null && /^0\d/.test(v)) flag(k, 'format');
+    if (v != null && impossibleLeadingZero(v)) flag(k, 'format');
   }
-  if (res != null && Number(res) > 100) {
-    // 0/8-Verwechslung? Variante unter 100 % nehmen, aber markieren
-    const alt = zeroEightVariants(res).find((v) => Number(v) <= 100);
+  // Führende Null: fast immer eine 8 (durchgestrichene Null, siehe leadingZeroAsEight). Ersetzen, wenn der Wert dann
+  // Form und Plausibilität erfüllt; das Feld bleibt gelb (format oben), die Regel hebt nie eine Markierung auf.
+  const massAlt = mass != null ? leadingZeroAsEight(mass) : null;
+  const scuAlt = scu != null ? leadingZeroAsEight(scu) : null;
+  const scuOk = scuAlt != null && scuValue(scuAlt) <= MAX_SCU && massScuPlausible(massAlt ?? mass, scuAlt) !== false;
+  if (scuOk) {
+    draft.scu = scuAlt;
+    leadFixed.push('SCU');
+    massScuGuessed = true;
+  }
+  if (massAlt != null && massScuPlausible(massAlt, scuOk ? scuAlt : scu) !== false) {
+    draft.mass = massAlt;
+    leadFixed.push('Masse');
+    massScuGuessed = true;
+  }
+  const resAlt = res != null ? leadingZeroAsEight(res) : null;
+  if (resAlt != null && !doubledZero(res!) && /^\d+$/.test(resAlt) && Number(resAlt) <= 100) {
+    draft.resistance = resAlt;
+    leadFixed.push('Resistenz');
+  }
+  const instAlt = inst != null ? leadingZeroAsEight(inst) : null;
+  if (instAlt != null && !doubledZero(inst!) && /^\d+\.\d{2}$/.test(instAlt)) {
+    draft.instability = instAlt;
+    leadFixed.push('Instabilität');
+  }
+  if (draft.resistance && Number(draft.resistance) > 100) {
+    // 0/8-Verwechslung? Variante unter 100 % nehmen (nie mit führender Null), aber markieren
+    const alt = zeroEightVariants(draft.resistance).find((v) => Number(v) <= 100 && !impossibleLeadingZero(v));
     if (alt) draft.resistance = alt;
     flag('resistance', 'plaus');
   }
-  if (scu != null && scuValue(scu) > MAX_SCU) {
+  if (draft.scu && scuValue(draft.scu) > MAX_SCU) {
     draft.scu = '';
     flag('scu', 'plaus');
   }
-  if (massScuPlausible(mass, draft.scu || null) === false) {
-    const alt = zeroEightVariants(mass!).find((m) => massScuPlausible(m, draft.scu));
+  if (massScuPlausible(draft.mass || null, draft.scu || null) === false) {
+    const alt = zeroEightVariants(draft.mass).find((m) => !impossibleLeadingZero(m) && massScuPlausible(m, draft.scu));
     if (alt) draft.mass = alt;
     flag('mass', 'plaus');
     flag('scu', 'plaus');
@@ -553,7 +600,8 @@ export async function readScan(
   }
 
   // ---------- Zusammensetzung (nur mit Detektion) ----------
-  const rows: { pct: string | null; ore: string | null; quality: string | null }[] = [];
+  /** pctRead: Anteil wie gelesen (vor dem Ersetzen der führenden 0), für den Rückfall über die Summe. */
+  const rows: { pct: string | null; pctRead: string | null; ore: string | null; quality: string | null }[] = [];
   let rowMissing = false;
   if (withDetection) {
     const comp = labelBox('comp');
@@ -601,11 +649,18 @@ export async function readScan(
       const qualityText = q ? await read(`parts.${i}.quality`, q, 'integer') : null;
       const ore = matchOre(oreText?.text, ores);
       if (!ore || !ore.exact) flag(`parts.${i}.ore`, 'ore');
-      const quality = cleanNumber(qualityText?.text, { int: true });
+      let quality = cleanNumber(qualityText?.text, { int: true });
       if (quality == null && ore?.id !== 'inert') flag(`parts.${i}.quality`, 'empty');
       // Qualität: dreistellig bis 1000 (Stufenwerte des Erzes, keine unter 100), Inert zeigt 0
-      if (quality != null && !(ore?.id === 'inert' ? quality === '0' : /^([1-9]\d{2}|1000)$/.test(quality))) {
+      const qualityOk = (q: string) => (ore?.id === 'inert' ? q === '0' : /^([1-9]\d{2}|1000)$/.test(q));
+      if (quality != null && !qualityOk(quality)) {
         flag(`parts.${i}.quality`, 'format');
+        // "055" statt 855: führende 0 durch 8 ersetzen, wenn das eine gültige Qualität ergibt (bleibt gelb)
+        const alt = leadingZeroAsEight(quality);
+        if (alt != null && qualityOk(alt)) {
+          quality = alt;
+          leadFixed.push(`Qualität Zeile ${i + 1}`);
+        }
       }
       if (outside) {
         flag(`parts.${i}.ore`, 'box');
@@ -627,17 +682,38 @@ export async function readScan(
         flag(`parts.${i}.pct`, 'format');
       }
       // Sonst muss das Format stimmen (z. B. "70.7" statt "70.71": Ziffer verloren)
-      if (pct && (!/^\d+\.\d{2}$/.test(pct) || /^0\d/.test(pct))) flag(`parts.${i}.pct`, 'format');
+      if (pct && (!/^\d+\.\d{2}$/.test(pct) || impossibleLeadingZero(pct))) flag(`parts.${i}.pct`, 'format');
+      // "03.53" statt 83.53: führende 0 durch 8 ersetzen, wenn das ein möglicher Anteil ist (bleibt gelb). Die Summe
+      // prüft danach die ersetzte Zahl mit (eine Variante mit führender Null wählt sie nie).
+      const pctRead = pct;
+      const pctAlt = pct ? leadingZeroAsEight(pct) : null;
+      if (pctAlt != null && /^\d+\.\d{2}$/.test(pctAlt) && Number(pctAlt) <= 100) {
+        pct = pctAlt;
+        pctGuessed = true;
+      }
       // Anteil oder Erz der Zeile nicht lesbar: Dann ist auch nicht sicher, dass der Qualitätskasten zu dieser Zeile
       // gehört (vor hellem Boden nahm eine Zeile die Qualität der Nachbarzeile, Review)
       if (!pct || why[`parts.${i}.pct`]?.has('format') || !ore) flag(`parts.${i}.quality`, 'box');
-      rows.push({ pct, ore: ore?.id ?? null, quality });
+      rows.push({ pct, pctRead, ore: ore?.id ?? null, quality });
     }
   }
   // Fehlt eine Zeile, können die Kästen verrutscht sein: auch jede Qualität prüfen lassen
   if (rowMissing) rows.forEach((_, i) => flag(`parts.${i}.quality`, 'box'));
   if (rows.length) {
-    const resolved = resolvePercents(rows.map((r) => r.pct));
+    const total = (r: { values: (string | null)[] }) => r.values.reduce((t, v) => t + (v ? Number(v) : 0), 0);
+    const sumFits = (r: { values: (string | null)[] }) => r.values.every((v) => v) && total(r) >= SUM_WINDOW[0] && total(r) <= SUM_WINDOW[1];
+    let resolved = resolvePercents(rows.map((r) => r.pct));
+    if (pctGuessed && !sumFits(resolved)) {
+      // Mit der ersetzten 0 geht die Summe nicht auf: Liegt sie wie gelesen (samt Tauschung) näher an 100 oder geht dort
+      // auf, die Lesung nehmen (wie vor der Regel; z. B. doppelt gelesene Null "09.13" statt 9.13). Sonst fiele mit der
+      // Summe auch die Dichte-Prüfung von Masse und SCU weg, und eine geratene Ziffer hätte dort eine Markierung
+      // aufgehoben (Review). Die Lesung bleibt mit "format" markiert.
+      const asRead = resolvePercents(rows.map((r) => r.pctRead));
+      if (sumFits(asRead) || Math.abs(total(asRead) - 100) < Math.abs(total(resolved) - 100)) {
+        resolved = asRead;
+        pctGuessed = false;
+      }
+    }
     const markAllPct = () => rows.forEach((_, i) => flag(`parts.${i}.pct`, 'sum'));
     const finalSum = resolved.values.reduce((s, v) => s + (v ? Number(v) : 0), 0);
     const complete = resolved.values.every((v) => v);
@@ -648,8 +724,9 @@ export async function readScan(
           : `Die Anteile ergeben ${finalSum.toFixed(2)} % statt 100 %. Bitte die Zusammensetzung prüfen.`,
       );
     const sumOff = !complete || finalSum < SUM_WINDOW[0] || finalSum > SUM_WINDOW[1] || rowMissing;
-    if (resolved.changed.length) {
-      // Eine Tauschung hat die Summe repariert, aber welche Zeile wirklich falsch war, ist nicht sicher
+    if (resolved.changed.length || pctGuessed) {
+      // Eine Tauschung hat die Summe repariert, aber welche Zeile wirklich falsch war, ist nicht sicher. Ebenso nach
+      // einer ersetzten führenden 0 (wie vorher, als die Summe sie getauscht hat)
       markAllPct();
       notes.push('Anteile wurden automatisch korrigiert (0/8-Verwechslung). Bitte alle Anteile prüfen.');
       if (sumOff) sumNote();
@@ -664,6 +741,12 @@ export async function readScan(
     flag('parts.0.pct', 'empty');
     notes.push('Zusammensetzung nicht gefunden. Bitte eintragen.');
   }
+  if (leadFixed.length) {
+    // Masse oder SCU ersetzt: Beide bleiben gelb (siehe unten), also auch beide nennen
+    const only = leadFixed.every((f) => f === 'Masse' || f === 'SCU');
+    const ask = !massScuGuessed ? 'Bitte prüfen.' : only ? 'Bitte Masse und SCU prüfen.' : 'Bitte prüfen (Masse und SCU beide).';
+    notes.push(`Führende 0 durch 8 ersetzt (0/8-Verwechslung): ${leadFixed.join(', ')}. ${ask}`);
+  }
   // Dichte-Prüfung: Masse = 142,857 x SCU x Summe(Anteil x Dichte), Inert 1. An echten Scans gemessen: 0–2 %
   // daneben. Nur zusätzliche Markierungen, nie weniger.
   const expected = expectedMass(draft, ores);
@@ -673,7 +756,14 @@ export async function readScan(
     flag('scu', 'plaus');
     notes.push(`Masse passt nicht zu SCU und Zusammensetzung (erwartet etwa ${Math.round(expected)} kg). Bitte Masse, SCU und Anteile prüfen.`);
   }
-  if (!densityOk) {
+  if (massScuGuessed) {
+    // Masse oder SCU ist geraten (führende 0 ersetzt): Passt die Dichte jetzt, bestätigt sie die geratene Ziffer, aber
+    // nicht unabhängig das andere Feld. Beide bleiben gelb wie vor dem Ersetzen (mit der 0 lag die Masse weit neben
+    // der Rechnung), und aufgehobene Zweifel an der Zahl der Ziffern gelten nicht.
+    flag('mass', 'plaus');
+    flag('scu', 'plaus');
+  }
+  if (!densityOk || massScuGuessed) {
     // Ohne bestätigte Dichte gilt kein aufgehobener Zweifel an Masse und SCU (Zahl der Ziffern ungeprüft)
     for (const [k, rs] of Object.entries(densityGated)) for (const r of rs) flag(k, r);
   }
