@@ -17,6 +17,16 @@ export interface LineReader {
    * Log-Wahrscheinlichkeiten von Leerzeichen (blank, Spalte 0) und den Zeichen `chars`, über diese renormalisiert.
    */
   logProbs?(img: Rgb, chars: string): Promise<CharLogProbs | null>;
+  /**
+   * Ausschnitt der Radar-Signatur: 'with-margin' (Standard, PaddleOCR) = Bereich vom Pin bis zum Ende der Zahl mit 3 px
+   * Rand rundum (links ein Stück Pin); 'right-of-pin' (BlackHaloOCR) = nur die Zahl, beginnt rechts vom Pin.
+   */
+  readonly signatureCrop?: 'with-margin' | 'right-of-pin';
+  /**
+   * false: Eine einzelne Lesung gilt nie als sicher (Radar-Signatur nur über mehrere Blicke bestätigt). Für Leser, deren
+   * Sicherheit noch nicht an den Angriffs-Messungen eingemessen ist (BlackHaloOCR v1). Fehlt = true.
+   */
+  readonly singleFrameSure?: boolean;
 }
 
 export interface CharLogProbs {

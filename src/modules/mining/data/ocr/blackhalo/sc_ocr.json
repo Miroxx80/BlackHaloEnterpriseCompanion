@@ -1,0 +1,7 @@
+{
+  "charset": "0123456789.%() ABCDEFGHIJKLMNOPQRSTUVWXYZ:-/,",
+  "blank_index": 0,
+  "input_height": 32,
+  "input": "RGB, float32, NCHW, value/127.5-1, height 32, width variable",
+  "output": "'logits' = log-probabilities per character, shape (batch, width/4, 1+len(charset)); column 0 = CTC blank, column i = charset[i-1]; exp() of a row sums to 1"
+}

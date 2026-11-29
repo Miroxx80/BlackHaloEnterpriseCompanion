@@ -26,7 +26,7 @@
  */
 import { fileURLToPath } from 'node:url';
 import type { LineReader, TextDetector } from './engine.js';
-import { cropPadded, type Rgb } from './image.js';
+import { crop, cropPadded, type Rgb } from './image.js';
 import type { Box } from './layout.js';
 import { buildLexicon, differByOne1, freeCovers, isKiloValue, LEXICON_CHARS, type LexiconEntry, type LexiconResult, readLexicon, signatureFormats } from './lexicon.js';
 import { findPin, type PinMatch } from './pin.js';
@@ -656,8 +656,22 @@ export async function readSignatures(
    * Wert auf ,000 endet) für die Klasse "Tausender" (KILO_RULES). exact null: t.dropped sagt warum; kilo null:
    * t.kilo.dropped. null = keine der beiden Seiten. hint: Widerspruchs-Kandidaten melden (Lage im Bild).
    */
-  const judge = async (src: Rgb, region: Box, boxes: Box[], t: SignatureTrace, hint?: (value: number, from: SignatureHint['from'], loose?: boolean) => void): Promise<Judged | null> => {
-    const lp = await reader.logProbs!(cropPadded(src, region, 3), LEXICON_CHARS);
+  /**
+   * Ausschnitt für die Erkennung: PaddleOCR liest den Bereich mit 3 px Rand rundum (so gemessen und gelernt, der Rand
+   * links enthält ein Stück Pin). BlackHaloOCR (signatureCrop 'right-of-pin') hat nie einen Pin gesehen: Dort beginnt
+   * der Ausschnitt rechts vom Pin, 2 px vor der ersten Ziffer (lead), oben, unten und rechts 3 px Rand; den Rand auf die
+   * Schrift bringt die Erkennung selbst (blackhalo.ts, fitToInk).
+   */
+  const lineCrop = (src: Rgb, region: Box, lead: number): Rgb => {
+    if (reader.signatureCrop !== 'right-of-pin') return cropPadded(src, region, 3);
+    const x0 = Math.min(src.width - 1, region[0] + Math.min(lead, Math.max(0, region[2] - 8)));
+    const y0 = Math.max(0, region[1] - 3);
+    const x1 = Math.min(src.width, region[0] + region[2] + 3);
+    const y1 = Math.min(src.height, region[1] + region[3] + 3);
+    return crop(src, [x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0)]);
+  };
+  const judge = async (src: Rgb, region: Box, boxes: Box[], t: SignatureTrace, lead: number, hint?: (value: number, from: SignatureHint['from'], loose?: boolean) => void): Promise<Judged | null> => {
+    const lp = await reader.logProbs!(lineCrop(src, region, lead), LEXICON_CHARS);
     const r = lp ? readLexicon(lp, lexicon.entries) : null;
     if (!r) {
       t.dropped = 'empty';
@@ -738,7 +752,9 @@ export async function readSignatures(
     const hint = options.hints
       ? (value: number, from: SignatureHint['from'], isLoose?: boolean) => options.hints!.push({ value, from, x: cx, y: cy, ...(isLoose ? { loose: true as const } : {}) })
       : undefined;
-    const j = await judge(img, region, g.boxes, first, hint);
+    // Abstand vom Pin bis 2 px vor die erste Ziffer (nur für signatureCrop 'right-of-pin')
+    const lead = Math.max(0, pin.digitLeft - 2 - pin.right);
+    const j = await judge(img, region, g.boxes, first, lead, hint);
     if (!j) continue;
     let tier: SignatureTier | null = j.exact?.tier ?? null;
     let why: SignatureTrace['why'] = j.exact?.tier === 'weak' ? 'agree' : undefined;
@@ -766,7 +782,7 @@ export async function readSignatures(
         for (const [dx, dy] of shifts) {
           if (!probeExact && !probeKilo) break;
           const tv: SignatureTrace = { box: first.box };
-          const v = await judge(shiftedCrop(img, patch, dx, dy), local(region), g.boxes.map(local), tv, options.probeHints === false ? undefined : hint);
+          const v = await judge(shiftedCrop(img, patch, dx, dy), local(region), g.boxes.map(local), tv, lead, options.probeHints === false ? undefined : hint);
           if (probeExact) {
             const ve = v?.exact;
             if (!v || !ve || ve.tier !== 'firm' || v.value !== j.value || ve.passes !== j.exact!.passes) {
@@ -810,6 +826,8 @@ export async function readSignatures(
     if (options.tiers && kTier && !options.tiers.includes(kTier)) kTier = null;
     if (!tier && !kTier) continue;
     const { r } = j;
+    // Leser ohne Einzelbild-Sicherheit (BlackHaloOCR, noch nicht eingemessen): nie "sicher" nach einem Bild, Bestätigung nur über mehrere Blicke
+    const single = reader.singleFrameSure !== false;
     out.push({
       value: r.value,
       text: signatureFormats(r.value)[0],
@@ -820,9 +838,9 @@ export async function readSignatures(
       gap: r.gap,
       open: r.open,
       ...(tier
-        ? { sure: tier === 'strong' && j.exact!.passes, source: j.exact!.tier === 'weak' ? ('agree' as const) : j.exact!.passes ? ('both' as const) : ('tag' as const), tier }
+        ? { sure: single && tier === 'strong' && j.exact!.passes, source: j.exact!.tier === 'weak' ? ('agree' as const) : j.exact!.passes ? ('both' as const) : ('tag' as const), tier }
         : { sure: false, exact: false as const }),
-      ...(r.kilo && useKilo ? { kilo: kTier, kiloSure: kTier === 'strong' && j.kilo!.passes } : {}),
+      ...(r.kilo && useKilo ? { kilo: kTier, kiloSure: single && kTier === 'strong' && j.kilo!.passes } : {}),
       look: signatureLook(img, pin.box, region, offset),
       x: cx,
       y: cy,

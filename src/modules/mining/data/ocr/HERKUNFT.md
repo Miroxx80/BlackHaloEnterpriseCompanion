@@ -25,3 +25,21 @@ ist gemessen, aber nicht ausgeliefert: Es las im Angriff "verblasster Strich" ei
 mit der Erkennung als bekannten Wert. Das Skript lernt deshalb standardmäßig nur aus `flight1,flight2` (`--sessions`)
 und ergibt so genau dieses Modell (geprüft: Vorlagen und Pin gleich). Siehe docs/research/mining-companion.md,
 "Nachlernen mit sechs Sitzungen".
+
+## BlackHaloOCR (`blackhalo/`)
+
+Eigenes Zeilen-OCR von Miroxx80 (Black Halo Enterprises), Version 1 vom 2026-11-29, selbst gelernt auf eigenen
+Screenshots der Star-Citizen-HUD-Schrift (Mining-HUD und Radar-Signaturen; 1920x1080, Prospector, FOV 86 und 100).
+Kein PaddleOCR und keine fremden Gewichte. Wählbar im Menü Dev ("Texterkennung: BlackHaloOCR"); Standard bleibt
+PaddleOCR, die Text-Detektion bleibt PaddleOCR.
+
+| Datei | Inhalt |
+|---|---|
+| `blackhalo-ocr-v1.onnx` | Modell (im Paket `sc_ocr.onnx`), Eingabe `image` [1,3,32,B] RGB, Ausgabe `logits` [1,B/4,46] |
+| `charset.txt` | 45 Zeichen in einer Zeile (mit Leerzeichen, ohne Zeilenumbruch) |
+| `sc_ocr.json` | dieselben Angaben maschinenlesbar |
+| `ores.txt` | Erznamen, wie sie im HUD stehen |
+| `LICENSE.txt` | **Rechte beim Urheber, keine kommerzielle Nutzung, Nutzung nur mit diesem Tool** |
+
+Lizenz: Alle Rechte liegen bei Miroxx80; das Modell darf nicht kommerziell genutzt werden. Volltext in
+`blackhalo/LICENSE.txt`. Die Apache-2.0-Lizenz in diesem Ordner gilt nur für die PaddleOCR-Dateien.

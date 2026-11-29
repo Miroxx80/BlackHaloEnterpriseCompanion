@@ -21,6 +21,7 @@ import { ScreenError } from './ocr/image.js';
 import { readScan, type OcrResult } from './ocr/pipeline.js';
 import { confirmByWitnesses, fieldValue, type WitnessRead } from './ocr/witness.js';
 import { createPaddleDetector, createPaddleReader } from './ocr/paddle.js';
+import { BLACKHALO_MODEL, createBlackHaloReader } from './ocr/blackhalo.js';
 import { loadGlyphModel } from './ocr/glyphs.js';
 import { liveFrame, readSignatures, SIGNATURE_BAND, SignatureTracker, type LiveContact, type LiveFrameState, type SignatureTrace } from './ocr/signatures.js';
 import { frameHash } from '../../core/frameHash.js';
@@ -282,7 +283,28 @@ const mod: BhModule = {
     // ---------- OCR: Screenshot einlesen ----------
     // Texterkennung: PaddleOCR (Modell in data/ocr). Abschaltbar per Config modules.mining.ocr = false.
     const ocrDir = join(ctx.dir, 'data', 'ocr');
-    const reader: LineReader = ctx.config.ocr === false ? noReader : createPaddleReader(ocrDir);
+    // Zeilenerkennung wählbar (Dev-Schalter "Texterkennung: BlackHaloOCR"), bei jedem Aufruf neu gelesen: wirkt ohne Neustart.
+    // Fehlt das eigene Modell, bleibt es bei PaddleOCR.
+    const paddleReader: LineReader = ctx.config.ocr === false ? noReader : createPaddleReader(ocrDir);
+    const blackHaloDir = join(ocrDir, 'blackhalo');
+    const blackHaloReader: LineReader | null = ctx.config.ocr === false || !existsSync(join(blackHaloDir, BLACKHALO_MODEL)) ? null : createBlackHaloReader(blackHaloDir);
+    const activeReader = (): LineReader => (blackHaloReader && devSetting('ocrBlackHalo') ? blackHaloReader : paddleReader);
+    const reader: LineReader = {
+      get name() {
+        return activeReader().name;
+      },
+      get signatureCrop() {
+        return activeReader().signatureCrop;
+      },
+      get singleFrameSure() {
+        return activeReader().singleFrameSure;
+      },
+      read: (img, kind, options) => activeReader().read(img, kind, options),
+      logProbs: (img, chars) => {
+        const r = activeReader();
+        return r.logProbs ? r.logProbs(img, chars) : Promise.resolve(null);
+      },
+    };
     const detector: TextDetector = ctx.config.ocr === false ? noDetector : createPaddleDetector(ocrDir);
     // Eigene Ziffernerkennung (bestätigt nur zweifelhafte Ziffern); fehlt das Modell, bleibt alles markiert wie bisher
     const glyphs = ctx.config.ocr === false ? null : loadGlyphModel(ocrDir);
@@ -323,7 +345,7 @@ const mod: BhModule = {
       try {
         mkdirSync(dir, { recursive: true });
         writeFileSync(join(dir, `${id}-panel.png`), panelPng);
-        writeFileSync(join(dir, `${id}-result.json`), JSON.stringify(result, null, 2));
+        writeFileSync(join(dir, `${id}-result.json`), JSON.stringify({ ...(result as object), engine: reader.name }, null, 2));
         rotate(dir, max);
       } catch (err) {
         ctx.log.warn(`OCR-Beispiel nicht gespeichert: ${(err as Error).message}`);
@@ -634,7 +656,7 @@ const mod: BhModule = {
         mkdirSync(sigSamplesDir, { recursive: true });
         const id = new Date().toISOString().replace(/[:.]/g, '-');
         writeFileSync(join(sigSamplesDir, `${id}-band.png`), png);
-        writeFileSync(join(sigSamplesDir, `${id}-reads.json`), JSON.stringify(info, null, 2));
+        writeFileSync(join(sigSamplesDir, `${id}-reads.json`), JSON.stringify({ ...(info as object), engine: reader.name }, null, 2));
         rotate(sigSamplesDir, MAX_SAMPLES, '-band.png');
       } catch (err) {
         ctx.log.warn(`Signatur-Beispiel nicht gespeichert: ${(err as Error).message}`);
@@ -684,7 +706,7 @@ const mod: BhModule = {
         mkdirSync(sigFramesDir, { recursive: true });
         const id = new Date().toISOString().replace(/[:.]/g, '-');
         writeFileSync(join(sigFramesDir, `${id}-band.png`), png);
-        writeFileSync(join(sigFramesDir, `${id}-trace.json`), JSON.stringify(info, null, 2));
+        writeFileSync(join(sigFramesDir, `${id}-trace.json`), JSON.stringify({ ...(info as object), engine: reader.name }, null, 2));
         rotate(sigFramesDir, MAX_FRAMES, '-band.png');
       } catch (err) {
         ctx.log.warn(`Radar-Bild (Fehlersuche) nicht gespeichert: ${(err as Error).message}`);
@@ -707,7 +729,7 @@ const mod: BhModule = {
           mkdirSync(sigDenseDir, { recursive: true });
           const id = new Date(Number(info.t)).toISOString().replace(/[:.]/g, '-');
           writeFileSync(join(sigDenseDir, `${id}-band.png`), png);
-          writeFileSync(join(sigDenseDir, `${id}-trace.json`), JSON.stringify({ ...info, skippedBefore: skipped }));
+          writeFileSync(join(sigDenseDir, `${id}-trace.json`), JSON.stringify({ ...info, engine: reader.name, skippedBefore: skipped }));
           // beim ersten Bild nach dem Start und dann alle DENSE_ROTATE_EVERY: die Grenze hält auch über viele kurze Aufnahmen
           if (++dense.saved % DENSE_ROTATE_EVERY === 1) rotate(sigDenseDir, MAX_DENSE_FRAMES, '-band.png');
         })

@@ -54,6 +54,11 @@ const TOGGLES = [
     title: 'Radar: jedes Bild speichern (dicht, für Mehrbild-Messung)',
     text: 'Speichert beim Live-Lesen jedes Bild (etwa 3–4 pro Sekunde) mit allen Kästen, Lesungen und der Entscheidung, ob eine Zahl über mehrere Bilder bestätigt wurde, in einen eigenen Ordner (die letzten 1.200, gut 5 Minuten, ca. 350 MB). Damit lässt sich messen, wie gut die Bestätigung über mehrere Bilder mit wechselndem Hintergrund arbeitet. Einen Anflug aufnehmen, dann wieder ausschalten.',
   },
+  {
+    key: 'ocrBlackHalo',
+    title: 'Texterkennung: BlackHaloOCR (eigenes Modell, Test)',
+    text: 'Liest Scans und Radar-Signaturen mit dem eigenen, auf die Star-Citizen-Schrift trainierten Modell statt mit PaddleOCR. Wirkt sofort, ohne Neustart. Vorläufig vorsichtig eingestellt: Eine Signatur wird nie nach einem einzelnen Bild bestätigt, nur über mehrere Blicke, und jede 0, 6, 8 oder 9 in einem Scan gilt als zu prüfen. Aus = PaddleOCR (Standard).',
+  },
 ];
 
 /** 1234567 -> "1,2 MB" */
