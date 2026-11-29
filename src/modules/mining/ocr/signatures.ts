@@ -77,6 +77,8 @@ export interface SignatureTrace {
   tag?: number | null | 'disagree';
   /** Schild-Schrift: schwächste Ziffer des Lexikon-Werts am Schild (> 0: jede Ziffer ist dort die beste), null = passt nicht auf die Zeile. */
   tagFit?: number | null;
+  /** tag kommt aus dem Lage-Entscheid der Schild-Schrift (RATIO_TIE in tagfont.ts). */
+  tagTie?: boolean;
   /**
    * tag-conflict: Schild-Schrift liest einen anderen Wert als das Lexikon (oder zwei Kästen verschiedene).
    * no-tag: Lexikon-Schwellen erfüllt, aber die Schild-Schrift liest keinen Wert (Schild nicht gefunden oder nicht
@@ -185,6 +187,8 @@ export interface ReadSignatureOptions extends Partial<LexiconOptions> {
   /** Nur für Messungen: statt TAG_FIT_MIN / STABILITY_SHIFTS ([] = ohne Teilpixel-Probe). */
   tagFitMin?: number;
   shifts?: readonly (readonly [number, number])[];
+  /** Nur für Messungen: statt RATIO_TIE der Schild-Schrift (0 = ohne Lage-Entscheid, tagfont.ts). */
+  ratioTie?: number;
 }
 
 /** Ausschnitt box, um (dx, dy) px verschoben neu abgetastet (bilinear; Pixel x des Ergebnisses zeigt Bildstelle x - dx). */
@@ -231,20 +235,23 @@ function tagOpinion(
   model: TagFontModel,
   values: readonly number[],
   lexValue: number,
-): { value: number | null | 'disagree'; fit: number | null } | undefined {
+  ratioTie?: number,
+): { value: number | null | 'disagree'; fit: number | null; tie: boolean } | undefined {
   let located = false;
   let fit: number | null = null;
+  let tie = false;
   const seen = new Set<number>();
   for (const b of boxes) {
-    const t = readTag(img, b, model, values);
+    const t = readTag(img, b, model, values, { ratioTie });
     if (!t) continue;
     located = true;
     if (t.value !== null) seen.add(t.value);
+    if (t.tie) tie = true;
     const c = t.check(lexValue);
     if (c && (fit === null || c.slotMargin > fit)) fit = c.slotMargin;
   }
   if (!located) return undefined;
-  return { value: seen.size === 0 ? null : seen.size === 1 ? [...seen][0] : 'disagree', fit };
+  return { value: seen.size === 0 ? null : seen.size === 1 ? [...seen][0] : 'disagree', fit, tie };
 }
 
 interface Lexicon {
@@ -277,7 +284,7 @@ function lexiconFor(isKnown: (v: number) => boolean, known?: number[]): Lexicon 
  * - liest sie denselben Wert, aber nur knapp (tagFit < TAG_FIT_MIN): nichts (tag-weak);
  * - liest sie denselben Wert und erfüllt das Lexikon seine Schwellen: Lesung, eine genügt (source 'both', sure);
  * - liest sie denselben Wert, und das Lexikon ist nur gegen einen Wert mit einer 1 mehr/weniger knapp (TAG_LEXICON):
- *   Lesung, 2 Bilder nötig (source 'tag');
+ *   Lesung, 2 Bilder nötig (source 'tag'), aber nicht, wenn ihr Wert aus dem Lage-Entscheid (RATIO_TIE) kommt;
  * - liest sie keinen Wert (Schild nicht gefunden oder nicht eindeutig): nichts (no-tag), auch wenn das Lexikon sehr
  *   sicher ist. Grund: Fehler, die die Erkennung in jedem Bild gleich macht (eine vom Asteroiden überstrahlte führende
  *   1: 17,080 -> 7,080; eine schwache erste Ziffer: 8,000 -> 4,000; 5 als 6: 11,555 -> 11,655), ergeben einen anderen
@@ -348,8 +355,8 @@ export async function readSignatures(
       return null;
     }
     // Zweite Meinung: eigene Lesung der Schild-Schrift an den Kästen dieses Pins
-    const tag = tagFont ? tagOpinion(src, boxes, tagFont, lexicon.values, r.value) : undefined;
-    if (tag) Object.assign(t, { tag: tag.value, tagFit: tag.fit });
+    const tag = tagFont ? tagOpinion(src, boxes, tagFont, lexicon.values, r.value, options.ratioTie) : undefined;
+    if (tag) Object.assign(t, { tag: tag.value, tagFit: tag.fit }, tag.tie ? { tagTie: true } : {});
     if (tag && tag.value !== null && tag.value !== r.value) {
       t.dropped = 'tag-conflict';
       return null;
@@ -359,7 +366,10 @@ export async function readSignatures(
       t.dropped = passes ? 'no-tag' : 'not-sure';
       return null;
     }
-    const oneShort = r.second !== null && differByOne1(r.value, r.second);
+    // Rettung "nur gegen eine 1 mehr/weniger knapp": Dort entscheidet die Schild-Schrift, ob die 1 da ist. Ein Wert
+    // aus ihrem Lage-Entscheid (RATIO_TIE) entscheidet das nach der Breite, also gerade nicht (ein Strich vor der Zahl
+    // macht aus 42,000 genauso gut 142,000); dann nur mit den eigenen Schwellen des Lexikons.
+    const oneShort = r.second !== null && differByOne1(r.value, r.second) && !tag.tie;
     if (!passes && (!oneShort || !lexiconPasses(r, TAG_LEXICON) || !freeCovers(r.free, r.value))) {
       t.dropped = 'not-sure';
       return null;

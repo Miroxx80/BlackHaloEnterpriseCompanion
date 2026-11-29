@@ -3,7 +3,12 @@
 // Bänder in test/fixtures/hud/signature (Kasten aus BANDS unten).
 //
 // Aufruf (nach npm run build):
-//   node scripts/ocr-train-tagfont.mjs [--dry]
+//   node scripts/ocr-train-tagfont.mjs [--dry] [--sessions flight1,flight2,set3,...]
+// --sessions: aus welchen Sitzungen (labels.json `session`) gelernt wird. Standard flight1,flight2 = das ausgelieferte
+// Modell. Die Sätze 3 bis 6 liegen seit 2026-11-28 mit in labels.json (Tests, Messungen), ein Modell aus allen sechs
+// Sitzungen ist aber nicht ausgeliefert: Im Angriff "verblasster Strich" las es 25,980 ohne Mittelstrich der 9 (Zoom
+// 1,25) mit der Erkennung zusammen als 25080, auch über die Teilpixel-Probe hinweg; das Modell aus Flug 1 + 2 nicht
+// (docs/research/mining-companion.md, "Nachlernen mit sechs Sitzungen").
 // Misst immer zuerst ehrlich: jedes Schild mit einem Modell, das ohne alle Schilder desselben Werts gelernt hat
 // (leave-one-value-out; ein Wert ist für das Modell dann so neu wie eine Signatur, die es nie gesehen hat).
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -16,6 +21,8 @@ const T = await import(join(root, 'dist/modules/mining/ocr/tagfont.js'));
 const { matchSignature } = await import(join(root, 'dist/modules/mining/signature.js'));
 const data = JSON.parse(readFileSync(join(root, 'src/modules/mining/data/dataset.json'), 'utf8'));
 const dry = process.argv.includes('--dry');
+const si = process.argv.indexOf('--sessions');
+const sessions = (si > 0 ? process.argv[si + 1] : 'flight1,flight2').split(',');
 
 /**
  * Schwellen (tagfont.ts), gemessen am 2026-11-28 an 31 Schildern aus dem Aaron Halo und den 3 Bändern, jedes Schild mit
@@ -37,6 +44,11 @@ const dry = process.argv.includes('--dry');
  * (17,020 mit 1<->2 = 10,720 als 16720, Abstand 0,001), das aus Flug 2 an Flug 1 dreimal (19,275 mit 1<->2 = 12,975
  * als 12675, 10,620 mit 1<->3 = 12,600 als 12810; Abstand 0,010–0,029), das aus beiden Flügen zweimal (12675, 0,001).
  * slot 0 allein schützt also nicht; geschützt wird durch signatures.ts (die Lexikon-Lesung muss denselben Wert lesen).
+ *
+ * Nachgeprüft 2026-11-28 mit sechs Sitzungen (200 Ausschnitte, --sessions mit allen), Schwellen unverändert. Je Wert
+ * ohne ihn gelernt (Schild-Schrift allein, mit Lage-Entscheid RATIO_TIE): 143 richtig / 3 falsch von 203 (3,170 mit
+ * Symbol auf dem Komma -> 3370, 7,110 Tagseite -> 7170, 48,000 -> 46000); die Kette liest dort nichts. Je Sitzung ohne
+ * sie gelernt (sigbench/loso6.mjs): 0 falsch bestätigt; aber der Angriff oben (verblasste 9), deshalb nicht ausgeliefert.
  */
 const THRESHOLDS = { pin: 0.4, slot: 0.0, veto: 0.0 };
 
@@ -54,7 +66,8 @@ const load = async (file) => {
 const dir = join(root, 'test/fixtures/hud/signature');
 const labels = JSON.parse(readFileSync(join(dir, 'tags', 'labels.json'), 'utf8'));
 const samples = [];
-for (const l of labels) samples.push({ name: l.file, img: await load(join(dir, 'tags', l.file)), box: l.box, value: l.value });
+for (const l of labels.filter((x) => sessions.includes(x.session ?? 'flight1')))
+  samples.push({ name: l.file, img: await load(join(dir, 'tags', l.file)), box: l.box, value: l.value });
 for (const b of BANDS) samples.push({ name: b.file, img: await load(join(dir, b.file)), box: b.box, value: b.value });
 
 const lexicon = [];

@@ -13,7 +13,9 @@
  *    Korrelation, um ±1 px verschoben).
  * 3. Ein Wert gilt nur, wenn jede seiner Ziffern an ihrer Stelle auch frei gelesen die beste ist (Abstand `slot` zur
  *    zweitbesten Ziffer) und es genau einen solchen Wert gibt. Die Lesung ohne Lexikon muss also selbst eine bekannte
- *    Signatur ergeben; das Lexikon zwingt nie eine Ziffer.
+ *    Signatur ergeben; das Lexikon zwingt nie eine Ziffer. Passen mehrere Werte, gilt der mit den gleichmäßigsten
+ *    Ziffernbreiten, aber nur in engen Grenzen (gleiche Ziffern nach dem Komma, verschieden viele davor, nie bei der
+ *    Frage, ob eine 1 da ist; RATIO_TIE).
  *
  * Gelernt an markierten Schildern (scripts/ocr-train-tagfont.mjs, Ausschnitte in test/fixtures/hud/signature/tags),
  * Modell in data/ocr/tagfont.json. Nur anzeigen, nie steuern.
@@ -294,6 +296,36 @@ const MAX_RATIO = 0.35;
  * die Erkennung als 8 -> 16780, bekannt, sofort angezeigt. Deshalb nur waagrecht.
  */
 const JITTER = [-1, -0.5, 0, 0.5, 1];
+/**
+ * Lage-Entscheid, wenn mehrere bekannte Werte Ziffer für Ziffer passen, weil die Zeile für verschieden viele Ziffern
+ * vor dem Komma passt (die 1 ist schmal: "72,000" und "122,000", "60,000" und "190,000"). Dann gilt der Wert mit dem
+ * kleinsten ratio (Ziffern vor und nach dem Komma gleich breit, siehe layoutValue), aber nur, wenn alles zutrifft
+ * (layoutTie):
+ * - er passt selbst gut (ratio unter RATIO_TIE), jeder andere passende Wert liegt um mindestens RATIO_TIE schlechter;
+ * - jeder andere passende Wert hat dieselben drei Ziffern nach dem Komma und eine andere Anzahl davor. Nur dann ist es
+ *   wirklich eine Frage der Lage. Sonst (80,000 / 90,000, 60,000 / 66,000, 7,110 / 7,170) kann nur die Form der
+ *   Ziffern entscheiden, und Störungen der Geometrie (abgeschnittene Ränder, gestreckte Zeile, ein Punkt als Komma)
+ *   machten in der Nachprüfung (adv-r6/tiescan, 48.102 Bilder) ohne diese Bedingung aus "kein Wert" an 139 Bildern einen
+ *   anderen bekannten Wert, mit ihr an 30 (die Kette las keinen davon: das Lexikon widersprach);
+ * - kein anderer passender Wert unterscheidet sich von ihm nur um eine 1 (17,200 / 7,200): Eine blasse oder
+ *   überstrahlte führende 1 ist genau der Fehler, den die Schild-Schrift abfangen soll (die Erkennung verliert sie).
+ *   Im Angriff "verblasste 1" las der Lage-Entscheid ohne diese Ausnahme 17,200 als 7200;
+ * - der Gewinner ist nicht ein anderer bekannter Wert mit einer 1 mehr (142,000 = 42,000 + 1), auch wenn dieser Wert
+ *   gar nicht auf die Zeile passt. Ein heller Strich links vor der Zahl (Nachprüfung 2026-11-29, adv-r6/tiescan "barL")
+ *   gehört dann zur Zeile: 42,000 passt nicht mehr, 142,000 (ratio 0,037) und 92,000 (Strich + 4 als eine breite 9,
+ *   0,280) passen, und der Lage-Entscheid wählte 142,000. Die Erkennung sah ebenfalls "142,000", war aber gegen 42,000
+ *   unsicher, und die Rettung "nur eine 1 knapp" (readSignatures) machte daraus einen bestätigten falschen Kontakt
+ *   (15 Bilder: 2,000 -> 12000, 42,000 -> 142000, 48,000 -> 148000, 60,000 -> 160000, 72,000 -> 172000). Ob eine 1
+ *   da ist, entscheidet nie die Breite. readSignatures nimmt eine Lesung aus dem Lage-Entscheid zusätzlich nur, wenn
+ *   das Lexikon seine eigenen Schwellen erfüllt (TagReading.tie).
+ * 0,12 = die Hälfte dessen, was eine schmale 1 mehr vor zwei Ziffern ausmacht: log(2,55 / 2) = 0,24 ("72" gegen "122";
+ * eine 1 vor einer Ziffer: log(1,55) = 0,44; breite Ziffer statt 1: log(2 / 1,55) = 0,26). Gemessen an allen 200
+ * Ausschnitten der sechs Sitzungen (2026-11-28): mit dem ausgelieferten Modell passen an 6 Schildern zwei Werte, der
+ * richtige hat ratio 0,000–0,105, der andere liegt 0,24–0,26 darüber, und der Lage-Entscheid wählt jedes Mal den
+ * markierten Wert. Diese Schwelle und die Ausnahmen sind an genau diesen Ausschnitten und an Angriffen auf sie gewählt,
+ * also nicht unabhängig geprüft (docs/research/mining-companion.md, "Nachlernen mit sechs Sitzungen").
+ */
+export const RATIO_TIE = 0.12;
 
 /** Korrelation einer Stelle mit einer Vorlage, beste Verschiebung. */
 function slotScore(img: Rgb, g: TagGeometry, s: Slot, tpl: number[], grid: [number, number]) {
@@ -325,6 +357,8 @@ function slotScores(img: Rgb, g: TagGeometry, s: Slot, model: TagFontModel): Rec
 
 export interface TagValueCheck {
   value: number;
+  /** Verhältnis der Ziffernbreiten vor/nach dem Komma (log, 0 = gleich; layoutValue). */
+  ratio: number;
   /** Kleinster Abstand einer Ziffer zur besten anderen Ziffer an ihrer Stelle (> 0: jede Ziffer ist die beste). */
   slotMargin: number;
   /** Mittlere Korrelation der Ziffern. */
@@ -346,13 +380,46 @@ export interface TagReading {
   y: number;
   /** Beliebigen Wert am gefundenen Schild prüfen (null: passt nicht auf die Zeile, z. B. eine Ziffer zu wenig). */
   check(value: number): TagValueCheck | null;
+  /** value kommt aus dem Lage-Entscheid (RATIO_TIE): ohne ihn passten mehrere Werte. */
+  tie: boolean;
+}
+
+/** Ist long derselbe Wert wie short mit einer eingefügten 1 (17200 / 7200, 11520 / 1520; wie lexicon.ts differByOne1, gerichtet)? */
+function oneMore1(long: number, short: number): boolean {
+  const l = String(long);
+  const s = String(short);
+  if (l.length !== s.length + 1) return false;
+  for (let i = 0; i < l.length; i++) if (l[i] === '1' && l.slice(0, i) + l.slice(i + 1) === s) return true;
+  return false;
+}
+const preDigits = (v: number) => String(Math.floor(v / 1000)).length;
+
+/** Darf der Lage-Entscheid w gegen die anderen passenden Werte wählen? Bedingungen siehe RATIO_TIE. */
+function layoutTie(w: TagValueCheck, others: readonly TagValueCheck[], lexicon: readonly number[], tieMax: number): boolean {
+  if (w.ratio >= tieMax) return false;
+  // Gewinner = anderer bekannter Wert mit einer 1 mehr: ein Strich vor der Zahl sähe genauso aus
+  if (lexicon.some((v) => v >= 1000 && oneMore1(w.value, v))) return false;
+  return others.every(
+    (o) =>
+      o.ratio - w.ratio >= tieMax &&
+      o.value % 1000 === w.value % 1000 &&
+      preDigits(o.value) !== preDigits(w.value) &&
+      !oneMore1(o.value, w.value) &&
+      !oneMore1(w.value, o.value),
+  );
 }
 
 /**
  * Schild am Detektor-Kasten lesen. lexicon: alle bekannten Signaturen (aufsteigend). Liefert null, wenn kein Schild
- * mit Pin gefunden wurde.
+ * mit Pin gefunden wurde. options.ratioTie: nur für Messungen statt RATIO_TIE (0 = ohne Lage-Entscheid).
  */
-export function readTag(img: Rgb, box: Box, model: TagFontModel, lexicon: readonly number[]): TagReading | null {
+export function readTag(
+  img: Rgb,
+  box: Box,
+  model: TagFontModel,
+  lexicon: readonly number[],
+  options: { ratioTie?: number } = {},
+): TagReading | null {
   const digits = Object.keys(model.templates);
   const look = (pad: number) =>
     locateTag(img, box, pad)
@@ -391,7 +458,7 @@ export function readTag(img: Rgb, box: Box, model: TagFontModel, lexicon: readon
       sum += scores[s.c];
       margin = Math.min(margin, scores[s.c] - other);
     }
-    return { value, slotMargin: margin, mean: sum / lay.slots.length, free };
+    return { value, slotMargin: margin, mean: sum / lay.slots.length, free, ratio: lay.ratio };
   };
   const check = (value: number) => {
     let best: TagValueCheck | null = null;
@@ -407,7 +474,8 @@ export function readTag(img: Rgb, box: Box, model: TagFontModel, lexicon: readon
   // Ohne Übereinstimmung nur zur Fehlersuche: der Wert mit der höchsten mittleren Korrelation
   let top: TagValueCheck | null = null;
   let topK = 0;
-  const agreeing = new Set<number>();
+  // je passendem Wert die Lage mit dem kleinsten ratio (für den Lage-Entscheid, RATIO_TIE)
+  const agreeing = new Map<number, { r: TagValueCheck; k: number }>();
   for (let k = 0; k < found.length; k++) {
     for (const v of lexicon) {
       if (v < 1000) continue;
@@ -415,11 +483,22 @@ export function readTag(img: Rgb, box: Box, model: TagFontModel, lexicon: readon
       if (!r) continue;
       if (!top || r.mean > top.mean) [top, topK] = [r, k];
       if (r.slotMargin <= 0) continue;
-      agreeing.add(v);
+      const a = agreeing.get(v);
+      if (!a || r.ratio < a.r.ratio) agreeing.set(v, { r, k });
       if (!best || r.mean > best.mean) [best, bestK] = [r, k];
     }
   }
-  const sure = !!best && agreeing.size === 1 && best.slotMargin >= model.thresholds.slot;
+  let unique = agreeing.size === 1;
+  let tie = false;
+  const tieMax = options.ratioTie ?? RATIO_TIE;
+  if (agreeing.size > 1 && tieMax > 0) {
+    const [w, ...others] = [...agreeing.values()].sort((a, b) => a.r.ratio - b.r.ratio);
+    if (layoutTie(w.r, others.map((o) => o.r), lexicon, tieMax)) {
+      unique = tie = true;
+      [best, bestK] = [w.r, w.k];
+    }
+  }
+  const sure = !!best && unique && best.slotMargin >= model.thresholds.slot;
   const k = best ? bestK : topK;
   const g = found[k].g;
   return {
@@ -430,6 +509,7 @@ export function readTag(img: Rgb, box: Box, model: TagFontModel, lexicon: readon
     x: (g.left + g.right) / 2,
     y: (g.top + g.bottom) / 2,
     check,
+    tie: sure && tie,
   };
 }
 

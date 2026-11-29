@@ -1430,3 +1430,135 @@ sichtbar, Zeitachsen real / x4 (jedes Bild viermal, wie stehendes Schiff); "fals
   heller Platte): Davon ist nichts im Lernmaterial. Zeit pro Bild 68–88 ms (alt 168–288 ms).
 - Nächster Schritt statt weiterer Schwellen: die Probe aus echten Folgebildern statt aus künstlicher Verschiebung (das
   Schild liegt im nächsten Bild ohnehin auf anderer Teilpixel-Lage), und Lernmaterial von der Tagseite.
+
+### Nachlernen mit sechs Sitzungen (2026-11-28 abends)
+
+Auf Wunsch des Besitzers sind die Sätze 3 bis 6 jetzt Lernmaterial wie die Flüge 1 und 2; der nächste Flug wird der
+neue Prüfsatz. Ausschnitte: 200 in `test/fixtures/hud/signature/tags` (Flug 1 31, Flug 2 54, Satz 3 35, Satz 4 16,
+Satz 5 27, Satz 6 37), dazu 6 mit unsicherem Label in `tags/uncertain/` (nie gelernt). Summen und unbekannte Werte
+(25,980, 24,670, 89,080, 12,254) tragen `known: false` und dürfen in die Vorlagen: Die Schild-Schrift lernt nur eine
+Vorlage je Ziffer, die Liste der bekannten Signaturen kommt aus `dataset.json`.
+
+**Ausgeliefert: Lage-Entscheid** (`tagfont.ts`, `RATIO_TIE` 0,12; Stand nach der Nachprüfung vom 2026-11-29, unten).
+Passen mehrere bekannte Werte Ziffer für Ziffer, gilt der mit dem kleinsten ratio (Ziffern vor und nach dem Komma
+gleich breit), aber nur, wenn alles zutrifft: er selbst unter 0,12; jeder andere passende Wert mindestens 0,12
+schlechter, mit denselben drei Ziffern nach dem Komma und einer anderen Anzahl davor ("72,000" / "122,000", "60,000" /
+"190,000"; die 1 ist schmal); kein anderer passender Wert unterscheidet sich nur um eine 1 (17,200 / 7,200); und der
+Gewinner ist nicht ein anderer bekannter Wert mit einer 1 mehr (142,000 = 42,000 + 1), auch wenn jener nicht auf die
+Zeile passt. Ein Wert aus dem Lage-Entscheid trägt zudem die Rettung "Lexikon nur gegen eine 1 mehr/weniger knapp"
+nicht (`TagReading.tie`, `readSignatures`): Ob eine 1 da ist, entscheidet nie die Breite. 0,12 ist die Hälfte von
+log(2,55/2), dem Abstand einer schmalen 1 mehr vor zwei Ziffern. An allen 200 Ausschnitten entscheidet er mit dem
+ausgelieferten Modell an 5 Schildern (richtiger Wert ratio 0,000–0,105, der andere 0,24–0,26 darüber), jedes Mal für
+den markierten Wert (20,000 / 210,000 entscheidet er nicht mehr: 210000 ist 20000 mit einer 1 mehr). **Ehrlich ist das
+nicht:** Der Lage-Entscheid wurde an den Verlusten von Satz 6 entworfen (`s6-ratio`), seine Ausnahmen an Angriffen auf
+alle 200 Ausschnitte gewählt; der Gewinn an Satz 6 unten ist für die Regel selbst Lernmaterial. Erst der nächste Flug
+misst ihn. `TAG_FIT_MIN` und die Teilpixel-Probe bleiben unverändert; die Angriffe bestätigen beide (ohne
+`TAG_FIT_MIN` 3–5 Fehllesungen mehr).
+
+**Nicht ausgeliefert: Modell aus allen sechs Sitzungen.** Gelernt und gemessen (Ziffern 0:287 1:162 2:96 3:21 4:37
+5:90 6:67 7:68 8:33 9:23; vorher 8 nur 8x), aber im Angriff "verblasster Strich" liest es 25,980 (Flug 2, 09-12-30) ohne
+Mittelstrich der 9, Zoom 1,25, zusammen mit der Erkennung als **25080** (`both`, tagFit 0,029–0,039), auch über die
+Teilpixel-Probe hinweg; mit dem Endmodell und mit dem Modell ohne Flug 2 (also nicht auswendig gelernt), mit und ohne
+Lage-Entscheid. Das ausgelieferte Modell aus Flug 1 + 2 liest dort nichts (dieselben 480 Bilder: 0 falsch). Mehr
+Lernmaterial macht die Vorlage der 0 allgemeiner, und die beschädigte 9 passt dann an jeder Teilpixel-Lage zu ihr.
+Bis das gelöst ist, lernt `scripts/ocr-train-tagfont.mjs` standardmäßig nur aus `flight1,flight2` (ergibt genau das
+ausgelieferte Modell; `--sessions` für andere). Eine Untergrenze für die schwächste Ziffer trennt nicht: beschädigte
+Ziffern liegen bei 0,56–0,67 Korrelation, richtig gelesene echte Schilder ab 0,30 (5 % unter 0,74).
+
+**Je Sitzung** (`sigbench/loso6.mjs`; je Kasten richtig / falsch / nichts; angezeigt während sichtbar real, seq, x4).
+"ausgeliefert" ist das Modell aus Flug 1 + 2: an den Sätzen 3–6 ehrlich, an den Flügen optimistisch. "LOSO" = auf den
+anderen fünf Sitzungen + 3 Bändern gelernt (ehrlich an jeder Sitzung, aber eben das nicht ausgelieferte, größere
+Lernmaterial). Falsch bestätigt: **0 in jeder Zelle, auf allen drei Zeitachsen**; Negative (501–1.855 je Sitzung) 0
+Fehllesungen.
+
+| Sitzung (Kästen; sichtbar real/seq/x4) | vorher (f40d34b) | **neu, ausgeliefert (+ Lage-Entscheid)** | LOSO ohne Lage-Entscheid | LOSO mit Lage-Entscheid (Stand 2026-11-29) | Modell aus allen sechs, ohne Ausnahmen (optimistisch) |
+|---|---|---|---|---|---|
+| Flug 1 (n=32; 31/31/124) | 8/0/24; 20, 23, 84 | 8/0/24; 20, 23, 84 | 8/0/24; 15, 22, 60 | 8/0/24; 15, 22, 60 | 8/0/24; 20, 21, 84 |
+| Flug 2 (n=55; 54/54/216) | 12/0/43; 12, 17, 54 | 12/0/43; 12, 17, 54 | 12/0/43; 12, 17, 50 | 12/0/43; 12, 17, 50 | 9/0/46; 14, 22, 66 |
+| Satz 3 Weltraum (n=35; 35/35/140) | 8/0/27; 10, 12, 59 | 8/0/27; 10, 12, 59 | 10/0/25; 12, 14, 63 | 10/0/25; 12, 14, 63 | 12/0/23; 16, 16, 71 |
+| Satz 4 Nacht (n=16; 16/16/64) | 5/0/11; 5, 5, 20 | 5/0/11; 5, 5, 20 | 6/0/10; 6, 8, 24 | 6/0/10; 6, 8, 24 | 6/0/10; 6, 8, 24 |
+| Satz 5 Tag (n=30; 30/30/120) | 1/0/29; 2, 2, 8 | 1/0/29; 2, 2, 8 | 0/0/30; 0, 0, 0 | 0/0/30; 0, 0, 0 | 0/0/30; 0, 0, 0 |
+| Satz 6 Nacht+Dunst (n=40; 40/40/160) | 10/0/30; 17, 20, 68 | 13/0/27; 21, 24, 84 (in der Regel gelernt) | 9/0/31; 16, 19, 64 | 10/0/30; 18, 21, 72 (vorher 12/0/28; 20, 23, 80) | 14/0/26; 21, 24, 84 |
+| **Summe** (208; 206/206/824) | 44/0/164; 66, 79, 293 | **47/0/161; 70, 83, 309** | 45/0/163; 61, 80, 261 | 46/0/162; 63, 82, 269 (vorher 48/0/160; 65, 84, 277) | 49/0/159; 77, 91, 329 |
+
+An den Sätzen 3–6 (für das ausgelieferte Modell neu): Kästen 24 -> 27, x4 155 -> 171 von 488; der Gewinn ist Satz 6
+(72,000 und 60,000, vorher zwei passende Werte), für den Lage-Entscheid selbst aber Lernmaterial (siehe oben). Die
+Nachprüfung vom 2026-11-29 ändert am ausgelieferten Modell keine einzige Kasten-Lesung; mit den LOSO-Modellen fallen
+zwei 60,000 in Satz 6 weg (dort passt 10,000 mit gleich vielen Ziffern vor dem Komma, also kein Lage-Entscheid). Mehr Lernmaterial allein (LOSO ohne Lage-Entscheid) bringt fast
+nichts. Satz 5 (Tagseite) bleibt fast leer: Pin auf heller Platte nicht gefunden (5), Lexikon unsicher (18). Zeit pro
+Bild (Median, 4 CPUs, ohne Last gemessen) vorher 78–95 ms, mit Lage-Entscheid 67–94 ms (Erkennung + Rest 8–23 ms):
+kein messbarer Unterschied.
+
+Schild-Schrift **allein** je Kasten (191 Kästen mit bekanntem Wert): vorher 142 richtig / 3 falsch, ausgeliefert 147 /
+3 (vor der Nachprüfung vom 2026-11-29 148: 20,000 / 210,000 entscheidet der Lage-Entscheid nicht mehr). Wo die Kette verliert (ausgeliefert, 208 Kästen): Lexikon unsicher 85, Teilpixel-Probe 26, `TAG_FIT_MIN` 15, kein
+Pin 10, Widerspruch 4, Schild-Schrift ohne Wert 4. Der Engpass ist die Lexikon-Lesung; richtige tagFit-Werte liegen oft
+bei 0,01–0,04, um `TAG_FIT_MIN` herum.
+
+**Belastung** (`retrain6/attacks` im Messstand, alle 200 Ausschnitte als Empfänger; je Angriff "über Kreuz" = Flug 1
+mit dem Modell aus Flug 2 und umgekehrt, Sätze 3–6 mit dem ausgelieferten Modell, das sie nie sah / "ausgeliefert";
+"richtig" = Stärke). Alle Zahlen am Endstand nach der Nachprüfung vom 2026-11-29 (`builds/retrain6-final`), außer
+"verblasster Strich" über Kreuz (nicht neu gelaufen; der Endstand liest an jedem Bild höchstens, was der Stand vom
+Vorabend las, und der las dort 0 falsch). In Klammern der Stand vom Vorabend.
+
+| Angriff | Fälle | falsch Endstand (über Kreuz / ausgeliefert) | falsch ohne Lage-Entscheid (= f40d34b) | richtig Endstand / ohne Lage-Entscheid (über Kreuz; ausgeliefert) |
+|---|---|---|---|---|
+| `subst2`: echte Ziffer eingesetzt (Nachbar angeschnitten) x 15 Störungen | 138.450 | **4 / 6** | 4 / 6 | 347 / 290; 364 / 307 von 15.390 (Vorabend 414; 431) |
+| verblasster Strich (8 Strichteile x 2 Stärken x 6 Lagen) | 71.808 | **0 / 0** | 0 / 0 | –; 7.425 / 7.147 (Vorabend 7.365; 7.519) |
+| verblasste 1 (ganz 100/80/60/40 %, obere/untere Hälfte; 7 Lagen) | 6.972 | **76 / 76** | 76 / 76 | 263 / 263; 282 / 282 |
+| neu: Strich vor der Zahl, abgeschnittene Ränder, Streckung, Punkt als Komma (`tiescan2`, nur ausgeliefert) | 48.102 | **– / 59** (49 Bilder) | – / 59 | 2.169 (Vorabend 2.172, 78 falsch) |
+| `subst`, zwei Ziffern, unscharf 0,6, JPEG 85 | 4.615 / 7.131 / 4.615 / 4.615 | – / 0 je | – | – |
+| `render-near` (auch JPEG 85) / `render-known` | 18.642 je / 966 | – / 0 | – | 10 (bekannt) |
+| Asteroid (`rock`) / X,000 (`lead`) / Cockpit | 39.708 / 3.360 / 4.860 | – / 0 | – | 3.253 (`rock`; Vorabend 3.317, ohne Lage-Entscheid 3.092) |
+
+**Lücken, alle schon in f40d34b** (gleiche Zahlen ohne Lage-Entscheid; mit den 85 Ausschnitten von vorher fanden
+die Angriffe sie nicht, weil andere Spender gewählt wurden; dazu "Strich vor der Zahl", unten):
+
+- `subst2`: alle Fehllesungen sind ein Bild: Summe 25,980 (09-12-21 bzw. 09-12-25) mit der 5 aus 09-12-30 statt der 9;
+  `pasteGlyph` überschreibt dabei die linke Spalte der 8, und das Bild zeigt für das Auge "25,530" (beide Leser sicher,
+  tagFit 0,03–0,06, an jeder Teilpixel-Lage). Mit unversehrtem Nachbarn (`--clean`) an denselben Empfängern 0 von 5.940.
+- verblasste 1: alle 76 sind 17,200 -> 7200 und 17,080 -> 7080, wenn die führende 1 zu 80–100 % oder ihre obere Hälfte
+  ganz fehlt; bei 60 % oder 40 % 0 falsch. Das ist der Fehler, den die Schild-Schrift abfangen soll ("überstrahlte
+  führende 1"); sie fängt ihn nur, solange die 1 noch zu sehen ist. Ein möglicher Ansatz für später: der Abstand vom Pin
+  zur ersten Ziffer ist fest, eine fehlende 1 lässt dort eine Lücke von einer schmalen Ziffer.
+
+Für das nicht ausgelieferte Modell aus allen sechs Sitzungen zusätzlich: verblasster Strich 1 falsch (25080, siehe
+oben), `subst2` 8 / 7 (dasselbe Bild "25,530").
+
+**Nachprüfung 2026-11-29: Strich vor der Zahl.** Der Angriff `adv-r6/tiescan.mjs` (alle 200 Ausschnitte; Strich in
+Ziffernhöhe links/rechts, 1–5 px breit, 1–3 px Abstand, Deckung 0,6/1; abgeschnittene Spalten an den Zeilenenden und am
+Komma; gestreckte Zeile; Punkt als Komma; je unverschoben, 0,5 px waagrecht, Zoom 1,25: 48.102 Bilder) fand, dass der
+Lage-Entscheid in der Fassung vom Vorabend **bestätigte falsche Werte hinzufügte**, die f40d34b nicht las: 15 Bilder,
+2,000 -> 12000, 42,000 -> 142000, 48,000 -> 148000, 60,000 -> 160000, 72,000 -> 172000. Ablauf: Der Strich gehört zur
+Zeile, 42000 passt nicht mehr, 142000 (ratio 0,04) und 92000 (Strich + 4 als breite 9, 0,28) passen; der Lage-Entscheid
+wählte 142000; die Erkennung las "142,000", unsicher gegen 42000, und die Rettung "nur eine 1 knapp" (`tag`, zwei Bilder)
+bestätigte es. Die alte Ausnahme "nicht nur eine führende 1" griff nicht, weil 42000 gar nicht passte. Die Aussage vom
+Vorabend "der Lage-Entscheid fügt keinem Angriff eine Fehllesung hinzu" war damit falsch. Behoben durch die drei
+Bedingungen oben (Gewinner nie "bekannter Wert + 1", gleiche Endung und andere Stellenzahl, keine Rettung über einen
+Wert aus dem Lage-Entscheid). Regression: `test/fixtures/hud/signature/attacks/42000-bar-left.png`,
+`2000-bar-left-grey.png` und ein Test über alle Ausschnitte (Strich 2/3 px, Abstand 1/2 px, Anfang 3 Spalten
+abgeschnitten); beide Tests schlagen mit dem Stand vom Vorabend fehl.
+
+Gemessen mit `fix7/tiescan2.mjs` (ganze Kette an jedem Bild, an dem die Schild-Schrift mit oder ohne Lage-Entscheid
+einen falschen Wert liest, und an jedem, an dem sie den markierten liest):
+
+| Stand | Lage-Entscheid ändert die Schild-Schrift | davon anderer Wert als markiert | Kette falsch (Bilder) | davon durch den Lage-Entscheid | Kette richtig |
+|---|---|---|---|---|---|
+| Vorabend (`builds/retrain6-final-v1`) | 363 | 148 (139 Bilder) | 78 (65 Bilder) | 18 (15 Bilder) | 2.172 |
+| **jetzt** | 220 | 34 (30 Bilder; die Kette las keines) | **59 (49 Bilder)** | **0** | 2.169 |
+
+**Offen, schon in f40d34b:** Die 59 Fehllesungen (49 Bilder) liest f40d34b genauso, alle als bestätigter Kontakt
+(nachgeprüft mit `fix7/verify.mjs`: 59 von 59, Tracker im 0,9-s-Takt). Es sind dieselben zwei Fälle wie bei der
+verblassten 1, nur mit beiden Richtungen: Strich vor der Zahl wird eine führende 1 (2,000 -> 12000, 7,080 -> 17080,
+42,000 / 48,000 / 60,000 / 72,000 -> 1…; 41 Fälle) und die ersten 3 Spalten einer führenden 1 abgeschnitten (17,200 ->
+7200, 17,080 -> 7080; 18). 45 kommen über die Rettung "nur eine 1 knapp" (`tag`), 14 lesen beide Leser sicher (`both`).
+Für das Auge zeigt das Bild bei voller Deckung den falschen Wert. Kein Leser, der nur Ziffern ansieht, kann das
+unterscheiden; helfen kann nur die Lage zum Pin (der Abstand Pin -> erste Ziffer ist fest). Gemessen
+(`fix7/gap2.mjs`, Pin aus `pin.ts`, ganze Pixel): echte Ausschnitte meist 4–6 px (0,6–1,0 Ziffernbreiten), aber mit
+Ausreißern von 1–3 px (Flug 2, 11,520 / 17,200 / 16,960) und 8–9 px (11,520 und 17,200 richtig gelesen); Strich
+0–3 px, abgeschnittene 1 8–9,5 px. Das trennt nicht ohne neue Verluste an echten Schildern; eine Prüfung braucht eine
+genauere Pin-Kante (Teilpixel) und ist nicht Teil dieses Stands. Die stumpfe Alternative "Werte, deren Zwilling mit
+einer 1 mehr/weniger bekannt ist, nie lesen" hielte alle 59 und die 76 der verblassten 1 auf, kostet aber 12 der 47
+richtig gelesenen Kästen (2,000, 7,080, 17,080, 17,140, 17,200, 60,000, 72,000), darunter den ganzen Gewinn an Satz 6.
+
+Messstand: `sigbench/loso6.mjs`, `diag6.mjs`, `swapchain6.mjs`; Angriffe `retrain6/attacks` (`fade1.mjs` neu),
+`adv-r6/tiescan.mjs`, `fix7/tiescan2.mjs`; Endstand `sigbench/builds/retrain6-final` (= `builds/fix7`).

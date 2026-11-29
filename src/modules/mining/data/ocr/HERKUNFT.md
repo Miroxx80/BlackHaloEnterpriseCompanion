@@ -19,4 +19,9 @@ Spike vom 2026-11-26 (86 % auf verlustbehafteten Screenshots, Erznamen 10/10).
 Besitzers im Aaron Halo, 2026-11-28, 1920x1080, orange HUD: 31 + 54 Ausschnitte) und den 3 Testbändern; benutzt
 werden 78 der 88 Beispiele (Zeile mit Pin gefunden; nicht z. B. rotes HUD, grünes Testband). Zweite Meinung beim
 Live-Lesen der Signaturen (ein Wert gilt nur, wenn Lexikon-Lesung und Schild-Schrift ihn beide lesen; liest nie
-allein), siehe `ocr/tagfont.ts`.
+allein), siehe `ocr/tagfont.ts`. Seit 2026-11-28 abends liegen auch die Sätze 3 bis 6 in `labels.json` (Weltraum,
+Planet Nacht- und Tagseite; 115 Ausschnitte, `session` set3–set6). Ein daraus gelerntes Modell (alle sechs Sitzungen)
+ist gemessen, aber nicht ausgeliefert: Es las im Angriff "verblasster Strich" eine Summe mit beschädigter 9 zusammen
+mit der Erkennung als bekannten Wert. Das Skript lernt deshalb standardmäßig nur aus `flight1,flight2` (`--sessions`)
+und ergibt so genau dieses Modell (geprüft: Vorlagen und Pin gleich). Siehe docs/research/mining-companion.md,
+"Nachlernen mit sechs Sitzungen".

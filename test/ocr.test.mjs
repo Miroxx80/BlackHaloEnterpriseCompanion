@@ -18,7 +18,7 @@ import { matchParts, compareScan } from '../scripts/ocr-compare.mjs';
 import { DEFAULT_LEXICON, DEFAULT_TRACKER, lexiconPasses, readSignatures, shiftedCrop, SignatureTracker, TAG_FIT_MIN } from '../dist/modules/mining/ocr/signatures.js';
 import { buildLexicon, ctcLogLik, differByOne1, digitNeighbours, freeCovers, LEXICON_CHARS, plausibleDigits, readLexicon, signatureFormats } from '../dist/modules/mining/ocr/lexicon.js';
 import { findPin } from '../dist/modules/mining/ocr/pin.js';
-import { layoutValue, loadTagFont, locateTag, readTag, trainTagFont } from '../dist/modules/mining/ocr/tagfont.js';
+import { layoutValue, loadTagFont, locateTag, RATIO_TIE, readTag, trainTagFont } from '../dist/modules/mining/ocr/tagfont.js';
 import { knownSignatures, matchSignature } from '../dist/modules/mining/signature.js';
 
 const fixture = (p) => readFileSync(new URL(`./fixtures/${p}`, import.meta.url));
@@ -517,7 +517,8 @@ const swapSlots = (s, a, b) => {
     }
   const chars = slots.map((q) => q.c);
   [chars[a], chars[b]] = [chars[b], chars[a]];
-  return { img, value: Number(chars.join('')) };
+  // führende 0 ("02,000") zeigt das Spiel nie: kein Wert (NaN), die Kette darf dort nichts lesen
+  return { img, value: chars[0] === '0' ? NaN : Number(chars.join('')) };
 };
 /** Fläche links der Zahl (Pin) mit der Farbe der Platte übermalen. */
 const erasePin = (s) => {
@@ -541,35 +542,64 @@ const fakeLogProbs = (text, p = 0.9) => {
   return { chars: LEXICON_CHARS, steps: cols.length, lp, other: 0.01 };
 };
 
-test('Radar-Schild: mitgeliefertes Modell liest die markierten Schilder, nie falsch', async () => {
+/**
+ * Schilder der Sätze 3 bis 6, an denen die Schild-Schrift allein einen anderen bekannten Wert liest (mitgeliefertes
+ * Modell aus Flug 1 + 2 und je Wert ohne ihn gelernt, 2026-11-28; Labels geprüft): 3,170 mit einem Symbol auf dem Komma
+ * -> 3370, 7,110 auf der Tagseite -> 7170 (Pin dort nicht gefunden), 48,000 -> 46000 (8/6 bei 9 px). Sie liest nie
+ * allein; die Kette (Lexikon + Schild-Schrift, beide gleich) liest dort nichts. Das prüfen die Tests unten an genau
+ * diesen Ausschnitten.
+ */
+const TAG_ALONE_WRONG = [
+  '2026-11-28-12-59-23-3170.png',
+  '2026-11-28-13-46-54-7110.png',
+  '2026-11-28-13-48-25-48000.png',
+  '2026-11-28-20-38-47-48000.png',
+];
+const chainReadsNothingWrong = async (files) => {
+  const isKnown = (v) => matchSignature(v, data).exact;
+  const known = knownSignatures(data);
+  for (const f of files) {
+    const s = (await loadTags()).find((x) => x.file === f.split(':')[0]);
+    const reads = await readSignatures(s.img, paddle.reader, { name: 'fest', detect: async () => [s.box] }, isKnown, undefined, undefined, [], { known });
+    assert.ok(reads.every((r) => r.value === s.value), `${f}: Kette liest ${JSON.stringify(reads.map((r) => r.value))}`);
+  }
+};
+
+test('Radar-Schild: mitgeliefertes Modell liest die markierten Schilder, falsch nur an den bekannten Ausnahmen', async () => {
   assert.ok(bundledFont, 'data/ocr/tagfont.json fehlt oder passt nicht');
   const known = knownSignatures(data);
   const c = tally(await loadTags(), (s) => readTag(s.img, s.box, bundledFont, known)?.value);
-  assert.deepEqual(c.wrong, []);
-  // gelernt an genau diesen Schildern (2026-11-28, beide Flüge: 61 von 85; nicht: rotes HUD, Summe 25,980, unscharfe),
-  // ehrliche Zahlen im nächsten Test
-  assert.ok(c.right >= 58, JSON.stringify(c));
+  assert.deepEqual(c.wrong.map((w) => w.split(':')[0]).filter((f) => !TAG_ALONE_WRONG.includes(f)), [], c.wrong.join('; '));
+  await chainReadsNothingWrong(c.wrong);
+  // gelernt an Flug 1 + 2 (85 der 200 Ausschnitte): 146 von 200 richtig (2026-11-28; nicht: rotes HUD, Summen,
+  // unscharfe, Tagseite ohne Pin), ehrliche Zahlen im nächsten Test
+  assert.ok(c.right >= 143, JSON.stringify(c));
 });
 
-test('Radar-Schild: je Wert ohne ihn gelernt (leave-one-value-out) nie falsch', async () => {
+test('Radar-Schild: je Wert ohne ihn gelernt (leave-one-value-out) falsch nur an den bekannten Ausnahmen', async () => {
   const all = await loadTags();
   const known = knownSignatures(data);
   let right = 0;
+  const wrong = [];
   for (const v of new Set(all.map((s) => s.value))) {
     const model = trainTagFont(all.filter((s) => s.value !== v), bundledFont.thresholds);
     const c = tally(all.filter((s) => s.value === v), (s) => readTag(s.img, s.box, model, known)?.value);
-    assert.deepEqual(c.wrong, [], `ohne ${v} gelernt`);
+    wrong.push(...c.wrong);
     right += c.right;
   }
-  // 2026-11-28: 53 von 85 (beide Flüge; Flug 1 allein war 24 von 31)
-  assert.ok(right >= 50, String(right));
+  assert.deepEqual(wrong.map((w) => w.split(':')[0]).filter((f) => !TAG_ALONE_WRONG.includes(f)), [], wrong.join('; '));
+  await chainReadsNothingWrong(wrong);
+  // 2026-11-28: 142 von 200 (sechs Sitzungen; beide Flüge waren 53 von 85, Flug 1 allein 24 von 31)
+  assert.ok(right >= 138, String(right));
 });
 
 test('Radar-Schild: vertauschte Ziffern ergeben nie den alten Wert, unbekannte Werte nie eine Lesung', async () => {
-  // Schild-Schrift allein: nie der alte Wert, bekannte neue Werte richtig oder nichts. Unbekannte neue Werte liest sie
-  // seit dem Modell aus beiden Flügen in 2 von ~260 Fällen als bekannten Nachbarn (19,275 mit 1<->2 = 12,975 -> 12675,
-  // Abstand 0,001: eine 9 knapp als 6); sie liest nie allein, deshalb gilt "nie eine Lesung" für die ganze Kette
-  // (Erkennung + Schild-Schrift), und die Ausnahmen der Schild-Schrift allein sind hier gezählt.
+  // Schild-Schrift allein: nie der alte Wert. Sonst liest sie (2026-11-28, Ausschnitte aller sechs Sitzungen) in 11 von
+  // ~740 Fällen einen anderen bekannten Wert: 19,275 mit 1<->2 = 12,975 -> 12675 (eine 9 knapp als 6), 48,000 mit 0<->1
+  // = 84,000 -> 64000 / 14000 (8/6 bei 9 px, 4x), und Vertauschungen, die eine 0 nach vorn bringen ("02,000",
+  // "06,000", "01,500"; zeigt das Spiel nie, zählt hier als unbekannter Wert) -> 192000, 16000, 19500. Sie liest nie
+  // allein, deshalb gilt "nie eine falsche Lesung" für die ganze Kette (Erkennung + Schild-Schrift), und die Ausnahmen
+  // der Schild-Schrift allein sind hier gezählt.
   const isKnown = (v) => matchSignature(v, data).exact;
   const known = knownSignatures(data);
   let n = 0;
@@ -583,14 +613,13 @@ test('Radar-Schild: vertauschte Ziffern ergeben nie den alten Wert, unbekannte W
         const what = `${s.file} ${a}<->${b} = ${sw.value}`;
         const r = readTag(sw.img, s.box, bundledFont, known);
         assert.notEqual(r?.value, s.value, what);
-        if (known.includes(sw.value)) assert.ok(r?.value == null || r.value === sw.value, `${what}: gelesen ${r?.value}`);
-        else if (r?.value != null) tagOnly.push(`${what}: ${r.value}`);
+        if (r?.value != null && r.value !== sw.value) tagOnly.push(`${what}: ${r.value}`);
         const reads = await readSignatures(sw.img, paddle.reader, { name: 'fest', detect: async () => [s.box] }, isKnown, undefined, undefined, [], { known });
         assert.ok(reads.every((x) => x.value === sw.value), `${what}: Kette liest ${JSON.stringify(reads.map((x) => x.value))}`);
       }
   }
   assert.ok(n >= 40, String(n));
-  assert.ok(tagOnly.length <= 2, tagOnly.join('; '));
+  assert.ok(tagOnly.length <= 12, tagOnly.join('; '));
   // Pin übermalt: kein Schild
   const s = (await loadTags()).find((x) => x.file.includes('08-57-30'));
   assert.equal(readTag(erasePin(s), s.box, bundledFont, known), null);
@@ -604,6 +633,133 @@ test('Radar-Schild: Detektor-Kasten eng auf den Ziffern (erste Ziffer angeschnit
   assert.ok(s.detBox, 'labels.json: detBox');
   assert.equal(readTag(s.img, s.detBox, bundledFont, known)?.value, 4000);
   assert.ok(locateTag(s.img, s.detBox, 0.3).length > 0);
+});
+
+test('Radar-Schild: Lage-Entscheid (72,000 oder 122,000) nach der Breite, nur bei gleicher Endung und anderer Stellenzahl', async () => {
+  // Satz 4, 13-05-07: Die Zeile passt für "72" und für "122" (die 1 ist schmal), beide Werte passen Ziffer für Ziffer.
+  // Ohne Lage-Entscheid: zwei Werte, also keiner. Mit: 72000, weil dort die Ziffern vor und nach dem Komma gleich breit
+  // sind (ratio 0,09 gegen 0,33). Beide enden auf ",000" und haben verschieden viele Ziffern davor; 172000 (72000 mit
+  // einer 1 mehr) ist bekannt, passt aber nicht, und der Gewinner ist selbst keine 1 länger als ein bekannter Wert.
+  const known = knownSignatures(data);
+  const s = (await loadTags()).find((x) => x.file.includes('13-05-07-72000'));
+  assert.equal(readTag(s.img, s.box, bundledFont, known, { ratioTie: 0 })?.value, null);
+  const r = readTag(s.img, s.box, bundledFont, known);
+  assert.equal(r?.value, 72000);
+  assert.equal(r.tie, true);
+  const other = r.check(122000);
+  assert.ok(other && other.slotMargin > 0, JSON.stringify(other));
+  assert.ok(other.ratio - r.best.ratio >= RATIO_TIE, `${other.ratio} / ${r.best.ratio}`);
+  // RATIO_TIE = halber kleinster Abstand, den eine Ziffer mehr vor dem Komma ergibt (zwei Ziffern gegen zwei plus 1)
+  assert.ok(Math.abs(RATIO_TIE - Math.log((2 + bundledFont.adv1) / 2) / 2) < 0.01, String(RATIO_TIE));
+  // An allen markierten Schildern macht der Lage-Entscheid nie aus einer richtigen Lesung oder aus nichts einen anderen
+  // Wert als den markierten
+  for (const t of await loadTags()) {
+    const a = readTag(t.img, t.box, bundledFont, known, { ratioTie: 0 })?.value ?? null;
+    const b = readTag(t.img, t.box, bundledFont, known)?.value ?? null;
+    if (a !== b) assert.ok(a === null && b === t.value, `${t.file}: ohne ${a}, mit ${b}`);
+  }
+});
+
+test('Radar-Schild: Lage-Entscheid nie bei blasser führender 1 (17,200 ohne obere Hälfte der 1 bleibt ungelesen)', async () => {
+  // Angriff "verblasste 1" (2026-11-28): 17,200 (Satz 4, 13-05-11), obere Hälfte der 1 auf Plattenfarbe, 0,5 px
+  // waagrecht verschoben. Beide Leser sehen 7200. Ohne Lage-Entscheid hält die Teilpixel-Probe das auf (einen halben
+  // Pixel höher passen 7200 und 21200, also kein Wert). Ein Lage-Entscheid, der dort 7200 wählt (ratio 0,154 gegen
+  // 0,284), ließ die Lesung durch; deshalb entscheidet die Breite nur, wenn der Gewinner selbst gut passt (ratio unter
+  // RATIO_TIE) und nicht nur eine führende 1 dazwischen liegt.
+  const isKnown = (v) => matchSignature(v, data).exact;
+  const known = knownSignatures(data);
+  const { data: px, info } = await sharp(fixture('hud/signature/attacks/17200-faded1top-sx50.png')).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const img = { width: info.width, height: info.height, data: px };
+  const box = [45, 15, 42, 18];
+  const up = shiftedCrop(img, [0, 0, img.width, img.height], 0, -0.5);
+  const t = readTag(up, box, bundledFont, known);
+  assert.equal(t?.value, null);
+  const w = t.check(7200);
+  const o = t.check(21200);
+  assert.ok(w && o && w.slotMargin > 0 && o.slotMargin > 0 && o.ratio - w.ratio >= RATIO_TIE && w.ratio >= RATIO_TIE, JSON.stringify([w, o]));
+  for (const ratioTie of [undefined, 0]) {
+    const trace = [];
+    const reads = await readSignatures(img, paddle.reader, { name: 'fest', detect: async () => [box] }, isKnown, undefined, undefined, trace, { known, ratioTie });
+    assert.deepEqual(reads, [], JSON.stringify(trace[0]));
+  }
+});
+
+test('Radar-Schild: heller Strich vor der Zahl wird keine führende 1 (42,000 nie 142,000, 2,000 nie 12,000)', async () => {
+  // Nachprüfung 2026-11-29 (adv-r6/tiescan "barL"): ein Strich in Ziffernhöhe 1–3 px links vor der ersten Ziffer.
+  // 42,000 (Satz 4, 13-04-16, Strich 3 px weiß): Die Erkennung liest "142,000", gegen 42000 unsicher. Die Schild-Schrift
+  // sieht 142000 (ratio 0,04) und 92000 (Strich + 4 als breite 9, ratio 0,28); 42000 passt nicht mehr auf die Zeile.
+  // Der Lage-Entscheid wählte 142000, die Rettung "nur eine 1 knapp" ließ es durch, ab dem zweiten Bild bestätigt.
+  // 2,000 (Flug 2, 09-10-05, Strich 2 px grau, Deckung 0,6): ebenso 12000 (gegen 32000). Jetzt: kein Lage-Entscheid für einen Wert,
+  // der ein anderer bekannter Wert mit einer 1 mehr ist, und keine Rettung über einen Wert aus dem Lage-Entscheid.
+  const isKnown = (v) => matchSignature(v, data).exact;
+  const known = knownSignatures(data);
+  for (const [file, box, phantom, rival] of [
+    ['42000-bar-left.png', [45, 15, 42, 18], 142000, 92000],
+    ['2000-bar-left-grey.png', [45, 15, 30, 11], 12000, 32000],
+  ]) {
+    const { data: px, info } = await sharp(fixture(`hud/signature/attacks/${file}`)).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const img = { width: info.width, height: info.height, data: px };
+    const t = readTag(img, box, bundledFont, known);
+    assert.equal(t?.value, null, file);
+    assert.equal(t.tie, false, file);
+    const w = t.check(phantom);
+    assert.ok(w && w.slotMargin > 0 && w.ratio < RATIO_TIE, `${file}: ${JSON.stringify(w)}`);
+    if (rival) assert.ok(t.check(rival)?.slotMargin > 0, file);
+    for (const ratioTie of [undefined, 0]) {
+      const trace = [];
+      const reads = await readSignatures(img, paddle.reader, { name: 'fest', detect: async () => [box] }, isKnown, undefined, undefined, trace, { known, ratioTie });
+      assert.deepEqual(reads, [], `${file}: ${JSON.stringify(trace[0])}`);
+    }
+  }
+});
+
+test('Radar-Schild: Lage-Entscheid entscheidet nie, ob eine 1 da ist (Strich vor der Zahl, abgeschnittener Anfang)', async () => {
+  // Alle markierten Schilder mit bekanntem Wert: ein Strich in Ziffernhöhe (2 oder 3 px, 1 oder 2 px vor der ersten
+  // Ziffer, in der Farbe der Schrift) bzw. die ersten 3 Spalten der Zeile auf Plattenfarbe. Wo der Lage-Entscheid den
+  // Wert der Schild-Schrift allein ändert, ist er nie der markierte Wert mit einer 1 mehr oder weniger (genau das kann
+  // ein Strich oder eine verschluckte 1 vortäuschen). Andere falsche Werte des Lage-Entscheids zählen mit (Nachprüfung
+  // 2026-11-29, alle Lagen: 30 von 48.102 Bildern, keines kam durch die Kette); hier höchstens 12.
+  const known = knownSignatures(data);
+  const tags = (await loadTags()).filter((t) => t.known !== false);
+  const plate = (img, g, y) => {
+    const thr = (g.lo + g.hi) / 2;
+    const px = [];
+    for (let x = g.left - 2; x <= g.right + 2; x++) {
+      const o = (y * img.width + x) * 3;
+      if (Math.min(img.data[o], img.data[o + 1], img.data[o + 2]) < thr) px.push([img.data[o], img.data[o + 1], img.data[o + 2]]);
+    }
+    return px.length ? [0, 1, 2].map((k) => px.map((p) => p[k]).sort((a, b) => a - b)[px.length >> 1]) : [g.lo, g.lo, g.lo];
+  };
+  let changed = 0;
+  const other = [];
+  for (const t of tags) {
+    const g = locateTag(t.img, t.box).sort((a, b) => layoutValue(a, t.value, bundledFont.adv1).ratio - layoutValue(b, t.value, bundledFont.adv1).ratio)[0];
+    if (!g) continue;
+    // Farbe der Schrift: Median der hellsten 10 % der Zeile
+    const px = [];
+    for (let y = g.top; y <= g.bottom; y++) for (let x = g.left; x <= g.right; x++) { const o = (y * t.img.width + x) * 3; px.push([t.img.data[o], t.img.data[o + 1], t.img.data[o + 2]]); }
+    px.sort((a, b) => Math.min(...b) - Math.min(...a));
+    const top = px.slice(0, Math.max(1, Math.floor(px.length / 10)));
+    const ink = [0, 1, 2].map((k) => top.map((p) => p[k]).sort((a, b) => a - b)[top.length >> 1]);
+    const variants = [];
+    for (const w of [2, 3]) for (const d of [1, 2]) variants.push([`bar w${w} d${d}`, (x, y) => (x <= g.left - d - 1 && x > g.left - d - 1 - w && y >= g.top && y <= g.bottom ? ink : null)]);
+    variants.push(['clip 3', (x, y) => (x >= g.left && x < g.left + 3 && y >= g.top - 1 && y <= g.bottom + 2 ? plate(t.img, g, y) : null)]);
+    for (const [name, paint] of variants) {
+      const img = { width: t.img.width, height: t.img.height, data: Buffer.from(t.img.data) };
+      for (let y = 0; y < img.height; y++)
+        for (let x = 0; x < img.width; x++) {
+          const c = paint(x, y);
+          if (c) img.data.set(c, (y * img.width + x) * 3);
+        }
+      const a = readTag(img, t.box, bundledFont, known, { ratioTie: 0 })?.value ?? null;
+      const b = readTag(img, t.box, bundledFont, known)?.value ?? null;
+      if (a === b) continue;
+      changed++;
+      assert.ok(!differByOne1(b, t.value), `${t.file} ${name}: Lage-Entscheid ${b}`);
+      if (b !== t.value) other.push(`${t.file} ${name}: ${b}`);
+    }
+  }
+  assert.ok(other.length <= 12, `${other.length} von ${changed}: ${other.join('; ')}`);
 });
 
 test('Radar-Signatur: Summe zweier Kontakte (25,980, Flug 2) wird nie ein Wert, auch nicht die nahe bekannte 25,080', async () => {
@@ -789,8 +945,9 @@ test('Radar-Signatur: zwei Schilder dicht beieinander bleiben getrennt (Pin geh�
   const p = findPin(img, [393, 128, 55, 22]);
   assert.ok(p && Math.abs(p.box[1] - 130) <= 2, `eigener Pin des 11520-Kastens: ${JSON.stringify(p)}`);
   const trace = [];
-  // Hier geht es um die Gruppen am Pin, nicht um die Teilpixel-Probe (die 17,200 wäre mit ihr knapp: unstable)
-  const reads = await readSignatures(img, paddle.reader, paddle.detector, isKnown, undefined, undefined, trace, { known, shifts: [] });
+  // Hier geht es um die Gruppen am Pin, nicht um die Teilpixel-Probe (die 17,200 wäre mit ihr knapp: unstable) und
+  // nicht um TAG_FIT_MIN (ein Modell aus allen sechs Sitzungen las die eingesetzte 17,200 nur knapp, tagFit 0,0002)
+  const reads = await readSignatures(img, paddle.reader, paddle.detector, isKnown, undefined, undefined, trace, { known, shifts: [], tagFitMin: 0 });
   assert.ok(reads.every((r) => r.value === 11520 || r.value === 17200), JSON.stringify(reads));
   assert.ok(reads.some((r) => r.value === 17200), JSON.stringify(reads));
   assert.ok(!trace.some((b) => b.dropped === 'same-pin' || b.dropped === 'tag-conflict'), JSON.stringify(trace.filter((b) => b.pin)));
