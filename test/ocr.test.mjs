@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { startApp } from '../dist/core/app.js';
 import { loadScreen, crop, textColor, blockArtifacts } from '../dist/modules/mining/ocr/image.js';
@@ -116,7 +117,7 @@ test('API: Screenshot einlesen, in den gemeinsamen Scan übernehmen, Beispiel sp
   }
 });
 
-const OCR_DIR = new URL('../src/modules/mining/data/ocr', import.meta.url).pathname;
+const OCR_DIR = fileURLToPath(new URL('../src/modules/mining/data/ocr', import.meta.url));
 // Mit der eigenen Ziffernerkennung wie in der App. Sie hat die Testbilder nie gelernt (ocr-train-glyphs.mjs nimmt
 // Scans aus, deren Bild in test/fixtures liegt): Die Tests prüfen sie also an fremden Bildern.
 const paddle = { reader: createPaddleReader(OCR_DIR), detector: createPaddleDetector(OCR_DIR), glyphs: loadGlyphModel(OCR_DIR) };

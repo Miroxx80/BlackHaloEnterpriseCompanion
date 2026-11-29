@@ -17,6 +17,17 @@ export interface LineReader {
    * Log-Wahrscheinlichkeiten von Leerzeichen (blank, Spalte 0) und den Zeichen `chars`, über diese renormalisiert.
    */
   logProbs?(img: Rgb, chars: string): Promise<CharLogProbs | null>;
+  /**
+   * Ausschnitt der Radar-Signatur: 'with-margin' (Standard, PaddleOCR) = Bereich vom Pin bis zum Ende der Zahl mit 3 px
+   * Rand rundum (links ein Stück Pin); 'right-of-pin' (BlackHaloOCR) = nur die Zahl, beginnt rechts vom Pin.
+   */
+  readonly signatureCrop?: 'with-margin' | 'right-of-pin';
+  /**
+   * true (BlackHaloOCR): verwechselt 0/6/8/9 auch mit voller Sicherheit, die Sicherheit trennt dort nicht. Der Tracker
+   * der Radar-Signaturen behandelt dann alle Strichpaare auch zwischen zwei Werten auf ,000 als Zwillinge
+   * (trackerOptionsFor in tracker.ts). PaddleOCR: nicht gesetzt.
+   */
+  readonly confidentLookalikes?: boolean;
 }
 
 export interface CharLogProbs {
@@ -28,6 +39,38 @@ export interface CharLogProbs {
   /** Mittlerer Anteil aller anderen Zeichen vor dem Renormalisieren (hoch = da steht eher Text als eine Zahl). */
   other: number;
 }
+
+/**
+ * Lexikon-Lesung (LineReader.logProbs) aus den Wahrscheinlichkeiten einer CTC-Erkennung: je Zeitschritt blank und die
+ * Zeichen chars (Klassen ids, ids[0] = blank) über diese renormalisiert, other = mittlerer Anteil aller anderen Zeichen.
+ * Gemeinsam für PaddleOCR und BlackHaloOCR. probs: steps x classes, nicht logarithmiert.
+ */
+export function renormLogProbs(probs: Float32Array, steps: number, classes: number, ids: number[], chars: string): CharLogProbs {
+  const k = ids.length;
+  const lp = new Float64Array(steps * k);
+  let other = 0;
+  for (let t = 0; t < steps; t++) {
+    let s = 0;
+    for (const i of ids) s += probs[t * classes + i];
+    other += 1 - s;
+    for (let j = 0; j < k; j++) lp[t * k + j] = Math.log(Math.max(1e-12, probs[t * classes + ids[j]] / Math.max(s, 1e-12)));
+  }
+  return { chars, steps, lp, other: steps ? other / steps : 0 };
+}
+
+const DIGITS = '0123456789';
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+/** Erlaubte Zeichen je ReadKind (PaddleOCR; BlackHaloOCR liest "m" als "M", siehe blackhalo.ts). */
+export const READ_CHARSETS: Readonly<Record<ReadKind, string>> = {
+  number: DIGITS + '.%m',
+  integer: DIGITS,
+  text: LETTERS + '() ',
+  scu: DIGITS + '.mSCU ',
+  label: LETTERS + ':.',
+  row: DIGITS + LETTERS + '.%() ',
+  // Radar-Signatur "16,960" (Komma als Tausendertrenner; Buchstaben, damit "UNKNOWN" nicht als Zahl gelesen wird)
+  signature: DIGITS + LETTERS + ',.',
+};
 
 /**
  * 'scu': Zahl gefolgt von "SCU" (Buchstaben erlaubt, damit sie nicht als Ziffern gelesen werden).

@@ -5,22 +5,11 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { LineReader, ReadKind, ReadOptions, TextDetector } from './engine.js';
+import { READ_CHARSETS, renormLogProbs, type LineReader, type ReadKind, type ReadOptions, type TextDetector } from './engine.js';
 import type { Rgb } from './image.js';
 import type { Box } from './layout.js';
 
-const DIGITS = '0123456789';
-const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-const CHARSETS: Record<ReadKind, string> = {
-  number: DIGITS + '.%m',
-  integer: DIGITS,
-  text: LETTERS + '() ',
-  scu: DIGITS + '.mSCU ',
-  label: LETTERS + ':.',
-  row: DIGITS + LETTERS + '.%() ',
-  // Radar-Signatur "16,960" (Komma als Tausendertrenner; Buchstaben, damit "UNKNOWN" nicht als Zahl gelesen wird)
-  signature: DIGITS + LETTERS + ',.',
-};
+const CHARSETS = READ_CHARSETS;
 const HEIGHT = 48;
 
 type Ort = typeof import('onnxruntime-node');
@@ -153,16 +142,7 @@ export function createPaddleReader(modelDir: string, { debug = false }: { debug?
       const { m, probs, steps, classes } = await run(img);
       const ids = [0, ...[...chars].map((c) => m.chars.indexOf(c))];
       if (ids.some((i) => i < 0)) return null;
-      const k = ids.length;
-      const lp = new Float64Array(steps * k);
-      let other = 0;
-      for (let t = 0; t < steps; t++) {
-        let s = 0;
-        for (const i of ids) s += probs[t * classes + i];
-        other += 1 - s;
-        for (let j = 0; j < k; j++) lp[t * k + j] = Math.log(Math.max(1e-12, probs[t * classes + ids[j]] / Math.max(s, 1e-12)));
-      }
-      return { chars, steps, lp, other: steps ? other / steps : 0 };
+      return renormLogProbs(probs, steps, classes, ids, chars);
     },
   };
 }

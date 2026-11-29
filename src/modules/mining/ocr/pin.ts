@@ -30,6 +30,8 @@ export interface PinMatch {
   right: number;
   /** Ziffernspur rechts vom Pin: letzte helle Spalte, oberste und unterste Zeile. */
   digitRight: number;
+  /** Erste helle Spalte der Ziffernspur (für Leser, die den Pin nicht im Ausschnitt haben dürfen, BlackHaloOCR). */
+  digitLeft: number;
   digitTop: number;
   digitBottom: number;
 }
@@ -195,6 +197,7 @@ export function findPin(img: Rgb, [bx, by, bw, bh]: Box): PinMatch | null {
             box: [x0 + c.x0, y0 + c.y0, w, h],
             right: x0 + c.x1 + 1,
             digitRight: x0 + digits.right,
+            digitLeft: x0 + digits.left,
             digitTop: y0 + digits.top,
             digitBottom: y0 + digits.bottom,
           };

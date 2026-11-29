@@ -2040,3 +2040,214 @@ wird (Fall A4, 7,080 <- 72,000), und ob Listen ohne die Wahrheit an bekannten We
 
 Messstand: `scratchpad/fix3` (`chain-f3.sh`, Ergebnisse `out/`, strenge Zeitachsen `replay-s.mjs`, Oberfläche `ui/`,
 `ui/w360/`); Builds `sigbench/builds/mf-fix2` (vorher), `u13` (Runde 1), `f3i` (jetzt).
+
+## BlackHaloOCR: eigenes Zeilen-OCR als zweite Texterkennung (2026-11-29)
+
+Das eigene Modell der Black Halo (Paket `sc-ocr-v1`, gelernt 2026-11-29, ONNX 6,3 MB, Zeichensatz mit 45 Zeichen) ist
+als zweite, wählbare Zeilenerkennung eingebaut (`ocr/blackhalo.ts`, Einstellung „Texterkennung“, Standard bleibt
+PaddleOCR). Detektion bleibt PaddleOCR. Herkunft und Vertrag: `data/ocr/HERKUNFT.md`.
+
+**Vorbehalt „in-sample“ (wichtig):** Das Modell wurde sehr wahrscheinlich zum Teil an denselben Aufnahmen gelernt, an
+denen hier gemessen wird. Die Liste der Signaturwerte aus dem Lernen enthält z. B. 25,980 und 24,670, genau Werte aus
+unseren Radar-Sitzungen; die HUD-Angabe des Pakets (67 Screenshots, 1.074 Felder) passt zu unseren bestätigten Scans.
+Jede Zahl von BlackHaloOCR an den Sitzungen und Scans unten ist deshalb für das Modell selbst geschönt (wie die
+Ziffernerkennung `glyphs.json` an ihren Lernscans). Unabhängiger sind nur die künstlichen Angriffe (andere Zahlen aus
+echten Ziffern gesetzt, Überblendungen, verblasste Striche, Balken, Abschneiden, Aufhellen), und auch die bauen auf
+Bildern auf, die das Modell kennen kann. Die Paket-Angaben (HUD 98,4 %, Signatur gierig 88,8 %, bewertet 77/78) sind
+Kreuzvalidierung des Lernenden, hier nicht nachprüfbar.
+
+### Einbau und Nachbau der Vorverarbeitung
+
+- Bikubisch wie OpenCV in reinem TS (`resizeCubic`): a = -0,75, Pixelmitten, Rand wiederholt, waagrecht dann senkrecht
+  in 32-Bit-Gleitkomma. Gegen `cv2.resize` (opencv-python-headless 5.1, nur zum Vergleich in einer eigenen Umgebung)
+  an den 21 Referenzbildern: 5 von 263.520 Werten um 1 anders. Mit Festkomma-Gewichten (älteres OpenCV) wären es 9.075
+  gewesen, mit sharp (libvips) bis 0,08 im Tensor. Ergebnis gegen `referenz.json`: Tensor-Probe max. Abweichung 0,0000,
+  Ausgang-Probe max. 0,0005, Text 21/21, bester Kandidat 6/6 (Test `test/blackhalo.test.mjs`).
+- Rand: Das Modell hat ~2 px Rand gelernt, die Kästen der Detektion sind weiter (vergrößert + 3 px). Der Leser schneidet
+  deshalb jeden Ausschnitt auf die Schrift + 2 px zu (`fitToInk`). Ohne Zuschnitt (sonst gleich): 68,8 % statt 89,5 %
+  richtige Felder an den 82 Scans. Erst nahm der Zuschnitt die vollste Zeile; in einem 30 px hohen Kasten war das die
+  Nachbarzeile, und eine Qualität landete still in der falschen Zeile (19-18-53, 547 statt 324). Jetzt der Block um die
+  mittlere Zeile des Ausschnitts.
+- Beschriftungen ("MASS:", "RESISTANCE:") hat das Modell nie gelernt: Mit BlackHaloOCR auch dafür fand die Auswertung das
+  Panel oft im falschen Maßstab (43,5 % richtig, 979 Felder still falsch). Beschriftungen liest deshalb PaddleOCR.
+- Lage der Zeichen: Das Modell gibt Ziffern ~1,8 px links von PaddleOCR aus; die eigene Ziffernerkennung widersprach
+  deshalb richtigen Ziffern (52 von 330 statt 16). `AT_SHIFT` = 1 Zeitschritt: Median 0,1 px, Widersprüche 10.
+- 0/6/8/9: Mit den Schwellen von PaddleOCR (Anteil 0,98, Sicherheit 0,995) blieben 13 Felder still falsch (z. B.
+  Instabilität 16.50 statt 18.50, Masse 15636 statt 15838, SCU 20.20 statt 20.28, alle mit Sicherheit ~1,0; zwei davon
+  Fehler der Wahrheit des Freundes). Deshalb ist jede 0/6/8/9 zweifelhaft (seit der Nachprüfung unten auch 3 und 5,
+  `LOOKALIKE_DIGITS`), außer PaddleOCR liest im selben Ausschnitt genau denselben Text und hätte die Ziffer selbst nicht
+  markiert (`confirm`); danach gilt wie bei PaddleOCR die eigene Ziffernerkennung. Eine Ziffer wird so nie leichter
+  eindeutig als mit PaddleOCR allein.
+- Variante 'bright' (zweite Lesung vor hellem Boden): dieselbe Streckung wie bei PaddleOCR auf jeden Farbkanal. An den
+  Scans 11–12 Felder zusätzlich gelb, kein Feld richtiger oder falscher; bleibt als zusätzliche Prüfung.
+- Erznamen: Der Leser liefert die HUD-Schreibweise, `matchOre` gleicht sie an die Erzliste an (wie bei PaddleOCR).
+  Alle Namen aus `ores.txt` treffen genau, außer LARANITE/TARANITE (absichtlich unsicher, ähnlich) und
+  „OURATITE (ORE)“: Die Spieldaten führen Ouratite als „(RAW)“ (`Raw_Ouratite`); so gelesen bleibt der Name gelb.
+
+### HUD-Scans (122 verschiedene Scans, mit Wahrheit; ausgeliefertes `glyphs.json`)
+
+Ordner: 82 Scans FOV 86 (`ocr-all/user`, enthält ocr-set3/train/train2), 17 FOV 100 des Freundes (Wahrheit
+korrigiert), 9 Scans der Org-Leitung (bisher unberührter Prüfsatz, für BlackHaloOCR vermutlich gelernt), 14 Scans vom
+28.11. Zählweise wie `scripts/ocr-eval.mjs` (unnötig gelb = richtig gelesen, trotzdem markiert).
+
+| Satz | PaddleOCR richtig / unnötig gelb / falsch+gelb / still | BlackHaloOCR richtig / unnötig gelb / falsch+gelb / still |
+|---|---|---|
+| FOV 86 (82) | 1322/1448 (91,3 %) / 617 / 126 / 0 | 1390/1451 (95,8 %) / 622 / 61 / 0 |
+| FOV 100 (17) | 231/269 (85,9 %) / 146 / 38 / 0 | 248/275 (90,2 %) / 131 / 27 / 0 |
+| Org-Leitung (9) | 144/170 (84,7 %) / 77 / 26 / 0 | 153/170 (90,0 %) / 88 / 17 / 0 |
+| 28.11. (14) | 228/245 (93,1 %) / 113 / 17 / 0 | 243/245 (99,2 %) / 114 / 2 / 0 |
+| **alle (122)** | **1925/2132 (90,3 %) / 953 / 207 / 0** | **2034/2141 (95,0 %) / 955 / 107 / 0** |
+
+Je Feld (alle 122, richtig / davon unnötig gelb), PaddleOCR -> BlackHaloOCR: Masse 98 / 78 -> 109 / 86, Resistenz
+109 / 80 -> 121 / 88, Instabilität 104 / 84 -> 112 / 85, SCU 90 / 67 -> 103 / 75, Anteile 397 / 291 -> 442 / 275,
+Erznamen 441 / 102 -> 451 / 34, Qualität 442 / 217 -> 452 / 278, Farben unverändert. Die Felder zählen leicht
+verschieden (2132/2141), weil Zeilen ohne Reihenfolge zugeordnet werden und eine gelesene Zeile mehr Felder ergibt.
+
+Stufen auf dem Weg (alle 122, BlackHaloOCR): ohne PaddleOCR für Beschriftungen 43,5 % / 979 still; mit, ohne Zuschnitt
+(nur FOV 86) 68,8 % / 0 still; mit Zuschnitt (vollste Zeile) 87,8 % / 11 still; jede 0/6/8/9 zweifelhaft 87,8 % / 3
+still (Nachbarzeile); Zuschnitt um die Mitte 94,9 % / 1129 gelb / 0 still; dazu `AT_SHIFT` 95,0 % / 986 / 0; dazu
+`confirm` 95,0 % / 955 / 0 (ohne Ziffernerkennung 1063 / 0). Mit lockerer 0/6/8/9-Regel statt `lookalikeAlways`:
+95,0 % / 393 gelb / **13 still** (verworfen).
+
+Verfälscht (82 Scans FOV 86, je Erkennung): JPEG 70: PaddleOCR 83,4 % / 631 gelb / 0 still, BlackHaloOCR 93,1 % / 707 /
+0; Zoom 0,78 (FOV ~100): 84,1 % / 674 / 0 und 94,7 % / 737 / 0; Zoom 1,15: 90,4 % / 675 / 0 und 96,2 % / 729 / 0.
+
+### Radar-Signaturen (sechs Sitzungen, alle Angriffs-Suiten; Build `sigbench/builds/bh1`)
+
+Gleiche Schwellen, Stufen, Teilpixel-Probe, Schild-Schrift und Tracker wie mit PaddleOCR. Neu ist nur der Ausschnitt
+für BlackHaloOCR: ohne Pin, ab 2 px vor der ersten Ziffer (`PinMatch.digitLeft`), Rand auf die Schrift wie oben. Die
+Lexikon-Lesung bewertet die Schreibweisen „11,565“, „11.565“, „11565“ (das Komma ist dabei, wie das Modell gelernt hat).
+PaddleOCR mit diesem Build ist in jeder Suite Zeile für Zeile gleich dem Stand vorher (f3i): Kasten-Bench,
+Zeitleisten, alle Angriffe, Tracker-Suiten.
+
+| Suite | PaddleOCR | BlackHaloOCR |
+|---|---|---|
+| je Kasten: Schilder 223 (17 unbekannte Werte) richtig / falsch / keine | 138 / 0 / 85 | 150 / 0 / 73 |
+| je Kasten: irgendein Kandidat / davon mit Wahrheit | 198 / 193 | 196 / 196 |
+| je Kasten: 6.781 Kästen ohne Schild: Lesung / Kandidat | 0 / 0 | 0 / 0 |
+| Zeitleiste real: gezeigt / Erz bestätigt / Klasse bestätigt / FALSCH / unsicher ohne Wahrheit | 178/208 / 43 / 18 / 0 / 4 | 183/208 / 54 / 23 / 0 / 0 |
+| Zeitleiste seq | 178 / 45 / 22 / 0 / 4 | 183 / 59 / 30 / 0 / 0 |
+| Zeitleiste x4 | 704/832 / 176 / 76 / 0 / 16 | 728/832 / 228 / 86 / 0 / 0 |
+| Zeitleiste dicht | 721/832 / 200 / 61 / 0 / 13 | 731/832 / 228 / 102 / 0 / 0 |
+| Overlay falsch-bestätigt (streng, alle Alter) real / seq / x4 / dicht | 0 / 9 / 10 / 25 | 0 / 9 / 6 / 33 |
+| Overlay(600 ms) falsch-bestätigt real / seq / x4 / dicht | 0 / 0 / 0 / 8 | 0 / 0 / 0 / 8 |
+| strikt „bestätigt falsch neben Schild“ (veraltete Anzeige am Nachbarschild) real / seq / x4 / dicht | 40 / 51 / 88 / 94 | 56 / 76 / 109 / 156 |
+| Folgen-Angriffe (fade1, barL, clipL, wash86; je 420 Kontakte x 20 Bilder) fixed / fixed 0,8 / vary / static / hud: bestätigt richtig, FALSCH | 25, 34, 61, 13, 13; je 0 | 44, 94, 166, 18, 18; je 0 |
+| Folgen sauber (189): bestätigt richtig, FALSCH | 64, 0 | 99, 0 |
+| Klassengrenze (48 Kontakte) vary / 0,6 / voll: FALSCH | 0 / 0 / 0 | 0 / 0 / 0 |
+| Strichpaare (44) vary / 0,6 / 0,8 / voll: FALSCH | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+| künstlich ,000 (64): bestätigt richtig, FALSCH | 2, 0 | 5, 0 |
+| Tracker trk-u (67 Folgen) / trk-rs (künstliche Lesungen, ohne Erkennung) | unverändert gegen f3i: trk-u 2 bekannte Fälle 8a/8b (nur falsche `strong`-Eingaben), trk-rs dieselben 6 bekannten Meldungen (5x veraltete Anzeige ohne Schild, 1x A4 mit eingespeistem falschem `strong` 8360) | gleich (Tracker unverändert; die Suiten speisen Lesungen direkt ein) |
+
+„FALSCH“ = bestätigt (ohne Markierung) mit falschem Wert oder falscher Klasse: überall 0. Die strengen Overlay-Zahlen
+zählen veraltete bestätigte Anzeigen neben einem anderen Schild (Schild weg, Beschriftung noch bis 3 s bzw. 600 ms
+sichtbar); sie gab es mit PaddleOCR schon, mit BlackHaloOCR steigen sie mit der Zahl der Bestätigungen. Nach 600 ms
+gleich (8 im dichten Abspielen, beide). „Phantom unsicher“ (unsichere Liste ohne Schild): BlackHaloOCR 1 (set5 13-48-59,
+1700/11700/17200, unsicher markiert), PaddleOCR 0.
+
+Sofort bestätigen (`strong` + `sure`, ein Bild): Die Angriffe oben laufen mit dieser Regel (wie bei PaddleOCR) und
+bestätigen nie falsch. Gegenprobe ohne sie (nur mehrere Blicke, `immediate: false`): ebenfalls überall 0 falsch, aber
+Zeitleiste real nur 4 statt 54 Erze und 0 statt 23 Klassen bestätigt, Folgen vary 136 statt 166. Die Regel bleibt
+deshalb an (für beide Erkennungen; abschaltbar nur zum Messen), mit dem Vorbehalt oben: Die Sitzungen sind für das Modell vermutlich gelernt, die
+Angriffe bauen auf denselben Bildern auf. Sie verlangt ohnehin nicht nur die Sicherheit des Modells, sondern die
+Schild-Schrift mit demselben Wert, die Lexikon-Abstände, TAG_FIT_MIN und die Teilpixel-Probe.
+
+### Rechenzeit (gleicher Build, abwechselnd gemessen)
+
+- Je Zeile (21 Referenzausschnitte x 20, CPU): PaddleOCR 15,4 ms im Mittel (Median 7,5), BlackHaloOCR 6,4 ms
+  (Median 4,0); `logProbs` 15,3 / 6,3 ms.
+- Je Live-Bild (346 Bilder der sechs Sitzungen, Detektion + Erkennung + Rest): PaddleOCR Median 86 ms, Mittel 92 ms,
+  CPU 95 ms; BlackHaloOCR Median 92 ms, Mittel 94 ms, CPU 98 ms (mehr Schilder kommen bis zur Teilpixel-Probe, die
+  Detektion überwiegt).
+- Je HUD-Scan (40 Scans, einschließlich Laden): PaddleOCR 0,72–0,75 s, BlackHaloOCR 0,78–0,83 s (PaddleOCR liest
+  Beschriftungen und die zweite Meinung für 0/6/8/9 mit).
+
+### Nachprüfung und Korrekturen (2026-11-29 abends; Build `sigbench/builds/bh2`)
+
+Eine Prüfung mit neuen Angriffen fand zwei falsche Werte ohne Markierung mit BlackHaloOCR. Beide sind behoben; danach
+lief jede Suite oben und jede neue für beide Erkennungen erneut (Build `bh2`, `bhocr/chain-bh2.sh`, `bhocr/hud-all.sh`).
+
+- **6/9 fehlte unter den Strichpaaren** (`STROKE_PAIRS` in `tracker.ts`): 8,390 zu 8,360 überblendet (20 Empfänger x
+  20 Bilder) bestätigte BlackHaloOCR bei 60/70/80 % Überblendung 1/3/5-mal als genau 8,360, PaddleOCR bei 80 % 2-mal.
+  Die Suiten oben enthielten kein 6/9-Paar, also genau die bekannte Schwäche des Modells nicht. Jetzt ist 6/9 ein
+  Strichpaar, für **beide** Erkennungen (damit ist jedes Paar aus 0/6/8/9 dabei). Für PaddleOCR ist das eine bewusste
+  Abweichung vom Stand f3i: Alle alten Suiten bleiben Zeile für Zeile gleich, außer dicht Liste Ø 2,02 -> 2,03 (zwei
+  Paare mehr mit Grund `twin`) und trk-rs: der bekannte Fall A4 (eingespeistes falsches `strong` 8,360 an einem Schild
+  16,960) ist jetzt unsicher mit 8,360/8,390 statt bestätigt (6 -> 5 bekannte Meldungen).
+- **Zahl einer Klasse**: Neuer Angriff Werte auf ,000 untereinander mit einer 0/6/8/9 anders (16 Paare wie 6,000/9,000,
+  30,000/39,000, 10,000/18,000; je 4 Empfänger x 20 Bilder): BlackHaloOCR bestätigte bei 80 % die Zahl 9,000 für 6,000
+  (Klasse richtig, Zahl falsch), voll überblendet 3-mal; PaddleOCR nie. Neu `kiloStrokeTwins`: Zwischen zwei Werten auf
+  ,000 gelten alle Strichpaare als Zwillinge, nur für BlackHaloOCR (`LineReader.confidentLookalikes` ->
+  `trackerOptionsFor`, `index.ts` setzt es beim Start und beim Umschalten). PaddleOCR bleibt dort bei 8/6 und 5/6.
+- **Die 5 (HUD)**: Verkleinert auf 0,9 und JPEG 60 las BlackHaloOCR eine Qualität 652 still als 552 (2026-11-27T18-44-01,
+  PaddleOCR markierte sie). Jetzt sind 0, 3, 5, 6, 8, 9 immer zweifelhaft (`LOOKALIKE_DIGITS`), außer PaddleOCR liest
+  denselben Text ohne eigenen Zweifel. Die 3 vorsorglich (3/8 ist ein Strichpaar): an den 122 Scans 960 -> 966 gelb,
+  sonst gleich, gefangen hat sie dort nichts.
+- **Laden**: Ein beschädigtes Modell (oder fehlendes `charset.txt`, falsche Klassenzahl) ließ jede Lesung mit HTTP 500
+  scheitern, auch nach dem Ersetzen der Datei. Jetzt prüft `load()` (Probe-Lesung), die App liest dann mit PaddleOCR und
+  meldet den Grund; neu wählen lädt erneut. Dazu: Live-Bild, während dessen umgeschaltet wurde, zählt nicht
+  (`engineGen`); Vergleichsbilder lesen mit der Erkennung der ersten Lesung; Ausschnitte mit Bruchteil-Größe lesen
+  nichts statt abzustürzen.
+
+**Vorbehalt „angepasst“:** Neben dem in-sample-Vorbehalt oben gilt für die HUD-Scans: Zuschnitt um die Mitte,
+`AT_SHIFT`, die zweifelhaften Ziffern und `confirm` wurden Schritt für Schritt an genau diesen 122 Scans gewählt, bis
+dort 0 still falsche Felder standen (11 -> 3 -> 0, dann die 5 nach dem Angriff). Die 0 ist also an den Messdaten
+eingestellt, keine unabhängige Messung; die Verzerrungen unten bauen auf denselben Scans auf.
+
+Neue Signatur-Angriffe (Build `bh2`; „FALSCH“ = bestätigt mit falschem Wert oder falscher Klasse; bh1 = vor der Korrektur):
+
+| Suite (Kontakte x Bilder) | PaddleOCR bh1 -> bh2 | BlackHaloOCR bh1 -> bh2 |
+|---|---|---|
+| 6/9 (80 x 20) 0,5 / 0,6 / 0,7 / 0,8 / voll: FALSCH | 0 / 0 / 0 / 2 / – -> 0 / 0 / 0 / 0 / 0 | 0 / 1 / 3 / 5 / – -> 0 / 0 / 0 / 0 / 0 |
+| Strichpaare jetzt mit 6/9 (60 x 20) vary / 0,6 / 0,8 / voll | – -> 0 / 0 / 0 / 0 | – -> 0 / 0 / 0 / 0 |
+| Tausch-Paare 0/6/8/9 (36 Paare, 216 x 20) 0,4 / 0,5 / 0,6 / 0,7 / 0,8 / voll / vary: FALSCH | bh2: alle 0 (bestätigt richtig 0/1/1/1/1/1/0) | bh1: 0,6–voll je 1 (8,390 -> 8,360); bh2: alle 0 (bestätigt richtig 2/2/2/3/2/3/1) |
+| Werte auf ,000 untereinander (64 x 20) 0,6 / 0,8 / voll: FALSCH | 0 / 0 / 0 | vor `kiloStrokeTwins` 0 / 1 / 3 -> 0 / 0 / 0 |
+| Einzelbild-Tausch (540 x 1) 0,3 / 0,4 / 0,5: sofort sicher falsch je Bild | 0 / 0 / 0 | 1 / 1 / 3 (7,680 -> 7,080; 10,800 -> 10,000; 15,600 -> 15,000) |
+
+Sofort sicher falsche Einzellesungen (`sure`, ein Bild) gibt es mit beiden Erkennungen (Strichpaare 0,8: PaddleOCR 29,
+BlackHaloOCR 38; Tausch 0,6: 14 / 27; ,000 untereinander 0,8: 0 / 26). Bestätigt wird davon keine: Über alle Suiten
+(BlackHaloOCR 1.779 solche Lesungen in 39 Paaren, PaddleOCR 699 in 19) ist die Wahrheit jedes Mal ein bekannter
+Zwilling des gelesenen Werts (`twinsOf` mit den Einstellungen der Erkennung, `bhocr/surecover.mjs`), und ein Wert mit
+Zwilling wird nie bestätigt, auch nicht sofort. Die Sofort-Bestätigung bleibt deshalb für beide an; ohne diese
+Zwillingsregeln wäre sie mit BlackHaloOCR nicht sicher.
+
+Schilder einzeln verändert (223 Schilder, richtig / falsch / sofort sicher falsch; PaddleOCR | BlackHaloOCR): skaliert
+0,6: 15/0/0 | 20/0/0; 0,8: 96/0/0 | 114/0/0; 1,25: 142/0/0 | 149/1/0; 1,5: 145/0/0 | 152/1/1; 2: 135/1/0 | 143/1/1;
+Dunst 60: 120/0/0 | 129/0/0; Dunst 110: 88/0/0 | 97/0/0. Die eine falsche Lesung von BlackHaloOCR ist set5 13-49-07
+80,000 als 60,000 (`strong`, sofort sicher): beide auf ,000, 60,000 hat den Zwilling 80,000, der Tracker bestätigt nur
+die Klasse. Ausschnitt mit Pin (`signatureCrop` entfernt) oder ohne Zuschnitt: 150/0/73, nichts unsicher Falsches.
+
+HUD-Scans verfälscht (alle 122; richtig % / unnötig gelb / falsch ohne Markierung):
+
+| Verzerrung | PaddleOCR | BlackHaloOCR |
+|---|---|---|
+| keine | 90,3 % / 953 / 0 | 95,0 % / 966 / 0 |
+| JPEG 70 | 82,2 % / 953 / 0 | 92,1 % / 1072 / 0 |
+| Zoom 0,78 | 83,0 % / 1018 / 0 | 94,0 % / 1107 / 0 |
+| Zoom 1,15 | 89,7 % / 1019 / 0 | 94,8 % / 1095 / 0 |
+| Zoom 0,9 + JPEG 60 | 78,1 % / 1000 / 0 | 88,5 % / 997 / 0 (vor der 5: 1) |
+| Zoom 0,85 + JPEG 50 | 74,5 % / 998 / 0 | 86,2 % / 1014 / 0 |
+| Dunst 60 | 88,6 % / 968 / 0 | 92,9 % / 962 / 0 |
+| Dunst 110 | 83,2 % / 1015 / **2** | 88,3 % / 1008 / **2** |
+| 2560x1440 | 87,3 % / 1008 / 0 | 94,9 % / 1120 / 0 |
+| 1280x720 | 78,9 % / 1049 / 0 | 94,4 % / 1147 / 0 |
+| Unschärfe 0,8 | 85,7 % / 1015 / 0 | 94,8 % / 1154 / 0 |
+
+Dunst 110: beide Erkennungen verlieren im Scan 2026-11-27T19-36-31 die erste Zeile der Zusammensetzung ganz (Kupfer,
+742), ohne Markierung. Das liegt vor der Erkennung (Zeile nicht gefunden) und ist mit PaddleOCR genauso; offen, siehe
+unten.
+
+Rechenzeit `bh2` (wie oben gemessen): je Zeile PaddleOCR 15,1 ms (Median 7,1), BlackHaloOCR 6,1 ms (Median 3,8); je
+Live-Bild Median 83 / 88 ms, CPU 92 / 95 ms; je HUD-Scan (23 Scans, ohne andere Last) 0,71–0,75 s / 0,83–0,84 s
+(BlackHaloOCR liest für 3/5 öfter die zweite Meinung).
+
+### Offen
+
+- Lern- und Messbilder trennen: Für eine ehrliche Zahl braucht es neue Scans und Radar-Aufnahmen, die nicht im Lernen
+  waren (Dev-Schalter, wie bisher). Bis dahin ist BlackHaloOCR „Test“ und PaddleOCR Standard.
+- 0/3/5/6/8/9 bleiben der Hauptgrund für Gelb (829 unnötig gelbe Felder wegen `amb`). Ein v2 mit besser kalibrierter
+  Sicherheit könnte `LOOKALIKE_DIGITS` verkleinern, aber nur nach neuer Messung mit stillen Fehlern = 0, an Scans, die
+  nicht im Lernen waren und an denen die Regeln nicht eingestellt wurden.
+- Fehlende Zeile der Zusammensetzung (Dunst 110, beide Erkennungen): Scan markieren, wenn weniger Zeilen gefunden werden,
+  als Panel oder Summe der Anteile erwarten lassen (`pipeline.ts`, eigene Aufgabe).
+- „OURATITE (ORE)“ aus `ores.txt` gegen `Raw_Ouratite` der Spieldaten klären (bleibt bis dahin gelb).
