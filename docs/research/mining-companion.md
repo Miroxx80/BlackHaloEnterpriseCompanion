@@ -2041,6 +2041,33 @@ wird (Fall A4, 7,080 <- 72,000), und ob Listen ohne die Wahrheit an bekannten We
 Messstand: `scratchpad/fix3` (`chain-f3.sh`, Ergebnisse `out/`, strenge Zeitachsen `replay-s.mjs`, Oberfläche `ui/`,
 `ui/w360/`); Builds `sigbench/builds/mf-fix2` (vorher), `u13` (Runde 1), `f3i` (jetzt).
 
+## Entfernung zum Stein als Signatur (Nachprüfung 2026-11-30)
+
+Meldung des Besitzers: beim Minen für einige Sekunden ein Signatur-Overlay mitten im Bild, wohl an der Entfernung zum
+Stein ("320m"). Messstand `minecheck/` (nicht im Repo).
+
+- Echte Mining-Bänder (`prospector-helix1-{20,50,100}pct.webp`, je 18 Bilder, alle Builds seit 87deb6d, beide
+  Erkennungen): kein Pin, kein Kontakt. Steinname und "5.7m" fallen als `no-pin`.
+- Künstlich (Grund = diese Bänder, Ziffern aus `tags/`, Funken, Glühen, Laserstreifen; Live-Kette mit Tracker, 280 ms je
+  Bild): Falsche Pins entstehen in ~2,5 % der Bilder, fast alle am Steinnamen (dort liest das Lexikon nichts Brauchbares).
+  Mit einem echten Pin links neben der Entfernung (108 Folgen) zeigte der Stand vor der Korrektur Kontakte: Paddle 2
+  Folgen, BlackHaloOCR 8 ("320m" -> 3,200, "7.1m" -> 7,110, "2.4km" -> 7,110, "15m" -> 2,400, "32m" -> 1,700), immer
+  nur unsicher aus Kandidaten des Lexikons allein (`LOOSE_HINT`/`HINT_LEXICON`), nie bestätigt. Glühen allein ergab das
+  einmal (BlackHaloOCR). Seit 76d97f7 („immer etwas zeigen“) werden solche Kandidaten angezeigt; vorher nicht.
+- Korrektur: Das Lexikon allein meldet nur noch an Stellen, die nach Schild aussehen (`tagShaped`: freie Lesung mit
+  Tausender-Trenner und genau 3 Ziffern danach, oder die Schild-Schrift fand eine Schild-Zeile). Lesungen (beide Leser
+  einig) unverändert. Nach der Korrektur: 0 von 108 Folgen mit Kontakt, beide Erkennungen.
+- Risiko an 200 echten Schildern (sigframes1–6 gegen `tags/labels.json`, Tracker mit echten Zeiten): Paddle angezeigt
+  168 -> 168, Wahrheit unter den Alternativen 164 -> 164, richtig bestätigt 57 -> 57; BlackHaloOCR 173/173/71
+  unverändert; falsch bestätigt 0. In-sample (die Schild-Schrift lernte an diesen Schildern).
+- Verworfen: nur Trenner (Paddle verliert 5 angezeigte Schilder und 1 Bestätigung), nur Schild-Zeile (2 bzw. 7
+  verloren), "4+ Ziffern" statt Trenner (ließ "3201" durch). Buchstaben "m/km" direkt abweisen geht nicht: das Lexikon
+  kennt keine Buchstaben, `other` trennt Entfernung und Schild nicht.
+- Offen: `findPin` gegen Laserstreifen und Funken härten (an allen 144 natürlichen falschen Pins fand die Schild-Schrift
+  keine Schild-Zeile). Nicht ausgeschlossen: Der angepingte Stein selbst hat ein echtes Radar-Schild in der Bildmitte;
+  das wäre eine richtige Lesung. Klärt der Dev-Schalter „Radar: alle Bilder speichern“ beim Minen.
+- Regressionstest: `test/fixtures/hud/signature/attacks/mining-distance-320m.webp`.
+
 ## BlackHaloOCR: eigenes Zeilen-OCR als zweite Texterkennung (2026-11-29)
 
 Das eigene Modell der Black Halo (Paket `sc-ocr-v1`, gelernt 2026-11-29, ONNX 6,3 MB, Zeichensatz mit 45 Zeichen) ist

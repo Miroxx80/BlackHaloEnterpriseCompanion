@@ -301,6 +301,19 @@ const WEAK_LEXICON: LexiconOptions = { maxGap: 4, minMargin: 1e-6, minOpen: -Inf
  */
 const HINT_LEXICON: LexiconOptions = { maxGap: 3, minMargin: 2, minOpen: 1, maxOther: 0.15 };
 /**
+ * Sieht die Stelle nach Schild aus? Die freie Lesung hat einen Tausender-Trenner mit genau 3 Ziffern danach ("7,080"),
+ * oder die Schild-Schrift fand dort eine Schild-Zeile (located). Nur dann meldet das Lexikon allein Kandidaten
+ * (HINT_LEXICON, LOOSE_HINT). Grund (Prüfung 2026-11-30): Beim Minen steht mitten im Bild die Entfernung zum Stein
+ * ("320m", "7.1m", "2.4km"). Halten Laserstreifen oder Funken links davon als Pin her, las das Lexikon daraus einen
+ * Wert ("320m" -> 3,200, die Buchstaben zählen in r.other kaum) und das Overlay zeigte ihn einige Sekunden als
+ * unsicheren Kontakt. Entfernungen haben weder Trenner noch Schild-Zeile. Gemessen an 200 echten Schildern
+ * (sigframes1-6, beide Erkennungen): angezeigt, Wahrheit unter den Alternativen und richtig bestätigt unverändert,
+ * nie falsch bestätigt; an 108 Folgen mit Pin neben der Entfernung kein Kontakt mehr (vorher 2 bzw. 8).
+ */
+export function tagShaped(free: string, located: boolean): boolean {
+  return located || /[,.]\d{3}(?!\d)/.test(free);
+}
+/**
  * Lockere Kandidaten (SignatureHint.loose), nur zum Anzeigen: Was die Erkennung höchstens 4 vom freien Pfad entfernt und
  * mit kaum Buchstaben liest (wie WEAK_LEXICON ohne Abstand zum Zweitbesten), dazu der Zweitbeste, wenn er weniger als
  * LOOSE_SECOND dahinter liegt, und die passenden Werte der Schild-Schrift, wenn es höchstens LOOSE_TAG_MAX sind. Nur an
@@ -685,10 +698,12 @@ export async function readSignatures(
     const passes = lexiconPasses(r, opts);
     // Was jeder Leser allein gelesen hätte: nur Widerspruchs-Kandidaten für den Tracker
     if (hint) {
-      if (passes || lexiconPasses(r, HINT_LEXICON)) hint(r.value, 'lexicon');
-      else if (loose && lexiconPasses(r, LOOSE_HINT)) hint(r.value, 'lexicon', true);
+      // Kandidaten des Lexikons allein nur an etwas, das nach Schild aussieht (tagShaped), nicht an Entfernungen
+      const lex = tagShaped(r.free, tag !== undefined);
+      if (lex && (passes || lexiconPasses(r, HINT_LEXICON))) hint(r.value, 'lexicon');
+      else if (lex && loose && lexiconPasses(r, LOOSE_HINT)) hint(r.value, 'lexicon', true);
       // knapp dahinter der zweitbeste Wert (nur zum Anzeigen)
-      if (loose && r.second !== null && r.second >= MIN_VALUE && r.margin < LOOSE_SECOND && lexiconPasses(r, LOOSE_HINT)) hint(r.second, 'lexicon', true);
+      if (lex && loose && r.second !== null && r.second >= MIN_VALUE && r.margin < LOOSE_SECOND && lexiconPasses(r, LOOSE_HINT)) hint(r.second, 'lexicon', true);
       if (tag && typeof tag.value === 'number' && tag.value >= MIN_VALUE) hint(tag.value, 'tag');
       else if (loose && tag && tag.agreeing.length > 0 && tag.agreeing.length <= LOOSE_TAG_MAX) for (const v of tag.agreeing) if (v >= MIN_VALUE) hint(v, 'tag', true);
     }

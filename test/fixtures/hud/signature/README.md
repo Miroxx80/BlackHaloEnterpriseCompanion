@@ -87,3 +87,9 @@ nie ein Wert), 09-10-59 (rotes HUD, nie ein Wert), 09-07-45 und 09-12-03 (Pin mi
   Rettung "nur eine 1 knapp" bestätigte es ab dem zweiten Bild. Muss ungelesen bleiben.
 - `2000-bar-left-grey.png` (Kasten [45,15,30,11]): Flug-2-Ausschnitt 09-10-05 (2,000) mit einem Strich 2 px breit,
   2 px vor der 2, Deckung 0,6 (grau). Früher 12000 (`tag`), muss ungelesen bleiben.
+- `mining-distance-320m.webp` (160x70, Kasten der Zahl [80,32,32,15]): Entfernung zum Stein beim Minen
+  (Nachprüfung 2026-11-30). Grund ist `prospector-helix1-20pct.webp` (Band, "5.7m" entfernt), darauf "320m" aus Ziffern
+  der markierten Schilder (`tags/`, Maßstab 0,75) und links davon ein echter Pin aus `tags/`. Die Erkennung liest "320",
+  das Lexikon passt 3,200 locker; früher zeigte das Overlay daraus einen unsicheren Kontakt. Ohne Tausender-Trenner und
+  ohne Schild-Zeile der Schild-Schrift kein Kandidat (`tagShaped`). Erzeugt mit `minecheck/gen.py` (Satz `pin`, Folge
+  p0036, Bild 3) im Messstand, verlustfrei als WebP.

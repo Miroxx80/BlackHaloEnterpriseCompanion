@@ -16,7 +16,7 @@ import { noReader } from '../dist/modules/mining/ocr/engine.js';
 import { createPaddleDetector, createPaddleReader } from '../dist/modules/mining/ocr/paddle.js';
 import { loadGlyphModel, validModel, glyphFeatures, classify, trainClassifier, PIXEL_DIMS, SHAPE_DIMS } from '../dist/modules/mining/ocr/glyphs.js';
 import { matchParts, compareScan, zoomScreen } from '../scripts/ocr-compare.mjs';
-import { DEFAULT_LEXICON, DEFAULT_TRACKER, lexiconPasses, liveFrame, lookDiff, readSignatures, shiftedCrop, signatureLook, SignatureTracker, TAG_FIT_MIN } from '../dist/modules/mining/ocr/signatures.js';
+import { DEFAULT_LEXICON, DEFAULT_TRACKER, lexiconPasses, liveFrame, lookDiff, readSignatures, shiftedCrop, signatureLook, SignatureTracker, TAG_FIT_MIN, tagShaped } from '../dist/modules/mining/ocr/signatures.js';
 import { buildLexicon, ctcLogLik, differByOne1, digitNeighbours, freeCovers, LEXICON_CHARS, plausibleDigits, readLexicon, signatureFormats } from '../dist/modules/mining/ocr/lexicon.js';
 import { findPin } from '../dist/modules/mining/ocr/pin.js';
 import { layoutValue, loadTagFont, locateTag, RATIO_TIE, readTag, trainTagFont } from '../dist/modules/mining/ocr/tagfont.js';
@@ -754,6 +754,22 @@ test('Radar-Schild: heller Strich vor der Zahl wird keine führende 1 (42,000 ni
       assert.ok(reads.every((r) => r.value % 1000 === 0), file);
     }
   }
+});
+
+test('Radar: Entfernung zum Stein ("320m") neben einem Pin ist kein Kandidat (tagShaped)', async () => {
+  for (const [free, located, want] of [['7,080', false, true], ['17.080', false, true], ['42,000', false, true], ['320', false, false], ['3201', false, false], ['7.1', false, false], ['2.4', false, false], ['1,32', false, false], ['320', true, true]]) {
+    assert.equal(tagShaped(free, located), want, `${free} ${located}`);
+  }
+  const isKnown = (v) => matchSignature(v, data).exact;
+  const known = knownSignatures(data);
+  const { data: px, info } = await sharp(fixture('hud/signature/attacks/mining-distance-320m.webp')).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const img = { width: info.width, height: info.height, data: px };
+  const trace = [], hints = [], pins = [];
+  const reads = await readSignatures(img, paddle.reader, { name: 'fest', detect: async () => [[80, 32, 32, 15]] }, isKnown, undefined, undefined, trace, { known, tagFont: bundledFont, hints, pins });
+  // Pin gefunden, "320" gelesen: früher locker 3,200 (unsicherer Kontakt im Overlay), jetzt nichts
+  assert.equal(pins.length, 1);
+  assert.deepEqual(reads, []);
+  assert.deepEqual(hints, [], JSON.stringify(trace[0]));
 });
 
 test('Radar-Schild: Lage-Entscheid entscheidet nie, ob eine 1 da ist (Strich vor der Zahl, abgeschnittener Anfang)', async () => {
