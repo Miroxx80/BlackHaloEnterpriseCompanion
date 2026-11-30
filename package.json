@@ -43,8 +43,10 @@
     "executableName": "BlackHalo",
     "artifactName": "BlackHalo-Setup-${version}.${ext}",
     "directories": {
+      "app": ".",
       "output": "release"
     },
+    "afterPack": "scripts/after-pack.cjs",
     "files": [
       "dist/**/*",
       "!dist/**/*.map",
