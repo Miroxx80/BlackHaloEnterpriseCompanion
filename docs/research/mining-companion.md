@@ -2117,8 +2117,9 @@ Rechenzeit gleich: je Zeile 6,41 -> 6,35 ms, je Live-Bild Median 88,0 -> 88,1 ms
 Entfernung zum Stein: siehe oben (Nachtrag); v2 macht aus "m"/"km" öfter Ziffern. Nicht messbar mit diesen Daten:
 Milli-SCU (kein Scan unter 1 SCU), die 8 nie gelernten Erznamen, andere Schiffe und HUD-Größen.
 
-Entscheidung: v2 ersetzt v1 (BlackHaloOCR bleibt „Test“, PaddleOCR Standard). Für eine ehrliche Zahl braucht es weiter
-Aufnahmen, die nicht im Lernen waren.
+Entscheidung: v2 ersetzt v1. Danach (Besitzer, 2026-11-30, nach dem Live-Test mit v1: 902 Werte, 6 falsch, alle gelb):
+BlackHaloOCR ist ab 0.3.2 Standard, PaddleOCR wählbar. Für eine ehrliche Zahl braucht es weiter Aufnahmen, die nicht
+im Lernen waren.
 
 ## BlackHaloOCR: eigenes Zeilen-OCR als zweite Texterkennung (2026-11-29)
 
@@ -2323,7 +2324,7 @@ Live-Bild Median 83 / 88 ms, CPU 92 / 95 ms; je HUD-Scan (23 Scans, ohne andere 
 ### Offen
 
 - Lern- und Messbilder trennen: Für eine ehrliche Zahl braucht es neue Scans und Radar-Aufnahmen, die nicht im Lernen
-  waren (Dev-Schalter, wie bisher). Bis dahin ist BlackHaloOCR „Test“ und PaddleOCR Standard.
+  waren (Dev-Schalter, wie bisher). (Seit 0.3.2 ist BlackHaloOCR trotzdem Standard, siehe „BlackHaloOCR Version 2“.)
 - 0/3/5/6/8/9 bleiben der Hauptgrund für Gelb (829 unnötig gelbe Felder wegen `amb`). Ein v2 mit besser kalibrierter
   Sicherheit könnte `LOOKALIKE_DIGITS` verkleinern, aber nur nach neuer Messung mit stillen Fehlern = 0, an Scans, die
   nicht im Lernen waren und an denen die Regeln nicht eingestellt wurden.

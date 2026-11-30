@@ -56,7 +56,7 @@ interface LoadoutStore {
 
 const MAX_LOADOUTS = 50;
 
-/** Wählbare Texterkennung (Zeilenerkennung): PaddleOCR (Standard) oder BlackHaloOCR (eigenes Modell, Test). */
+/** Wählbare Texterkennung (Zeilenerkennung): BlackHaloOCR (eigenes Modell, Standard seit 0.3.2) oder PaddleOCR. */
 type OcrEngineId = 'paddle' | 'blackhalo';
 /** Live-Bild verworfen, weil während des Lesens die Texterkennung gewechselt hat (kein Fehler). */
 class EngineSwitched extends Error {}
@@ -276,7 +276,7 @@ const mod: BhModule = {
     // ---------- OCR: Screenshot einlesen ----------
     // Texterkennung: PaddleOCR (Modell in data/ocr) oder BlackHaloOCR (eigenes Modell, data/ocr/blackhalo), wählbar in der
     // Oberfläche (Einstellung "Texterkennung", für alle Geräte, bleibt nach Neustart: data/mining/ocr-engine.json; Start-
-    // wert modules.mining.ocrEngine, sonst PaddleOCR). Die Text-Detektion ist immer PaddleOCR; BlackHaloOCR liest nur
+    // wert modules.mining.ocrEngine, sonst BlackHaloOCR, seit 0.3.2; fehlt das Modell, PaddleOCR). Die Text-Detektion ist immer PaddleOCR; BlackHaloOCR liest nur
     // Zeilen, die Beschriftungen des Panels ("MASS:") liest weiter PaddleOCR (hat das Modell nie gelernt). Umschalten
     // wirkt sofort (Modell wird beim Umschalten geladen und geprüft). Lässt sich BlackHaloOCR nicht laden (Datei fehlt,
     // beschädigt, Zeichensatz passt nicht), liest PaddleOCR, und alle Geräte sehen den Grund (ocrInfo, 'ocr-engine').
@@ -296,17 +296,23 @@ const mod: BhModule = {
     let engineGen = 0;
     const engineFile = join(ctx.dataDir, 'ocr-engine.json');
     const validEngine = (v: unknown): v is OcrEngineId => v === 'paddle' || v === 'blackhalo';
-    let engine: OcrEngineId = validEngine(ctx.config.ocrEngine) ? ctx.config.ocrEngine : 'paddle';
+    // Standard BlackHaloOCR (seit 0.3.2, Entscheidung des Besitzers nach dem Live-Test); eine gespeicherte Wahl gilt weiter
+    let engine: OcrEngineId = validEngine(ctx.config.ocrEngine) ? ctx.config.ocrEngine : 'blackhalo';
+    let chosen = validEngine(ctx.config.ocrEngine);
     try {
       if (existsSync(engineFile)) {
         const saved = JSON.parse(readFileSync(engineFile, 'utf8')).engine;
-        if (validEngine(saved)) engine = saved;
+        if (validEngine(saved)) {
+          engine = saved;
+          chosen = true;
+        }
       }
     } catch (err) {
       ctx.log.warn(`Einstellung Texterkennung nicht lesbar: ${(err as Error).message}`);
     }
     if (engine === 'blackhalo' && !blackHaloInstalled()) {
-      ctx.log.warn('BlackHaloOCR gewählt, aber das Modell fehlt (data/ocr/blackhalo): PaddleOCR wird benutzt.');
+      // Texterkennung abgeschaltet (ocr = false): kein Grund zu warnen
+      if (ctx.config.ocr !== false) ctx.log.warn(`${chosen ? 'BlackHaloOCR gewählt, aber das Modell fehlt' : 'Modell BlackHaloOCR fehlt'} (data/ocr/blackhalo): PaddleOCR wird benutzt.`);
       engine = 'paddle';
     }
     /** Zeilenerkennung der gewählten Texterkennung (zur Zeit des Aufrufs, ohne zu laden). */
@@ -556,8 +562,8 @@ const mod: BhModule = {
       engine: activeReader().name,
       engineId: engine,
       engines: [
-        { id: 'paddle', label: 'PaddleOCR (Standard)', available: ctx.config.ocr !== false },
-        { id: 'blackhalo', label: 'BlackHaloOCR (Test)', available: blackHaloInstalled() && !blackHaloError, ...(blackHaloError ? { error: blackHaloError } : {}) },
+        { id: 'blackhalo', label: 'BlackHaloOCR (Standard)', available: blackHaloInstalled() && !blackHaloError, ...(blackHaloError ? { error: blackHaloError } : {}) },
+        { id: 'paddle', label: 'PaddleOCR', available: ctx.config.ocr !== false },
       ],
       capture: Boolean(screen),
       // "OCR-Scans als Bild speichern" an: Nur dann braucht es "Alles geprüft" auch ohne gelbe Felder (Trainingsdaten)

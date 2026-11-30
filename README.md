@@ -6,7 +6,7 @@ Begleit-App für Star Citizen unter Windows. Läuft im Tray neben dem Spiel, ste
 
 - **Controls** (zur Zeit gesperrt): Knöpfe auf Handy oder Tablet lösen Tasten im Spiel aus (Fahrwerk, Energie, ...). Frei belegbar. Das Menü ist ausgegraut, bis es fertig ist.
 - **Mining Companion:** Rechner für die Prospector. Zeigt, ob ein Stein brechbar ist, mit welcher Laserleistung und auf welche Entfernung (z. B. „45 % bei 39 m“), und welche Gadgets passen.
-  - **Scan einlesen:** liest das Scan-Panel per Texterkennung vom Bildschirm (Knopf „Am PC einlesen“ am Handy). Unsichere Werte werden gelb markiert. Wählbar: PaddleOCR (Standard) oder BlackHaloOCR, unser eigenes Modell für die HUD-Schrift (Test).
+  - **Scan einlesen:** liest das Scan-Panel per Texterkennung vom Bildschirm (Knopf „Am PC einlesen“ am Handy). Unsichere Werte werden gelb markiert. Standard ist BlackHaloOCR, unser eigenes Modell für die HUD-Schrift; PaddleOCR ist wählbar.
   - **Radar-Signatur:** deutet die Zahl vom Radar (z. B. 16.960 = Kupfer ×4), auch live vom Bildschirm.
   - **Overlay:** zeigt die Deutung der Signaturen direkt neben den Markern über dem Spiel.
 - **Sprunghilfen (Aaron Halo):** Start und Ziel in Stanton wählen, das Tool sagt, bei welcher Restentfernung im HUD du den Quantum-Sprung abbrichst, um mitten im Asteroidengürtel zu landen (z. B. MIC-L1 -> Hurston: „Bei 13,2 Gm abbrechen“, Band 5). Mit Vorschlägen für Ziele, deren Route durch ein bestimmtes Band führt.

@@ -36,7 +36,8 @@ mit 56 weiteren Mining-Screenshots nachgelernt, jetzt 123; gleicher Vertrag und 
 als Teil dieses Tools.** Volltext in `blackhalo/LICENSE.txt`. Die Apache-2.0-Lizenz in diesem Ordner gilt nur für die
 PaddleOCR-Dateien, nicht für `blackhalo/`.
 
-In der App wählbar als "BlackHaloOCR (Test)"; Standard bleibt PaddleOCR. Code:
+In der App seit 0.3.2 die Standard-Texterkennung ("BlackHaloOCR (Standard)"); PaddleOCR ist wählbar und liest,
+wenn das Modell fehlt oder nicht lädt. Code:
 `ocr/blackhalo.ts`.
 
 | Datei | Inhalt | SHA-256 |

@@ -815,7 +815,7 @@ export async function mount(root, api) {
   });
   captureButton.title = 'Nimmt den Hauptbildschirm des Spiel-PCs auf und liest den Scan (z. B. vom Handy aus, während du im Spiel bist)';
   captureButton.hidden = true;
-  // Texterkennung wählen (für alle Geräte, am PC gespeichert): PaddleOCR (Standard) oder BlackHaloOCR (eigenes Modell).
+  // Texterkennung wählen (für alle Geräte, am PC gespeichert): BlackHaloOCR (eigenes Modell, Standard) oder PaddleOCR.
   // Wirkt sofort für Screenshot und Live-Lesen der Radar-Signaturen.
   const engineSelect = el('select', { class: 'select', 'aria-label': 'Texterkennung' });
   const engineNote = el('small', { class: 'mn-dim' });
@@ -843,11 +843,9 @@ export async function mount(root, api) {
       ...info.engines.map((e) => el('option', { value: e.id, disabled: !e.available, selected: e.id === info.engineId }, e.available ? e.label : `${e.label} – ${e.error ? 'lädt nicht' : 'nicht installiert'}`)),
     );
     engineSelect.value = info.engineId;
-    engineNote.textContent = broken
-      ? `${broken} PaddleOCR liest.`
-      : info.engineId === 'blackhalo'
-        ? 'BlackHaloOCR ist unser eigenes Modell, neu und nur an unseren eigenen Bildern geprüft (1920x1080, Prospector). Gelb markierte Felder und unsichere Signaturen weiter prüfen. Gilt auch fürs Live-Lesen.'
-        : 'Standard. BlackHaloOCR ist unser eigenes, auf die HUD-Schrift gelerntes Modell (Test). Gilt auch fürs Live-Lesen.';
+    // Hinweis nur, wenn BlackHaloOCR nicht lädt (sonst ohne Text, die Auswahl spricht für sich)
+    engineNote.textContent = broken ? `${broken} PaddleOCR liest.` : '';
+    engineNote.hidden = !broken;
     engineField.hidden = false;
   };
   engineSelect.addEventListener('change', async () => {

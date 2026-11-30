@@ -193,7 +193,7 @@ test('BlackHaloOCR: Beschriftungen ("MASS:") liest der Ersatzleser (PaddleOCR), 
   assert.equal(createPaddleReader('/gibt/es/nicht').signatureCrop, undefined, 'PaddleOCR liest wie bisher mit Rand');
 });
 
-test('API: Texterkennung umschalten - Standard PaddleOCR, BlackHaloOCR wählbar, gespeichert, sofort wirksam', async () => {
+test('API: Texterkennung umschalten - Standard BlackHaloOCR, PaddleOCR wählbar, gespeichert, sofort wirksam', async () => {
   const dataRoot = mkdtempSync(join(tmpdir(), 'bh-engine-'));
   const opts = { overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' } } }, dataRoot };
   let app = await startApp(opts);
@@ -202,25 +202,27 @@ test('API: Texterkennung umschalten - Standard PaddleOCR, BlackHaloOCR wählbar,
   const shot = readFileSync(fileURLToPath(new URL('./fixtures/hud/prospector-helix1-50pct.webp', import.meta.url)));
   try {
     let info = await (await fetch(`${base}/ocr`)).json();
-    assert.equal(info.engineId, 'paddle', 'Standard: PaddleOCR');
-    assert.equal(info.engine, 'PaddleOCR v4');
-    assert.deepEqual(info.engines.map((e) => [e.id, e.available]), [['paddle', true], ['blackhalo', true]]);
-    assert.equal((await post('/ocr/engine', { engine: 'tesseract' })).status, 400);
-    info = await (await post('/ocr/engine', { engine: 'blackhalo' })).json();
+    assert.equal(info.engineId, 'blackhalo', 'Standard: BlackHaloOCR (seit 0.3.2)');
     assert.equal(info.engine, BLACKHALO_NAME);
+    assert.deepEqual(info.engines.map((e) => [e.id, e.label, e.available]), [['blackhalo', 'BlackHaloOCR (Standard)', true], ['paddle', 'PaddleOCR', true]]);
     const res = await (await fetch(`${base}/ocr`, { method: 'POST', headers: { 'content-type': 'image/webp' }, body: shot })).json();
-    assert.equal(res.engine, BLACKHALO_NAME, 'Lesung mit der gewählten Erkennung');
+    assert.equal(res.engine, BLACKHALO_NAME, 'Lesung mit dem Standard');
     assert.equal(res.panelFound, true, 'Panel über die Beschriftungen gefunden (PaddleOCR liest sie)');
-    assert.deepEqual(JSON.parse(readFileSync(join(dataRoot, 'mining', 'ocr-engine.json'), 'utf8')), { engine: 'blackhalo' });
-    await app.stop();
-    // Nach Neustart gilt die Wahl weiter
-    app = await startApp(opts);
-    base = `http://127.0.0.1:${app.port}/api/mining`;
-    assert.equal((await (await fetch(`${base}/ocr`)).json()).engineId, 'blackhalo');
+    assert.equal((await post('/ocr/engine', { engine: 'tesseract' })).status, 400);
     info = await (await post('/ocr/engine', { engine: 'paddle' })).json();
     assert.equal(info.engine, 'PaddleOCR v4');
+    const other = await (await fetch(`${base}/ocr`, { method: 'POST', headers: { 'content-type': 'image/webp' }, body: shot })).json();
+    assert.equal(other.engine, 'PaddleOCR v4', 'Lesung mit der gewählten Erkennung');
+    assert.deepEqual(JSON.parse(readFileSync(join(dataRoot, 'mining', 'ocr-engine.json'), 'utf8')), { engine: 'paddle' });
+    await app.stop();
+    // Nach Neustart gilt die Wahl weiter (nicht der Standard)
+    app = await startApp(opts);
+    base = `http://127.0.0.1:${app.port}/api/mining`;
+    assert.equal((await (await fetch(`${base}/ocr`)).json()).engineId, 'paddle');
+    info = await (await post('/ocr/engine', { engine: 'blackhalo' })).json();
+    assert.equal(info.engine, BLACKHALO_NAME);
     const back = await (await fetch(`${base}/ocr`, { method: 'POST', headers: { 'content-type': 'image/webp' }, body: shot })).json();
-    assert.equal(back.engine, 'PaddleOCR v4');
+    assert.equal(back.engine, BLACKHALO_NAME);
   } finally {
     await app.stop();
   }
@@ -240,7 +242,7 @@ test('API: BlackHaloOCR fehlt oder ist beschädigt - PaddleOCR liest (200), Grun
   try {
     let info = await (await fetch(`${base}/ocr`)).json();
     assert.equal(info.engineId, 'paddle');
-    assert.deepEqual(info.engines[1], { id: 'blackhalo', label: 'BlackHaloOCR (Test)', available: false });
+    assert.deepEqual(info.engines[0], { id: 'blackhalo', label: 'BlackHaloOCR (Standard)', available: false });
     let res = await post('/ocr/engine', { engine: 'blackhalo' });
     assert.equal(res.status, 409);
     assert.match((await res.json()).error, /nicht installiert/);
@@ -256,9 +258,9 @@ test('API: BlackHaloOCR fehlt oder ist beschädigt - PaddleOCR liest (200), Grun
     info = await (await fetch(`${base}/ocr`)).json();
     assert.equal(info.engineId, 'paddle');
     assert.equal(info.engine, 'PaddleOCR v4');
-    assert.equal(info.engines[1].available, false);
-    assert.match(info.engines[1].error, /beschädigt/);
-    assert.ok(!info.engines[1].error.includes(model), 'kein Pfad in der Meldung');
+    assert.equal(info.engines[0].available, false);
+    assert.match(info.engines[0].error, /beschädigt/);
+    assert.ok(!info.engines[0].error.includes(model), 'kein Pfad in der Meldung');
     res = await post('/ocr/engine', { engine: 'blackhalo' });
     assert.equal(res.status, 409);
     assert.match((await res.json()).error, /PaddleOCR liest weiter/);
@@ -271,8 +273,8 @@ test('API: BlackHaloOCR fehlt oder ist beschädigt - PaddleOCR liest (200), Grun
     assert.equal(res.status, 200);
     info = await res.json();
     assert.equal(info.engine, BLACKHALO_NAME);
-    assert.equal(info.engines[1].available, true);
-    assert.equal(info.engines[1].error, undefined);
+    assert.equal(info.engines[0].available, true);
+    assert.equal(info.engines[0].error, undefined);
   } finally {
     await app.stop();
   }
