@@ -2,12 +2,13 @@
 // Referenzwerte: docs/research/mining-companion.md (Bedrock-Quellcode, Datamine 4.10.3) und echte Scans.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startApp } from '../dist/core/app.js';
 import { calculate, distanceTable } from '../dist/modules/mining/calc.js';
-import { matchSignature, parseSignature, signatureTable } from '../dist/modules/mining/signature.js';
+import { kiloClass, knownSignatures, matchSignature, parseSignature, shortLabel, signatureTable, summarizeSignature } from '../dist/modules/mining/signature.js';
+import { OVERLAY_SURE_WEIGHT, overlayLabel } from '../dist/modules/mining/overlayText.js';
 
 const data = JSON.parse(readFileSync(new URL('../src/modules/mining/data/dataset.json', import.meta.url), 'utf8'));
 const L = (name) => data.lasers.find((l) => l.name === name).id;
@@ -496,4 +497,108 @@ test('Abstand -> Leistung: linearer Abfall zwischen optimaler und maximaler Reic
   // Sehr kleiner Stein: passt erst kurz vor der maximalen Reichweite -> Hinweis
   const tiny = calculate(data, scan({ mass: 150, resistance: 20, instability: 10 }), { laserId: helix.id, moduleIds: [] });
   assert.deepEqual(tiny.baseline.nearMaxRange, { fromM: tiny.baseline.distances[0].m, maxM: 45 });
+});
+
+test('Live-Deutung mit Ort: was dort nicht vorkommt, fällt weg (ROC im Aaron Halo)', () => {
+  const halo = 'HPP_AaronHalo';
+  // 4.000 ohne Ort: ROC oder Bergung/Pflanzen x2; im All nur Bergung (Pflanzen wachsen nur auf Planeten/Monden)
+  assert.deepEqual(summarizeSignature(4000, data).candidates.map((c) => c.label), ['ROC-Vorkommen (Bodenfahrzeug)', 'Bergung (Wrackteile) oder Pflanzen ×2']);
+  const inHalo = summarizeSignature(4000, data, halo);
+  assert.deepEqual(inHalo.candidates.map((c) => [c.label, c.weight]), [['Bergung (Wrackteile) ×2', 1]]);
+  assert.equal(inHalo.outOfPlace, undefined);
+  // Auf einem Mond mit ROC bleibt ROC
+  const moon = data.signatures.locations.find((l) => l.surface && l.ground.includes('roc')).id;
+  assert.ok(summarizeSignature(4000, data, moon).candidates.some((c) => c.label.startsWith('ROC')));
+  // Erz, das es im Halo nicht gibt: Deutung bleibt, aber als "passt nicht zum Ort" markiert
+  const stileron = summarizeSignature(3185, data, halo);
+  assert.deepEqual(stileron.candidates.map((c) => c.label), ['Stileron']);
+  assert.equal(stileron.outOfPlace, true);
+  // Anteile unter den übrigen neu verteilt
+  for (const v of [4000, 11565, 60000]) {
+    const s = summarizeSignature(v, data, halo);
+    assert.ok(Math.abs(s.candidates.reduce((a, c) => a + c.weight, 0) - 1) < 0.01 || s.candidates.length === 3, String(v));
+  }
+});
+
+test('Live-Lesen: Klasse Bodenvorkommen/Bergung (alle Werte auf ,000) und kurze Deutung "2× Beryl"', () => {
+  // Fakten hinter der Klasse: genau die Bodenfamilien und das Wrack 3000 enden auf ,000, kein Schiffs-Erz
+  const known = knownSignatures(data).filter((v) => v >= 1000);
+  const kilo = known.filter((v) => v % 1000 === 0);
+  assert.equal(kilo.length, 200);
+  for (const v of kilo) assert.ok(matchSignature(v, data).candidates.every((c) => c.kind !== 'ore'), String(v));
+  assert.ok(known.filter((v) => v % 1000 !== 0).every((v) => matchSignature(v, data).candidates.some((c) => c.kind === 'ore' || c.kind === 'debris')));
+  // Bezeichnung je nach Ort: ohne Ort alle Arten, im All nur Bergung, auf einem Mond die dortigen Bodenfamilien
+  assert.deepEqual(kiloClass(data), { label: 'Bodenvorkommen/Bergung', note: 'ROC, Handabbau, Bergung oder Pflanzen (Signatur endet auf ,000)' });
+  assert.equal(kiloClass(data, 'HPP_AaronHalo').label, 'Bergung');
+  const moon = data.signatures.locations.find((l) => l.surface && l.ground.includes('roc') && !l.ground.includes('fps'));
+  if (moon) assert.equal(kiloClass(data, moon.id).note, 'ROC, Bergung oder Pflanzen (Signatur endet auf ,000)');
+  // Kurz, Anzahl vorn: für die Alternativen ("2× Beryl oder 3× Copper")
+  assert.equal(shortLabel([{ id: 'Raw_Beryl', name: 'Beryl', count: 2, base: 3540 }]), '2× Beryl');
+  assert.equal(summarizeSignature(7080, data).candidates[0].short, '2× Beryl');
+  assert.equal(summarizeSignature(3400, data).candidates[0].short, 'Lindinium');
+});
+
+test('Overlay: eine Zeile je Kontakt, nur die wahrscheinlichste Deutung, unsicher schräg (overlayLabel)', () => {
+  const halo = 'HPP_AaronHalo';
+  // Wie present() in index.ts: Alternative mit kurzer Deutung, bestätigt mit genauem Wert dazu summarizeSignature
+  const val = (v, loc) => ({ value: v, kind: 'value', label: summarizeSignature(v, data, loc).candidates[0].short });
+  const cls = (loc) => ({ value: null, kind: 'class', label: kiloClass(data, loc).label });
+  const exact = (v, loc) => ({ state: 'confirmed', kind: 'exact', value: v, alternatives: [val(v, loc)], more: 0, ...summarizeSignature(v, data, loc) });
+  const clean = (t) => assert.doesNotMatch(t, /\?|oder|…|mehrdeutig|passt nicht/, t);
+  assert.equal(OVERLAY_SURE_WEIGHT, 0.95);
+  // Bestätigt, genauer Wert: kurze Deutung, normale Schrift
+  assert.deepEqual(overlayLabel(exact(10620)), { text: '3× Beryl', sure: true });
+  // Unsicher: nur die vorderste Alternative, ohne "?" und ohne "oder …", schräg
+  const uncertain = { state: 'uncertain', kind: 'uncertain', value: null, alternatives: [val(7080), val(17080), cls()], more: 2, label: '? 2× Beryl oder …' };
+  const u = overlayLabel(uncertain);
+  assert.deepEqual(u, { text: '2× Beryl', sure: false });
+  clean(u.text);
+  // Unsicher mit Klasse vorn: die Klassen-Bezeichnung, schräg
+  assert.deepEqual(overlayLabel({ ...uncertain, alternatives: [cls(halo), val(3400)] }), { text: 'Bergung', sure: false });
+  // Bestätigte Klasse (Wert auf ,000): Klassen-Bezeichnung, normale Schrift; auch mit genau bestätigter Zahl, deren
+  // Deutungen sich aufteilen (4.000 ohne Ort: ROC oder Bergung/Pflanzen je 50 %)
+  assert.deepEqual(overlayLabel({ state: 'confirmed', kind: 'class', value: null, alternatives: [cls()], more: 0 }), { text: 'Bodenvorkommen/Bergung', sure: true });
+  assert.deepEqual(overlayLabel({ state: 'confirmed', kind: 'class', value: 4000, alternatives: [cls(halo)], more: 0, ...summarizeSignature(4000, data, halo) }), { text: 'Bergung', sure: true });
+  assert.deepEqual(overlayLabel({ state: 'confirmed', kind: 'class', value: 4000, alternatives: [cls()], more: 0, ...summarizeSignature(4000, data) }), { text: 'Bodenvorkommen/Bergung', sure: true });
+  // Passt nicht zum Ort (Stileron im Aaron Halo): Deutung ohne Zusatz, schräg
+  const off = overlayLabel(exact(3185, halo));
+  assert.deepEqual(off, { text: 'Stileron', sure: false });
+  clean(off.text);
+  // Beste Deutung unter 95 %: schräg, nur die beste; ab 95 % normal
+  const split = (w) => ({ state: 'confirmed', kind: 'exact', value: 1, alternatives: [{ kind: 'value', label: 'A' }], more: 0, candidates: [{ short: 'A', weight: w }, { short: 'B', weight: 1 - w }] });
+  assert.deepEqual(overlayLabel(split(0.9)), { text: 'A', sure: false });
+  assert.deepEqual(overlayLabel(split(0.95)), { text: 'A', sure: true });
+  // Kaputte Einträge: nie leerer Text, nie sicher
+  assert.deepEqual(overlayLabel({ state: 'confirmed', kind: 'exact', value: 1, alternatives: [], candidates: [] }), { text: 'unbekannt', sure: false });
+  assert.deepEqual(overlayLabel({ state: 'uncertain', kind: 'uncertain', value: null, alternatives: [{ label: '' }] }), { text: 'unbekannt', sure: false });
+  assert.deepEqual(overlayLabel({ state: 'uncertain', kind: 'uncertain', value: null }), { text: 'unbekannt', sure: false });
+});
+
+test('API: Ort fürs Live-Lesen (für alle Geräte, bleibt nach Neustart, auch ohne Desktop-App)', async () => {
+  const dataRoot = mkdtempSync(join(tmpdir(), 'bh-sigloc-'));
+  const opts = { overrides: { server: { host: '127.0.0.1', port: 0 } }, dataRoot };
+  const post = (base, body) => fetch(`${base}/signature/live`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  let app = await startApp(opts);
+  let base = `http://127.0.0.1:${app.port}/api/mining`;
+  try {
+    assert.equal((await (await fetch(`${base}/signature/live`)).json()).location, null, 'noch nie gewählt');
+    assert.equal((await post(base, {})).status, 400);
+    assert.equal((await post(base, { location: 'Mars' })).status, 400);
+    assert.equal((await post(base, { location: 42 })).status, 400);
+    assert.equal((await post(base, { on: true })).status, 501, 'Live an braucht die Desktop-App, der Ort nicht');
+    const r = await post(base, { location: 'HPP_AaronHalo' });
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).location, 'HPP_AaronHalo');
+  } finally {
+    await app.stop();
+  }
+  app = await startApp(opts);
+  base = `http://127.0.0.1:${app.port}/api/mining`;
+  try {
+    assert.equal((await (await fetch(`${base}/signature/live`)).json()).location, 'HPP_AaronHalo');
+    // "Ort: egal" ist eine bewusste Wahl ('' statt null)
+    assert.equal((await (await post(base, { location: '' })).json()).location, '');
+  } finally {
+    await app.stop();
+  }
 });

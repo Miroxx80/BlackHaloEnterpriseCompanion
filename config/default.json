@@ -8,9 +8,6 @@
     "token": ""
   },
   "modules": {
-    "status": {
-      "enabled": true
-    },
     "controls": {
       "enabled": false,
       "driver": "auto",

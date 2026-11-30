@@ -14,7 +14,7 @@ export interface Dataset {
 export type Rarity = 'legendary' | 'epic' | 'rare' | 'uncommon' | 'common';
 
 /** Radar-Signaturen (generiert aus den Spieldaten, siehe scripts/mining-data.mjs). */
-export interface SignatureData {
+interface SignatureData {
   /** Clustergrößen je Seltenheit: probability = Anteil der Vorkommen, die als Cluster spawnen. */
   clusters: Record<Rarity, { probability: number; sizes: { size: number; p: number }[] }>;
   /** Bodenfamilien und Kleinteile: gleiche Signatur für alle Mineralien einer Familie. */
@@ -36,7 +36,7 @@ export interface SignatureLocation {
   ground: string[];
 }
 
-export interface Ship {
+interface Ship {
   id: string;
   name: string;
   heads: { position: string; size: number; stockLaser: string }[];
@@ -100,7 +100,7 @@ export interface Ore {
   rarity?: Rarity;
 }
 
-/** Was im Scan-Panel steht (von Hand eingegeben oder später per OCR). */
+/** Was im Scan-Panel steht (von Hand eingegeben oder per OCR). */
 export interface ScanInput {
   /** Masse in kg. */
   mass: number;

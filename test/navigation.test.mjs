@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { startApp } from '../dist/core/app.js';
-import { distance, formatGm, haloRoute, obstructions, suggestDestinations } from '../dist/modules/navigation/route.js';
+import { distance, haloRoute, obstructions, suggestDestinations } from '../dist/modules/navigation/route.js';
 
 const near = (actual, expected, eps, what) =>
   assert.ok(Math.abs(actual - expected) <= eps, `${what}: ${actual} statt ${expected} (±${eps})`);
@@ -189,13 +189,6 @@ test('obstructions: Strecke durch Hurston, Ignorieren, Abstand knapp daneben', (
   assert.deepEqual(obstructions(from, to, bodies, ['hurston']).map((h) => h.id), ['aberdeen']);
   // Endet die Strecke vor dem Körper, zählt der Abstand zum Endpunkt
   assert.deepEqual(obstructions(from, [P.hurston[0], -10000, 0], bodies), []);
-});
-
-test('formatGm: eine Nachkommastelle mit Komma', () => {
-  assert.equal(formatGm(14290.792e3), '14,3');
-  assert.equal(formatGm(13219132.6), '13,2');
-  assert.equal(formatGm(13e6), '13,0');
-  assert.equal(formatGm(0), '0,0');
 });
 
 test('suggestDestinations: nur Quantum-Ziele mit Band "in", nach Länge sortiert, ohne Start', () => {

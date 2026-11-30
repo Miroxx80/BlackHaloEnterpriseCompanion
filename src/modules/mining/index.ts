@@ -14,23 +14,23 @@ import {
   type ScreenCaptureService,
 } from '../../core/types.js';
 import { calculate, DEFAULT_OPTIONS, InputError, POWER_BONUS_RANGE } from './calc.js';
-import { matchSignature, parseSignature, signatureTable } from './signature.js';
+import { overlayLabel } from './overlayText.js';
+import { kiloClass, knownSignatures, matchSignature, parseSignature, signatureTable, summarizeSignature } from './signature.js';
 import { createScanValidator, emptyDraft, type ScanDraft } from './scanState.js';
 import { noDetector, noReader, type LineReader, type TextDetector } from './ocr/engine.js';
 import { ScreenError } from './ocr/image.js';
-import { readScan } from './ocr/pipeline.js';
+import { readScan, type OcrResult } from './ocr/pipeline.js';
+import { confirmByWitnesses, fieldValue, type WitnessRead } from './ocr/witness.js';
 import { createPaddleDetector, createPaddleReader } from './ocr/paddle.js';
+import { BLACKHALO_MODEL, BlackHaloLoadError, createBlackHaloReader, type BlackHaloReader } from './ocr/blackhalo.js';
 import { loadGlyphModel } from './ocr/glyphs.js';
-import { readSignatures, SIGNATURE_BAND, SignatureTracker } from './ocr/signatures.js';
+import { DEFAULT_TRACKER, liveFrame, readSignatures, SIGNATURE_BAND, SignatureTracker, trackerOptionsFor, type LiveContact, type LiveFrameState, type SignatureTrace } from './ocr/signatures.js';
+import { frameHash } from '../../core/frameHash.js';
+import { loadTagFont } from './ocr/tagfont.js';
+import { DEFAULT_LIVE_PACING, FrameRate, liveInterval, livePause } from './livePacing.js';
 import { loadWin32 } from '../controls/input/win32.js';
 import sharp from 'sharp';
 import type { CalcOptions, Dataset, LoadoutInput, ScanInput } from './types.js';
-
-/** Service "mining.scan" für andere Module (z. B. OCR): aktuellen Scan lesen oder ersetzen. */
-export interface MiningScanService {
-  get(): { revision: number; scan: ScanDraft };
-  replace(scan: ScanDraft, origin?: string): { revision: number; scan: ScanDraft };
-}
 
 /** Ein gespeichertes Loadout (Schiff + Laser + Module). */
 interface SavedLoadout extends LoadoutInput {
@@ -56,9 +56,19 @@ interface LoadoutStore {
 
 const MAX_LOADOUTS = 50;
 
+/** Wählbare Texterkennung (Zeilenerkennung): BlackHaloOCR (eigenes Modell, Standard seit 0.3.2) oder PaddleOCR. */
+type OcrEngineId = 'paddle' | 'blackhalo';
+/** Live-Bild verworfen, weil während des Lesens die Texterkennung gewechselt hat (kein Fehler). */
+class EngineSwitched extends Error {}
+
 /** Ausstehendes Speichern beim Beenden sofort erledigen (gesetzt in setup). */
 let flushPending: (() => void) | null = null;
 let stopLive: (() => void) | null = null;
+/** Laufende Vergleichsbilder abbrechen (gesetzt in setup). */
+let cancelWitnesses: (() => void) | null = null;
+
+/** Zeitstempel für Dateinamen (ISO ohne ":" und "."). */
+const stamp = (d = new Date()) => d.toISOString().replace(/[:.]/g, '-');
 
 function loadDataset(dir: string): Dataset {
   const file = join(dir, 'data', 'dataset.json');
@@ -67,7 +77,7 @@ function loadDataset(dir: string): Dataset {
 }
 
 /**
- * Mining Companion, Stufe 1: Scan-Werte eingeben (später per OCR), Loadout wählen, Ergebnis wie Bedrock.
+ * Mining Companion: Scan-Werte eingeben oder per OCR einlesen, Loadout wählen, Ergebnis wie Bedrock.
  * Rechenkern: calc.ts. Daten: data/dataset.json (scripts/mining-data.mjs).
  */
 const mod: BhModule = {
@@ -122,7 +132,7 @@ const mod: BhModule = {
 
     /** Sicherungskopie einer Datei, die nicht gelesen werden konnte, bevor sie ersetzt wird. */
     function backupBrokenFile(reason: string) {
-      const backup = `${storeFile}.kaputt-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+      const backup = `${storeFile}.kaputt-${stamp()}`;
       try {
         copyFileSync(storeFile, backup);
         ctx.log.warn(`loadouts.json nicht lesbar (${reason}), Sicherung: ${backup}. Starte mit Standard.`);
@@ -205,11 +215,17 @@ const mod: BhModule = {
 
     ctx.http.get('/loadouts', async () => publicStore());
 
-    /** Ganze Liste speichern (einfach und robust bei wenigen Einträgen), mit Schutz vor veraltetem Stand. */
     // ---------- Gemeinsamer aktueller Scan (für alle Geräte) ----------
     const validator = createScanValidator(data);
     const scanFile = join(ctx.dataDir, 'scan.json');
     let current = { revision: 1, scan: emptyDraft() };
+    /**
+     * Zählt Änderungen an den Zeilen (Zeile hinzu/weg, ganzer Scan ersetzt oder zurückgesetzt). Danach gehören die
+     * Zeilen-Markierungen nicht mehr sicher zu den Zeilen des Bilds; Vergleichsbilder bestätigen dort dann nichts.
+     */
+    let rowEdits = 0;
+    /** Zählt jede übernommene OCR hoch (und Beenden): Der neue Scan bricht laufende Vergleichsbilder zum alten ab. */
+    let witnessGen = 0;
     if (existsSync(scanFile)) {
       try {
         const raw = JSON.parse(readFileSync(scanFile, 'utf8')) as { revision?: unknown; scan?: unknown };
@@ -245,9 +261,9 @@ const mod: BhModule = {
       writeScan();
     };
 
-    /** Änderung übernehmen, speichern und an alle Geräte verteilen. origin: wer geändert hat (Gerät/OCR). */
     /** Overlay neu verteilen (wird unten gesetzt, sobald alles da ist). */
     let notifyOverlay = () => {};
+    /** Änderung übernehmen, speichern und an alle Geräte verteilen. origin: wer geändert hat (Gerät/OCR). */
     function commitScan(next: ScanDraft, origin: string) {
       current = { revision: current.revision + 1, scan: next };
       saveScan();
@@ -255,25 +271,91 @@ const mod: BhModule = {
       return current;
     }
 
-    ctx.services.provide<MiningScanService>('mining.scan', {
-      get: () => current,
-      replace: (scan, origin = 'service') => commitScan(validator.validateDraft(scan), origin),
-    });
-
     ctx.http.get('/scan', async () => current);
 
     // ---------- OCR: Screenshot einlesen ----------
-    // Texterkennung: PaddleOCR (Modell in data/ocr). Abschaltbar per Config modules.mining.ocr = false.
+    // Texterkennung: PaddleOCR (Modell in data/ocr) oder BlackHaloOCR (eigenes Modell, data/ocr/blackhalo), wählbar in der
+    // Oberfläche (Einstellung "Texterkennung", für alle Geräte, bleibt nach Neustart: data/mining/ocr-engine.json; Start-
+    // wert modules.mining.ocrEngine, sonst BlackHaloOCR, seit 0.3.2; fehlt das Modell, PaddleOCR). Die Text-Detektion ist immer PaddleOCR; BlackHaloOCR liest nur
+    // Zeilen, die Beschriftungen des Panels ("MASS:") liest weiter PaddleOCR (hat das Modell nie gelernt). Umschalten
+    // wirkt sofort (Modell wird beim Umschalten geladen und geprüft). Lässt sich BlackHaloOCR nicht laden (Datei fehlt,
+    // beschädigt, Zeichensatz passt nicht), liest PaddleOCR, und alle Geräte sehen den Grund (ocrInfo, 'ocr-engine').
+    // Abschaltbar per Config modules.mining.ocr = false.
     const ocrDir = join(ctx.dir, 'data', 'ocr');
-    const reader: LineReader = ctx.config.ocr === false ? noReader : createPaddleReader(ocrDir);
+    const paddleReader: LineReader = ctx.config.ocr === false ? noReader : createPaddleReader(ocrDir);
+    // Modellordner: Standard data/ocr/blackhalo; modules.mining.blackHaloDir (absoluter Pfad) zum Ausprobieren eines neuen
+    // Modells ohne die mitgelieferten Dateien zu ersetzen (und für Tests: fehlendes oder beschädigtes Modell)
+    const blackHaloDir = typeof ctx.config.blackHaloDir === 'string' && ctx.config.blackHaloDir ? ctx.config.blackHaloDir : join(ocrDir, 'blackhalo');
+    /** Modelldatei vorhanden? (bei jeder Frage neu: nachträglich kopiert zählt ohne Neustart) */
+    const blackHaloInstalled = () => ctx.config.ocr !== false && existsSync(join(blackHaloDir, BLACKHALO_MODEL));
+    let blackHaloReader: BlackHaloReader | null = null;
+    /** Grund, warum BlackHaloOCR zuletzt nicht geladen werden konnte (null = kein Fehler bekannt). */
+    let blackHaloError: string | null = null;
+    const blackHalo = () => (blackHaloReader ??= createBlackHaloReader(blackHaloDir, { fallback: paddleReader, confirm: paddleReader }));
+    /** Zähler der Umschaltungen: Ein Live-Bild, während dessen umgeschaltet wurde, zählt nicht (liveTick). */
+    let engineGen = 0;
+    const engineFile = join(ctx.dataDir, 'ocr-engine.json');
+    const validEngine = (v: unknown): v is OcrEngineId => v === 'paddle' || v === 'blackhalo';
+    // Standard BlackHaloOCR (seit 0.3.2, Entscheidung des Besitzers nach dem Live-Test); eine gespeicherte Wahl gilt weiter
+    let engine: OcrEngineId = validEngine(ctx.config.ocrEngine) ? ctx.config.ocrEngine : 'blackhalo';
+    let chosen = validEngine(ctx.config.ocrEngine);
+    try {
+      if (existsSync(engineFile)) {
+        const saved = JSON.parse(readFileSync(engineFile, 'utf8')).engine;
+        if (validEngine(saved)) {
+          engine = saved;
+          chosen = true;
+        }
+      }
+    } catch (err) {
+      ctx.log.warn(`Einstellung Texterkennung nicht lesbar: ${(err as Error).message}`);
+    }
+    if (engine === 'blackhalo' && !blackHaloInstalled()) {
+      // Texterkennung abgeschaltet (ocr = false): kein Grund zu warnen
+      if (ctx.config.ocr !== false) ctx.log.warn(`${chosen ? 'BlackHaloOCR gewählt, aber das Modell fehlt' : 'Modell BlackHaloOCR fehlt'} (data/ocr/blackhalo): PaddleOCR wird benutzt.`);
+      engine = 'paddle';
+    }
+    /** Zeilenerkennung der gewählten Texterkennung (zur Zeit des Aufrufs, ohne zu laden). */
+    const activeReader = (): LineReader => (engine === 'blackhalo' ? blackHalo() : paddleReader);
+    /**
+     * Zeilenerkennung zum Lesen: BlackHaloOCR erst laden und prüfen (einmal, danach sofort). Scheitert das, liest ab
+     * jetzt PaddleOCR (gewählt bleibt BlackHaloOCR in ocr-engine.json, ein Neustart oder erneutes Wählen versucht es neu).
+     */
+    const readerNow = async (): Promise<LineReader> => {
+      if (engine !== 'blackhalo') return paddleReader;
+      try {
+        await blackHalo().load();
+        return blackHalo();
+      } catch (err) {
+        if (!(err instanceof BlackHaloLoadError)) throw err;
+        blackHaloBroken(err);
+        return paddleReader;
+      }
+    };
+    /** BlackHaloOCR lässt sich nicht laden: melden, auf PaddleOCR umstellen (nur im Speicher), allen Geräten sagen. */
+    const blackHaloBroken = (err: BlackHaloLoadError) => {
+      if (blackHaloError !== err.message) ctx.log.warn(`${err.message}${err.detail ? ` (${err.detail})` : ''} PaddleOCR liest.`);
+      blackHaloError = err.message;
+      if (engine === 'blackhalo') {
+        engine = 'paddle';
+        onEngineChange();
+        ctx.ws.broadcast('ocr-engine', ocrInfo());
+      }
+    };
     const detector: TextDetector = ctx.config.ocr === false ? noDetector : createPaddleDetector(ocrDir);
     // Eigene Ziffernerkennung (bestätigt nur zweifelhafte Ziffern); fehlt das Modell, bleibt alles markiert wie bisher
     const glyphs = ctx.config.ocr === false ? null : loadGlyphModel(ocrDir);
+    // Schrift der Radar-Schilder (zweiter Leser beim Live-Lesen); fehlt das Modell, liest das Live-Lesen keine Signaturen
+    // (nur unsichere Kandidaten)
+    const tagFont = ctx.config.ocr === false ? null : loadTagFont(ocrDir);
     /** Schalter aus dem Menü "Dev" (zur Zeit des Aufrufs gelesen); ohne Dev-Modul gilt der Standard (aus). */
     const devSetting = (key: keyof DevSettings) => ctx.services.get<DevSettingsService>(DEV_SETTINGS_SERVICE)?.get()[key] ?? DEV_DEFAULTS[key];
     const samplesDir = join(ctx.dataDir, 'ocr-samples');
     const confirmedDir = join(samplesDir, 'confirmed');
+    /** Vergleichsbilder eigens (2 je Aufnahme): Sonst verdrängen sie die primären Beispiele vor "Alles geprüft". */
+    const witnessSamplesDir = join(samplesDir, 'witness');
     const MAX_SAMPLES = 60;
+    const MAX_WITNESS_SAMPLES = 2 * MAX_SAMPLES;
     const MAX_CONFIRMED = 200;
     /** Älteste Beispiele (Bild + JSON-Dateien mit derselben Kennung) über der Grenze löschen. */
     function rotate(dir: string, max: number, image = '-panel.png') {
@@ -286,23 +368,23 @@ const mod: BhModule = {
     /**
      * Kennung einer OCR (Zeitstempel). Jede OCR bekommt eine, auch wenn kein Bild gespeichert wird: Sie schützt den
      * neuen Scan vor verspäteten Änderungen zum alten (409 bei POST /scan, "Alles geprüft" nur für den gesehenen Scan)
-     * und zeigt "Bitte prüfen" an allen Geräten. Gleicher Zeitstempel zweimal (sehr selten): Zähler anhängen.
+     * und zeigt "Werte bitte prüfen" an allen Geräten. Gleicher Zeitstempel zweimal (sehr selten): Zähler anhängen.
      */
     let lastOcrId = '';
     let sameIdCount = 0;
     function newOcrId(): string {
-      const t = new Date().toISOString().replace(/[:.]/g, '-');
+      const t = stamp();
       sameIdCount = t === lastOcrId.slice(0, t.length) ? sameIdCount + 1 : 0;
       lastOcrId = sameIdCount ? `${t}-${sameIdCount}` : t;
       return lastOcrId;
     }
     /** Panel-Ausschnitt + Ergebnis unter der Kennung der OCR aufheben (verlustfreie Beispiele, um die Erkennung zu verbessern). */
-    function keepSample(id: string, panelPng: Buffer, result: unknown) {
+    function keepSample(id: string, panelPng: Buffer, result: unknown, dir = samplesDir, max = MAX_SAMPLES) {
       try {
-        mkdirSync(samplesDir, { recursive: true });
-        writeFileSync(join(samplesDir, `${id}-panel.png`), panelPng);
-        writeFileSync(join(samplesDir, `${id}-result.json`), JSON.stringify(result, null, 2));
-        rotate(samplesDir, MAX_SAMPLES);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, `${id}-panel.png`), panelPng);
+        writeFileSync(join(dir, `${id}-result.json`), JSON.stringify(result, null, 2));
+        rotate(dir, max);
       } catch (err) {
         ctx.log.warn(`OCR-Beispiel nicht gespeichert: ${(err as Error).message}`);
       }
@@ -335,9 +417,13 @@ const mod: BhModule = {
       (_req, body, done) => done(null, body),
     );
 
-    /** Screenshot lesen; apply: Ergebnis in den gemeinsamen Scan übernehmen (nur wenn das Panel gefunden wurde). */
-    async function ocrImage(image: Buffer, apply: boolean, reply: FastifyReply) {
+    /**
+     * Screenshot lesen; apply: Ergebnis in den gemeinsamen Scan übernehmen (nur wenn das Panel gefunden wurde).
+     * afterApply: nach dem Übernehmen aufgerufen (Vergleichsbilder starten), gibt die Zahl der geplanten Bilder zurück.
+     */
+    async function ocrImage(image: Buffer, apply: boolean, reply: FastifyReply, afterApply?: (sample: string, result: OcrResult, reader: LineReader) => number) {
       try {
+        const reader = await readerNow();
         const { result, panelPng } = await readScan(image, reader, data.ores, { detector, glyphs });
         const sample = newOcrId();
         // Beispielbild nur, wenn im Menü "Dev" eingeschaltet (sonst wächst der Ordner bei jedem Scan).
@@ -347,9 +433,13 @@ const mod: BhModule = {
         if (apply && result.panelFound) {
           commitScan(validator.validateDraft({ ...result.draft, marks: result.marks, ocrSample: sample }), 'ocr');
           applied = true;
+          witnessGen++; // neuer Scan: Vergleichsbilder zum alten sind überholt
         }
         ctx.log.info(`OCR (${result.engine}, ${result.ms} ms): Panel ${result.panelFound ? 'gefunden' : 'nicht gefunden'}${result.scale !== 1 ? ` (HUD-Maßstab ${result.scale.toFixed(2)})` : ''}, ${Object.keys(result.marks).length} Feld(er) zu prüfen`);
-        return { ...result, applied };
+        // Technische Hinweise (Panel verschoben o. Ä.) nur für die Fehlersuche, nicht in der Anzeige
+        if (devSetting('saveOcrSamples') && result.diag.length) ctx.log.info(`OCR-Hinweis ${sample}: ${result.diag.join(' ')}`);
+        const witnesses = applied && afterApply ? afterApply(sample, result, reader) : 0;
+        return { ...result, applied, sample, ...(witnesses ? { witnesses } : {}) };
       } catch (err) {
         if (err instanceof ScreenError) return reply.code(400).send({ error: err.message });
         ctx.log.error('OCR fehlgeschlagen:', err);
@@ -369,61 +459,7 @@ const mod: BhModule = {
     // blockiert sie), deshalb löst man die Aufnahme per Knopf aus, z. B. am Handy.
     const screen = ctx.services.get<ScreenCaptureService>(SCREEN_CAPTURE_SERVICE);
     let capturing = false;
-
-    /** GET /api/mining/ocr: Was ist möglich? */
-    ctx.http.get('/ocr', async () => ({ engine: reader.name, capture: Boolean(screen) }));
-
-    /** POST /api/mining/ocr/capture: Screenshot am Spiel-PC aufnehmen, lesen und übernehmen. */
-    ctx.http.post('/ocr/capture', async (_req, reply) => {
-      if (!screen) return reply.code(501).send({ error: 'Aufnahme am PC geht nur, wenn Black Halo als Desktop-App läuft.' });
-      if (capturing) return reply.code(409).send({ error: 'Es wird gerade schon ein Screenshot gelesen.' });
-      capturing = true;
-      try {
-        let png: Buffer;
-        try {
-          png = await screen.capture();
-        } catch (err) {
-          return reply.code(502).send({ error: `Bildschirmaufnahme fehlgeschlagen: ${(err as Error).message}` });
-        }
-        return await ocrImage(png, true, reply);
-      } finally {
-        capturing = false;
-      }
-    });
-
-    // ---------- Radar-Signaturen live lesen ----------
-    // Desktop-App nimmt etwa jede Sekunde das Band um das Fadenkreuz auf (nur wenn Star Citizen vorne ist), die
-    // gelesenen Zahlen werden über mehrere Bilder bestätigt und an alle Geräte verteilt. Nur anzeigen, nie steuern.
-    const isKnown = (v: number) => matchSignature(v, data).exact;
-    const tracker = new SignatureTracker(isKnown);
-    const liveInterval = Math.max(300, Number(ctx.config.signatureIntervalMs) || 800);
     const gameProcess = String(ctx.config.gameProcess ?? 'StarCitizen.exe').toLowerCase();
-    const sigSamplesDir = join(ctx.dataDir, 'signature-samples');
-    const live = { on: false, status: 'aus', ms: 0, captureMs: 0, readMs: 0, frameAt: 0 };
-    /** Mindestpause nach jedem Bild, damit das Lesen neben dem Spiel nicht dauernd CPU belegt. */
-    const LIVE_MIN_PAUSE = 600;
-    let liveTimer: NodeJS.Timeout | null = null;
-    const summarize = (value: number) => {
-      const m = matchSignature(value, data);
-      return { exact: m.exact, candidates: m.candidates.slice(0, 3).map((c) => ({ label: c.label, weight: c.weight, kind: c.kind })) };
-    };
-    const liveState = () => ({
-      on: live.on,
-      status: live.status,
-      ms: live.ms,
-      captureMs: live.captureMs,
-      readMs: live.readMs,
-      capture: Boolean(screen),
-      contacts: tracker.contacts(Date.now()).map((c) => ({ ...c, ...summarize(c.value) })),
-    });
-    let lastBroadcast = '';
-    const broadcastLive = (force = false) => {
-      const state = liveState();
-      const key = JSON.stringify({ ...state, ms: 0, contacts: state.contacts.map((c) => [c.value, c.lastSeen]) });
-      if (!force && key === lastBroadcast) return;
-      lastBroadcast = key;
-      ctx.ws.broadcast('signatures', state);
-    };
     /** Ist das Spiel im Vordergrund? Unter Windows über die Fenster-API (wie Controls), sonst immer ja. */
     const gameInFront = async () => {
       if (process.platform !== 'win32') return true;
@@ -434,18 +470,319 @@ const mod: BhModule = {
         return true;
       }
     };
-    /** Bild mit neu bestätigter Signatur aufheben (Trainingsdaten für eine spätere eigene Erkennung). */
-    const keepSignatureSample = (png: Buffer, info: unknown) => {
+
+    // ---------- Vergleichsbilder ----------
+    // Hat "Am PC einlesen" gelbe Felder, nimmt der Server danach (die Antwort ist schon raus) WITNESS_SHOTS weitere
+    // Bilder auf und liest sie genauso. Gelbe Felder, die ein anderes Bild sicher mit demselben Wert liest, werden
+    // grün (Regel und Begründung: ocr/witness.ts). Nur Bildschirm lesen, nie das Spiel steuern.
+    const WITNESS_SHOTS = 2;
+    /** Pause zwischen dem Ende einer Lesung und der nächsten Aufnahme (Lesen dauert ~0,6–0,9 s). */
+    const WITNESS_PAUSE_MS = 300;
+    cancelWitnesses = () => {
+      witnessGen++;
+    };
+    const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref());
+
+    /**
+     * Vergleichsbilder zur OCR sample aufnehmen, lesen und bestätigte Markierungen im gemeinsamen Scan entfernen.
+     * Bricht still ab, sobald gen veraltet ist (neue OCR). rowsAt: Stand von rowEdits beim Übernehmen der OCR. reader: die
+     * Erkennung der ersten Lesung (Vergleichsbilder lesen mit derselben, auch wenn inzwischen umgeschaltet wurde).
+     */
+    async function runWitnesses(gen: number, sample: string, primary: WitnessRead, rowsAt: number, reader: LineReader) {
+      const stale = () => gen !== witnessGen;
+      const t0 = Date.now();
+      const reads: WitnessRead[] = [];
+      let skipped: string | undefined;
+      for (let i = 0; i < WITNESS_SHOTS; i++) {
+        await pause(WITNESS_PAUSE_MS);
+        if (stale()) return;
+        if (!(await gameInFront())) {
+          skipped = 'Star Citizen ist nicht im Vordergrund';
+          break;
+        }
+        if (stale()) return;
+        let png: Buffer;
+        try {
+          png = await screen!.capture();
+        } catch (err) {
+          skipped = `Bildschirmaufnahme fehlgeschlagen: ${(err as Error).message}`;
+          break;
+        }
+        if (stale()) return;
+        const { result, panelPng } = await readScan(png, reader, data.ores, { detector, glyphs });
+        // Dev: jedes Vergleichsbild als eigenes Beispiel (eigene Kennung, eigener Ordner mit eigener Rotation;
+        // "Alles geprüft" bestätigt nur das primäre)
+        if (devSetting('saveOcrSamples')) keepSample(newOcrId(), panelPng, { ...result, witnessOf: sample }, witnessSamplesDir, MAX_WITNESS_SAMPLES);
+        reads.push({ panelFound: result.panelFound, draft: result.draft, marks: result.marks });
+        if (stale()) return;
+      }
+      const total = Object.keys(primary.marks).length;
+      const outcome = confirmByWitnesses(primary, reads);
+      // Ab hier ohne await: Zwischen Prüfen und Übernehmen kann nichts dazwischenkommen
+      if (stale()) return;
+      const scan = current.scan;
+      const done: string[] = [];
+      if (scan.ocrSample === sample && outcome.cleared.length) {
+        const rowsSame = rowEdits === rowsAt && scan.parts.length === primary.draft.parts.length;
+        const marks = { ...(scan.marks ?? {}) };
+        for (const k of outcome.cleared) {
+          if (!marks[k]) continue; // inzwischen geprüft oder geändert
+          if (k.startsWith('parts.') && !rowsSame) continue; // Zeilen verschoben: Markierung gehört evtl. zu einer anderen Zeile
+          if (fieldValue(scan, k) !== fieldValue(primary.draft, k)) continue; // inzwischen von Hand geändert
+          delete marks[k];
+          done.push(k);
+        }
+        if (done.length) commitScan(validator.validateDraft({ ...scan, marks }), 'ocr-witness');
+      }
+      ctx.log.info(
+        `Vergleichsbilder (${Date.now() - t0} ms): ${done.length} von ${total} gelben Feldern bestätigt, ${outcome.counted} Bild(er) gezählt` +
+          (skipped ? `, abgebrochen: ${skipped}` : '') +
+          (done.length < outcome.cleared.length ? ` (${outcome.cleared.length - done.length} inzwischen geändert)` : ''),
+      );
+      ctx.ws.broadcast('ocr-witness', { sample, shots: reads.length, counted: outcome.counted, cleared: done.length });
+    }
+
+    /** Vergleichsbilder im Hintergrund starten (nur bei gelben Feldern). Gibt die Zahl der geplanten Bilder zurück. */
+    function startWitnesses(sample: string, result: OcrResult, reader: LineReader): number {
+      if (!screen || Object.keys(result.marks).length === 0) return 0;
+      const gen = ++witnessGen;
+      const primary: WitnessRead = structuredClone({ panelFound: result.panelFound, draft: result.draft, marks: result.marks });
+      runWitnesses(gen, sample, primary, rowEdits, reader).catch((err) => {
+        ctx.log.error('Vergleichsbilder fehlgeschlagen:', err);
+        if (gen === witnessGen) ctx.ws.broadcast('ocr-witness', { sample, shots: 0, counted: 0, cleared: 0 });
+      });
+      return WITNESS_SHOTS;
+    }
+
+    /**
+     * GET /api/mining/ocr: Was ist möglich? engine: Name der aktiven Erkennung (wie OcrResult.engine), engineId: gewählte
+     * Texterkennung, engines: zur Wahl (available false: Modell fehlt oder lässt sich nicht laden, error: warum).
+     */
+    const ocrInfo = () => ({
+      engine: activeReader().name,
+      engineId: engine,
+      engines: [
+        { id: 'blackhalo', label: 'BlackHaloOCR (Standard)', available: blackHaloInstalled() && !blackHaloError, ...(blackHaloError ? { error: blackHaloError } : {}) },
+        { id: 'paddle', label: 'PaddleOCR', available: ctx.config.ocr !== false },
+      ],
+      capture: Boolean(screen),
+      // "OCR-Scans als Bild speichern" an: Nur dann braucht es "Alles geprüft" auch ohne gelbe Felder (Trainingsdaten)
+      keepSamples: devSetting('saveOcrSamples'),
+    });
+    /** Dev-Schalter umgelegt: allen Geräten sagen, ob gespeichert wird (Leiste "Werte bitte prüfen"). Erst bei Bedarf, weil
+     * das Dev-Modul seinen Dienst eventuell nach diesem Modul anmeldet. */
+    let devWatched = false;
+    const watchDev = () => {
+      if (devWatched) return;
+      const dev = ctx.services.get<DevSettingsService>(DEV_SETTINGS_SERVICE);
+      if (!dev) return;
+      devWatched = true;
+      let keep = dev.get().saveOcrSamples;
+      dev.onChange((s) => {
+        if (s.saveOcrSamples === keep) return;
+        keep = s.saveOcrSamples;
+        ctx.ws.broadcast('ocr-samples', { keepSamples: keep });
+      });
+    };
+    watchDev();
+    ctx.http.get('/ocr', async () => {
+      watchDev();
+      return ocrInfo();
+    });
+
+    /**
+     * POST /api/mining/ocr/engine { engine: "paddle" | "blackhalo" }: Texterkennung wählen (für alle Geräte, gespeichert).
+     * BlackHaloOCR wird dabei geladen und geprüft (409 mit Grund, wenn das nicht geht). Wirkt ab der nächsten Lesung; das
+     * Live-Lesen beginnt mit leerer Kontaktliste (ein Bild, während dessen umgeschaltet wurde, wird verworfen: Lesungen
+     * zweier Erkennungen werden nicht gemischt).
+     */
+    ctx.http.post('/ocr/engine', async (req, reply) => {
+      const next = ((req.body ?? {}) as { engine?: unknown }).engine;
+      if (!validEngine(next)) return reply.code(400).send({ error: 'engine: "paddle" oder "blackhalo"' });
+      if (ctx.config.ocr === false) return reply.code(409).send({ error: 'Texterkennung ist abgeschaltet (modules.mining.ocr = false).' });
+      if (next === 'blackhalo' && !blackHaloInstalled()) return reply.code(409).send({ error: 'BlackHaloOCR ist nicht installiert (Modell fehlt).' });
+      if (next === 'blackhalo') {
+        try {
+          await blackHalo().load();
+          if (blackHaloError) ctx.log.info('BlackHaloOCR lädt wieder.');
+          blackHaloError = null;
+        } catch (err) {
+          if (!(err instanceof BlackHaloLoadError)) throw err;
+          blackHaloBroken(err);
+          ctx.ws.broadcast('ocr-engine', ocrInfo());
+          return reply.code(409).send({ error: `${err.message} PaddleOCR liest weiter.` });
+        }
+      }
+      // Die Wahl immer speichern (auch wenn PaddleOCR schon liest, weil BlackHaloOCR nicht lud: dann gilt sie ab jetzt)
       try {
-        mkdirSync(sigSamplesDir, { recursive: true });
-        const id = new Date().toISOString().replace(/[:.]/g, '-');
-        writeFileSync(join(sigSamplesDir, `${id}-band.png`), png);
-        writeFileSync(join(sigSamplesDir, `${id}-reads.json`), JSON.stringify(info, null, 2));
-        rotate(sigSamplesDir, MAX_SAMPLES, '-band.png');
+        writeFileSync(engineFile, JSON.stringify({ engine: next }));
       } catch (err) {
-        ctx.log.warn(`Signatur-Beispiel nicht gespeichert: ${(err as Error).message}`);
+        ctx.log.warn(`Einstellung Texterkennung nicht gespeichert: ${(err as Error).message}`);
+      }
+      if (next !== engine) {
+        engine = next;
+        ctx.log.info(`Texterkennung: ${activeReader().name}`);
+        onEngineChange();
+        ctx.ws.broadcast('ocr-engine', ocrInfo());
+      }
+      return ocrInfo();
+    });
+    /** Wird unten gesetzt (Live-Lesen neu beginnen). */
+    let onEngineChange = () => {};
+
+    /** POST /api/mining/ocr/capture: Screenshot am Spiel-PC aufnehmen, lesen und übernehmen. */
+    ctx.http.post('/ocr/capture', async (_req, reply) => {
+      if (!screen) return reply.code(501).send({ error: 'Aufnahme am PC geht nur, wenn Black Halo als Desktop-App läuft.' });
+      if (capturing) return reply.code(409).send({ error: 'Es wird gerade schon ein Screenshot gelesen.' });
+      capturing = true;
+      // Laufende Vergleichsbilder zum alten Scan bricht erst die übernommene neue OCR ab (in ocrImage): Findet diese
+      // Aufnahme kein Panel oder schlägt sie fehl, gilt der alte Scan weiter, und seine Vergleichsbilder auch.
+      try {
+        // Spiel vorne? (gleichzeitig mit der Aufnahme geprüft) Sonst keine Vergleichsbilder, z. B. Knopf im
+        // App-Fenster auf dem zweiten Bildschirm: Den Hinweis "Panel im Blick halten" könnte man nicht befolgen.
+        const front = gameInFront();
+        let png: Buffer;
+        try {
+          png = await screen.capture();
+        } catch (err) {
+          return reply.code(502).send({ error: `Bildschirmaufnahme fehlgeschlagen: ${(err as Error).message}` });
+        }
+        return await ocrImage(png, true, reply, (await front) ? startWitnesses : undefined);
+      } finally {
+        capturing = false;
+      }
+    });
+
+    // ---------- Radar-Signaturen live lesen ----------
+    // Desktop-App nimmt etwa 3–4x pro Sekunde das Band um das Fadenkreuz auf (nur wenn Star Citizen vorne ist), die
+    // gelesenen Zahlen werden über mehrere Bilder bestätigt und an alle Geräte verteilt. Nur anzeigen, nie steuern.
+    // Takt und CPU-Grenze: livePacing.ts. Aufnahme: schnelle Bereichsaufnahme der Desktop-App (captureRegion), sonst
+    // der alte Screenshot.
+    // Lexikon der Live-Lesung (sonst einmalig aus isKnown bestimmt, ~3 s beim ersten Bild). isKnown über dieselbe Menge
+    // (knownSignatures = genau die Werte mit matchSignature(...).exact): matchSignature kostet ~40 µs, der Tracker fragt
+    // je neuem Wert einige hundert Nachbarn (Zwillinge), mit der Menge sind es Mikrosekunden.
+    const known = knownSignatures(data);
+    const knownSet = new Set(known);
+    const isKnown = (v: number) => knownSet.has(v);
+    // Einstellungen je Texterkennung (trackerOptionsFor): beim Umschalten neu gesetzt (onEngineChange)
+    const tracker = new SignatureTracker(isKnown, trackerOptionsFor(activeReader()));
+    // Uhr des Live-Lesens (Tracker, Bildzeiten, Overlay): monoton, beim Start an der Wanduhr ausgerichtet. Mit Date.now
+    // bliebe nach einem Rücksprung der Uhr (NTP, von Hand gestellt) ein Kontakt so lange stehen, wie der Sprung war.
+    const clockBase = Date.now() - performance.now();
+    const liveClock = () => clockBase + performance.now();
+    const pacing = { ...DEFAULT_LIVE_PACING, intervalMs: liveInterval(ctx.config.signatureIntervalMs) };
+    const frameRate = new FrameRate();
+    const sigSamplesDir = join(ctx.dataDir, 'signature-samples');
+    // Fehlersuche (Dev): Bilder auch ohne Treffer, höchstens alle FRAME_EVERY_MS eins, die letzten MAX_FRAMES
+    const sigFramesDir = join(ctx.dataDir, 'signature-frames');
+    const FRAME_EVERY_MS = 3000;
+    const MAX_FRAMES = 200;
+    let lastFrameSaved = 0;
+    // Dev-Schalter "Radar: jedes Bild speichern (dicht)": jedes gelesene Bild, für die Messung der Bestätigung über
+    // mehrere Blicke (die Fehlersuche-Bilder oben sind ~3 s auseinander, live laufen ~3,5 Bilder/s). Eigener Ordner,
+    // damit das Ausschalten des dichten Speicherns die Aufnahme nicht über die kleinere Grenze oben wegrotiert.
+    // Band-PNG 250–300 KB (gemessen an 100 Bändern zweier Flüge, Kompression 3: ~9 ms je Bild), Trace 3–10 KB:
+    // MAX_DENSE_FRAMES = 1200 sind bei 3,5 Bildern/s gut 5,5 Minuten und etwa 350 MB.
+    const sigDenseDir = join(ctx.dataDir, 'signature-frames-dense');
+    const MAX_DENSE_FRAMES = 1200;
+    /** Rotieren nicht bei jedem Bild (Ordner mit ~2400 Dateien lesen), sondern alle so viele Bilder. */
+    const DENSE_ROTATE_EVERY = 25;
+    /** Höchstens so viele Bilder gleichzeitig im Speichern; mehr (Platte zu langsam): Bild auslassen und zählen. */
+    const DENSE_MAX_PENDING = 3;
+    const dense = { pending: 0, skipped: 0, saved: 0, chain: Promise.resolve() };
+    const live = { on: false, status: 'aus', ms: 0, captureMs: 0, readMs: 0, frameAt: 0, method: '', note: '' };
+    // Notschalter modules.mining.signatureFastCapture: false = immer der alte Screenshot (z. B. falls die schnelle
+    // Aufnahme auf einem PC Probleme macht)
+    const fastCapture = ctx.config.signatureFastCapture !== false;
+    /** Band aufnehmen: schnelle Bereichsaufnahme (RGB) oder, ohne sie, Screenshot-Ausschnitt (PNG, hier entpackt). */
+    const captureBand = async (region: { x: number; y: number; width: number; height: number }) => {
+      if (screen!.captureRegion && fastCapture) return screen!.captureRegion(region);
+      const { data, info } = await sharp(await screen!.capture(region)).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      return { width: info.width, height: info.height, channels: 3 as const, data, method: 'Screenshot' };
+    };
+    /** RGB des Bands als PNG (zum Speichern von Beispielen; compressionLevel 3 für das dichte Speichern, schneller). */
+    const bandPng = (img: { width: number; height: number; data: Buffer }, compressionLevel = 6) =>
+      sharp(img.data, { raw: { width: img.width, height: img.height, channels: 3 } }).png({ compressionLevel }).toBuffer();
+    let liveTimer: NodeJS.Timeout | null = null;
+    // Ort fürs Live-Lesen (für alle Geräte gleich, bleibt nach Neustart): Deutungen, die dort nicht vorkommen, fallen weg
+    const locationFile = join(ctx.dataDir, 'signature-location.json');
+    const validLocation = (v: unknown): v is string => typeof v === 'string' && data.signatures.locations.some((l) => l.id === v);
+    let liveLocation: string | undefined;
+    /** Wurde der Ort je gewählt? (Sonst übernimmt der PC beim ersten Mal den eines Geräts.) */
+    let locationChosen = existsSync(locationFile);
+    try {
+      const saved = locationChosen ? JSON.parse(readFileSync(locationFile, 'utf8')).location : undefined;
+      if (validLocation(saved)) liveLocation = saved;
+    } catch (err) {
+      ctx.log.warn(`Ort fürs Live-Lesen nicht lesbar: ${(err as Error).message}`);
+    }
+    const summarize = (value: number) => summarizeSignature(value, data, liveLocation);
+    /**
+     * Kontakt fürs Anzeigen (Liste, Handy; das Overlay macht daraus mit overlayLabel eine Zeile): jede Alternative mit
+     * ihrer Deutung (Wert: summarizeSignature, kurz "2× Beryl"; Klasse: kiloClass je nach Ort, ohne Zahl), dazu label =
+     * die ganze Zeile ("2× Beryl oder 3× Copper", bestätigt: die Deutung). Bestätigt mit genauem Wert: wie früher
+     * exact/candidates/outOfPlace der Deutung obendrauf.
+     */
+    const present = (c: LiveContact) => {
+      const alternatives = c.alternatives.map((a) => {
+        if (a.value === null) {
+          const k = kiloClass(data, liveLocation);
+          return { ...a, kind: 'class' as const, label: k.label, note: k.note };
+        }
+        const m = summarize(a.value);
+        return { ...a, kind: 'value' as const, label: m.candidates[0]?.short ?? 'unbekannt', ...m };
+      });
+      // unsicher: "? " vorn wie in der Liste (wer nur label zeigt, zeigt die Unsicherheit mit; das Overlay nutzt label nicht)
+      const label = (c.state === 'uncertain' ? '? ' : '') + alternatives.map((a) => a.label).join(' oder ') + (c.more ? ' …' : '');
+      return { ...c, alternatives, label, ...(c.state === 'confirmed' && c.value !== null ? summarize(c.value) : {}) };
+    };
+    /** Kennung für "hat sich die Anzeige geändert?": Zustand und Werte jeder Alternative. */
+    const contactKey = (c: LiveContact) => `${c.id}:${c.state}:${c.value ?? ''}:${c.alternatives.map((a) => a.value ?? 'k').join('/')}${c.more ? '+' : ''}`;
+    const liveState = () => ({
+      on: live.on,
+      status: live.status,
+      ms: live.ms,
+      captureMs: live.captureMs,
+      readMs: live.readMs,
+      /** Aufnahme des letzten Bilds: "GDI" (schnell) oder "Screenshot" (langsam), note: Grund für den langsamen Weg. */
+      method: live.method,
+      note: live.note,
+      fps: Math.round(frameRate.fps(liveClock()) * 10) / 10,
+      capture: Boolean(screen),
+      // null: noch nie gewählt; '': bewusst "Ort: egal"
+      location: locationChosen ? (liveLocation ?? '') : null,
+      /** Name der Texterkennung, die liest (wie OcrResult.engine). */
+      engine: activeReader().name,
+      contacts: tracker.contacts(liveClock()).map(present),
+    });
+    let lastBroadcast = '';
+    let lastBroadcastAt = 0;
+    /** Nur "zuletzt gesehen" geändert: höchstens so oft an die Geräte (bei 3–4 Bildern/s sonst jedes Bild). */
+    const SEEN_BROADCAST_MS = 1000;
+    const broadcastLive = (force = false) => {
+      const state = liveState();
+      // Zeiten und Messwerte ändern sich jedes Bild; sofort senden nur bei echten Änderungen (Kontakte, Status, Ort)
+      const key = JSON.stringify({ ...state, ms: 0, captureMs: 0, readMs: 0, fps: 0, contacts: state.contacts.map(contactKey) });
+      const now = Date.now();
+      if (!force && key === lastBroadcast && now - lastBroadcastAt < SEEN_BROADCAST_MS) return;
+      lastBroadcast = key;
+      lastBroadcastAt = now;
+      ctx.ws.broadcast('signatures', state);
+    };
+    /** Bild des Suchbands plus JSON (id-band.png, id<jsonSuffix>) in dir aufheben, höchstens max Bilder. */
+    const keepBand = (dir: string, max: number, jsonSuffix: string, what: string) => (png: Buffer, info: unknown) => {
+      try {
+        mkdirSync(dir, { recursive: true });
+        const id = stamp();
+        writeFileSync(join(dir, `${id}-band.png`), png);
+        writeFileSync(join(dir, `${id}${jsonSuffix}`), JSON.stringify(info, null, 2));
+        rotate(dir, max, '-band.png');
+      } catch (err) {
+        ctx.log.warn(`${what} nicht gespeichert: ${(err as Error).message}`);
       }
     };
+    /** Bild mit neu bestätigter Signatur aufheben (Trainingsdaten für die eigene Erkennung). */
+    const keepSignatureSample = keepBand(sigSamplesDir, MAX_SAMPLES, '-reads.json', 'Signatur-Beispiel');
 
     // Beispiel-Ordner fürs Menü "Dev": Größe anzeigen und leeren (nur Dateien direkt im Ordner, confirmed/ ist ein eigener)
     const sampleStore = (id: string, label: string, dir: string, image: string): SampleStore => {
@@ -479,61 +816,168 @@ const mod: BhModule = {
     ctx.services.provide<SampleStore[]>(SAMPLE_STORES_SERVICE, [
       sampleStore('ocr', 'OCR-Scans (letzte Lesungen)', samplesDir, '-panel.png'),
       sampleStore('ocr-confirmed', 'OCR-Scans bestätigt (Trainingsdaten)', confirmedDir, '-panel.png'),
+      sampleStore('ocr-witness', 'OCR-Vergleichsbilder', witnessSamplesDir, '-panel.png'),
       sampleStore('signature', 'Radar-Signaturen', sigSamplesDir, '-band.png'),
+      sampleStore('signature-frames', 'Radar-Bilder (Fehlersuche)', sigFramesDir, '-band.png'),
+      sampleStore('signature-frames-dense', 'Radar-Bilder dicht (Mehrbild-Messung)', sigDenseDir, '-band.png'),
     ]);
+    /** Fehlersuche: Bild des Suchbands mit allen Kästen und Lesungen aufheben (auch ohne Treffer). */
+    const keepFrame = keepBand(sigFramesDir, MAX_FRAMES, '-trace.json', 'Radar-Bild (Fehlersuche)');
+    /**
+     * Dichtes Speichern (Dev): jedes Bild, ohne auf die Platte zu warten (das Lesen läuft weiter; die CPU-Zeit des
+     * PNG-Kodierens, ~9 ms je Bild, kann den Takt über die CPU-Grenze leicht senken). Kennung mit Millisekunden.
+     */
+    const keepDenseFrame = (band: { width: number; height: number; data: Buffer }, info: Record<string, unknown>) => {
+      if (dense.pending >= DENSE_MAX_PENDING) {
+        dense.skipped++;
+        return;
+      }
+      dense.pending++;
+      const skipped = dense.skipped;
+      dense.chain = dense.chain
+        .then(async () => {
+          const png = await bandPng(band, 3);
+          mkdirSync(sigDenseDir, { recursive: true });
+          const id = stamp(new Date(Number(info.t)));
+          writeFileSync(join(sigDenseDir, `${id}-band.png`), png);
+          writeFileSync(join(sigDenseDir, `${id}-trace.json`), JSON.stringify({ ...info, skippedBefore: skipped }));
+          // beim ersten Bild nach dem Start und dann alle DENSE_ROTATE_EVERY: die Grenze hält auch über viele kurze Aufnahmen
+          if (++dense.saved % DENSE_ROTATE_EVERY === 1) rotate(sigDenseDir, MAX_DENSE_FRAMES, '-band.png');
+        })
+        .catch((err) => ctx.log.warn(`Radar-Bild (dicht) nicht gespeichert: ${(err as Error).message}`))
+        .finally(() => {
+          dense.pending--;
+        });
+    };
+    /** Fehler hintereinander (für die Pause, siehe livePause). */
+    let liveErrors = 0;
+    /** Fingerabdruck und Lesungen des letzten Bilds: bitgleiches Bild nicht neu lesen (siehe SignatureTracker.add). */
+    let lastFrame: LiveFrameState | null = null;
     const liveTick = async () => {
       liveTimer = null;
       if (!live.on || !screen) return;
       const t0 = Date.now();
+      const cpu0 = process.cpuUsage();
+      let screenshot = false;
+      let failed = false;
       try {
         if (!(await gameInFront())) {
           live.status = 'pausiert: Star Citizen ist nicht im Vordergrund';
-          if (tracker.contacts(Date.now()).length === 0) tracker.clear();
+          if (tracker.contacts(liveClock()).length === 0) tracker.clear();
         } else {
           const [x, y, width, height] = SIGNATURE_BAND;
-          const png = await screen.capture({ x, y, width, height });
+          const band = await captureBand({ x, y, width, height });
           live.captureMs = Date.now() - t0;
-          const { data: px, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-          const before = new Set(tracker.contacts(Date.now()).map((c) => c.value));
-          const reads = await readSignatures({ width: info.width, height: info.height, data: px }, reader, detector, isKnown, [0, 0, info.width, info.height], [x, y]);
-          live.frameAt = Date.now();
-          tracker.add(reads, live.frameAt);
-          const fresh = tracker.contacts(Date.now()).filter((c) => !before.has(c.value));
-          if (fresh.length && devSetting('saveSignatureSamples')) keepSignatureSample(png, { reads, confirmed: fresh.map((c) => c.value) });
+          live.method = band.method;
+          live.note = band.note ?? '';
+          screenshot = band.method === 'Screenshot';
+          // bestätigte Kontakte vorher (Beispiele speichern: nur neu bestätigte)
+          const before = new Set(tracker.contacts(liveClock()).filter((c) => c.state === 'confirmed').map((c) => c.id));
+          const frames = devSetting('saveSignatureFrames') && Date.now() - lastFrameSaved >= FRAME_EVERY_MS;
+          const denseOn = devSetting('saveSignatureFramesDense');
+          const trace: SignatureTrace[] | undefined = frames || denseOn ? [] : undefined;
+          // Bitgleich zum vorigen Bild (Spiel steht still, Menü): dieselben Lesungen, ohne neu zu lesen, und für die
+          // Bestätigung kein neues Bild (liveFrame). Ein laufendes Spiel liefert praktisch nie zweimal dieselben Pixel.
+          // Die Dev-Schalter ändern daran nichts (das dichte Speichern soll genau das Live-Verhalten aufzeichnen): Für ein
+          // Fehlersuche-Bild wird ein bitgleiches Bild nur neu gelesen, damit die Kästen im Trace stehen; der Tracker
+          // sieht es trotzdem als Wiederholung. hints: was ein Leser allein gelesen hätte (Widerspruchs-Kandidaten).
+          const frameAt = liveClock();
+          const img = { width: band.width, height: band.height, data: band.data };
+          const gen = engineGen;
+          const reader = await readerNow();
+          const step = await liveFrame(tracker, lastFrame, frameHash(band.data), frameAt, (hints, pins) => readSignatures(img, reader, detector, isKnown, [0, 0, band.width, band.height], [x, y], trace, { known, tagFont, hints, pins }), frames);
+          if (gen !== engineGen) {
+            // Während dieses Bilds umgeschaltet: Seine Lesungen (alte Erkennung) sind schon im Tracker, also nochmal leeren
+            tracker.clear();
+            lastFrame = null;
+            live.status = 'läuft';
+            throw new EngineSwitched();
+          }
+          const { reads, hints, pins, repeat } = step;
+          lastFrame = step;
+          live.frameAt = frameAt;
+          frameRate.add(live.frameAt);
+          const contacts = tracker.contacts(liveClock());
+          const fresh = contacts.filter((c) => c.state === 'confirmed' && !before.has(c.id));
+          if (fresh.length && devSetting('saveSignatureSamples')) keepSignatureSample(await bandPng(band), { engine: reader.name, reads, confirmed: fresh.map((c) => c.value ?? 'klasse') });
+          // Trace: je Kontakt Zustand, Alternativen und warum (noch) nicht bestätigt; votes: je Kontakt die Kandidaten
+          const shownTrace = contacts.map((c) => ({ id: c.id, state: c.state, value: c.value, alt: c.alternatives.map((a) => a.value ?? `k${(a.values ?? []).join('/')}`), more: c.more, why: c.why }));
+          if (frames) {
+            lastFrameSaved = Date.now();
+            keepFrame(await bandPng(band), { band: SIGNATURE_BAND, engine: reader.name, capture: band.method, ms: Date.now() - t0, repeat, boxes: trace, reads, hints, pins, votes: tracker.votes(), contacts: shownTrace });
+          }
+          // votes: Entscheidung des Trackers je Lesung (neuer Blick?, lookDiff, Grund fürs Warten), siehe SignatureVote
+          if (denseOn) keepDenseFrame(band, { band: SIGNATURE_BAND, engine: reader.name, t: live.frameAt, capture: band.method, ms: Date.now() - t0, repeat, boxes: step.reused ? null : trace, reads, hints, pins, votes: tracker.votes(), contacts: shownTrace });
           live.ms = Date.now() - t0;
           live.readMs = live.ms - live.captureMs;
           live.status = 'läuft';
         }
+        liveErrors = 0;
       } catch (err) {
-        live.status = `Fehler: ${(err as Error).message}`;
+        if (!(err instanceof EngineSwitched)) {
+          live.status = `Fehler: ${(err as Error).message}`;
+          failed = true;
+          liveErrors++;
+        }
       }
       broadcastLive();
       notifyOverlay();
-      if (live.on) liveTimer = setTimeout(liveTick, Math.max(LIVE_MIN_PAUSE, liveInterval - (Date.now() - t0)));
+      if (live.on) {
+        const cpu = process.cpuUsage(cpu0);
+        liveTimer = setTimeout(liveTick, livePause(Date.now() - t0, (cpu.user + cpu.system) / 1000, pacing, screenshot, failed ? liveErrors : 0));
+      }
     };
+    // Andere Texterkennung: Kontakte und letztes Bild verwerfen (Lesungen zweier Erkennungen nicht mischen)
+    onEngineChange = () => {
+      engineGen++;
+      tracker.configure({ ...DEFAULT_TRACKER, ...trackerOptionsFor(activeReader()) });
+      lastFrame = null;
+      broadcastLive(true);
+      notifyOverlay();
+    };
+    // Gespeicherte Wahl BlackHaloOCR: gleich beim Start laden und prüfen (scheitert es, liest PaddleOCR, siehe readerNow)
+    if (engine === 'blackhalo') void readerNow().catch((err) => ctx.log.warn(`BlackHaloOCR: ${(err as Error).message}`));
     const setLive = (on: boolean) => {
       live.on = on;
       live.status = on ? 'startet' : 'aus';
+      frameRate.clear();
+      lastFrame = null;
+      liveErrors = 0;
       if (liveTimer) clearTimeout(liveTimer);
       liveTimer = null;
       if (on) void liveTick();
       broadcastLive(true);
     };
-    stopLive = () => {
-      live.on = false;
-      if (liveTimer) clearTimeout(liveTimer);
-      liveTimer = null;
-    };
-
     /** GET /api/mining/signature/live: Stand des Live-Lesens (an, Status, bestätigte Kontakte). */
     ctx.http.get('/signature/live', async () => liveState());
 
-    /** POST /api/mining/signature/live { on: true|false }: Live-Lesen ein- oder ausschalten (für alle Geräte). */
+    /**
+     * POST /api/mining/signature/live { on?: true|false, location?: "<Ort-ID>"|"" }: Live-Lesen ein/aus und Ort für die
+     * Deutung (für alle Geräte; "" = Ort egal).
+     */
     ctx.http.post('/signature/live', async (req, reply) => {
-      const on = (req.body as { on?: unknown } | null)?.on;
-      if (typeof on !== 'boolean') return reply.code(400).send({ error: 'on: true oder false' });
-      if (on && !screen) return reply.code(501).send({ error: 'Live-Lesen geht nur, wenn Black Halo als Desktop-App läuft.' });
-      setLive(on);
+      const body = (req.body ?? {}) as { on?: unknown; location?: unknown };
+      const hasOn = 'on' in body;
+      const hasLocation = 'location' in body;
+      if (!hasOn && !hasLocation) return reply.code(400).send({ error: 'on: true oder false, oder location' });
+      if (hasOn && typeof body.on !== 'boolean') return reply.code(400).send({ error: 'on: true oder false' });
+      if (hasLocation && body.location !== '' && !validLocation(body.location)) return reply.code(400).send({ error: 'Unbekannter Ort' });
+      if (body.on === true && !screen) return reply.code(501).send({ error: 'Live-Lesen geht nur, wenn Black Halo als Desktop-App läuft.' });
+      if (hasLocation) {
+        const next = body.location === '' ? undefined : (body.location as string);
+        if (next !== liveLocation || !locationChosen) {
+          liveLocation = next;
+          locationChosen = true;
+          try {
+            writeFileSync(locationFile, JSON.stringify({ location: liveLocation ?? '' }));
+          } catch (err) {
+            ctx.log.warn(`Ort fürs Live-Lesen nicht gespeichert: ${(err as Error).message}`);
+          }
+          broadcastLive(true);
+          notifyOverlay();
+        }
+      }
+      if (hasOn) setLive(body.on as boolean);
       return liveState();
     });
 
@@ -543,20 +987,28 @@ const mod: BhModule = {
     // (Ein Band am Energie-Bogen wurde getestet und verworfen: Das HUD wackelt ständig mit dem Kopf, das Overlay
     // müsste etwa 10x pro Sekunde nachgeführt werden.)
     const overlayPrefs = { visible: true };
+    // Nur Signaturen der letzten Bilder: Marker bewegen sich, alte Beschriftungen würden überlappen. Bei ~1 Bild/s war
+    // das genau das letzte Bild. Bei 3–4 Bildern/s würde eine einzelne verpasste Lesung die Beschriftung kurz
+    // ausblenden (Flackern); deshalb zählen Lesungen bis OVERLAY_GRACE_MS vor dem letzten Bild (1–2 Bilder).
+    const OVERLAY_GRACE_MS = 600;
     const overlayState = () => ({
       ...overlayPrefs,
-      // Nur Signaturen aus dem zuletzt gelesenen Bild: Marker bewegen sich, alte Beschriftungen würden überlappen
       contacts: tracker
-        .contacts(Date.now())
-        .filter((c) => live.on && c.lastSeen === live.frameAt && Date.now() - c.lastSeen < 3000)
-        .map((c) => ({ value: c.value, x: c.x, y: c.y, lastSeen: c.lastSeen, ...summarize(c.value) })),
+        .contacts(liveClock())
+        .filter((c) => live.on && c.lastSeen >= live.frameAt - OVERLAY_GRACE_MS && liveClock() - c.lastSeen < 3000)
+        // Je Kontakt nur eine Zeile: die wahrscheinlichste Deutung, sure = normale Schrift, sonst schräg (overlayText.ts)
+        .map((c) => {
+          const p = present(c);
+          return { id: p.id, ...overlayLabel(p), x: p.x, y: p.y, lastSeen: p.lastSeen };
+        }),
     });
     // Signatur-Beschriftungen nach 3 s ausblenden, auch wenn kein neues Bild kommt (z. B. Spiel nicht vorne)
     const overlayClock = setInterval(() => notifyOverlay(), 1000);
     overlayClock.unref();
-    const stopLiveOnly = stopLive;
     stopLive = () => {
-      stopLiveOnly?.();
+      live.on = false;
+      if (liveTimer) clearTimeout(liveTimer);
+      liveTimer = null;
       clearInterval(overlayClock);
     };
     let lastOverlay = '';
@@ -596,12 +1048,14 @@ const mod: BhModule = {
         const confirmed: [string, ScanDraft][] = [];
         const next = validator.apply(current.scan, body.ops, (sample, scan) => confirmed.push([sample, scan]));
         for (const [sample, scan] of confirmed) confirmSample(sample, scan);
+        if ((body.ops as { op?: unknown }[]).some((o) => ['addPart', 'removePart', 'replace', 'reset'].includes(String(o?.op)))) rowEdits++;
         return commitScan(next, origin);
       } catch (err) {
         return badRequest(reply, err);
       }
     });
 
+    /** Ganze Liste speichern (einfach und robust bei wenigen Einträgen), mit Schutz vor veraltetem Stand. */
     ctx.http.put('/loadouts', async (req, reply) => {
       try {
         const body = (req.body ?? {}) as Partial<LoadoutStore>;
@@ -642,6 +1096,8 @@ const mod: BhModule = {
   },
 
   stop() {
+    cancelWitnesses?.();
+    cancelWitnesses = null;
     stopLive?.();
     stopLive = null;
     flushPending?.();

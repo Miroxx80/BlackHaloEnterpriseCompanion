@@ -16,11 +16,6 @@ interface Button {
   icon?: string;
 }
 
-/** Service "input" für andere Module (z. B. spätere Makros). */
-export interface InputService {
-  press(keys: string, holdMs?: number): Promise<void>;
-}
-
 /** Verfügbare Eingabe-Treiber. "auto" wählt unter Windows "windows", sonst "mock". */
 const drivers: Record<string, DriverFactory> = {
   mock: createMockDriver,
@@ -117,10 +112,6 @@ const mod: BhModule = {
       return run;
     }
 
-    ctx.services.provide<InputService>('input', {
-      press: (keys, holdMs) => enqueue(parseCombo(keys), holdMs),
-    });
-
     /** Führt einen Button aus. Gibt eine Fehlermeldung für den Nutzer zurück oder null bei Erfolg. */
     async function press(button: Button): Promise<{ status: number; message: string } | null> {
       try {
@@ -131,7 +122,6 @@ const mod: BhModule = {
         ctx.log.error(`Button "${button.id}" fehlgeschlagen:`, err);
         return { status: 500, message: `Tastendruck fehlgeschlagen: ${(err as Error).message}` };
       }
-      ctx.events.emit('controls:pressed', { id: button.id });
       ctx.ws.broadcast('pressed', { id: button.id, label: button.label });
       return null;
     }

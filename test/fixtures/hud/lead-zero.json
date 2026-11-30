@@ -1,0 +1,17 @@
+{
+  "_info": "Führende Nullen in echten Lesungen (PaddleOCR + Ziffernerkennung, Stand Branch claude/pensive-fermat-ryn1dv, 29.11.2026): alle 195 verschiedenen Scan-Bilder (172 mit bestätigter Wahrheit, dazu Vergleichsbilder ohne). raw: gelesener Wert, truth: bestätigter Wert (null: ohne Wahrheit), glyph: Wahrscheinlichste Ziffer außer 0 der eigenen Ziffernerkennung (pixel/shape). lost: Ziffern fehlen, Ersetzen hilft nicht (bleibt wie gelesen). legit: Werte mit 0 am Anfang aus allen Wahrheiten, die nie verändert werden dürfen. Bilder nicht im Repo.",
+  "cases": [
+    { "scan": "2026-11-26T18-39-34-588Z", "field": "mass", "raw": "0256", "truth": "8256", "glyph": ["8", "8"] },
+    { "scan": "2026-11-27T14-54-51-902Z", "field": "instability", "raw": "05.56", "truth": "85.56", "glyph": ["8", "8"] },
+    { "scan": "2026-11-27T16-02-24-982Z", "field": "pct", "raw": "00.20", "truth": "80.20", "glyph": ["8", "8"] },
+    { "scan": "2026-11-27T16-50-45-947Z", "field": "pct", "raw": "03.53", "truth": "83.53", "glyph": ["8", "8"] },
+    { "scan": "2026-11-27T19-30-18-946Z", "field": "mass", "raw": "00", "truth": "8800", "glyph": ["8", "8"], "lost": true },
+    { "scan": "2026-11-27T19-30-49-326Z", "field": "quality", "raw": "053", "truth": "853", "glyph": ["9", "9"] },
+    { "scan": "2026-11-27T20-48-06-991Z", "field": "quality", "raw": "055", "truth": "855", "glyph": ["8", "8"] },
+    { "scan": "2026-11-28T21-37-44-810Z", "field": "quality", "raw": "055", "truth": "855", "glyph": ["8", "8"] },
+    { "scan": "2026-11-28T15-38-12-135Z", "field": "mass", "raw": "0095", "truth": "8095", "glyph": ["8", "8"] },
+    { "scan": "2026-11-28T21-30-01-668Z", "field": "quality", "raw": "055", "truth": null, "glyph": ["8", "8"] },
+    { "scan": "2026-11-28T21-37-46-741Z", "field": "quality", "raw": "055", "truth": null, "glyph": ["8", "8"] }
+  ],
+  "legit": ["0", "0.00", "0.64", "0.67", "0.83", "901.80m", "0.45"]
+}

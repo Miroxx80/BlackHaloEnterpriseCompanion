@@ -110,13 +110,13 @@ function notesOf(notes: unknown): string | undefined {
   return undefined;
 }
 
-/** Häufige Fehler übersetzen, sonst nur die erste Zeile (electron-updater hängt Header und Stacktrace an). */
 /** Fehler, bei denen ein zweiter Versuch hilft (Server-Fehler bei GitHub, Netz-Zeitüberschreitung). */
 export function isTransient(err: unknown): boolean {
   const raw = (err as Error)?.message ?? String(err);
   return /HttpError: 5\d\d|ETIMEDOUT|ECONNRESET|ESOCKETTIMEDOUT|net::ERR_TIMED_OUT|net::ERR_CONNECTION_RESET/.test(raw);
 }
 
+/** Häufige Fehler übersetzen, sonst nur die erste Zeile (electron-updater hängt Header und Stacktrace an). */
 export function shortError(raw: string): string {
   const server = /HttpError: (5\d\d)/.exec(raw);
   if (server) return `GitHub antwortet gerade nicht (Fehler ${server[1]}). In ein paar Minuten nochmal versuchen.`;

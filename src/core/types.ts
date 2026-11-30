@@ -61,6 +61,22 @@ export interface ServiceRegistry {
 export interface ScreenCaptureService {
   /** PNG des Hauptbildschirms (1920x1080), oder nur ein Ausschnitt davon (Koordinaten in 1920x1080). */
   capture(region?: CaptureRegion): Promise<Buffer>;
+  /**
+   * Schnelle Aufnahme eines Ausschnitts fürs Live-Lesen (Koordinaten in 1920x1080), als RGB-Pixel ohne PNG.
+   * Optional: Fehlt sie, nimmt das Live-Lesen capture(region).
+   */
+  captureRegion?(region: CaptureRegion): Promise<RegionImage>;
+}
+/** Ergebnis von captureRegion: RGB, 3 Byte je Pixel, in Größe des angefragten Ausschnitts. */
+export interface RegionImage {
+  width: number;
+  height: number;
+  channels: 3;
+  data: Buffer;
+  /** Womit aufgenommen (Anzeige im Status): z. B. "GDI" (schnell) oder "Screenshot" (alter, langsamer Weg). */
+  method: string;
+  /** Warum gerade der langsame Weg genommen wird (sonst leer). */
+  note?: string;
 }
 export const SCREEN_CAPTURE_SERVICE = 'desktop.screen';
 /** Stand der App-Updates (nur Desktop-App, installierte Version). */
@@ -89,8 +105,12 @@ export interface DevSettings {
   saveOcrSamples: boolean;
   /** Bilder vom Live-Lesen der Radar-Signaturen speichern (signature-samples). */
   saveSignatureSamples: boolean;
+  /** Fehlersuche: beim Live-Lesen alle paar Sekunden das Bild mit allen gefundenen Kästen speichern, auch ohne Treffer. */
+  saveSignatureFrames: boolean;
+  /** Messung: beim Live-Lesen jedes Bild mit Kästen, Lesungen und Entscheidungen des Trackers speichern (signature-frames-dense). */
+  saveSignatureFramesDense: boolean;
 }
-export const DEV_DEFAULTS: DevSettings = { saveOcrSamples: false, saveSignatureSamples: false };
+export const DEV_DEFAULTS: DevSettings = { saveOcrSamples: false, saveSignatureSamples: false, saveSignatureFrames: false, saveSignatureFramesDense: false };
 /** Service "dev.settings": aktueller Stand der Dev-Schalter (Modul "dev"). Fehlt das Modul, gilt DEV_DEFAULTS. */
 export interface DevSettingsService {
   get(): DevSettings;

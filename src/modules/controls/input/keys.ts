@@ -66,9 +66,7 @@ const ALIASES: Record<string, string> = {
   backtick: 'grave',
 };
 
-export const KEY_NAMES = Object.keys(TABLE);
-
-export function lookupKey(raw: string): Key {
+function lookupKey(raw: string): Key {
   const lower = raw.trim().toLowerCase();
   const name = ALIASES[lower] ?? lower;
   const entry = TABLE[name];

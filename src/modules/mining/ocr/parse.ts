@@ -1,6 +1,7 @@
 /**
  * Gelesene Texte in Scan-Werte umwandeln und gegeneinander prüfen.
- * Unabhängig von der Texterkennung: bekommt Rohtexte, liefert Entwurf + Markierungen "bitte prüfen".
+ * Unabhängig von der Texterkennung: bekommt Rohtexte, liefert Zahlen, Erz-Zuordnung und Plausibilitätsprüfungen
+ * (Entwurf und Markierungen baut pipeline.ts).
  */
 import type { Ore } from '../types.js';
 
@@ -27,6 +28,19 @@ export function zeroEightVariants(s: string): string[] {
     out.push(chars.join(''));
   }
   return out; // erste Variante = wie gelesen
+}
+
+/** Führende Null vor einer Ziffer ("055", "05.56", "0972"): Das zeigt das HUD nie (aber "0", "0.45" schon). */
+export const impossibleLeadingZero = (s: string) => /^0\d/.test(s);
+
+/**
+ * Wahrscheinlichste Lesart einer Zahl mit unmöglicher führender Null: die 0 durch 8 ersetzt (durchgestrichene Null
+ * der HUD-Schrift). Gemessen an 195 Scans: Alle 9 führenden Nullen mit bekannter Wahrheit waren eine 8 (Qualität
+ * 055/053 -> 855/853, Instabilität 05.56 -> 85.56, Masse, Anteile). Die eigene Ziffernerkennung schlug dort einmal
+ * 9 statt 8 vor und nie richtiger als 8, deshalb immer 8. null, wenn die Zahl keine führende Null hat.
+ */
+export function leadingZeroAsEight(s: string): string | null {
+  return impossibleLeadingZero(s) ? `8${s.slice(1)}` : null;
 }
 
 /** Erzname aus dem HUD ("HEPH (RAW)", "TITANIUM (ORE)", "INERT MATERIALS") einem Erz im Datensatz zuordnen. */
@@ -82,12 +96,6 @@ export function levenshtein(a: string, b: string): number {
   return dp[a.length][b.length];
 }
 
-export interface ReadPart {
-  pct: string | null;
-  ore: string | null;
-  quality: string | null;
-}
-
 /**
  * Anteile der Zusammensetzung prüfen und 0/8-Verwechslungen auflösen: Die Anteile müssen 98–100,5 % ergeben.
  * Gibt die korrigierten Anteile zurück und welche Zeilen dafür geändert wurden (die werden zum Prüfen markiert).
@@ -99,7 +107,8 @@ export function resolvePercents(pcts: (string | null)[]): { values: (string | nu
   const inRange = (s: number) => s >= 98 && s <= 100.5;
   if (inRange(sum(known.map((k) => k.p)))) return { values: pcts, changed: [], ok: known.length === pcts.length };
   // Kombinationen mit möglichst wenigen Tauschungen suchen (begrenzt, damit es schnell bleibt)
-  const options = known.map((k) => zeroEightVariants(k.p));
+  // Varianten mit führender Null ("83.53" -> "03.53") gibt es auf dem HUD nicht; die Lesung selbst bleibt Option
+  const options = known.map((k) => zeroEightVariants(k.p).filter((v, n) => n === 0 || !impossibleLeadingZero(v)));
   let best: { pick: string[]; swaps: number } | null = null;
   let count = 0;
   const walk = (i: number, pick: string[], swaps: number) => {

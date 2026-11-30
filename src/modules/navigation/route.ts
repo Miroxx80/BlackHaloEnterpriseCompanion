@@ -263,9 +263,3 @@ export function suggestDestinations(
   out.sort((x, y) => x.length - y.length);
   return out.slice(0, Math.max(0, limit));
 }
-
-/** km -> Gm mit einer Nachkommastelle und deutschem Komma, wie das HUD ("14,3"). */
-export function formatGm(km: number): string {
-  const tenths = Math.round(km / 1e5);
-  return (tenths / 10).toFixed(1).replace('.', ',');
-}

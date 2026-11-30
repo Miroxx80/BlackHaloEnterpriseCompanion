@@ -10,15 +10,12 @@ import { createEventBus, createServiceRegistry } from './events.js';
 import { createLogger } from './logger.js';
 import { loadModules } from './moduleLoader.js';
 import { createWsHub, type RawSocket } from './ws.js';
-import type { AppConfig, ModuleStatus } from './types.js';
+import type { AppConfig } from './types.js';
 
 export interface BhApp {
   config: AppConfig;
-  /** Version des Tools (aus package.json). */
-  version: string;
   /** Tatsächlich genutzter Port (wichtig bei port: 0). */
   port: number;
-  modules: ModuleStatus[];
   stop(): Promise<void>;
 }
 
@@ -57,7 +54,7 @@ function readVersion(rootDir: string): string {
  * zusätzlich der dekodierte Pfad. Nur die rohe URL zu prüfen reicht nicht: "/%61pi/..." würde als "/api/..."
  * geroutet, aber die Prüfung umgehen. Im Zweifel (nicht dekodierbar) wird geschützt.
  */
-export function needsToken(routeUrl: string | undefined, rawUrl: string): boolean {
+function needsToken(routeUrl: string | undefined, rawUrl: string): boolean {
   const isProtected = (p: string) => p === '/ws' || p === '/api' || p.startsWith('/api/');
   if (routeUrl && isProtected(routeUrl)) return true;
   let path: string;
@@ -139,9 +136,7 @@ export async function startApp(options: CreateAppOptions = {}): Promise<BhApp> {
 
   return {
     config,
-    version,
     port,
-    modules: result.statuses,
     async stop() {
       await result.stopAll();
       await app.close();

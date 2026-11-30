@@ -17,8 +17,8 @@ function fmtUptime(sec) {
 
 export function mount(root, api) {
   const serverChip = el('span', { 'aria-live': 'polite' });
-  const info = el('dl', { class: 'kv', id: 'status-info' });
-  const mods = el('ul', { class: 'mods', id: 'status-mods' });
+  const info = el('dl', { class: 'kv' });
+  const mods = el('ul', { class: 'mods' });
 
   let serverOk = null;
   function setServer(ok) {
@@ -103,7 +103,7 @@ export function mount(root, api) {
         mods.append(
           el(
             'li',
-            { class: 'state-' + mod.state },
+            {},
             icon(mod.nav?.icon ?? 'module', 's'),
             el('span', { class: 'name' }, mod.name, ' ', el('small', {}, sub)),
             el('span', { class: `state ${st.cls}` }, st.label),

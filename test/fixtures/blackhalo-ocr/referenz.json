@@ -1,0 +1,646 @@
+[
+ {
+  "datei": "ore_1.png",
+  "art": "ore",
+  "text": "ASLARITE (RAW)",
+  "konfidenz": 1.0,
+  "tensor_form": [
+   1,
+   3,
+   32,
+   232
+  ],
+  "tensor_probe": [
+   -0.702,
+   -0.702,
+   -0.6941,
+   -0.6863,
+   -0.6706
+  ],
+  "ausgang_form": [
+   57,
+   46
+  ],
+  "ausgang_probe": [
+   -0.0,
+   -18.151,
+   -17.303
+  ]
+ },
+ {
+  "datei": "quality_1.png",
+  "art": "quality",
+  "text": "622",
+  "konfidenz": 1.0,
+  "tensor_form": [
+   1,
+   3,
+   32,
+   68
+  ],
+  "tensor_probe": [
+   -0.6314,
+   -0.6235,
+   -0.6157,
+   -0.6,
+   -0.6235
+  ],
+  "ausgang_form": [
+   16,
+   46
+  ],
+  "ausgang_probe": [
+   -0.0,
+   -18.054,
+   -15.031
+  ]
+ },
+ {
+  "datei": "pct_1.png",
+  "art": "pct",
+  "text": "13.40%",
+  "konfidenz": 1.0,
+  "tensor_form": [
+   1,
+   3,
+   32,
+   120
+  ],
+  "tensor_probe": [
+   -0.6627,
+   -0.6549,
+   -0.6549,
+   -0.6549,
+   -0.6471
+  ],
+  "ausgang_form": [
+   29,
+   46
+  ],
+  "ausgang_probe": [
+   -0.0,
+   -19.405,
+   -19.47
+  ]
+ },
+ {
+  "datei": "row_1.png",
+  "art": "row",
+  "text": "9.87% AGRICIUM (ORE) 508",
+  "konfidenz": 0.841,
+  "tensor_form": [
+   1,
+   3,
+   32,
+   428
+  ],
+  "tensor_probe": [
+   -0.1608,
+   -0.1373,
+   -0.1137,
+   -0.0745,
+   -0.0588
+  ],
+  "ausgang_form": [
+   107,
+   46
+  ],
+  "ausgang_probe": [
+   -0.0,
+   -22.21,
+   -17.019
+  ]
+ },
+ {
+  "datei": "mass_1.png",
+  "art": "mass",
+  "text": "10161",
+  "konfidenz": 1.0,
+  "tensor_form": [
+   1,
+   3,
+   32,
+   96
+  ],
+  "tensor_probe": [
+   -0.2157,
+   -0.2314,
+   -0.2627,
+   -0.3098,
+   -0.3647
+  ],
+  "ausgang_form": [
+   23,
+   46
+  ],
+  "ausgang_probe": [
+   0.0,
+   -23.016,
+   -24.292
+  ]
+ },
+ {
+  "datei": "scu_1.png",
+  "art": "scu",
+  "text": "4.45 SCU",
+  "konfidenz": 1.0,
+  "tensor_form": [
+   1,
+   3,
+   32,
+   128
+  ],
+  "tensor_probe": [
+   0.2549,
+   0.2784,
+   0.3098,
+   0.349,
+   0.3569
+  ],
+  "ausgang_form": [
+   32,
+   46
+  ],
+  "ausgang_probe": [
+   0.0,
+   -22.023,
+   -22.521
+  ]
+ },
+ {
+  "datei": "instability_1.png",
+  "art": "instability",
+  "text": "0.00",
+  "konfidenz": 1.0,
+  "tensor_form": [
+   1,
+   3,
+   32,
+   68
+  ],
+  "tensor_probe": [
+   -0.4902,
+   -0.4824,
+   -0.4824,
+   -0.4745,
+   -0.451
+  ],
+  "ausgang_form": [
+   16,
+   46
+  ],
+  "ausgang_probe": [
+   -0.0,
+   -20.425,
+   -20.059
+  ]
+ },
+ {
+  "datei": "scu_2.png",
+  "art": "scu",
+  "text": "11.76 SCU",
+  "konfidenz": 1.0,
+  "tensor_form": [
+   1,
+   3,
+   32,
+   144
+  ],
+  "tensor_probe": [
+   -0.498,
+   -0.4824,
+   -0.4667,
+   -0.451,
+   -0.451
+  ],
+  "ausgang_form": [
+   36,
+   46
+  ],
+  "ausgang_probe": [
+   0.0,
+   -21.651,
+   -22.5
+  ]
+ },
+ {
+  "datei": "mass_2.png",
+  "art": "mass",
+  "text": "1120",
+  "konfidenz": 1.0,
+  "tensor_form": [
+   1,
+   3,
+   32,
+   80
+  ],
+  "tensor_probe": [
+   -0.4824,
+   -0.4902,
+   -0.5059,
+   -0.5294,
+   -0.5373
+  ],
+  "ausgang_form": [
+   19,
+   46
+  ],
+  "ausgang_probe": [
+   -0.0,
+   -21.988,
+   -17.725
+  ]
+ },
+ {
+  "datei": "resistance_1.png",
+  "art": "resistance",
+  "text": "0%",
+  "konfidenz": 0.991,
+  "tensor_form": [
+   1,
+   3,
+   32,
+   52
+  ],
+  "tensor_probe": [
+   -0.5216,
+   -0.5137,
+   -0.498,
+   -0.4667,
+   -0.4431
+  ],
+  "ausgang_form": [
+   12,
+   46
+  ],
+  "ausgang_probe": [
+   -0.0,
+   -18.795,
+   -19.762
+  ]
+ },
+ {
+  "datei": "pct_2.png",
+  "art": "pct",
+  "text": "53.73%",
+  "konfidenz": 1.0,
+  "tensor_form": [
+   1,
+   3,
+   32,
+   120
+  ],
+  "tensor_probe": [
+   -0.4275,
+   -0.4196,
+   -0.3882,
+   -0.3647,
+   -0.3882
+  ],
+  "ausgang_form": [
+   29,
+   46
+  ],
+  "ausgang_probe": [
+   -0.0,
+   -24.744,
+   -18.008
+  ]
+ },
+ {
+  "datei": "ore_2.png",
+  "art": "ore",
+  "text": "ICE (RAW)",
+  "konfidenz": 1.0,
+  "tensor_form": [
+   1,
+   3,
+   32,
+   148
+  ],
+  "tensor_probe": [
+   -0.451,
+   -0.451,
+   -0.4667,
+   -0.4667,
+   -0.4667
+  ],
+  "ausgang_form": [
+   37,
+   46
+  ],
+  "ausgang_probe": [
+   -0.0,
+   -20.028,
+   -17.824
+  ]
+ },
+ {
+  "datei": "row_2.png",
+  "art": "row",
+  "text": "35.71% INERT MATERIALS 0",
+  "konfidenz": 0.999,
+  "tensor_form": [
+   1,
+   3,
+   32,
+   428
+  ],
+  "tensor_probe": [
+   -0.4275,
+   -0.4196,
+   -0.4118,
+   -0.4039,
+   -0.3961
+  ],
+  "ausgang_form": [
+   107,
+   46
+  ],
+  "ausgang_probe": [
+   -0.0,
+   -33.425,
+   -25.746
+  ]
+ },
+ {
+  "datei": "quality_2.png",
+  "art": "quality",
+  "text": "0",
+  "konfidenz": 1.0,
+  "tensor_form": [
+   1,
+   3,
+   32,
+   36
+  ],
+  "tensor_probe": [
+   -0.4824,
+   -0.4745,
+   -0.4667,
+   -0.451,
+   -0.4431
+  ],
+  "ausgang_form": [
+   8,
+   46
+  ],
+  "ausgang_probe": [
+   -0.0,
+   -17.143,
+   -19.329
+  ]
+ },
+ {
+  "datei": "signature_1.png",
+  "art": "signature",
+  "text": "11,565",
+  "konfidenz": 1.0,
+  "tensor_form": [
+   1,
+   3,
+   32,
+   72
+  ],
+  "tensor_probe": [
+   -0.3725,
+   -0.3647,
+   -0.3569,
+   -0.3725,
+   -0.4118
+  ],
+  "ausgang_form": [
+   18,
+   46
+  ],
+  "ausgang_probe": [
+   -0.0,
+   -35.181,
+   -11.295
+  ],
+  "kandidaten": [
+   [
+    "11,565",
+    1.0
+   ],
+   [
+    "11,520",
+    0.0
+   ],
+   [
+    "3,540",
+    0.0
+   ]
+  ]
+ },
+ {
+  "datei": "signature_2.png",
+  "art": "signature",
+  "text": "2,000",
+  "konfidenz": 1.0,
+  "tensor_form": [
+   1,
+   3,
+   32,
+   68
+  ],
+  "tensor_probe": [
+   -0.4353,
+   -0.4353,
+   -0.4353,
+   -0.4353,
+   -0.4353
+  ],
+  "ausgang_form": [
+   16,
+   46
+  ],
+  "ausgang_probe": [
+   -0.515,
+   -25.878,
+   -11.563
+  ],
+  "kandidaten": [
+   [
+    "2,000",
+    1.0
+   ],
+   [
+    "72,000",
+    0.0
+   ],
+   [
+    "20,000",
+    0.0
+   ]
+  ]
+ },
+ {
+  "datei": "signature_3.png",
+  "art": "signature",
+  "text": "4,240",
+  "konfidenz": 1.0,
+  "tensor_form": [
+   1,
+   3,
+   32,
+   68
+  ],
+  "tensor_probe": [
+   -0.349,
+   -0.3412,
+   -0.3333,
+   -0.2941,
+   -0.2471
+  ],
+  "ausgang_form": [
+   16,
+   46
+  ],
+  "ausgang_probe": [
+   -0.007,
+   -22.961,
+   -13.546
+  ],
+  "kandidaten": [
+   [
+    "4,240",
+    1.0
+   ],
+   [
+    "4,000",
+    0.0
+   ],
+   [
+    "17,200",
+    0.0
+   ]
+  ]
+ },
+ {
+  "datei": "signature_4.png",
+  "art": "signature",
+  "text": "25,440",
+  "konfidenz": 1.0,
+  "tensor_form": [
+   1,
+   3,
+   32,
+   80
+  ],
+  "tensor_probe": [
+   -0.4588,
+   -0.4667,
+   -0.4824,
+   -0.4824,
+   -0.4745
+  ],
+  "ausgang_form": [
+   19,
+   46
+  ],
+  "ausgang_probe": [
+   -0.057,
+   -18.821,
+   -10.345
+  ],
+  "kandidaten": [
+   [
+    "25,440",
+    1.0
+   ],
+   [
+    "25,980",
+    0.0
+   ],
+   [
+    "25,530",
+    0.0
+   ]
+  ]
+ },
+ {
+  "datei": "signature_5.png",
+  "art": "signature",
+  "text": "24,670",
+  "konfidenz": 1.0,
+  "tensor_form": [
+   1,
+   3,
+   32,
+   76
+  ],
+  "tensor_probe": [
+   0.6078,
+   0.6078,
+   0.6157,
+   0.6235,
+   0.6235
+  ],
+  "ausgang_form": [
+   19,
+   46
+  ],
+  "ausgang_probe": [
+   -0.0,
+   -22.94,
+   -16.368
+  ],
+  "kandidaten": [
+   [
+    "24,670",
+    1.0
+   ],
+   [
+    "4,000",
+    0.0
+   ],
+   [
+    "2,000",
+    0.0
+   ]
+  ]
+ },
+ {
+  "datei": "signature_6.png",
+  "art": "signature",
+  "text": "7,110",
+  "konfidenz": 1.0,
+  "tensor_form": [
+   1,
+   3,
+   32,
+   56
+  ],
+  "tensor_probe": [
+   -0.1216,
+   -0.1216,
+   -0.1216,
+   -0.1216,
+   -0.1216
+  ],
+  "ausgang_form": [
+   14,
+   46
+  ],
+  "ausgang_probe": [
+   0.0,
+   -33.536,
+   -21.994
+  ],
+  "kandidaten": [
+   [
+    "7,110",
+    1.0
+   ],
+   [
+    "3,170",
+    0.0
+   ],
+   [
+    "17,140",
+    0.0
+   ]
+  ]
+ }
+]

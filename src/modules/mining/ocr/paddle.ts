@@ -5,22 +5,10 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { LineReader, ReadKind, ReadOptions, TextDetector } from './engine.js';
+import { READ_CHARSETS, renormLogProbs, type LineReader, type ReadKind, type ReadOptions, type TextDetector } from './engine.js';
 import type { Rgb } from './image.js';
 import type { Box } from './layout.js';
 
-const DIGITS = '0123456789';
-const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-const CHARSETS: Record<ReadKind, string> = {
-  number: DIGITS + '.%m',
-  integer: DIGITS,
-  text: LETTERS + '() ',
-  scu: DIGITS + '.mSCU ',
-  label: LETTERS + ':.',
-  row: DIGITS + LETTERS + '.%() ',
-  // Radar-Signatur "16,960" (Komma als Tausendertrenner; Buchstaben, damit "UNKNOWN" nicht als Zahl gelesen wird)
-  signature: DIGITS + LETTERS + ',.',
-};
 const HEIGHT = 48;
 
 type Ort = typeof import('onnxruntime-node');
@@ -76,12 +64,12 @@ const LOOKALIKE_SURE = 0.98;
 const LOOKALIKE_MIN_P = 0.995;
 
 /** Gieriges CTC-Dekodieren, nur erlaubte Zeichen. Sicherheit = kleinste Zeichen-Wahrscheinlichkeit. */
-function decode(probs: Float32Array, steps: number, classes: number, chars: string[], allowed: number[], lookalike: number[], debug = false) {
+function decode(probs: Float32Array, steps: number, classes: number, chars: string[], allowed: number[], lookalike: number[]) {
   let text = '';
   let prev = -1;
   let conf = 1;
   let ambiguous = false;
-  const pos: { c: string; at: number; p: number; amb?: boolean; frames?: number[][] }[] = [];
+  const pos: { c: string; at: number; p: number; amb?: boolean }[] = [];
   for (let t = 0; t < steps; t++) {
     let best = 0;
     let bestP = probs[t * classes];
@@ -103,15 +91,13 @@ function decode(probs: Float32Array, steps: number, classes: number, chars: stri
       }
       pos.push({ c: chars[best], at: (t + 0.5) / steps, p: bestP, ...(amb ? { amb } : {}) });
     }
-    // Fehlersuche: Wahrscheinlichkeiten von 0/6/8/9 und Leerzeichen in allen Schritten des Zeichens
-    if (debug && best !== 0 && pos.length) (pos[pos.length - 1].frames ??= []).push([t, bestP, probs[t * classes], ...lookalike.map((i) => probs[t * classes + i])]);
     prev = best;
   }
   return { text, confidence: text ? conf : 0, ambiguous, chars: pos };
 }
 
 /** Lädt Modell und Zeichenliste beim ersten Gebrauch (ca. 0,1 s), danach ca. 5–20 ms pro Zeile. */
-export function createPaddleReader(modelDir: string, { debug = false }: { debug?: boolean } = {}): LineReader {
+export function createPaddleReader(modelDir: string): LineReader {
   let ready: Promise<{ ort: Ort; session: Session; chars: string[]; lookalike: number[]; allow: Record<ReadKind, number[]> }> | null = null;
 
   const init = () =>
@@ -126,23 +112,34 @@ export function createPaddleReader(modelDir: string, { debug = false }: { debug?
       const chars = ['<blank>', ...keys, ' '];
       const indices = (set: string) => chars.map((c, i) => (i > 0 && set.includes(c) ? i : -1)).filter((i) => i > 0);
       const lookalike = ['0', '6', '8', '9'].map((c) => chars.indexOf(c));
-      const allow = Object.fromEntries(Object.entries(CHARSETS).map(([k, set]) => [k, indices(set)])) as Record<ReadKind, number[]>;
+      const allow = Object.fromEntries(Object.entries(READ_CHARSETS).map(([k, set]) => [k, indices(set)])) as Record<ReadKind, number[]>;
       return { ort, session, chars, lookalike, allow };
     })());
+
+  const run = async (img: Rgb, variant?: ReadOptions['variant']) => {
+    const m = await init();
+    const { data, width } = toTensorData(img, variant);
+    const tensor = new m.ort.Tensor('float32', data, [1, 3, HEIGHT, width]);
+    const result = await m.session.run({ [m.session.inputNames[0]]: tensor });
+    const out = result[m.session.outputNames[0]];
+    const [, steps, classes] = out.dims as number[];
+    return { m, probs: out.data as Float32Array, steps, classes, width };
+  };
 
   return {
     name: 'PaddleOCR v4',
     async read(img, kind, options) {
-      const m = await init();
-      const { data, width } = toTensorData(img, options?.variant);
-      const tensor = new m.ort.Tensor('float32', data, [1, 3, HEIGHT, width]);
-      const result = await m.session.run({ [m.session.inputNames[0]]: tensor });
-      const out = result[m.session.outputNames[0]];
-      const [, steps, classes] = out.dims as number[];
+      const { m, probs, steps, classes, width } = await run(img, options?.variant);
       // Die Breite des Tensors kann größer sein als das Bild (Mindestbreite): Lage auf das Bild umrechnen
-      const r = decode(out.data as Float32Array, steps, classes, m.chars, m.allow[kind], kind === 'text' || kind === 'label' ? [] : m.lookalike, debug);
+      const r = decode(probs, steps, classes, m.chars, m.allow[kind], kind === 'text' || kind === 'label' ? [] : m.lookalike);
       const used = (img.width * HEIGHT) / img.height / width;
       return { ...r, chars: r.chars.map((p) => ({ ...p, at: Math.min(1, p.at / used) })) };
+    },
+    async logProbs(img, chars) {
+      const { m, probs, steps, classes } = await run(img);
+      const ids = [0, ...[...chars].map((c) => m.chars.indexOf(c))];
+      if (ids.some((i) => i < 0)) return null;
+      return renormLogProbs(probs, steps, classes, ids, chars);
     },
   };
 }

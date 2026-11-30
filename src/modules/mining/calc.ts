@@ -16,11 +16,11 @@ import type { CalcOptions, Dataset, Gadget, Laser, LoadoutInput, MiningModule, S
  * Messtoleranz (Bedrock BREAK_EDGE): Zwischen 100 % und 105 % ist es ein Grenzfall. Rechnerisch reicht die Leistung
  * nicht ganz, wegen der Ungenauigkeit des Modells kann es aber trotzdem klappen.
  */
-export const EDGE = 1.05;
+const EDGE = 1.05;
 /** Bis hierhin lädt der Stein zügig. Darüber "geht, lädt aber langsam". */
-export const COMFORTABLE = 0.9;
+const COMFORTABLE = 0.9;
 /** Schwankung der Anzeige bei Instabilität > 1 (± Prozentpunkte), wie Bedrock. */
-export const SWAY = 4;
+const SWAY = 4;
 export const DEFAULT_OPTIONS: CalcOptions = { resistanceExponent: 1.21 };
 
 /**
@@ -34,7 +34,7 @@ const STATUS_RANK: Record<Status, number> = { ok: 0, slow: 1, 'too-strong': 2, e
 /** Wunsch-Leistung für Vergleiche (Bedrock bevorzugt um 60 %: Spielraum nach oben und unten). */
 const TARGET_SHARE = 0.6;
 
-export interface Assessment {
+interface Assessment {
   /** Durchkommende Leistung bei 100 %. */
   through: number;
   /** Nötiger Anteil der Laserleistung (0.336 = 33,6 %). Über 1 = Laser reicht nicht. */
@@ -61,18 +61,18 @@ export interface Assessment {
   instability: number;
 }
 
-export interface Variant {
+interface Variant {
   label: string;
   moduleNames: string[];
   assessment: Assessment;
 }
 
-export interface GadgetOption {
+interface GadgetOption {
   gadget: { id: string; name: string };
   assessment: Assessment;
 }
 
-export interface GadgetAdvice {
+interface GadgetAdvice {
   kind: 'attached' | 'required' | 'recommended' | 'optional' | 'none-helps';
   /** Bester Vorschlag (bei required/recommended/optional). */
   best?: GadgetOption;
@@ -80,7 +80,7 @@ export interface GadgetAdvice {
   all: GadgetOption[];
 }
 
-export interface CalcResult {
+interface CalcResult {
   build: string;
   options: CalcOptions;
   rock: {
@@ -156,7 +156,7 @@ function resolveSetup(data: Dataset, loadout: LoadoutInput): Setup {
 }
 
 /** Kombinierte Werte von Laser + Modulen (+ Crafting-Faktor auf die Leistung). */
-function combine(laser: Laser, modules: MiningModule[], craft = 1) {
+function combine(laser: Laser, modules: MiningModule[], craft: number) {
   let power = laser.power * craft;
   let res = factor(laser.mods.resistance);
   let inst = factor(laser.mods.instability);

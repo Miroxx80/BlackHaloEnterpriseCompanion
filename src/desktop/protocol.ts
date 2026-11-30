@@ -1,18 +1,16 @@
-import type { UpdateState } from '../core/types.js';
+import type { CaptureRegion, UpdateState } from '../core/types.js';
 /** Nachrichten zwischen Server-Prozess und Supervisor (Electron-Hauptprozess). */
 
 export interface ServerInfo {
   port: number;
   token: string;
-  addresses: string[];
-  modules: { id: string; state: string }[];
 }
 
 export type ServerMessage =
   | ({ type: 'ready' } & ServerInfo)
   | { type: 'fatal'; message: string }
   /** Server bittet um einen Screenshot des Hauptbildschirms (z. B. Knopf "Am PC einlesen" am Handy). */
-  | { type: 'capture-request'; id: number; region?: { x: number; y: number; width: number; height: number } }
+  | { type: 'capture-request'; id: number; region?: CaptureRegion }
   /** Server leitet "Nach Updates suchen" / "Installieren" an die Desktop-App weiter. */
   | { type: 'update-request'; id: number; action: 'check' | 'install' };
 

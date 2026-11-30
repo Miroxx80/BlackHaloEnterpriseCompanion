@@ -12,7 +12,7 @@
  */
 import type { Dataset, Ore, Rarity, SignatureLocation } from './types.js';
 
-export interface SignaturePart {
+interface SignaturePart {
   /** Erz-ID (z. B. "Ore_Copper"), Familie ("roc", "fps", "small") oder "debris". */
   id: string;
   name: string;
@@ -20,7 +20,7 @@ export interface SignaturePart {
   base: number;
 }
 
-export interface SignatureCandidate {
+interface SignatureCandidate {
   kind: 'ore' | 'ground' | 'debris' | 'sum' | 'near';
   label: string;
   parts: SignaturePart[];
@@ -33,7 +33,7 @@ export interface SignatureCandidate {
   outOfPlace?: boolean;
 }
 
-export interface SignatureResult {
+interface SignatureResult {
   value: number;
   /** true: mindestens ein genauer Treffer (Einzelkontakt). */
   exact: boolean;
@@ -42,7 +42,7 @@ export interface SignatureResult {
   notes: string[];
 }
 
-export const MAX_SIGNATURE = 300_000;
+const MAX_SIGNATURE = 300_000;
 const NEAR_TOLERANCE = (v: number) => Math.max(30, v * 0.006);
 const MAX_SUMS = 6;
 /** Bodenfelder in Summen erst ab dieser Größe (kleinere Felder sind selten, sonst gäbe es zu viele Deutungen). */
@@ -117,6 +117,8 @@ function terms(data: Dataset, location: SignatureLocation | undefined, upTo: num
     const ground = fam.id === 'roc' || fam.id === 'fps';
     const outOfPlace = !!location && ground && (!location.surface || !location.ground.includes(fam.id));
     const minerals = fam.minerals.length ? `Mineral je nach Ort: ${fam.minerals.join(', ')}` : '';
+    // 2000 im All: Pflanzen wachsen nur auf Planeten und Monden, dort ist es Bergung
+    const name = fam.id === 'small' && location && !location.surface ? 'Bergung (Wrackteile)' : fam.label;
     for (let n = 1; n * fam.base <= upTo; n++) {
       const notes: string[] = [];
       if (minerals) notes.push(minerals);
@@ -124,7 +126,7 @@ function terms(data: Dataset, location: SignatureLocation | undefined, upTo: num
       if (outOfPlace) notes.push(location!.surface ? `laut Spieldaten nicht bei ${location!.name}` : 'nur auf Planeten und Monden');
       out.push({
         kind: 'ground',
-        part: { id: fam.id, name: fam.label, count: n, base: fam.base },
+        part: { id: fam.id, name, count: n, base: fam.base },
         value: n * fam.base,
         weight: (outOfPlace ? 0.01 : location ? 0.6 : 0.4) * (n > fam.maxCount ? 0.1 : 1),
         notes,
@@ -153,6 +155,11 @@ function normalize(list: SignatureCandidate[]): SignatureCandidate[] {
   return list
     .map((c) => ({ ...c, weight: +(c.weight / total).toFixed(4) }))
     .sort((a, b) => Number(!!a.outOfPlace) - Number(!!b.outOfPlace) || b.weight - a.weight);
+}
+
+/** Alle Werte mit genauem Treffer (wie matchSignature(...).exact), aufsteigend. Für die Lexikon-Lesung live. */
+export function knownSignatures(data: Dataset): number[] {
+  return [...new Set(terms(data, undefined, MAX_SIGNATURE).map((t) => t.value))].sort((a, b) => a - b);
 }
 
 export function matchSignature(value: number, data: Dataset, options: { location?: string } = {}): SignatureResult {
@@ -226,6 +233,51 @@ export function matchSignature(value: number, data: Dataset, options: { location
   );
   result.notes.push(near.length ? 'Kein genauer Treffer. Ähnliche Werte (Tippfehler?):' : 'Keine bekannte Signatur in der Nähe.');
   return result;
+}
+
+/** Kurzfassung für Live-Liste und Overlay. */
+interface SignatureSummary {
+  exact: boolean;
+  /**
+   * Höchstens 3 Deutungen; mit Ort nur die, die dort vorkommen können (falls es solche gibt). short: kompakt, Anzahl
+   * vorn ("2× Beryl"), für die Alternativen des Live-Lesens ("2× Beryl oder 3× Copper").
+   */
+  candidates: { label: string; short: string; weight: number; kind: SignatureCandidate['kind'] }[];
+  /** Mit Ort: Keine Deutung passt laut Spieldaten zum Ort (gezeigt werden dann die besten ohne Ort). */
+  outOfPlace?: boolean;
+}
+
+/**
+ * Deutung für die Live-Liste und das Overlay. Mit Ort fallen Deutungen weg, die dort laut Spieldaten nicht vorkommen
+ * (z. B. ROC-Vorkommen im Aaron Halo); Anteile werden unter den übrigen neu verteilt.
+ */
+export function summarizeSignature(value: number, data: Dataset, location?: string): SignatureSummary {
+  const m = matchSignature(value, data, { location });
+  const inPlace = m.candidates.filter((c) => !c.outOfPlace);
+  const list = inPlace.length ? inPlace : m.candidates;
+  const total = list.reduce((s, c) => s + c.weight, 0) || 1;
+  return {
+    exact: m.exact,
+    candidates: list.slice(0, 3).map((c) => ({ label: c.label, short: shortLabel(c.parts), weight: +(c.weight / total).toFixed(4), kind: c.kind })),
+    ...(m.location && !inPlace.length && m.candidates.length ? { outOfPlace: true } : {}),
+  };
+}
+
+/** Kompakte Deutung, Anzahl vorn: "2× Beryl", "ROC-Vorkommen (Bodenfahrzeug)", "Beryl + 5× ROC-Vorkommen ...". */
+export const shortLabel = (parts: SignaturePart[]) => parts.map((p) => (p.count > 1 ? `${p.count}× ${p.name}` : p.name)).join(' + ');
+
+/**
+ * Klasse "Bodenvorkommen/Bergung" (Live-Lesen): Alle Signaturen auf ",000" sind Bodenfamilien (ROC 4000, Handabbau 3000,
+ * Bergung/Pflanzen 2000, je mal Anzahl) oder das Wrack 3000; kein Schiffs-Erz endet so. Die Gruppe entscheidet dort nur,
+ * ob sie hinfliegt, die genaue Zahl braucht sie nicht. Bezeichnung je nach Ort: im All nur Bergung (Wrackteile, Wrack),
+ * auf Planeten und Monden die Bodenfamilien, die es dort laut Spieldaten gibt, dazu Bergung und Pflanzen.
+ */
+export function kiloClass(data: Dataset, location?: string): { label: string; note: string } {
+  const loc = location ? data.signatures.locations.find((l) => l.id === location) : undefined;
+  if (loc && !loc.surface) return { label: 'Bergung', note: 'im All: Wrackteile oder ein Wrack (Signatur endet auf ,000)' };
+  const kinds = loc ? [...(loc.ground.includes('roc') ? ['ROC'] : []), ...(loc.ground.includes('fps') ? ['Handabbau'] : []), 'Bergung', 'Pflanzen'] : ['ROC', 'Handabbau', 'Bergung', 'Pflanzen'];
+  const list = `${kinds.slice(0, -1).join(', ')} oder ${kinds[kinds.length - 1]}`;
+  return { label: 'Bodenvorkommen/Bergung', note: `${list} (Signatur endet auf ,000)` };
 }
 
 /** Übersicht für die Oberfläche: alle Schiffs-Erze mit ihren möglichen Werten. */

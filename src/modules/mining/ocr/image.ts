@@ -11,7 +11,7 @@ export interface Rgb {
 export class ScreenError extends Error {}
 
 /** Geladener Screenshot mit Herkunft: Nur ein verlustfreies Bild in Layout-Größe sieht aus wie die Lerndaten. */
-export interface Screen extends Rgb {
+interface Screen extends Rgb {
   /** Dateiformat laut sharp (png, jpeg, webp, ...). */
   format: string;
   /** Auf die Layout-Größe skaliert (andere Auflösung): Die Ziffern sind dann neu abgetastet. */
@@ -78,7 +78,7 @@ export function crop(img: Rgb, [left, top, w, h]: Box): Rgb {
   return { width: w, height: h, data: out };
 }
 
-export type TextColor = 'white' | 'green' | 'red';
+type TextColor = 'white' | 'green' | 'red';
 
 /**
  * Farbe eines HUD-Werts aus dem Mittel aller hellen Pixel. Einzelne Pixel taugen nicht: Die HUD-Schrift hat einen
@@ -121,15 +121,19 @@ const ink = (img: Rgb, x: number, y: number, thr: number) => {
   return Math.max(img.data[o], img.data[o + 1], img.data[o + 2]) > thr;
 };
 
+/** findBand: Helligkeit, ab der ein Pixel als Schrift zählt, und erwartete Zeilenhöhe (px). */
+const INK_THR = 110;
+const EXPECT_H = 9;
+
 /**
  * Textzeile in einem Suchfenster finden (helle Pixel zeilen- und spaltenweise). Das Panel steht nicht
  * pixelgenau fest (gemessen: bis 5 px Versatz zwischen Screenshots), deshalb Fenster statt fester Kästen.
  */
-export function findBand(img: Rgb, [wx, wy, ww, wh]: Box, thr = 110, expectH = 9): Box | null {
+export function findBand(img: Rgb, [wx, wy, ww, wh]: Box): Box | null {
   const rows: number[] = [];
   for (let y = wy; y < wy + wh; y++) {
     let c = 0;
-    for (let x = wx; x < wx + ww; x++) if (ink(img, x, y, thr)) c++;
+    for (let x = wx; x < wx + ww; x++) if (ink(img, x, y, INK_THR)) c++;
     rows.push(c);
   }
   const runs: { s: number; e: number; score: number }[] = [];
@@ -142,7 +146,7 @@ export function findBand(img: Rgb, [wx, wy, ww, wh]: Box, thr = 110, expectH = 9
       sum += v;
     } else if (s >= 0) {
       const h = i - s;
-      runs.push({ s, e: i - 1, score: sum * (h >= expectH - 3 && h <= expectH + 6 ? 1 : 0.2) });
+      runs.push({ s, e: i - 1, score: sum * (h >= EXPECT_H - 3 && h <= EXPECT_H + 6 ? 1 : 0.2) });
       s = -1;
     }
   }
@@ -154,7 +158,7 @@ export function findBand(img: Rgb, [wx, wy, ww, wh]: Box, thr = 110, expectH = 9
   let x1 = -1;
   for (let x = wx; x < wx + ww; x++) {
     for (let y = y0; y <= y1; y++) {
-      if (ink(img, x, y, thr)) {
+      if (ink(img, x, y, INK_THR)) {
         if (x0 < 0) x0 = x;
         x1 = x;
         break;

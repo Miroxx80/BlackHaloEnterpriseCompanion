@@ -6,7 +6,6 @@ const STYLE = `
 .mn-dist { margin: 10px 0 0; font-size: var(--fs-s); color: var(--text-dim); line-height: 1.6; }
 .mn-dist b { color: var(--text); font-family: var(--font-mono, monospace); font-weight: 600; white-space: nowrap; }
 .mn-sig { margin-bottom: 20px; }
-.mn-sig .fields { grid-template-columns: minmax(140px, 220px) minmax(180px, 320px); }
 .mn-sig-list { display: grid; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }
 .mn-sig-item { display: grid; grid-template-columns: 52px 1fr; gap: 10px; align-items: start; padding: 8px 10px; border: 1px solid var(--line); background: var(--bg-2, transparent); }
 .mn-sig-item.out { opacity: .55; }
@@ -20,13 +19,32 @@ const STYLE = `
 .mn-sig td:first-child, .mn-sig th:first-child, .mn-sig td.l { text-align: left; }
 .mn-sig .tbl { overflow-x: auto; }
 .mn-live { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 4px 0 12px; }
-.mn-live .mn-dim { margin: 0; }
 .mn-live-list { display: grid; gap: 6px; margin: 0 0 12px; padding: 0; list-style: none; }
-.mn-live-item { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); cursor: pointer; }
+.mn-live-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); cursor: pointer; }
 .mn-live-item:hover, .mn-live-item:focus-visible { border-color: var(--accent, currentColor); }
+.mn-live-item > span { min-width: 0; }
+.mn-sig .fields { grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); }
+.mn-sig .field, .mn-sig .select { min-width: 0; max-width: 100%; }
+.mn-live-item b, .mn-live-item .mn-sig-notes { overflow-wrap: anywhere; }
 .mn-live-item .val { font-family: var(--font-mono, monospace); font-size: 18px; }
-.mn-live-item .age { font-size: var(--fs-s); color: var(--text-dim); }
+.mn-live-item .age { font-size: var(--fs-s); color: var(--text-dim); white-space: nowrap; }
 .mn-live-item.old { opacity: .55; }
+.mn-live-item.unsure { border-color: var(--warn); border-style: dashed; cursor: default; }
+.mn-live-item.unsure:hover { border-color: var(--warn); }
+.mn-live-q { font-family: var(--font-head); font-size: 20px; font-weight: 700; color: var(--warn); min-width: 1.2em; text-align: center; }
+.mn-live-alts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.mn-live-alts .or { font-size: var(--fs-s); color: var(--text-dim); }
+.mn-alt { appearance: none; font: inherit; color: inherit; text-align: left; background: transparent; border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); padding: 3px 7px; cursor: pointer; max-width: 100%; }
+.mn-alt:hover, .mn-alt:focus-visible { border-color: var(--warn); }
+.mn-alt b { font-family: var(--font-head); font-size: 15px; color: var(--warn); overflow-wrap: anywhere; }
+.mn-alt small { display: block; font-family: var(--font-mono, monospace); font-size: var(--fs-xs, 11px); color: var(--text-dim); }
+.mn-alt.twin { border-style: dotted; }
+/* Wahrscheinlichste Möglichkeit groß vorn, die übrigen klein dahinter */
+.mn-alt.lead b { font-size: 18px; }
+.mn-alt.lead small { font-size: 13px; color: var(--text); }
+.mn-alt.minor { padding: 2px 5px; opacity: .8; }
+.mn-alt.minor b { font-size: 12px; }
+.mn-alt.minor small { font-size: 10px; }
 .mn .page-actions .select { min-width: 220px; }
 .mn .verdict { cursor: default; }
 .mn .result { scroll-margin-top: 20px; }
@@ -45,6 +63,8 @@ const STYLE = `
 .mn-checkbar b { color: var(--warn); font-family: var(--font-head); letter-spacing: .08em; text-transform: uppercase; }
 .mn-checkbar .grow { flex: 1; min-width: 160px; }
 .mn-ocr-notes { display: grid; gap: 8px; margin: 0 0 16px; }
+.mn-engine { margin: 0 0 16px; align-items: end; }
+.mn-engine .mn-dim { align-self: center; }
 .mn-variants { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: var(--fs-s); color: var(--text-dim); }
 .mn-variants b { font-family: var(--font-head); letter-spacing: .06em; text-transform: uppercase; font-weight: 700; }
 .mn-c-ok { color: var(--ok); }
@@ -55,7 +75,6 @@ const STYLE = `
 .mn-compbar > i { flex: none; height: 100%; background: var(--oc); box-shadow: inset -1px 0 0 var(--bg-deep); }
 .mn-sw { display: inline-block; width: 8px; height: 8px; margin-right: 8px; background: var(--oc); vertical-align: 1px; }
 .mn-inert { --oc: repeating-linear-gradient(-45deg, var(--line-strong) 0 3px, var(--s3) 3px 6px); }
-.mn-compbar > i.mn-inert, .mn-sw.mn-inert { background: var(--oc); }
 @media (max-width: 520px) {
   .mn .page-actions .select { min-width: 0; }
   .mn .result, .mn-editor { scroll-margin-top: 72px; }
@@ -77,7 +96,7 @@ const ORE_COLORS = [
 /** Früher pro Gerät gespeicherter Scan; wird einmalig auf den Server übernommen, dann gelöscht. */
 const LEGACY_SCAN_KEY = 'bh-mining-scan';
 const OPTIONS_KEY = 'bh-mining-options';
-/** Ort für die Signatur-Suche, pro Gerät. */
+/** Ort für die Signatur-Suche: lokale Kopie des Orts am PC (für alle Geräte gleich); ältere Versionen hatten ihn nur hier. */
 const SIG_LOCATION_KEY = 'bh-mining-sig-location';
 
 const storage = {
@@ -173,7 +192,7 @@ export async function mount(root, api) {
     return () => style.remove();
   }
 
-  // Der aktuelle Scan liegt auf dem PC-Server und ist auf allen Geräten gleich (PC-Fenster, Handy, später OCR).
+  // Der aktuelle Scan liegt auf dem PC-Server und ist auf allen Geräten gleich (PC-Fenster, Handy, OCR).
   let scan = structuredClone(shared.scan);
   // Kennung dieses Geräts/Fensters, damit eigene Änderungen beim Verteilen nicht doppelt ankommen.
   // (crypto.randomUUID gibt es im LAN über http nicht, daher Math.random)
@@ -243,7 +262,7 @@ export async function mount(root, api) {
 
   let liveClock = null;
 
-  // ---------- Overlay über dem Spiel (Test) ----------
+  // ---------- Overlay über dem Spiel ----------
   // Fenster einschalten: Tray-Menü der Desktop-App. Hier: was es zeigt (für alle Geräte gleich).
   function overlayPanel() {
     const section = el('section', { class: 'panel mn-sig', hidden: true, 'aria-labelledby': 'mn-h-ov' });
@@ -337,55 +356,128 @@ export async function mount(root, api) {
     place.addEventListener('change', () => {
       storage.save(SIG_LOCATION_KEY, place.value);
       schedule();
+      // Gilt auch fürs Live-Lesen und das Overlay (für alle Geräte gleich)
+      api.post('/api/mining/signature/live', { location: place.value }).then((s) => { liveState = s; renderLive(); }).catch((err) => { liveStatus.textContent = err.message; });
     });
+    /** Ort vom PC übernehmen (anderes Gerät hat ihn geändert), solange hier nicht gerade gewählt wird. */
+    const syncPlace = (s) => {
+      if (!s || typeof s.location !== 'string' || s.location === place.value || document.activeElement === place) return;
+      if (s.location && !sig.locations.some((l) => l.id === s.location)) return;
+      place.value = s.location;
+      storage.save(SIG_LOCATION_KEY, place.value);
+      if (input.value.trim()) schedule();
+    };
     // Live: Zahlen vom Bildschirm (Desktop-App liest das Band um das Fadenkreuz); Tippen übernimmt den Wert oben
     const liveButton = button('Live lesen', { iconName: 'scan', onclick: () => toggleLive() });
     liveButton.hidden = true;
     const liveStatus = el('span', { class: 'mn-dim', role: 'status' });
     const liveList = el('ul', { class: 'mn-live-list', 'aria-label': 'Live gelesene Signaturen' });
     let liveState = null;
+    /** Texterkennung gewechselt (anderes Gerät oder hier): kurz sagen, warum die Liste leer ist. */
+    let liveEngineSwitch = 0;
+    let liveEngine = null;
     const age = (t) => {
       const s = Math.max(0, Math.round((Date.now() - t) / 1000));
       return s < 60 ? `vor ${s} s` : `vor ${Math.floor(s / 60)} min`;
     };
     const renderLive = () => {
       if (!liveState) return;
+      if (liveEngine && liveState.engine && liveEngine !== liveState.engine) liveEngineSwitch = Date.now();
+      liveEngine = liveState.engine ?? liveEngine;
       liveButton.hidden = !liveState.capture;
       const text = liveState.on ? 'Live aus' : 'Live lesen';
       liveButton.querySelector('.lbl').textContent = text;
       liveButton.setAttribute('aria-label', text);
       liveButton.setAttribute('aria-pressed', String(liveState.on));
+      // Aufnahme "Screenshot" = langsamer Ersatzweg (schnelle Aufnahme nicht verfügbar, Grund in note)
+      const how = liveState.method ? ` ${liveState.method === 'Screenshot' ? 'per Screenshot' : `per ${liveState.method}`}` : '';
+      const why = liveState.method === 'Screenshot' && liveState.note ? `, ${liveState.note}` : '';
+      const fps = liveState.fps ? ` · ${String(liveState.fps).replace('.', ',')} Bilder/s` : '';
+      const engine = liveState.engine ? ` · ${liveState.engine}` : '';
+      const switched = Date.now() - liveEngineSwitch < 15000 ? ` · Texterkennung gewechselt – Liste neu` : '';
       liveStatus.textContent = liveState.on
-        ? `Live: ${liveState.status}${liveState.ms ? ` · ${liveState.ms} ms pro Bild (Aufnahme ${liveState.captureMs}, Erkennung ${liveState.readMs})` : ''}`
+        ? `Live: ${liveState.status}${engine}${switched}${liveState.ms ? ` · ${liveState.ms} ms pro Bild (Aufnahme ${liveState.captureMs}${how}${why}, Erkennung ${liveState.readMs})${fps}` : ''}`
         : '';
-      liveList.replaceChildren(
-        ...liveState.contacts.map((c) => {
-          const top = c.candidates[0];
-          const item = el(
-            'li',
+      liveList.replaceChildren(...liveState.contacts.map((c) => (c.state === 'uncertain' ? uncertainItem(c) : confirmedItem(c))));
+    };
+    /**
+     * Wert oben übernehmen; die Klasse (Signatur auf ,000, Zahl nicht sicher) setzt keine Zahl und lässt das Feld, wie es
+     * ist (eine eigene Eingabe bleibt stehen), sie sagt nur, was sie bedeutet.
+     */
+    const takeOver = (value, cls) => {
+      if (value === null || value === undefined) {
+        out.replaceChildren(el('p', { class: 'mn-dim' }, `${cls?.label ?? 'Bodenvorkommen/Bergung'}: ${cls?.note ?? 'Signatur endet auf ,000'}. Die genaue Zahl ist nicht sicher gelesen.`));
+        return;
+      }
+      input.value = fmtInt(value);
+      lookup();
+    };
+    const activate = (fn) => ({
+      onclick: fn,
+      onkeydown: (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          fn();
+        }
+      },
+    });
+    /** Bestätigt: Zahl (bei der Klasse nur, wenn genau bestätigt), Deutung, Alter. Tippen übernimmt den Wert oben. */
+    const confirmedItem = (c) => {
+      const cls = c.kind === 'class' ? c.alternatives[0] : null;
+      const top = c.candidates?.[0];
+      return el(
+        'li',
+        {
+          class: `mn-live-item${Date.now() - c.lastSeen > 15000 ? ' old' : ''}`,
+          tabindex: '0',
+          role: 'button',
+          title: cls && c.value === null ? 'Bodenvorkommen/Bergung (Zahl nicht sicher)' : 'Wert oben übernehmen',
+          ...activate(() => takeOver(c.value, cls)),
+        },
+        el('span', { class: 'val' }, c.value !== null ? fmtInt(c.value) : '…,000'),
+        el(
+          'span',
+          {},
+          cls ? el('b', {}, cls.label) : top ? el('b', {}, top.short) : 'unbekannt',
+          cls ? el('span', { class: 'mn-sig-notes' }, cls.note) : null,
+          !cls && c.outOfPlace ? el('span', { class: 'mn-sig-notes' }, `kommt laut Spieldaten nicht bei ${placeName()} vor (Ort richtig? Lesefehler?)`) : null,
+          !cls && top && c.candidates.length > 1 ? el('span', { class: 'mn-sig-notes' }, `mehrdeutig: ${c.candidates.map((x) => x.short).join(' / ')}`) : null,
+        ),
+        el('span', { class: 'age' }, age(c.lastSeen)),
+      );
+    };
+    /**
+     * Unsicher (gelb, gestrichelt, "?"): die Alternativen nach Beleg, jede als Deutung ("2× Beryl") mit der Zahl klein
+     * darunter; die wahrscheinlichste groß vorn, die übrigen klein dahinter; die Klasse ohne Zahl. Tippen auf eine
+     * Alternative übernimmt ihren Wert oben.
+     */
+    const uncertainItem = (c) => {
+      const alts = [];
+      c.alternatives.forEach((a, i) => {
+        if (i) alts.push(el('span', { class: 'or' }, 'oder'));
+        const num = a.value === null ? '…,000' : fmtInt(a.value);
+        const more = a.value !== null && a.candidates?.length > 1 ? ` (auch ${a.candidates.slice(1).map((x) => x.short).join(', ')})` : '';
+        alts.push(
+          el(
+            'button',
             {
-              class: `mn-live-item${Date.now() - c.lastSeen > 15000 ? ' old' : ''}`,
-              tabindex: '0',
-              role: 'button',
-              title: 'Wert oben übernehmen',
-              onclick: () => {
-                input.value = fmtInt(c.value);
-                lookup();
-              },
-              onkeydown: (e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  input.value = fmtInt(c.value);
-                  lookup();
-                }
-              },
+              type: 'button',
+              class: `mn-alt ${i ? 'minor' : 'lead'}${a.seen === 'twin' ? ' twin' : ''}`,
+              title: a.value === null ? `${a.note}` : `${a.label}${more}: Wert oben übernehmen${a.seen === 'twin' ? ' (nicht gelesen, aber leicht verwechselbar)' : ''}`,
+              onclick: () => takeOver(a.value, a),
             },
-            el('span', { class: 'val' }, fmtInt(c.value)),
-            el('span', {}, top ? el('b', {}, top.label) : 'unbekannt', top && c.candidates.length > 1 ? el('span', { class: 'mn-sig-notes' }, `mehrdeutig: ${c.candidates.map((x) => x.label).join(' / ')}`) : null),
-            el('span', { class: 'age' }, age(c.lastSeen)),
-          );
-          return item;
-        }),
+            el('b', {}, a.label),
+            el('small', {}, num),
+          ),
+        );
+      });
+      if (c.more) alts.push(el('span', { class: 'or', title: `${c.more} weitere Möglichkeiten` }, '…'));
+      return el(
+        'li',
+        { class: `mn-live-item unsure${Date.now() - c.lastSeen > 15000 ? ' old' : ''}`, title: 'Unsicher gelesen: eine der Möglichkeiten' },
+        el('span', { class: 'mn-live-q', 'aria-label': 'unsicher' }, '?'),
+        el('span', { class: 'mn-live-alts' }, ...alts),
+        el('span', { class: 'age' }, age(c.lastSeen)),
       );
     };
     const toggleLive = async () => {
@@ -396,9 +488,15 @@ export async function mount(root, api) {
         liveStatus.textContent = err.message;
       }
     };
-    api.get('/api/mining/signature/live').then((s) => { liveState = s; renderLive(); }).catch(() => {});
-    api.on('signatures', (s) => { liveState = s; renderLive(); });
-    clearInterval(liveClock);
+    const placeName = () => sig.locations.find((l) => l.id === liveState?.location)?.name ?? 'diesem Ort';
+    api.get('/api/mining/signature/live').then((s) => {
+      liveState = s;
+      // Erster Start mit Ort nur auf diesem Gerät (ältere Version): an den PC geben, sonst den des PCs übernehmen
+      if (s.location === null && place.value) api.post('/api/mining/signature/live', { location: place.value }).then((n) => { liveState = n; renderLive(); }).catch(() => {});
+      else syncPlace(s);
+      renderLive();
+    }).catch(() => {});
+    api.on('signatures', (s) => { liveState = s; syncPlace(s); renderLive(); });
     liveClock = setInterval(() => { if (liveState?.contacts.length) renderLive(); }, 1000);
 
     const rarityDe = { legendary: 'Legendär', epic: 'Episch', rare: 'Selten', uncommon: 'Ungewöhnlich', common: 'Häufig' };
@@ -479,7 +577,7 @@ export async function mount(root, api) {
             for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.v === v));
             queue({ op: 'set', field: key, value: v });
             clearMark(key);
-            changed();
+            schedule();
           },
         },
         el('span', { class: 'swatch' }),
@@ -498,7 +596,7 @@ export async function mount(root, api) {
       scan[key] = e.target.value;
       queue({ op: 'set', field: key, value: e.target.value });
       clearMark(key);
-      changed();
+      schedule();
     };
     // Ungültige Eingaben rot markieren statt still zu ignorieren
     const parsers = { mass: parseInt0, resistance: parseDec, instability: parseDec, scu: parseScu };
@@ -580,7 +678,7 @@ export async function mount(root, api) {
         clearMark(`parts.${i}.${key}`);
         if (parse) markInvalid(e.target, parse);
         if (key === 'pct') updateSum();
-        changed();
+        schedule();
       };
       const pct = el('input', { class: 'input', value: p.pct, placeholder: '%', inputmode: 'decimal', autocomplete: 'off', 'aria-label': 'Anteil in %', 'data-path': `parts.${i}.pct`, oninput: setPart('pct', parseDec) });
       const quality = el('input', { class: 'input', value: p.quality, placeholder: 'Qual.', inputmode: 'numeric', autocomplete: 'off', 'aria-label': 'Qualität', 'data-path': `parts.${i}.quality`, oninput: setPart('quality', parseInt0) });
@@ -611,7 +709,7 @@ export async function mount(root, api) {
                 if (!scan.parts.length) scan.parts.push(emptyPart());
                 queue({ op: 'removePart', index: i });
                 renderScan();
-                changed();
+                schedule();
                 // Fokus nicht verlieren: auf die nächste Zeile, sonst auf "+ Zeile"
                 const rows = scanPanel.querySelectorAll('.comp-row:not(.comp-headrow) .btn-icon');
                 (rows[Math.min(i, rows.length - 1)] ?? scanPanel.querySelector('[aria-label="Zeile hinzufügen"]'))?.focus();
@@ -631,14 +729,14 @@ export async function mount(root, api) {
         scan = emptyScan();
         queue({ op: 'reset' });
         renderScan();
-        changed();
+        schedule();
         scanPanel.querySelector('.input')?.focus();
       },
     });
 
     scanPanel.replaceChildren(
       el('div', { class: 'panel-head' }, el('h2', {}, el('span', { class: 'idx' }, '01'), 'Scan', el('span', { class: 'tag' }, 'auf allen Geräten gleich')), syncState, resetButton),
-      el('div', { class: 'panel-body' }, el('div', { class: 'mn-actions', style: { marginBottom: '16px' } }, captureButton, ocrButton, fileInput), ocrNotes, checkBar, fields),
+      el('div', { class: 'panel-body' }, el('div', { class: 'mn-actions', style: { marginBottom: '16px' } }, captureButton, ocrButton, fileInput), engineField, ocrNotes, checkBar, fields),
       el('hr', { class: 'panel-sep' }),
       el('div', { class: 'panel-head' }, el('h2', {}, el('span', { class: 'idx' }, '02'), 'Zusammensetzung', el('span', { class: 'tag' }, 'optional')), addButton),
       el(
@@ -690,10 +788,6 @@ export async function mount(root, api) {
     };
   }
 
-  function changed() {
-    schedule();
-  }
-
   // ---------- Screenshot einlesen (OCR) ----------
   const fileInput = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true });
   const ocrButton = button('Screenshot einlesen', { iconName: 'scan', onclick: () => fileInput.click() });
@@ -721,22 +815,98 @@ export async function mount(root, api) {
   });
   captureButton.title = 'Nimmt den Hauptbildschirm des Spiel-PCs auf und liest den Scan (z. B. vom Handy aus, während du im Spiel bist)';
   captureButton.hidden = true;
+  // Texterkennung wählen (für alle Geräte, am PC gespeichert): BlackHaloOCR (eigenes Modell, Standard) oder PaddleOCR.
+  // Wirkt sofort für Screenshot und Live-Lesen der Radar-Signaturen.
+  const engineSelect = el('select', { class: 'select', 'aria-label': 'Texterkennung' });
+  const engineNote = el('small', { class: 'mn-dim' });
+  const engineField = el(
+    'div',
+    { class: 'fields mn-engine', hidden: true },
+    el('label', { class: 'field' }, el('span', { class: 'field-label' }, 'Texterkennung'), engineSelect),
+    engineNote,
+  );
+  /** "OCR-Scans als Bild speichern" (Menü Dev) an? Nur dann bittet die Leiste auch ohne gelbe Felder ums Bestätigen. */
+  let keepSamples = false;
+  const showEngine = (info) => {
+    if (!info?.engines) return;
+    if (typeof info.keepSamples === 'boolean' && info.keepSamples !== keepSamples) {
+      keepSamples = info.keepSamples;
+      updateCheckBar();
+    }
+    // Texterkennung abgeschaltet (modules.mining.ocr = false): nichts zu wählen
+    if (!info.engines.some((e) => e.available)) {
+      engineField.hidden = true;
+      return;
+    }
+    const broken = info.engines.find((e) => e.id === 'blackhalo')?.error;
+    engineSelect.replaceChildren(
+      ...info.engines.map((e) => el('option', { value: e.id, disabled: !e.available, selected: e.id === info.engineId }, e.available ? e.label : `${e.label} – ${e.error ? 'lädt nicht' : 'nicht installiert'}`)),
+    );
+    engineSelect.value = info.engineId;
+    // Hinweis nur, wenn BlackHaloOCR nicht lädt (sonst ohne Text, die Auswahl spricht für sich)
+    engineNote.textContent = broken ? `${broken} PaddleOCR liest.` : '';
+    engineNote.hidden = !broken;
+    engineField.hidden = false;
+  };
+  engineSelect.addEventListener('change', async () => {
+    const want = engineSelect.value;
+    engineSelect.disabled = true;
+    try {
+      showEngine(await api.post('/api/mining/ocr/engine', { engine: want }));
+    } catch (err) {
+      ocrNotes.replaceChildren(notice('alert', err.message));
+      api.get('/api/mining/ocr').then(showEngine).catch(() => {});
+    } finally {
+      engineSelect.disabled = false;
+    }
+  });
+  api.on('ocr-engine', showEngine);
+  api.on('ocr-samples', (msg) => {
+    keepSamples = Boolean(msg?.keepSamples);
+    updateCheckBar();
+  });
   api
     .get('/api/mining/ocr')
-    .then((info) => (captureButton.hidden = !info.capture))
+    .then((info) => {
+      captureButton.hidden = !info.capture;
+      showEngine(info);
+    })
     .catch(() => {});
 
   const readScreenshot = (file) =>
     runOcr(() => api.postRaw('/api/mining/ocr?apply=1', file, file.type || 'application/octet-stream'), 'Screenshot wird gelesen ...');
 
+  // Vergleichsbilder (nur "Am PC einlesen" mit gelben Feldern): Der Server nimmt danach noch Bilder auf, nimmt sicher
+  // bestätigte Markierungen still weg (kommt als 'scan') und meldet per 'ocr-witness', dass er fertig ist. Solange
+  // steht "im Blick halten" da; ein Ergebnis wird nicht angezeigt (steht im Log).
+  let witnessNotice = null;
+  let witnessSample = '';
+  let witnessTimer = null;
+  /** Sample der letzten Fertig-Meldung (kann vor der Antwort auf "Am PC einlesen" ankommen). */
+  let witnessDone = '';
+  const dropWitnessNotice = () => {
+    clearTimeout(witnessTimer);
+    witnessNotice?.remove();
+    witnessNotice = null;
+  };
   async function runOcr(request, busyText) {
     ocrButton.disabled = captureButton.disabled = true;
+    dropWitnessNotice();
     ocrNotes.replaceChildren(notice('note', busyText, { iconName: 'scan' }));
     try {
       const res = await request();
+      // Kein eigener "Gelesen"-Hinweis: Gelbe Felder zählt die Leiste "Werte bitte prüfen", die Erkennung steht in der Auswahl
       const notes = [...res.notes];
-      if (res.applied) notes.unshift(`Gelesen in ${res.ms} ms (Erkennung: ${res.engine}). Gelb markierte Felder bitte prüfen.`);
       ocrNotes.replaceChildren(...notes.map((n) => notice('note', n, { iconName: res.panelFound ? 'info' : 'edge' })));
+      // Fertig-Meldung kam schon vor der Antwort an: kein Hinweis mehr nötig
+      if (res.witnesses && res.sample !== witnessDone) {
+        witnessSample = res.sample;
+        witnessNotice = notice('note', 'Vergleichsbilder laufen ... Scan-Panel noch etwa 2 s im Blick halten.', { iconName: 'scan' });
+        ocrNotes.append(witnessNotice);
+        // Falls die Meldung ausbleibt (Verbindung kurz weg): Hinweis nicht ewig stehen lassen
+        const running = witnessNotice;
+        witnessTimer = setTimeout(() => running === witnessNotice && dropWitnessNotice(), 15000);
+      }
       if (res.applied) await refreshShared();
     } catch (err) {
       ocrNotes.replaceChildren(notice('alert', err.message));
@@ -745,13 +915,14 @@ export async function mount(root, api) {
     }
   }
 
-  // Leiste "bitte prüfen": solange Felder markiert sind oder ein OCR-Scan noch nicht bestätigt ist.
-  // "Alles geprüft" speichert den korrigierten Scan als Wahrheit zum Beispielbild (Trainingsdaten).
+  // Leiste "Werte bitte prüfen": solange Felder gelb markiert sind. "Alles geprüft" nimmt die Markierungen weg und speichert,
+  // wenn "OCR-Scans als Bild speichern" an ist, den korrigierten Scan als Wahrheit zum Beispielbild (Trainingsdaten);
+  // nur dann steht die Leiste auch ohne gelbe Felder da, bis der Scan bestätigt ist.
   const checkCount = el('span', { class: 'grow' });
   const checkBar = el(
     'div',
     { class: 'mn-checkbar', role: 'status', hidden: true },
-    el('b', {}, 'Bitte prüfen'),
+    el('b', {}, 'Werte bitte prüfen'),
     checkCount,
     button('Alles geprüft', {
       iconName: 'check',
@@ -765,10 +936,11 @@ export async function mount(root, api) {
   );
   function updateCheckBar() {
     const n = Object.keys(scan.marks ?? {}).length;
-    checkBar.hidden = n === 0 && !scan.ocrSample;
+    checkBar.hidden = n === 0 && !(keepSamples && scan.ocrSample);
+    const confirm = keepSamples ? ', dann bestätigen' : '';
     checkCount.textContent = n
-      ? `${n} Feld${n === 1 ? '' : 'er'} unsicher gelesen (gelb markiert). Falsche Werte korrigieren, dann bestätigen.`
-      : 'Per Screenshot gelesen. Mit dem Spiel vergleichen, falsche Werte korrigieren, dann bestätigen.';
+      ? `${n} Feld${n === 1 ? '' : 'er'} unsicher gelesen (gelb markiert). Falsche Werte korrigieren${confirm}.`
+      : `Per Screenshot gelesen. Mit dem Spiel vergleichen, falsche Werte korrigieren${confirm}.`;
   }
 
   // ---------- Abgleich mit dem Server ----------
@@ -822,7 +994,7 @@ export async function mount(root, api) {
   }
 
   /**
-   * Stand von außen übernehmen (anderes Gerät, Serverantwort, später OCR).
+   * Stand von außen übernehmen (anderes Gerät, Serverantwort, OCR).
    * Noch nicht gesendete eigene Eingaben bleiben erhalten, ebenso das Feld, in dem gerade getippt wird.
    */
   function adoptRemote(remote) {
@@ -906,6 +1078,8 @@ export async function mount(root, api) {
 
   // Änderungen anderer Geräte live übernehmen
   api.on('scan', (msg) => {
+    // Anderer Scan (neue OCR, "Alles geprüft"): Hinweis "Vergleichsbilder laufen ..." gehört nicht mehr dazu
+    if (witnessNotice && msg.scan.ocrSample !== witnessSample) dropWitnessNotice();
     if (msg.origin === origin) return; // eigene Änderung, schon angezeigt
     // Neuer OCR-Scan: noch nicht gesendete Eingaben gehörten zum alten Scan und werden verworfen
     if (msg.scan.ocrSample && msg.scan.ocrSample !== shared?.scan?.ocrSample && pending.length) {
@@ -914,6 +1088,11 @@ export async function mount(root, api) {
     }
     shared = { revision: msg.revision, scan: msg.scan };
     adoptRemote(msg.scan);
+  });
+  api.on('ocr-witness', (msg) => {
+    // Vergleichsbilder fertig: "im Blick halten" weg. Was bestätigt wurde, kommt als 'scan' (gelb fällt weg).
+    witnessDone = msg.sample;
+    if (msg.sample === witnessSample) dropWitnessNotice();
   });
   api.on('loadouts', (next) => {
     store = next;

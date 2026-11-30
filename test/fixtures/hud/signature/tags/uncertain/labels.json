@@ -1,0 +1,8 @@
+[
+  {"file": "2026-11-28-13-48-39-76000.png", "value": 76000, "box": [45, 15, 60, 21], "kind": "full", "frame": "13-48-39", "at": [898, 338], "session": "set5", "n": 19, "note": "UNSICHER 76,000 oder 78,000 (6 gegen 8 bei 8-9 px, G-Kanal: rechte Spalte neben dem oberen Loch); Tagseite"},
+  {"file": "2026-11-28-13-49-07-80000.png", "value": 80000, "box": [45, 15, 43, 17], "kind": "full", "frame": "13-49-07", "at": [896, 337], "session": "set5", "n": 25, "note": "UNSICHER 80,000 oder 60,000 (R/B sehen wie 6 aus, G geschlossen; schwächster Fall von Satz 5); Tagseite"},
+  {"file": "2026-11-28-13-49-35-36000.png", "value": 36000, "box": [45, 15, 44, 18], "kind": "full", "frame": "13-49-35", "at": [913, 340], "session": "set5", "n": 29, "note": "UNSICHER 36,000 oder 38,000 (6 gegen 8 bei 8-9 px); Tagseite"},
+  {"file": "2026-11-28-20-38-05-8360.png", "value": 8360, "box": [45, 15, 33, 15], "kind": "full", "frame": "20-38-05", "at": [903, 340], "session": "set6", "n": 14, "note": "UNSICHER 8,360 oder 8,380 (vierte Ziffer bei 9 px kaum unterscheidbar; Trace las 8,360; schwächster Fall von Satz 6)"},
+  {"file": "2026-11-28-20-59-13-10620.png", "value": 10620, "box": [45, 15, 41, 18], "kind": "full", "frame": "20-59-13", "at": [906, 331], "session": "set6", "n": 34, "note": "UNSICHER 10,620 angenommen, im G-Kanal eher 10,820 (keine Kerbe oben rechts); Leser las 10,820; gleicher Stein wie 20-58-59/20-59-17 (dort 10,620 eindeutig)"},
+  {"file": "2026-11-28-20-59-22-10620.png", "value": 10620, "box": [45, 15, 42, 18], "kind": "full", "frame": "20-59-22", "at": [917, 318], "session": "set6", "n": 36, "note": "UNSICHER 10,620 angenommen, im G-Kanal eher 10,820 (unteres Loch dunkler als oberes); Leser las 10,820; gleicher Stein wie 20-58-59/20-59-17"}
+]

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BhModule } from '../../core/types.js';
-import { haloRoute, obstructions, suggestDestinations, type Band, type Body, type Vec3 } from './route.js';
+import { distance, haloRoute, obstructions, suggestDestinations, type Band, type Body, type Vec3 } from './route.js';
 
 /** Ein Ort im Datensatz (scripts/navigation-data.mjs). pos in km im Systemrahmen, Stern im Ursprung. */
 interface Place {
@@ -42,9 +42,7 @@ function loadDataset(dir: string): Dataset {
   return JSON.parse(readFileSync(file, 'utf8')) as Dataset;
 }
 
-const dist = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-
-/** Ort für die Antwort, ohne interne Felder. */
+/** Ort für die Antwort: nur die bekannten Felder (Schutz, falls der Datensatz mehr enthält). */
 const publicPlace = ({ id, name, short, kind, group, qt, pos, radius }: Place) => ({ id, name, short, kind, group, qt, pos, radius });
 
 /**
@@ -77,7 +75,7 @@ const mod: BhModule = {
     const ignoreFor = (from: Place, to: Place): string[] => {
       const ids = new Set([from.id, to.id]);
       for (const b of bodies) {
-        if (dist(b.pos, from.pos) < b.radius * NEAR_FACTOR || dist(b.pos, to.pos) < b.radius * NEAR_FACTOR) ids.add(b.id);
+        if (distance(b.pos, from.pos) < b.radius * NEAR_FACTOR || distance(b.pos, to.pos) < b.radius * NEAR_FACTOR) ids.add(b.id);
       }
       return [...ids];
     };

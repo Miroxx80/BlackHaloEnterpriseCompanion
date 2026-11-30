@@ -1,5 +1,5 @@
 /**
- * Gemeinsamer "aktueller Scan" für alle Geräte (PC-Fenster, Handy, Tablet, später OCR).
+ * Gemeinsamer "aktueller Scan" für alle Geräte (PC-Fenster, Handy, Tablet, OCR).
  *
  * Gespeichert wird der Entwurf genau so, wie er getippt wurde (Texte, z. B. "64," oder "901.80m"),
  * damit auf allen Geräten dasselbe in den Feldern steht. Gerechnet wird daraus erst in der Oberfläche.
@@ -9,9 +9,9 @@
 import { InputError } from './calc.js';
 import type { Dataset } from './types.js';
 
-export type ColorChoice = 'white' | 'green' | 'red';
+type ColorChoice = 'white' | 'green' | 'red';
 
-export interface PartDraft {
+interface PartDraft {
   pct: string;
   ore: string;
   quality: string;
@@ -38,7 +38,7 @@ export interface ScanDraft {
   ocrSample?: string;
 }
 
-export type ScanOp =
+type ScanOp =
   | { op: 'set'; field: 'mass' | 'resistance' | 'instability' | 'scu' | 'gadget' | 'resColor' | 'instColor'; value: string }
   | { op: 'part'; index: number; field: 'pct' | 'ore' | 'quality'; value: string }
   | { op: 'addPart' }
@@ -48,13 +48,13 @@ export type ScanOp =
   | { op: 'unmark'; sample?: string }
   | { op: 'replace'; scan: ScanDraft };
 
-export const MAX_PARTS = 12;
+const MAX_PARTS = 12;
 const MAX_TEXT = 32;
 const MAX_OPS = 50;
 const COLORS: ColorChoice[] = ['white', 'green', 'red'];
 const TEXT_FIELDS = ['mass', 'resistance', 'instability', 'scu'] as const;
 
-export const emptyPart = (): PartDraft => ({ pct: '', ore: '', quality: '' });
+const emptyPart = (): PartDraft => ({ pct: '', ore: '', quality: '' });
 export const emptyDraft = (): ScanDraft => ({
   mass: '',
   resistance: '',

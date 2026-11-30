@@ -1,0 +1,28 @@
+BlackHaloOCR – Lizenz des Modells
+=================================
+
+Gilt für alle Dateien in diesem Ordner (blackhalo-ocr-v2.onnx, charset.txt, sc_ocr.json, ores.txt).
+
+Copyright (c) 2026 Miroxx80 (Black Halo Enterprises). Alle Rechte vorbehalten.
+
+Das Modell BlackHaloOCR ist eine eigene Entwicklung von Miroxx80 (Black Halo Enterprises): selbst gelernt auf
+eigenen Screenshots der Star-Citizen-HUD-Schrift. Alle Rechte am Modell (Gewichte, Zeichensatz, Begleitdateien)
+liegen bei Miroxx80.
+
+1. Keine kommerzielle Nutzung. Das Modell darf weder ganz noch in Teilen kommerziell genutzt werden: kein
+   Verkauf, keine Lizenzierung, kein Einbau in kostenpflichtige Produkte oder Dienste, kein Einsatz für
+   bezahlte Leistungen.
+2. Nutzung nur mit dieser App. Erlaubt ist allein die Nutzung als Teil des Black-Halo-Tools. Kopieren,
+   Weitergeben, Verändern, Nachtrainieren oder Umwandeln des Modells außerhalb davon nur mit vorheriger
+   schriftlicher Erlaubnis von Miroxx80.
+3. Dass dieses Repository öffentlich einsehbar ist, räumt keine weiteren Rechte ein.
+4. Keine Gewähr. Das Modell wird ohne jede Gewährleistung bereitgestellt; Lesungen können falsch sein.
+
+Anfragen: über das GitHub-Konto Miroxx80.
+
+---
+
+English summary: Copyright (c) 2026 Miroxx80 (Black Halo Enterprises). All rights reserved. The BlackHaloOCR model
+and its companion files may not be used commercially in any way and may only be used as part of the Black Halo
+tool. Copying, redistribution, modification, fine-tuning or conversion outside of it requires prior written
+permission. Public visibility of this repository grants no further rights. Provided "as is", without warranty.

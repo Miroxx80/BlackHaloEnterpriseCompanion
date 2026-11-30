@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { utilityProcess, type UtilityProcess } from 'electron';
 import type { LogFile } from './log.js';
 import type { ServerInfo, ServerMessage, SupervisorMessage } from './protocol.js';
-import type { UpdateState } from '../core/types.js';
+import type { CaptureRegion, UpdateState } from '../core/types.js';
 
 export type ServerState = 'starting' | 'running' | 'restarting' | 'failed' | 'stopped';
 
@@ -21,7 +21,7 @@ export class ServerSupervisor extends EventEmitter {
   info: ServerInfo | null = null;
   lastError = '';
   /** Liefert einen Screenshot, wenn der Server danach fragt (gesetzt von main.ts). */
-  captureHandler: ((region?: { x: number; y: number; width: number; height: number }) => Promise<Buffer>) | null = null;
+  captureHandler: ((region?: CaptureRegion) => Promise<Buffer>) | null = null;
   /** Updates (gesetzt von main.ts): Stand und Befehle für den Server. */
   updateHandler: { state(): UpdateState; check(): Promise<UpdateState>; install(): Promise<UpdateState> } | null = null;
 
@@ -128,7 +128,7 @@ export class ServerSupervisor extends EventEmitter {
     });
   }
 
-  private async answerCapture(child: UtilityProcess, id: number, region?: { x: number; y: number; width: number; height: number }) {
+  private async answerCapture(child: UtilityProcess, id: number, region?: CaptureRegion) {
     let reply: SupervisorMessage;
     try {
       if (!this.captureHandler) throw new Error('Bildschirmaufnahme nicht verfügbar');
