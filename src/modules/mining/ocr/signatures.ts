@@ -301,7 +301,7 @@ const WEAK_LEXICON: LexiconOptions = { maxGap: 4, minMargin: 1e-6, minOpen: -Inf
  */
 const HINT_LEXICON: LexiconOptions = { maxGap: 3, minMargin: 2, minOpen: 1, maxOther: 0.15 };
 /**
- * Sieht die Stelle nach Schild aus? Die freie Lesung hat einen Tausender-Trenner mit genau 3 Ziffern danach ("7,080"),
+ * Sieht die Stelle nach Schild aus? Die freie Lesung hat eine Ziffer, einen Tausender-Trenner und genau 3 Ziffern danach ("7,080"),
  * oder die Schild-Schrift fand dort eine Schild-Zeile (located). Nur dann meldet das Lexikon allein Kandidaten
  * (HINT_LEXICON, LOOSE_HINT). Grund (Prüfung 2026-11-30): Beim Minen steht mitten im Bild die Entfernung zum Stein
  * ("320m", "7.1m", "2.4km"). Halten Laserstreifen oder Funken links davon als Pin her, las das Lexikon daraus einen
@@ -311,7 +311,7 @@ const HINT_LEXICON: LexiconOptions = { maxGap: 3, minMargin: 2, minOpen: 1, maxO
  * nie falsch bestätigt; an 108 Folgen mit Pin neben der Entfernung kein Kontakt mehr (vorher 2 bzw. 8).
  */
 export function tagShaped(free: string, located: boolean): boolean {
-  return located || /[,.]\d{3}(?!\d)/.test(free);
+  return located || /\d[,.]\d{3}(?!\d)/.test(free);
 }
 /**
  * Lockere Kandidaten (SignatureHint.loose), nur zum Anzeigen: Was die Erkennung höchstens 4 vom freien Pfad entfernt und

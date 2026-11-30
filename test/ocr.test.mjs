@@ -757,7 +757,7 @@ test('Radar-Schild: heller Strich vor der Zahl wird keine führende 1 (42,000 ni
 });
 
 test('Radar: Entfernung zum Stein ("320m") neben einem Pin ist kein Kandidat (tagShaped)', async () => {
-  for (const [free, located, want] of [['7,080', false, true], ['17.080', false, true], ['42,000', false, true], ['320', false, false], ['3201', false, false], ['7.1', false, false], ['2.4', false, false], ['1,32', false, false], ['320', true, true]]) {
+  for (const [free, located, want] of [['7,080', false, true], ['17.080', false, true], ['42,000', false, true], ['320', false, false], ['3201', false, false], ['7.1', false, false], ['2.4', false, false], ['1,32', false, false], [',017', false, false], ['320', true, true]]) {
     assert.equal(tagShaped(free, located), want, `${free} ${located}`);
   }
   const isKnown = (v) => matchSignature(v, data).exact;
