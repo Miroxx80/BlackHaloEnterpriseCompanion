@@ -6,7 +6,7 @@ Begleit-App für Star Citizen unter Windows. Läuft im Tray neben dem Spiel, ste
 
 - **Controls** (zur Zeit gesperrt): Knöpfe auf Handy oder Tablet lösen Tasten im Spiel aus (Fahrwerk, Energie, ...). Frei belegbar. Das Menü ist ausgegraut, bis es fertig ist.
 - **Mining Companion:** Rechner für die Prospector. Zeigt, ob ein Stein brechbar ist, mit welcher Laserleistung und auf welche Entfernung (z. B. „45 % bei 39 m“), und welche Gadgets passen.
-  - **Scan einlesen:** liest das Scan-Panel per Texterkennung vom Bildschirm (Knopf „Am PC einlesen“ am Handy). Unsichere Werte werden gelb markiert.
+  - **Scan einlesen:** liest das Scan-Panel per Texterkennung vom Bildschirm (Knopf „Am PC einlesen“ am Handy). Unsichere Werte werden gelb markiert. Wählbar: PaddleOCR (Standard) oder BlackHaloOCR, unser eigenes Modell für die HUD-Schrift (Test).
   - **Radar-Signatur:** deutet die Zahl vom Radar (z. B. 16.960 = Kupfer ×4), auch live vom Bildschirm.
   - **Overlay:** zeigt die Deutung der Signaturen direkt neben den Markern über dem Spiel.
 - **Sprunghilfen (Aaron Halo):** Start und Ziel in Stanton wählen, das Tool sagt, bei welcher Restentfernung im HUD du den Quantum-Sprung abbrichst, um mitten im Asteroidengürtel zu landen (z. B. MIC-L1 -> Hurston: „Bei 13,2 Gm abbrechen“, Band 5). Mit Vorschlägen für Ziele, deren Route durch ein bestimmtes Band führt.
@@ -51,4 +51,5 @@ Black Halo ist ein inoffizielles Fanprojekt und steht in keiner Verbindung zur C
 - Das Bruchmodell folgt den veröffentlichten Messungen von [Bedrock](https://github.com/SC-Ravaxx/Bedrock) (SC-Ravaxx). Code aus Bedrock wird nicht verwendet.
 - Aaron Halo: Lage und Dicke der Bänder aus der Vermessung von CaptSheppard / Cornerstone ([cstone.space](https://cstone.space), Alpha 3.16.1). Danke für die Arbeit.
 - Texterkennung: [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) PP-OCRv4 (Apache-2.0).
+- Texterkennung BlackHaloOCR: eigenes, für dieses Tool auf die Schrift des Star-Citizen-HUD gelerntes Modell. Die Rechte am Modell liegen bei Miroxx80 (Black Halo Enterprises), keine kommerzielle Nutzung (`src/modules/mining/data/ocr/blackhalo/LICENSE.txt`).
 - Schriften: Barlow Condensed und JetBrains Mono (SIL Open Font License).
