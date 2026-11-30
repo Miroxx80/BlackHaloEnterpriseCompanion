@@ -1,6 +1,6 @@
 {
   "name": "black-halo-tool",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "license": "UNLICENSED",
   "description": "Modulares Org-Tool für Star Citizen (Black Halo Enterprises)",
   "author": "Black Halo Enterprises",
@@ -43,8 +43,10 @@
     "executableName": "BlackHalo",
     "artifactName": "BlackHalo-Setup-${version}.${ext}",
     "directories": {
+      "app": ".",
       "output": "release"
     },
+    "afterPack": "scripts/after-pack.cjs",
     "files": [
       "dist/**/*",
       "!dist/**/*.map",
