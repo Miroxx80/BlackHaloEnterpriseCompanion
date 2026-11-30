@@ -2074,6 +2074,10 @@ Stein ("320m"). Messstand `minecheck/` (nicht im Repo).
   Schildern einen Kandidaten und verhinderte nichts). Danach v2: 2 von 108 Folgen ("7.110" und "2.710" sehen für das
   Modell wie eine Zahl aus), nur unsicher, je ~2 s; mit natürlichen Funken und Glühen (360 Folgen) 0 bei v1, v2 und
   PaddleOCR. Ganz schließen ließe es sich nur über den Tracker (Kandidat eines Lesers allein erst ab dem zweiten Bild).
+  Kosten der Ziffer vor dem Trenner bei PaddleOCR (Endstand gegen `distfix`): je Kasten 1 Schild weniger mit der
+  Wahrheit unter den Kandidaten (192 -> 191), Angriffsfolgen `seq-fixed`/`seq-hud` 1–2 Kontakte weniger angezeigt;
+  Zeitleisten real/seq/x4/dicht und die 200 Schilder gleich, nirgends falsch bestätigt. BlackHaloOCR v2 im Endstand
+  gleich den Zahlen im Abschnitt „BlackHaloOCR Version 2“.
 
 ## BlackHaloOCR Version 2 (2026-11-30)
 
