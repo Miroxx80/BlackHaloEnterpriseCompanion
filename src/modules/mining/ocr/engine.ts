@@ -38,6 +38,12 @@ export interface CharLogProbs {
   lp: Float64Array;
   /** Mittlerer Anteil aller anderen Zeichen vor dem Renormalisieren (hoch = da steht eher Text als eine Zahl). */
   other: number;
+  /**
+   * Zeitschritte ab der ersten Ziffer, an denen die Erkennung über alle ihre Zeichen am ehesten ein anderes als blank
+   * und chars sieht (Buchstabe, Leerzeichen, Klammer). Die Einheit einer Entfernung ("7.1m") steht dort; eine Signatur
+   * hat nach der ersten Ziffer nur Ziffern und Trenner. Was links davon steht (Rest des Pins), zählt nicht.
+   */
+  foreign: number;
 }
 
 /**
@@ -48,14 +54,22 @@ export interface CharLogProbs {
 export function renormLogProbs(probs: Float32Array, steps: number, classes: number, ids: number[], chars: string): CharLogProbs {
   const k = ids.length;
   const lp = new Float64Array(steps * k);
+  const own = new Set(ids);
+  const digit = new Set(ids.filter((_, j) => j > 0 && /[0-9]/.test(chars[j - 1])));
   let other = 0;
+  let foreign = 0;
+  let afterDigit = false;
   for (let t = 0; t < steps; t++) {
     let s = 0;
     for (const i of ids) s += probs[t * classes + i];
     other += 1 - s;
     for (let j = 0; j < k; j++) lp[t * k + j] = Math.log(Math.max(1e-12, probs[t * classes + ids[j]] / Math.max(s, 1e-12)));
+    let top = 0;
+    for (let c = 1; c < classes; c++) if (probs[t * classes + c] > probs[t * classes + top]) top = c;
+    if (digit.has(top)) afterDigit = true;
+    else if (afterDigit && !own.has(top)) foreign++;
   }
-  return { chars, steps, lp, other: steps ? other / steps : 0 };
+  return { chars, steps, lp, other: steps ? other / steps : 0, foreign };
 }
 
 const DIGITS = '0123456789';

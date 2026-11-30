@@ -17,6 +17,8 @@ import { knownSignatures, matchSignature } from '../dist/modules/mining/signatur
 const MODEL_DIR = fileURLToPath(new URL('../dist/modules/mining/data/ocr/blackhalo', import.meta.url));
 const OCR_DIR = fileURLToPath(new URL('../dist/modules/mining/data/ocr', import.meta.url));
 const REF = fileURLToPath(new URL('./fixtures/blackhalo-ocr/', import.meta.url));
+// Referenzbilder des Pakets (sc-ocr-v2); mass-1786.png ist ein Ausschnitt aus dem Paket v1 (Masse 1786) für die Tests,
+// die nicht vom Paket abhängen sollen (Zuschnitt, Zweifel, Laden).
 const SIG = fileURLToPath(new URL('./fixtures/hud/signature/', import.meta.url));
 const dataset = JSON.parse(readFileSync(fileURLToPath(new URL('../src/modules/mining/data/dataset.json', import.meta.url)), 'utf8'));
 const ref = JSON.parse(readFileSync(join(REF, 'referenz.json'), 'utf8'));
@@ -37,13 +39,13 @@ test('BlackHaloOCR: Modell und Zeichensatz werden mitgeliefert (dist), Zeichensa
   assert.equal(meta.input_height, 32);
 });
 
-test('BlackHaloOCR: Referenzbilder des Pakets - Tensor (bikubisch wie OpenCV), Ausgabe, Text 21/21, Kandidaten', async () => {
+test('BlackHaloOCR: Referenzbilder des Pakets - Tensor (bikubisch wie OpenCV), Ausgabe, Text 20/20, Kandidaten', async () => {
   const ort = await import('onnxruntime-node');
   const session = await ort.InferenceSession.create(join(MODEL_DIR, BLACKHALO_MODEL));
   // Messung wie in der App: mit Zuschnitt auf die Schrift (Referenzbilder haben schon ~2 px Rand)
   const reader = createBlackHaloReader(MODEL_DIR);
   const lexicon = buildLexicon(trained.map((s) => Number(s.replace(',', ''))));
-  assert.equal(ref.length, 21);
+  assert.equal(ref.length, 20);
   for (const r of ref) {
     const img = await loadPng(r.datei);
     const t = blackHaloTensor(img);
@@ -66,7 +68,7 @@ test('BlackHaloOCR: Referenzbilder des Pakets - Tensor (bikubisch wie OpenCV), A
 });
 
 test('BlackHaloOCR: Bikubisch und Zuschnitt - gleiche Größe ist eine Kopie, der Zuschnitt verkleinert nur', async () => {
-  const img = await loadPng('mass_1.png');
+  const img = await loadPng('mass-1786.png');
   assert.deepEqual(Buffer.from(resizeCubic(img, img.width, img.height)), img.data);
   // Weiter Rand (wie Detektionskasten + 3 px): Zuschnitt auf Schrift + 2 px, liest gleich
   const W = img.width + 20;
@@ -93,7 +95,7 @@ test('BlackHaloOCR: Bikubisch und Zuschnitt - gleiche Größe ist eine Kopie, de
 
 test('BlackHaloOCR: auch 3 und 5 sind zweifelhaft (652 still als 552 gelesen), außer PaddleOCR liest denselben Text ohne Zweifel', async () => {
   // Qualität "652"-artige Zeile gibt es unter den Referenzbildern nicht; geprüft wird die Regel an einem Spion-confirm
-  const img = await loadPng('mass_1.png');
+  const img = await loadPng('mass-1786.png');
   const plain = createBlackHaloReader(MODEL_DIR);
   const r = await plain.read(img, 'integer');
   const agree = { name: 'zweite', async read() { return { text: r.text, confidence: 1, chars: r.chars.map((c) => ({ ...c, amb: undefined, p: 1 })) }; } };
@@ -168,20 +170,20 @@ test('BlackHaloOCR: fehlender Zeichensatz, beschädigtes Modell, falsche Klassen
   await assert.rejects(reader.load(), (e) => e instanceof BlackHaloLoadError && /charset\.txt fehlt/.test(e.message));
   copyFileSync(join(MODEL_DIR, 'charset.txt'), join(dir, 'charset.txt'));
   await assert.rejects(reader.load(), (e) => e instanceof BlackHaloLoadError && /beschädigt/.test(e.message) && !e.message.includes(dir));
-  await assert.rejects(reader.read(await loadPng('mass_1.png'), 'integer'), BlackHaloLoadError);
+  await assert.rejects(reader.read(await loadPng('mass-1786.png'), 'integer'), BlackHaloLoadError);
   copyFileSync(join(MODEL_DIR, BLACKHALO_MODEL), join(dir, BLACKHALO_MODEL));
   writeFileSync(join(dir, 'charset.txt'), readFileSync(join(MODEL_DIR, 'charset.txt'), 'utf8') + '#');
   await assert.rejects(reader.load(), (e) => e instanceof BlackHaloLoadError && /passen nicht zusammen/.test(e.message));
   copyFileSync(join(MODEL_DIR, 'charset.txt'), join(dir, 'charset.txt'));
   await reader.load();
-  assert.equal((await reader.read(await loadPng('mass_1.png'), 'integer')).text, '1786');
+  assert.equal((await reader.read(await loadPng('mass-1786.png'), 'integer')).text, '1786');
 });
 
 test('BlackHaloOCR: Beschriftungen ("MASS:") liest der Ersatzleser (PaddleOCR), Signatur-Ausschnitt rechts vom Pin', async () => {
   const calls = [];
   const fallback = { name: 'ersatz', async read(img, kind) { calls.push(kind); return { text: 'MASS:', confidence: 1 }; } };
   const reader = createBlackHaloReader(MODEL_DIR, { fallback });
-  const img = await loadPng('mass_1.png');
+  const img = await loadPng('mass-1786.png');
   assert.equal((await reader.read(img, 'label')).text, 'MASS:');
   assert.equal((await reader.read(img, 'integer')).text, '1786');
   assert.deepEqual(calls, ['label']);

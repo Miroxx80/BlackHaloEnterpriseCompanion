@@ -310,8 +310,8 @@ const HINT_LEXICON: LexiconOptions = { maxGap: 3, minMargin: 2, minOpen: 1, maxO
  * (sigframes1-6, beide Erkennungen): angezeigt, Wahrheit unter den Alternativen und richtig bestätigt unverändert,
  * nie falsch bestätigt; an 108 Folgen mit Pin neben der Entfernung kein Kontakt mehr (vorher 2 bzw. 8).
  */
-export function tagShaped(free: string, located: boolean): boolean {
-  return located || /\d[,.]\d{3}(?!\d)/.test(free);
+export function tagShaped(free: string, located: boolean, foreign = 0): boolean {
+  return located || (foreign === 0 && /\d[,.]\d{3}(?!\d)/.test(free));
 }
 /**
  * Lockere Kandidaten (SignatureHint.loose), nur zum Anzeigen: Was die Erkennung höchstens 4 vom freien Pfad entfernt und
@@ -699,7 +699,7 @@ export async function readSignatures(
     // Was jeder Leser allein gelesen hätte: nur Widerspruchs-Kandidaten für den Tracker
     if (hint) {
       // Kandidaten des Lexikons allein nur an etwas, das nach Schild aussieht (tagShaped), nicht an Entfernungen
-      const lex = tagShaped(r.free, tag !== undefined);
+      const lex = tagShaped(r.free, tag !== undefined, r.foreign);
       if (lex && (passes || lexiconPasses(r, HINT_LEXICON))) hint(r.value, 'lexicon');
       else if (lex && loose && lexiconPasses(r, LOOSE_HINT)) hint(r.value, 'lexicon', true);
       // knapp dahinter der zweitbeste Wert (nur zum Anzeigen)

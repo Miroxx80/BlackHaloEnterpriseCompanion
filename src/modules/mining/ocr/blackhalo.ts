@@ -1,5 +1,5 @@
 /**
- * BlackHaloOCR: eigenes Zeilen-OCR der Black Halo für die Star-Citizen-HUD-Schrift (Version 1, gelernt 2026-11-29).
+ * BlackHaloOCR: eigenes Zeilen-OCR der Black Halo für die Star-Citizen-HUD-Schrift (Version 2, nachgelernt 2026-11-30).
  * Zweite, wählbare Zeilenerkennung neben PaddleOCR (Einstellung "Texterkennung"); die Text-Detektion bleibt PaddleOCR.
  * Modell und Herkunft: data/ocr/blackhalo/ (HERKUNFT.md im Ordner darüber). Läuft lokal auf der CPU, keine Cloud.
  *
@@ -20,7 +20,7 @@ import { READ_CHARSETS, renormLogProbs, type LineReader, type ReadKind, type Rea
 import type { Rgb } from './image.js';
 
 export const BLACKHALO_NAME = 'BlackHaloOCR';
-export const BLACKHALO_MODEL = 'blackhalo-ocr-v1.onnx';
+export const BLACKHALO_MODEL = 'blackhalo-ocr-v2.onnx';
 const HEIGHT = 32;
 const MIN_WIDTH = 8;
 const MAX_WIDTH = 512;

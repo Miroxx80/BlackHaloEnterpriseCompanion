@@ -38,6 +38,8 @@ export interface LexiconResult {
   /** Gierig gelesener Text (nur Ziffern, Komma, Punkt), zur Fehlersuche. */
   free: string;
   other: number;
+  /** CharLogProbs.foreign: Zeitschritte ab der ersten Ziffer mit einem anderen Zeichen (Einheit "m", Buchstaben). */
+  foreign: number;
   /**
    * Nur wenn der beste Wert auf ",000" endet (Klasse "Tausender", isKiloValue): dieselben Abstände, aber nur gegen Werte
    * außerhalb der Klasse. margin: gegen den besten bekannten Wert, der nicht auf ,000 endet (ein Erz oder Wrack);
@@ -225,6 +227,7 @@ export function readLexicon(p: CharLogProbs, lexicon: LexiconEntry[]): LexiconRe
     rival,
     free: g.text,
     other: p.other,
+    foreign: p.foreign,
     ...(kilo ? { kilo: { margin: outside ? best.s - outside.s : Infinity, open: best.s - kRivalScore, rival: kRival, second: outside?.value ?? null } } : {}),
   };
 }
