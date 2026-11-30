@@ -57,6 +57,11 @@ export interface OcrResult {
   marks: Record<string, 'check'>;
   notes: string[];
   /**
+   * Technische Hinweise ohne Belang für das Prüfen (z. B. Panel ein paar Pixel verschoben). Nicht in der Anzeige; die
+   * App schreibt sie nur ins Log, wenn "OCR-Scans als Bild speichern" an ist (dann stehen sie auch im Beispiel).
+   */
+  diag: string[];
+  /**
    * Warum Felder markiert sind (conf, amb, glyph, variant, format, box, empty, ore, color, plaus, sum, scale), für
    * Fehlersuche und Abstimmung.
    */
@@ -267,6 +272,7 @@ export async function readScan(
   /** Bild, in dem gelesen wird: der Screenshot, bei anderem HUD-Maßstab mit umgerechnetem Panel-Bereich. */
   let img: Rgb = screen;
   const notes: string[] = [];
+  const diag: string[] = [];
   const marks: Record<string, 'check'> = {};
   const raw: Record<string, string | null> = {};
   const draft = emptyDraft();
@@ -289,7 +295,7 @@ export async function readScan(
   let scale = 1;
   const finish = (panelFound: boolean, offset: [number, number] | null, anchors: string[]) => ({
     result: {
-      layout: layout.id, engine: reader.name, panelFound, offset, scale, anchors, rowPitch, draft, marks, notes, raw, ms: Date.now() - t0,
+      layout: layout.id, engine: reader.name, panelFound, offset, scale, anchors, rowPitch, draft, marks, notes, diag, raw, ms: Date.now() - t0,
       reasons: Object.fromEntries(Object.entries(why).filter(([k]) => marks[k]).map(([k, r]) => [k, [...r]])),
     },
     panelPng,
@@ -357,7 +363,7 @@ export async function readScan(
     rowPitch = pitch == null ? null : pitch * view.s;
     if (img === screen) shown = [dx, dy];
     const [sx, sy] = shown;
-    if (Math.abs(sx) > 3 || Math.abs(sy) > 3) notes.push(`Panel ${sy > 0 ? sy + ' px tiefer' : -sy + ' px höher'} gefunden${sx ? ` (${sx > 0 ? '+' : ''}${sx} px seitlich)` : ''}.`);
+    if (Math.abs(sx) > 3 || Math.abs(sy) > 3) diag.push(`Panel ${sy > 0 ? sy + ' px tiefer' : -sy + ' px höher'} gefunden${sx ? ` (${sx > 0 ? '+' : ''}${sx} px seitlich)` : ''}.`);
   } else if (!panelVisible(img, layout.panel)) {
     notes.push('Kein Scan-Panel an der erwarteten Stelle gefunden (Mining-Modus, Prospector, 1920x1080?).');
     return finish(false, null, []);

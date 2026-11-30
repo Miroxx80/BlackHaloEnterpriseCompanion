@@ -833,8 +833,14 @@ export async function mount(root, api) {
     el('label', { class: 'field' }, el('span', { class: 'field-label' }, 'Texterkennung'), engineSelect),
     engineNote,
   );
+  /** "OCR-Scans als Bild speichern" (Menü Dev) an? Nur dann bittet die Leiste auch ohne gelbe Felder ums Bestätigen. */
+  let keepSamples = false;
   const showEngine = (info) => {
     if (!info?.engines) return;
+    if (typeof info.keepSamples === 'boolean' && info.keepSamples !== keepSamples) {
+      keepSamples = info.keepSamples;
+      updateCheckBar();
+    }
     // Texterkennung abgeschaltet (modules.mining.ocr = false): nichts zu wählen
     if (!info.engines.some((e) => e.available)) {
       engineField.hidden = true;
@@ -865,6 +871,10 @@ export async function mount(root, api) {
     }
   });
   api.on('ocr-engine', showEngine);
+  api.on('ocr-samples', (msg) => {
+    keepSamples = Boolean(msg?.keepSamples);
+    updateCheckBar();
+  });
   api
     .get('/api/mining/ocr')
     .then((info) => {
@@ -876,13 +886,14 @@ export async function mount(root, api) {
   const readScreenshot = (file) =>
     runOcr(() => api.postRaw('/api/mining/ocr?apply=1', file, file.type || 'application/octet-stream'), 'Screenshot wird gelesen ...');
 
-  // Vergleichsbilder (nur "Am PC einlesen" mit gelben Feldern): Der Server nimmt danach noch Bilder auf und meldet
-  // per 'ocr-witness', wie viele gelbe Felder dadurch bestätigt sind. Hinweis dazu ersetzt "laufen ...".
+  // Vergleichsbilder (nur "Am PC einlesen" mit gelben Feldern): Der Server nimmt danach noch Bilder auf, nimmt sicher
+  // bestätigte Markierungen still weg (kommt als 'scan') und meldet per 'ocr-witness', dass er fertig ist. Solange
+  // steht "im Blick halten" da; ein Ergebnis wird nicht angezeigt (steht im Log).
   let witnessNotice = null;
   let witnessSample = '';
   let witnessTimer = null;
-  /** Letzte Meldung { sample, text } (kann vor der Antwort auf "Am PC einlesen" ankommen). */
-  let witnessResult = { sample: '', text: '' };
+  /** Sample der letzten Fertig-Meldung (kann vor der Antwort auf "Am PC einlesen" ankommen). */
+  let witnessDone = '';
   const dropWitnessNotice = () => {
     clearTimeout(witnessTimer);
     witnessNotice?.remove();
@@ -897,12 +908,8 @@ export async function mount(root, api) {
       const notes = [...res.notes];
       if (res.applied) notes.unshift(`Gelesen in ${res.ms} ms (Erkennung: ${res.engine}). Gelb markierte Felder bitte prüfen.`);
       ocrNotes.replaceChildren(...notes.map((n) => notice('note', n, { iconName: res.panelFound ? 'info' : 'edge' })));
-      if (res.witnesses && res.sample === witnessResult.sample) {
-        // Meldung kam schon vor der Antwort an
-        witnessSample = res.sample;
-        witnessNotice = notice('note', witnessResult.text, { iconName: 'info' });
-        ocrNotes.append(witnessNotice);
-      } else if (res.witnesses) {
+      // Fertig-Meldung kam schon vor der Antwort an: kein Hinweis mehr nötig
+      if (res.witnesses && res.sample !== witnessDone) {
         witnessSample = res.sample;
         witnessNotice = notice('note', 'Vergleichsbilder laufen ... Scan-Panel noch etwa 2 s im Blick halten.', { iconName: 'scan' });
         ocrNotes.append(witnessNotice);
@@ -918,8 +925,9 @@ export async function mount(root, api) {
     }
   }
 
-  // Leiste "bitte prüfen": solange Felder markiert sind oder ein OCR-Scan noch nicht bestätigt ist.
-  // "Alles geprüft" speichert den korrigierten Scan als Wahrheit zum Beispielbild (Trainingsdaten).
+  // Leiste "Bitte prüfen": solange Felder gelb markiert sind. "Alles geprüft" nimmt die Markierungen weg und speichert,
+  // wenn "OCR-Scans als Bild speichern" an ist, den korrigierten Scan als Wahrheit zum Beispielbild (Trainingsdaten);
+  // nur dann steht die Leiste auch ohne gelbe Felder da, bis der Scan bestätigt ist.
   const checkCount = el('span', { class: 'grow' });
   const checkBar = el(
     'div',
@@ -938,10 +946,11 @@ export async function mount(root, api) {
   );
   function updateCheckBar() {
     const n = Object.keys(scan.marks ?? {}).length;
-    checkBar.hidden = n === 0 && !scan.ocrSample;
+    checkBar.hidden = n === 0 && !(keepSamples && scan.ocrSample);
+    const confirm = keepSamples ? ', dann bestätigen' : '';
     checkCount.textContent = n
-      ? `${n} Feld${n === 1 ? '' : 'er'} unsicher gelesen (gelb markiert). Falsche Werte korrigieren, dann bestätigen.`
-      : 'Per Screenshot gelesen. Mit dem Spiel vergleichen, falsche Werte korrigieren, dann bestätigen.';
+      ? `${n} Feld${n === 1 ? '' : 'er'} unsicher gelesen (gelb markiert). Falsche Werte korrigieren${confirm}.`
+      : `Per Screenshot gelesen. Mit dem Spiel vergleichen, falsche Werte korrigieren${confirm}.`;
   }
 
   // ---------- Abgleich mit dem Server ----------
@@ -1091,26 +1100,9 @@ export async function mount(root, api) {
     adoptRemote(msg.scan);
   });
   api.on('ocr-witness', (msg) => {
-    const n = msg.cleared;
-    const text = msg.skipped
-      ? `Vergleichsbilder abgebrochen (${msg.skipped}).${n ? ` ${n} Feld${n === 1 ? '' : 'er'} bestätigt.` : ''}`
-      : n
-        ? `Vergleichsbilder: ${n} Feld${n === 1 ? '' : 'er'} bestätigt.`
-        : msg.counted
-          ? 'Vergleichsbilder: kein weiteres Feld bestätigt.'
-          : 'Vergleichsbilder: Scan-Panel nicht wiedererkannt, nichts bestätigt.';
-    witnessResult = { sample: msg.sample, text };
-    // Nur zum Scan, der gerade angezeigt wird (nach "Alles geprüft" oder einer neuen OCR nicht mehr)
-    if (msg.sample !== (shared?.scan?.ocrSample ?? scan.ocrSample)) {
-      if (msg.sample === witnessSample) dropWitnessNotice();
-      return;
-    }
-    const next = notice('note', text, { iconName: 'info' });
-    clearTimeout(witnessTimer);
-    witnessSample = msg.sample;
-    if (witnessNotice?.isConnected) witnessNotice.replaceWith(next);
-    else ocrNotes.append(next);
-    witnessNotice = next;
+    // Vergleichsbilder fertig: "im Blick halten" weg. Was bestätigt wurde, kommt als 'scan' (gelb fällt weg).
+    witnessDone = msg.sample;
+    if (msg.sample === witnessSample) dropWitnessNotice();
   });
   api.on('loadouts', (next) => {
     store = next;

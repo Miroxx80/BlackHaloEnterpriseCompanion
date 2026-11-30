@@ -441,6 +441,8 @@ const mod: BhModule = {
           witnessGen++; // neuer Scan: Vergleichsbilder zum alten sind überholt
         }
         ctx.log.info(`OCR (${result.engine}, ${result.ms} ms): Panel ${result.panelFound ? 'gefunden' : 'nicht gefunden'}${result.scale !== 1 ? ` (HUD-Maßstab ${result.scale.toFixed(2)})` : ''}, ${Object.keys(result.marks).length} Feld(er) zu prüfen`);
+        // Technische Hinweise (Panel verschoben o. Ä.) nur für die Fehlersuche, nicht in der Anzeige
+        if (devSetting('saveOcrSamples') && result.diag.length) ctx.log.info(`OCR-Hinweis ${sample}: ${result.diag.join(' ')}`);
         const witnesses = applied && afterApply ? afterApply(sample, result, reader) : 0;
         return { ...result, applied, sample, ...(witnesses ? { witnesses } : {}) };
       } catch (err) {
@@ -569,8 +571,29 @@ const mod: BhModule = {
         { id: 'blackhalo', label: 'BlackHaloOCR (Test)', available: blackHaloInstalled() && !blackHaloError, ...(blackHaloError ? { error: blackHaloError } : {}) },
       ],
       capture: Boolean(screen),
+      // "OCR-Scans als Bild speichern" an: Nur dann braucht es "Alles geprüft" auch ohne gelbe Felder (Trainingsdaten)
+      keepSamples: devSetting('saveOcrSamples'),
     });
-    ctx.http.get('/ocr', async () => ocrInfo());
+    /** Dev-Schalter umgelegt: allen Geräten sagen, ob gespeichert wird (Leiste "Bitte prüfen"). Erst bei Bedarf, weil
+     * das Dev-Modul seinen Dienst eventuell nach diesem Modul anmeldet. */
+    let devWatched = false;
+    const watchDev = () => {
+      if (devWatched) return;
+      const dev = ctx.services.get<DevSettingsService>(DEV_SETTINGS_SERVICE);
+      if (!dev) return;
+      devWatched = true;
+      let keep = dev.get().saveOcrSamples;
+      dev.onChange((s) => {
+        if (s.saveOcrSamples === keep) return;
+        keep = s.saveOcrSamples;
+        ctx.ws.broadcast('ocr-samples', { keepSamples: keep });
+      });
+    };
+    watchDev();
+    ctx.http.get('/ocr', async () => {
+      watchDev();
+      return ocrInfo();
+    });
 
     /**
      * POST /api/mining/ocr/engine { engine: "paddle" | "blackhalo" }: Texterkennung wählen (für alle Geräte, gespeichert).

@@ -219,6 +219,9 @@ test('Panel finden in den Scans vom PC-Test (heller Planet, Panel bis 96 px vers
     assert.ok(result.panelFound, `Scan ${i + 1}`);
     assert.ok(Math.abs(result.offset[0] - ex) <= 4 && Math.abs(result.offset[1] - ey) <= 4, `Scan ${i + 1}: Versatz ${result.offset}`);
     assert.ok(result.anchors.length >= 3, `Scan ${i + 1}: ${result.anchors}`);
+    // Versatz ist ein technischer Hinweis (nur Log mit Dev-Speichern), keine Notiz in der Anzeige
+    assert.ok(!result.notes.some((n) => / px (tiefer|höher)/.test(n)), `Scan ${i + 1}: ${result.notes}`);
+    if (Math.abs(ey) > 3) assert.ok(result.diag.some((n) => /px tiefer/.test(n)), `Scan ${i + 1}: ${result.diag}`);
   }
   // Ohne Panel: nichts gefunden
   const empty = await sharp({ create: { width: 1920, height: 1080, channels: 3, background: '#787878' } }).png().toBuffer();
