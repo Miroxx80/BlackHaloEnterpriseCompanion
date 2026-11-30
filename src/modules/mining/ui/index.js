@@ -895,8 +895,8 @@ export async function mount(root, api) {
     ocrNotes.replaceChildren(notice('note', busyText, { iconName: 'scan' }));
     try {
       const res = await request();
+      // Kein eigener "Gelesen"-Hinweis: Gelbe Felder zählt die Leiste "Werte bitte prüfen", die Erkennung steht in der Auswahl
       const notes = [...res.notes];
-      if (res.applied) notes.unshift(`Gelesen in ${res.ms} ms (Erkennung: ${res.engine}). Gelb markierte Felder bitte prüfen.`);
       ocrNotes.replaceChildren(...notes.map((n) => notice('note', n, { iconName: res.panelFound ? 'info' : 'edge' })));
       // Fertig-Meldung kam schon vor der Antwort an: kein Hinweis mehr nötig
       if (res.witnesses && res.sample !== witnessDone) {
