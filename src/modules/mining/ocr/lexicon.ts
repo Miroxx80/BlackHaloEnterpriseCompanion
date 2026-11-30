@@ -21,17 +21,16 @@ export interface LexiconEntry {
 
 export interface LexiconResult {
   value: number;
-  /** log P des besten Werts (beste Schreibweise). */
-  score: number;
   second: number | null;
-  /** score minus Score des zweitbesten Werts (natürlicher Logarithmus). */
+  /** log P des besten Werts (beste Schreibweise) minus log P des zweitbesten Werts (natürlicher Logarithmus). */
   margin: number;
-  /** log P des besten freien Pfads minus score (klein = das Lexikon-Wort ist fast das, was das Modell sieht). */
+  /** log P des besten freien Pfads minus log P des besten Werts (klein = das Lexikon-Wort ist fast, was das Modell sieht). */
   gap: number;
   /**
-   * score minus Score der wahrscheinlichsten möglichen Signatur (Vielfaches von 5, auch unbekannt), die sich vom
-   * besten Wert in genau einer Ziffer unterscheidet (ersetzt, eingefügt, weggelassen), oder des gierig gelesenen Texts.
-   * Klein oder negativ = das Bild zeigt vermutlich eine andere Zahl als die bekannte (z. B. "16,620" statt 10,620).
+   * log P des besten Werts minus log P der wahrscheinlichsten möglichen Signatur (Vielfaches von 5, auch unbekannt),
+   * die sich vom besten Wert in genau einer Ziffer unterscheidet (ersetzt, eingefügt, weggelassen), oder des gierig
+   * gelesenen Texts. Klein oder negativ = das Bild zeigt vermutlich eine andere Zahl als die bekannte (z. B. "16,620"
+   * statt 10,620).
    */
   open: number;
   /** Die stärkste dieser Ziffernfolgen. */
@@ -219,7 +218,6 @@ export function readLexicon(p: CharLogProbs, lexicon: LexiconEntry[]): LexiconRe
   }
   return {
     value: best.value,
-    score: best.s,
     second: second?.value ?? null,
     margin: second ? best.s - second.s : Infinity,
     gap: g.score - best.s,

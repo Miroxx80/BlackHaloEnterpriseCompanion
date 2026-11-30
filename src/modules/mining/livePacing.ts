@@ -13,7 +13,7 @@
 // Warten auf die Aufnahme nichts kostet und mehrere Threads (Bildverarbeitung) mehr als ihre Laufzeit kosten können.
 // minPause sorgt dafür, dass der Server zwischen zwei Bildern immer Luft für Anfragen der Geräte hat.
 
-export interface LivePacingOptions {
+interface LivePacingOptions {
   /** Angestrebter Abstand zweier Bilder (Beginn zu Beginn), ms. Config modules.mining.signatureIntervalMs. */
   intervalMs: number;
   /** Mindestpause zwischen Ende eines Bilds und Beginn des nächsten, ms. */

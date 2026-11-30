@@ -3,7 +3,7 @@
  * sichtbare ASCII-Zeichen ohne Leerzeichen. Umlaute, "…" oder typografische Anführungszeichen würden
  * im Browser jede Anfrage scheitern lassen.
  */
-export const TOKEN_PATTERN = /^[\x21-\x7e]{1,256}$/;
+const TOKEN_PATTERN = /^[\x21-\x7e]{1,256}$/;
 
 export function isValidToken(token: string): boolean {
   return TOKEN_PATTERN.test(token);

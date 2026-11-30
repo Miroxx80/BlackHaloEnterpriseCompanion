@@ -2,7 +2,6 @@
 // Stürzt der Server ab, bleibt die App offen und der Supervisor startet ihn neu.
 import { join } from 'node:path';
 import { startApp } from '../core/app.js';
-import { lanAddresses } from '../core/net.js';
 import { SCREEN_CAPTURE_SERVICE, UPDATE_SERVICE, type ScreenCaptureService, type UpdateService, type UpdateState } from '../core/types.js';
 import type { ServerMessage, SupervisorMessage } from './protocol.js';
 import { openNativeScreen } from './nativeCapture.js';
@@ -131,8 +130,6 @@ try {
       type: 'ready',
       port: app.port,
       token: app.config.security.token,
-      addresses: lanAddresses(),
-      modules: app.modules.map((m) => ({ id: m.id, state: m.state })),
     });
   }
 } catch (err) {

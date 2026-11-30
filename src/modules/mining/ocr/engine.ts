@@ -2,8 +2,8 @@ import type { Rgb } from './image.js';
 import type { Box } from './layout.js';
 
 /**
- * Texterkennung für eine einzelne Zeile (Ausschnitt). Austauschbar: Welche Erkennung die HUD-Schrift
- * am besten liest, wird an echten Screenshots entschieden (Tesseract scheidet aus, 2/12 richtig).
+ * Texterkennung für eine einzelne Zeile (Ausschnitt). Austauschbar: PaddleOCR (paddle.ts) oder BlackHaloOCR
+ * (blackhalo.ts), gewählt über die Einstellung "Texterkennung".
  */
 export interface LineReader {
   readonly name: string;
@@ -90,12 +90,14 @@ export interface ReadResult {
   text: string;
   confidence: number;
   /**
-   * true, wenn eine 0, 6, 8 oder 9 nicht eindeutig ist (durchgestrichene Null der HUD-Schrift). Gemessen:
-   * Selbst bei 93 % Sicherheit für "0" stand im Spiel eine 8. Solche Werte immer prüfen lassen.
+   * true, wenn eine Ziffer nicht eindeutig ist (PaddleOCR: 0/6/8/9 über ihre Sicherheit, BlackHaloOCR: jede Ziffer aus
+   * LOOKALIKE_DIGITS; durchgestrichene Null der HUD-Schrift). Gemessen: Selbst bei 93 % Sicherheit für "0" stand im Spiel eine 8. Solche Werte immer prüfen lassen.
    */
   ambiguous?: boolean;
-  /** Lage jedes Zeichens im Ausschnitt (0..1 der Breite), z. B. um eine Zeile in Spalten zu teilen. */
-  /** amb: diese 0/6/8/9 ist zweifelhaft. */
+  /**
+   * Lage jedes Zeichens im Ausschnitt (0..1 der Breite), z. B. um eine Zeile in Spalten zu teilen. amb: diese Ziffer
+   * ist zweifelhaft (siehe ambiguous).
+   */
   chars?: { c: string; at: number; p: number; amb?: boolean }[];
 }
 

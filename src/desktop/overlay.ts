@@ -86,10 +86,6 @@ export class OverlayWindow {
     this.serverUp = up;
   }
 
-  get visible() {
-    return Boolean(this.win);
-  }
-
   show() {
     this.wanted = true;
     if (this.win) return;

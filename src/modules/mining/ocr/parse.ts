@@ -1,6 +1,7 @@
 /**
  * Gelesene Texte in Scan-Werte umwandeln und gegeneinander prüfen.
- * Unabhängig von der Texterkennung: bekommt Rohtexte, liefert Entwurf + Markierungen "bitte prüfen".
+ * Unabhängig von der Texterkennung: bekommt Rohtexte, liefert Zahlen, Erz-Zuordnung und Plausibilitätsprüfungen
+ * (Entwurf und Markierungen baut pipeline.ts).
  */
 import type { Ore } from '../types.js';
 
@@ -93,12 +94,6 @@ export function levenshtein(a: string, b: string): number {
     for (let j = 1; j <= b.length; j++)
       dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
   return dp[a.length][b.length];
-}
-
-export interface ReadPart {
-  pct: string | null;
-  ore: string | null;
-  quality: string | null;
 }
 
 /**

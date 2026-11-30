@@ -13,11 +13,8 @@ import { screenFromCrop, tally, zoomScreen } from './ocr-compare.mjs';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { readScan } = await import(join(root, 'dist/modules/mining/ocr/pipeline.js'));
 const { createPaddleDetector, createPaddleReader } = await import(join(root, 'dist/modules/mining/ocr/paddle.js'));
-// Auch mit älteren Ständen nutzbar (Vergleich vorher/nachher): ohne glyphs.js keine Ziffernerkennung, ohne
-// SAVED_CROPS nur der alte Suchbereich
-const { loadGlyphModel } = await import(join(root, 'dist/modules/mining/ocr/glyphs.js')).catch(() => ({ loadGlyphModel: () => null }));
-const layoutModule = await import(join(root, 'dist/modules/mining/ocr/layout.js'));
-const SAVED_CROPS = layoutModule.SAVED_CROPS ?? [layoutModule.PROSPECTOR_1080.search];
+const { loadGlyphModel } = await import(join(root, 'dist/modules/mining/ocr/glyphs.js'));
+const { SAVED_CROPS } = await import(join(root, 'dist/modules/mining/ocr/layout.js'));
 const data = JSON.parse(readFileSync(join(root, 'src/modules/mining/data/dataset.json'), 'utf8'));
 const ocrDir = join(root, 'src/modules/mining/data/ocr');
 const args = process.argv.slice(2);

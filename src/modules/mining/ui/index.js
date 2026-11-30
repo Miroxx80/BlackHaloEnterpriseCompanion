@@ -6,7 +6,6 @@ const STYLE = `
 .mn-dist { margin: 10px 0 0; font-size: var(--fs-s); color: var(--text-dim); line-height: 1.6; }
 .mn-dist b { color: var(--text); font-family: var(--font-mono, monospace); font-weight: 600; white-space: nowrap; }
 .mn-sig { margin-bottom: 20px; }
-.mn-sig .fields { grid-template-columns: minmax(140px, 220px) minmax(180px, 320px); }
 .mn-sig-list { display: grid; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }
 .mn-sig-item { display: grid; grid-template-columns: 52px 1fr; gap: 10px; align-items: start; padding: 8px 10px; border: 1px solid var(--line); background: var(--bg-2, transparent); }
 .mn-sig-item.out { opacity: .55; }
@@ -20,7 +19,6 @@ const STYLE = `
 .mn-sig td:first-child, .mn-sig th:first-child, .mn-sig td.l { text-align: left; }
 .mn-sig .tbl { overflow-x: auto; }
 .mn-live { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 4px 0 12px; }
-.mn-live .mn-dim { margin: 0; }
 .mn-live-list { display: grid; gap: 6px; margin: 0 0 12px; padding: 0; list-style: none; }
 .mn-live-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); cursor: pointer; }
 .mn-live-item:hover, .mn-live-item:focus-visible { border-color: var(--accent, currentColor); }
@@ -66,7 +64,7 @@ const STYLE = `
 .mn-checkbar .grow { flex: 1; min-width: 160px; }
 .mn-ocr-notes { display: grid; gap: 8px; margin: 0 0 16px; }
 .mn-engine { margin: 0 0 16px; align-items: end; }
-.mn-engine .mn-dim { margin: 0; align-self: center; }
+.mn-engine .mn-dim { align-self: center; }
 .mn-variants { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: var(--fs-s); color: var(--text-dim); }
 .mn-variants b { font-family: var(--font-head); letter-spacing: .06em; text-transform: uppercase; font-weight: 700; }
 .mn-c-ok { color: var(--ok); }
@@ -77,7 +75,6 @@ const STYLE = `
 .mn-compbar > i { flex: none; height: 100%; background: var(--oc); box-shadow: inset -1px 0 0 var(--bg-deep); }
 .mn-sw { display: inline-block; width: 8px; height: 8px; margin-right: 8px; background: var(--oc); vertical-align: 1px; }
 .mn-inert { --oc: repeating-linear-gradient(-45deg, var(--line-strong) 0 3px, var(--s3) 3px 6px); }
-.mn-compbar > i.mn-inert, .mn-sw.mn-inert { background: var(--oc); }
 @media (max-width: 520px) {
   .mn .page-actions .select { min-width: 0; }
   .mn .result, .mn-editor { scroll-margin-top: 72px; }
@@ -99,7 +96,7 @@ const ORE_COLORS = [
 /** Früher pro Gerät gespeicherter Scan; wird einmalig auf den Server übernommen, dann gelöscht. */
 const LEGACY_SCAN_KEY = 'bh-mining-scan';
 const OPTIONS_KEY = 'bh-mining-options';
-/** Ort für die Signatur-Suche, pro Gerät. */
+/** Ort für die Signatur-Suche: lokale Kopie des Orts am PC (für alle Geräte gleich); ältere Versionen hatten ihn nur hier. */
 const SIG_LOCATION_KEY = 'bh-mining-sig-location';
 
 const storage = {
@@ -195,7 +192,7 @@ export async function mount(root, api) {
     return () => style.remove();
   }
 
-  // Der aktuelle Scan liegt auf dem PC-Server und ist auf allen Geräten gleich (PC-Fenster, Handy, später OCR).
+  // Der aktuelle Scan liegt auf dem PC-Server und ist auf allen Geräten gleich (PC-Fenster, Handy, OCR).
   let scan = structuredClone(shared.scan);
   // Kennung dieses Geräts/Fensters, damit eigene Änderungen beim Verteilen nicht doppelt ankommen.
   // (crypto.randomUUID gibt es im LAN über http nicht, daher Math.random)
@@ -265,7 +262,7 @@ export async function mount(root, api) {
 
   let liveClock = null;
 
-  // ---------- Overlay über dem Spiel (Test) ----------
+  // ---------- Overlay über dem Spiel ----------
   // Fenster einschalten: Tray-Menü der Desktop-App. Hier: was es zeigt (für alle Geräte gleich).
   function overlayPanel() {
     const section = el('section', { class: 'panel mn-sig', hidden: true, 'aria-labelledby': 'mn-h-ov' });
@@ -441,10 +438,10 @@ export async function mount(root, api) {
         el(
           'span',
           {},
-          cls ? el('b', {}, cls.label) : top ? el('b', {}, top.short ?? top.label) : 'unbekannt',
+          cls ? el('b', {}, cls.label) : top ? el('b', {}, top.short) : 'unbekannt',
           cls ? el('span', { class: 'mn-sig-notes' }, cls.note) : null,
           !cls && c.outOfPlace ? el('span', { class: 'mn-sig-notes' }, `kommt laut Spieldaten nicht bei ${placeName()} vor (Ort richtig? Lesefehler?)`) : null,
-          !cls && top && c.candidates.length > 1 ? el('span', { class: 'mn-sig-notes' }, `mehrdeutig: ${c.candidates.map((x) => x.short ?? x.label).join(' / ')}`) : null,
+          !cls && top && c.candidates.length > 1 ? el('span', { class: 'mn-sig-notes' }, `mehrdeutig: ${c.candidates.map((x) => x.short).join(' / ')}`) : null,
         ),
         el('span', { class: 'age' }, age(c.lastSeen)),
       );
@@ -500,7 +497,6 @@ export async function mount(root, api) {
       renderLive();
     }).catch(() => {});
     api.on('signatures', (s) => { liveState = s; syncPlace(s); renderLive(); });
-    clearInterval(liveClock);
     liveClock = setInterval(() => { if (liveState?.contacts.length) renderLive(); }, 1000);
 
     const rarityDe = { legendary: 'Legendär', epic: 'Episch', rare: 'Selten', uncommon: 'Ungewöhnlich', common: 'Häufig' };
@@ -581,7 +577,7 @@ export async function mount(root, api) {
             for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.v === v));
             queue({ op: 'set', field: key, value: v });
             clearMark(key);
-            changed();
+            schedule();
           },
         },
         el('span', { class: 'swatch' }),
@@ -600,7 +596,7 @@ export async function mount(root, api) {
       scan[key] = e.target.value;
       queue({ op: 'set', field: key, value: e.target.value });
       clearMark(key);
-      changed();
+      schedule();
     };
     // Ungültige Eingaben rot markieren statt still zu ignorieren
     const parsers = { mass: parseInt0, resistance: parseDec, instability: parseDec, scu: parseScu };
@@ -682,7 +678,7 @@ export async function mount(root, api) {
         clearMark(`parts.${i}.${key}`);
         if (parse) markInvalid(e.target, parse);
         if (key === 'pct') updateSum();
-        changed();
+        schedule();
       };
       const pct = el('input', { class: 'input', value: p.pct, placeholder: '%', inputmode: 'decimal', autocomplete: 'off', 'aria-label': 'Anteil in %', 'data-path': `parts.${i}.pct`, oninput: setPart('pct', parseDec) });
       const quality = el('input', { class: 'input', value: p.quality, placeholder: 'Qual.', inputmode: 'numeric', autocomplete: 'off', 'aria-label': 'Qualität', 'data-path': `parts.${i}.quality`, oninput: setPart('quality', parseInt0) });
@@ -713,7 +709,7 @@ export async function mount(root, api) {
                 if (!scan.parts.length) scan.parts.push(emptyPart());
                 queue({ op: 'removePart', index: i });
                 renderScan();
-                changed();
+                schedule();
                 // Fokus nicht verlieren: auf die nächste Zeile, sonst auf "+ Zeile"
                 const rows = scanPanel.querySelectorAll('.comp-row:not(.comp-headrow) .btn-icon');
                 (rows[Math.min(i, rows.length - 1)] ?? scanPanel.querySelector('[aria-label="Zeile hinzufügen"]'))?.focus();
@@ -733,7 +729,7 @@ export async function mount(root, api) {
         scan = emptyScan();
         queue({ op: 'reset' });
         renderScan();
-        changed();
+        schedule();
         scanPanel.querySelector('.input')?.focus();
       },
     });
@@ -790,10 +786,6 @@ export async function mount(root, api) {
         options,
       },
     };
-  }
-
-  function changed() {
-    schedule();
   }
 
   // ---------- Screenshot einlesen (OCR) ----------
@@ -1004,7 +996,7 @@ export async function mount(root, api) {
   }
 
   /**
-   * Stand von außen übernehmen (anderes Gerät, Serverantwort, später OCR).
+   * Stand von außen übernehmen (anderes Gerät, Serverantwort, OCR).
    * Noch nicht gesendete eigene Eingaben bleiben erhalten, ebenso das Feld, in dem gerade getippt wird.
    */
   function adoptRemote(remote) {

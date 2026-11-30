@@ -14,7 +14,6 @@ const STYLE = `
 .nv-res:empty { display: none; }
 .nv-len { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin: 0; font-size: var(--fs-s); color: var(--text-dim); }
 .nv-len b { font-family: var(--font-head); font-stretch: 87.5%; font-size: 20px; font-weight: 700; color: var(--text); letter-spacing: .02em; }
-.nv-res .verdict { cursor: default; }
 .nv-res .verdict-text { text-transform: none; letter-spacing: .02em; }
 .nv-tbl { overflow-x: auto; margin: 0 -18px; }
 .nv-tbl table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
@@ -61,7 +60,6 @@ const STYLE = `
   .nv-tbl td.nv-b small { display: block; margin: 0; }
   .nv-tbl th { letter-spacing: .06em; }
   .nv-seg { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .nv-res { scroll-margin-top: 72px; }
 }
 `;
 

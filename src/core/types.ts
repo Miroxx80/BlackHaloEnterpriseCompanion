@@ -65,10 +65,10 @@ export interface ScreenCaptureService {
    * Schnelle Aufnahme eines Ausschnitts fürs Live-Lesen (Koordinaten in 1920x1080), als RGB-Pixel ohne PNG.
    * Optional: Fehlt sie, nimmt das Live-Lesen capture(region).
    */
-  captureRegion?(region: CaptureRegion): Promise<RegionCapture>;
+  captureRegion?(region: CaptureRegion): Promise<RegionImage>;
 }
 /** Ergebnis von captureRegion: RGB, 3 Byte je Pixel, in Größe des angefragten Ausschnitts. */
-export interface RegionCapture {
+export interface RegionImage {
   width: number;
   height: number;
   channels: 3;

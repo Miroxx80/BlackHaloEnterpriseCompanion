@@ -1,11 +1,11 @@
 /**
- * Eigene Ziffernerkennung als zweite Meinung zu PaddleOCR. Sie ändert nie eine gelesene Ziffer. Zwei Wirkungen
- * (pipeline.ts): Widerspruch: Hält eines der Modelle eine gelesene Ziffer für unwahrscheinlich (unter agree), wird
- * das Feld markiert, auch wenn PaddleOCR sicher war. Bestätigung: Liest PaddleOCR eine zweifelhafte Ziffer
- * (0/6/8/9-Verwechslung oder geringe Sicherheit) und sehen beide Modelle hier an derselben Stelle sicher dieselbe
- * Ziffer, entfällt der Zweifel; nur bei einem Bild wie beim Lernen (PNG, 1920x1080, FOV 86) und nur, wo die Zahl der
- * Ziffern anders geprüft ist. Gelernt an bestätigten Scans ("Alles geprüft"), siehe scripts/ocr-train-glyphs.mjs; die
- * Modelle liegen in data/ocr/glyphs.json.
+ * Eigene Ziffernerkennung als zweite Meinung zur Zeilenerkennung (PaddleOCR oder BlackHaloOCR). Sie ändert nie eine
+ * gelesene Ziffer. Zwei Wirkungen (pipeline.ts): Widerspruch: Hält eines der Modelle eine gelesene Ziffer für
+ * unwahrscheinlich (unter agree), wird das Feld markiert, auch wenn die Erkennung sicher war. Bestätigung: Liest die
+ * Erkennung eine zweifelhafte Ziffer (0/6/8/9-Verwechslung oder geringe Sicherheit) und sehen beide Modelle hier an
+ * derselben Stelle sicher dieselbe Ziffer, entfällt der Zweifel; nur bei einem Bild wie beim Lernen (PNG, 1920x1080,
+ * FOV 86) und nur, wo die Zahl der Ziffern anders geprüft ist. Gelernt an bestätigten Scans ("Alles geprüft"), siehe
+ * scripts/ocr-train-glyphs.mjs; die Modelle liegen in data/ocr/glyphs.json.
  *
  * Ablauf je Ziffer: Textband der Zeile suchen, Lage der Ziffer aus der Erkennung (chars[].at) auf die Schrift
  * einrasten, auf ein Raster 10x14 bringen, Kontrast strecken. Zwei Softmax-Regressionen über die 10 Ziffern:
@@ -16,8 +16,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Rgb } from './image.js';
 
-export const GLYPH_W = 10;
-export const GLYPH_H = 14;
+const GLYPH_W = 10;
+const GLYPH_H = 14;
 /** Kantenrichtungen: Zellen 2x2 des Rasters, 4 Richtungen. */
 const CELL = 2;
 const CELLS_X = Math.ceil(GLYPH_W / CELL);
@@ -28,7 +28,7 @@ export const DIGITS = '0123456789';
 export const GLYPH_VERSION = 2;
 
 /** Eine Softmax-Regression über die ersten `dims` Merkmale. */
-export interface DigitClassifier {
+interface DigitClassifier {
   name: 'pixel' | 'shape';
   dims: number;
   /** Mittelwert und Streuung je Merkmal (Standardisierung). */

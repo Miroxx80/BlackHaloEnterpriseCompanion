@@ -156,7 +156,7 @@ export function blackHaloTensor(img: Rgb, variant: ReadOptions['variant'] = 'nor
 // (nur verkleinert, nie erweitert). Lage der Zeichen wird auf den übergebenen Ausschnitt zurückgerechnet.
 // ---------------------------------------------------------------------------------------------------------------
 
-export const FIT_MARGIN = 2;
+const FIT_MARGIN = 2;
 
 /** Ganzzahlige, positive Größe, zu der die Daten passen (sonst liest die Erkennung nichts, statt abzustürzen). */
 const validSize = (img: Rgb) => Number.isInteger(img.width) && Number.isInteger(img.height) && img.width > 0 && img.height > 0 && img.data.length >= img.width * img.height * 3;
@@ -205,14 +205,14 @@ export function inkBounds(img: Rgb): { x0: number; y0: number; x1: number; y1: n
   return { x0, y0, x1, y1 };
 }
 
-/** Ausschnitt auf die Schrift plus margin zuschneiden (nur verkleinern). left/width: Lage im Original (px). */
-export function fitToInk(img: Rgb, margin = FIT_MARGIN): { image: Rgb; left: number } {
+/** Ausschnitt auf die Schrift plus FIT_MARGIN zuschneiden (nur verkleinern). left: linker Rand im Original (px). */
+export function fitToInk(img: Rgb): { image: Rgb; left: number } {
   const b = inkBounds(img);
   if (!b) return { image: img, left: 0 };
-  const x0 = Math.max(0, b.x0 - margin);
-  const y0 = Math.max(0, b.y0 - margin);
-  const x1 = Math.min(img.width, b.x1 + 1 + margin);
-  const y1 = Math.min(img.height, b.y1 + 1 + margin);
+  const x0 = Math.max(0, b.x0 - FIT_MARGIN);
+  const y0 = Math.max(0, b.y0 - FIT_MARGIN);
+  const x1 = Math.min(img.width, b.x1 + 1 + FIT_MARGIN);
+  const y1 = Math.min(img.height, b.y1 + 1 + FIT_MARGIN);
   if (x0 === 0 && y0 === 0 && x1 === img.width && y1 === img.height) return { image: img, left: 0 };
   const w = x1 - x0;
   const out = Buffer.alloc(w * (y1 - y0) * 3);
@@ -229,9 +229,10 @@ export function fitToInk(img: Rgb, margin = FIT_MARGIN): { image: Rgb; left: num
  * Modell verwechselt 0/6/8/9 laut Paket und an den HUD-Scans auch mit Sicherheit 1,0, eine Schwelle auf die Sicherheit
  * fängt dort nichts ab. Die 5 kam dazu, nachdem ein verkleinerter, stärker komprimierter Scan (Maßstab 0,9, JPEG 60)
  * eine Qualität 652 still als 552 las (PaddleOCR markierte sie); die 3 (3/8 ist ein bekanntes Strichpaar) vorsorglich,
- * gemessen kostet sie an den 122 HUD-Scans 6 gelbe Felder mehr (960 -> 966) und fing dort nichts zusätzlich. Eindeutig wird eine solche Ziffer nur über confirm
- * (PaddleOCR liest im selben Ausschnitt genau denselben Text ohne eigenen Zweifel) oder die eigene Ziffernerkennung
- * (glyphs.ts, nur 0/6/8/9) und die übrigen Prüfungen der Pipeline. Messung: docs/research/mining-companion.md.
+ * gemessen kostet sie an den 122 HUD-Scans 6 gelbe Felder mehr (960 -> 966) und fing dort nichts zusätzlich. Eindeutig
+ * wird eine solche Ziffer nur über confirm (PaddleOCR liest im selben Ausschnitt genau denselben Text ohne eigenen
+ * Zweifel) oder die eigene Ziffernerkennung (glyphs.ts, nur 0/6/8/9) und die übrigen Prüfungen der Pipeline. Messung:
+ * docs/research/mining-companion.md.
  */
 export const LOOKALIKE_DIGITS = '035689';
 
@@ -243,7 +244,7 @@ export class BlackHaloLoadError extends Error {
   }
 }
 
-export interface BlackHaloOptions {
+interface BlackHaloOptions {
   /** Ausschnitt auf die Schrift zuschneiden (Standard: ja, FIT_MARGIN). Nur für Messungen abschaltbar. */
   fit?: boolean;
   /** Fehlersuche: Wahrscheinlichkeiten je Zeitschritt mitliefern. */

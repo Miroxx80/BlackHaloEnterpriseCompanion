@@ -15,7 +15,6 @@ export function createLogFile(dir: string) {
   stream.on('error', () => {}); // Logging darf die App nie zum Absturz bringen
 
   return {
-    file,
     /** Rohdaten aus dem Server-Prozess (enthalten schon Zeitstempel). */
     raw(chunk: string | Buffer) {
       stream.write(chunk);

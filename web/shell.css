@@ -44,24 +44,16 @@
 
   --fs-xs: 12px;
   --fs-s: 13px;
-  --fs-m: 15px;
-  --fs-l: 18px;
   --fs-xl: 28px;
   --fs-xxl: 56px;
 
   /* Form */
   --r-1: 2px;
-  --r-2: 4px;
   --chamfer: 14px;
   --bw: 1px;
 
   /* Abstände */
-  --sp-1: 4px;
-  --sp-2: 8px;
   --sp-3: 12px;
-  --sp-4: 16px;
-  --sp-5: 24px;
-  --sp-6: 32px;
 
   --field-h: 44px;
   --tap: 48px;
@@ -91,7 +83,6 @@ button, input, select { font: inherit; color: inherit; }
 .ic-s { width: 18px; height: 18px; }
 .ic-l { width: 32px; height: 32px; }
 
-.head { font-family: var(--font-head); font-stretch: 87.5%; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; }
 .mono { font-family: var(--font-mono); }
 
 /* ===================== App-Shell ===================== */
@@ -375,14 +366,12 @@ body.offline .live i { background: var(--text-faint); animation: none; }
 .key-label { align-self: end; font-family: var(--font-head); font-stretch: 87.5%; font-weight: 800; font-size: 20px; line-height: 1.1; letter-spacing: .06em; text-transform: uppercase; }
 .key-meta { font-size: var(--fs-xs); color: var(--text-faint); font-family: var(--font-head); letter-spacing: .14em; text-transform: uppercase; font-weight: 600; min-height: 16px; }
 .key-meta.hold { color: var(--warn); }
-.key-hold { position: absolute; left: 1px; bottom: 1px; height: 4px; width: 0; background: var(--warn); }
-.key.holding .key-hold { width: calc(100% - 20px); transition: width .8s linear; }
-.key:active, .key.flash, .key.is-flash { --edge: var(--amber); --face: var(--amber); --fg: var(--on-amber); --cap: var(--on-amber); }
-.key:active .ic-l, .key.flash .ic-l, .key.is-flash .ic-l { color: var(--on-amber); }
-.key:active .key-meta, .key.flash .key-meta, .key.is-flash .key-meta { color: var(--on-amber); opacity: .75; }
-.key.failed, .key.is-failed { --edge: var(--bad); --face: color-mix(in srgb, var(--bad) 18%, var(--s1)); }
-.key.failed .ic-l, .key.is-failed .ic-l { color: var(--bad); }
-.key.failed .key-meta, .key.is-failed .key-meta { color: var(--bad); }
+.key:active, .key.flash { --edge: var(--amber); --face: var(--amber); --fg: var(--on-amber); --cap: var(--on-amber); }
+.key:active .ic-l, .key.flash .ic-l { color: var(--on-amber); }
+.key:active .key-meta, .key.flash .key-meta { color: var(--on-amber); opacity: .75; }
+.key.failed { --edge: var(--bad); --face: color-mix(in srgb, var(--bad) 18%, var(--s1)); }
+.key.failed .ic-l { color: var(--bad); }
+.key.failed .key-meta { color: var(--bad); }
 .key.failed { animation: shake .3s; }
 @keyframes shake { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
 body.offline .key { opacity: .55; }
@@ -489,7 +478,6 @@ body.offline .key { opacity: .55; }
 
   .banner { flex-wrap: wrap; padding: 12px 12px 12px 26px; }
   .banner p { flex: 1 1 200px; font-size: 14px; }
-  .banner .btn { width: 100%; }
   .panel-body { padding: 14px; }
   .panel-head { padding-left: 14px; padding-right: 6px; }
   .panel-head h2 { font-size: 15px; min-width: 0; }
@@ -545,8 +533,6 @@ div.verdict { cursor: default; }
 .view-loading { color: var(--text-faint); padding: 24px 0; }
 .view-error { margin: 0; }
 .empty { color: var(--text-dim); }
-/* Ein Modul-Bereich (Inhalt einer Seite) */
-.view { display: block; }
 
 /* Status: Version & Updates */
 .upd-hint { margin: 8px 0 0; font-size: var(--fs-s); color: var(--text-dim); }

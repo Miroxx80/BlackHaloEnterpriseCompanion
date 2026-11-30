@@ -14,7 +14,7 @@ export interface WitnessRead {
   marks: Record<string, 'check'>;
 }
 
-export interface WitnessOutcome {
+interface WitnessOutcome {
   /** Markierungen des primären Bilds, die bleiben. */
   marks: Record<string, 'check'>;
   /** Felder, deren Markierung durch die Vergleichsbilder entfällt. */

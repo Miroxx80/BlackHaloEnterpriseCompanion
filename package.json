@@ -51,6 +51,7 @@
       "web/**/*",
       "config/default.json",
       "assets/**/*",
+      "!assets/icon.svg",
       "package.json"
     ],
     "asar": false,

@@ -71,7 +71,7 @@ export interface OcrResult {
   ms: number;
 }
 
-export interface ReadScanOptions {
+interface ReadScanOptions {
   layout?: HudLayout;
   /** Findet das Panel, auch wenn es verschoben ist. Ohne: feste Lage (nur für Tests und als Notbehelf). */
   detector?: TextDetector;
@@ -102,7 +102,7 @@ const median = (v: number[]) => [...v].sort((a, b) => a - b)[v.length >> 1];
 /** Liegt Kasten a ganz in Kasten b? */
 const inside = (a: Box, b: Box) => a[0] >= b[0] && a[1] >= b[1] && right(a) <= right(b) && a[1] + a[3] <= b[1] + b[3];
 
-/** Versatz bei Maßstab 1 (wie bisher): Median über die gefundenen Beschriftungen. */
+/** Versatz bei Maßstab 1: Median über die gefundenen Beschriftungen. */
 function labelOffset(layout: HudLayout, labels: Partial<Record<PanelLabel, Box>>): [number, number] {
   const keys = Object.keys(labels) as PanelLabel[];
   return [median(keys.map((k) => labels[k]![0] - layout.anchors[k][0])), median(keys.map((k) => labels[k]![1] - layout.anchors[k][1]))];
@@ -124,7 +124,7 @@ function clampBox(img: Rgb, [x, y, w, h]: Box): Box {
 }
 
 /** Lage des Panels: Bildschirm = scale x Standard-Lage + [tx, ty]. */
-export interface PanelFit {
+interface PanelFit {
   scale: number;
   tx: number;
   ty: number;
@@ -172,7 +172,7 @@ export async function locatePanel(
     return candidates.filter((c) => Math.abs(c.box[0] - (s * anchor(c.key)[0] + tx)) <= tol && Math.abs(c.box[1] - (s * anchor(c.key)[1] + ty)) <= tol);
   };
   const keyCount = (g: typeof candidates) => new Set(g.map((c) => c.key)).size;
-  // Annahmen: Maßstab 1 (wie bisher, je Beschriftung ein Versatz) und jedes Paar verschiedener Beschriftungen
+  // Annahmen: Maßstab 1 (je Beschriftung ein Versatz) und jedes Paar verschiedener Beschriftungen
   const hypotheses: [number, number, number][] = [];
   for (const c of candidates) hypotheses.push([1, c.box[0] - anchor(c.key)[0], c.box[1] - anchor(c.key)[1]]);
   for (const a of candidates) {
@@ -334,7 +334,7 @@ export async function readScan(
     measuredScale = found.scale;
     const [mx, my] = layout.anchors.mass;
     shown = [Math.round((found.scale - 1) * mx + found.tx), Math.round((found.scale - 1) * my + found.ty)];
-    // Kleine Abweichungen vom Maßstab 1 sind Streuung der Detektion: dann wie bisher nur ein Versatz
+    // Kleine Abweichungen vom Maßstab 1 sind Streuung der Detektion: dann nur ein Versatz
     const s = Math.abs(found.scale - 1) > SCALE_SNAP ? found.scale : 1;
     const [tx, ty] = s === 1 ? labelOffset(layout, found.labels) : [found.tx, found.ty];
     const [rx, ry, rw, rh] = layout.rescaled;
@@ -453,7 +453,8 @@ export async function readScan(
 
   /**
    * Eine Zeile lesen, zweimal (normal und nur übersteuerte Pixel). Weichen die Lesungen voneinander ab, die
-   * Sicherheit ist gering oder eine 0/6/8 zweifelhaft: zum Prüfen markieren. Namen prüft die Erzliste.
+   * Sicherheit ist gering oder eine Ziffer zweifelhaft (ReadResult.ambiguous, strengere Schwelle für 0/6/8/9): zum
+   * Prüfen markieren. Namen prüft die Erzliste.
    */
   const read = async (key: string, box: Box | null, kind: ReadKind): Promise<ReadResult | null> => {
     if (!box) {
@@ -491,7 +492,7 @@ export async function readScan(
     }
     if (glyphsFit && value) {
       const judged = judgeDigits(glyphs!, image, value);
-      // Widerspruch: Hält eines der Modelle eine Ziffer für unwahrscheinlich, markieren, auch wenn PaddleOCR sicher
+      // Widerspruch: Hält eines der Modelle eine Ziffer für unwahrscheinlich, markieren, auch wenn die Erkennung sicher
       // ist (Review: eine durchgestrichene 0 mit 0,995 als 8 gelesen, beide Modelle sahen eine 0)
       const t = glyphs!.thresholds.agree;
       if (value.some((c, i) => /\d/.test(c.c) && judged[i]?.prob.some((p, k) => p < t[k]))) reasons.add('glyph');

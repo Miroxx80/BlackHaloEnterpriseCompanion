@@ -46,10 +46,6 @@ export class MainWindow {
 
   constructor(private readonly opts: Options) {}
 
-  get isOpen() {
-    return !!this.win;
-  }
-
   /** Server ist bereit: echte Oberfläche laden. */
   setServerUrl(url: string) {
     const changed = url !== this.url;

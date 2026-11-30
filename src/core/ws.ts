@@ -23,7 +23,6 @@ export interface WsHub {
   attach(socket: RawSocket, hello: () => unknown): void;
   forModule(moduleId: string): WsApi;
   dropModule(moduleId: string): void;
-  clientCount(): number;
 }
 
 /**
@@ -53,7 +52,7 @@ export function createWsHub(log: Logger): WsHub {
       };
       clients.set(entry.id, entry);
       log.info(`Client verbunden (${clients.size} aktiv)`);
-      entry.sendRaw('core:hello', { clientId: entry.id, ...(hello() as object) });
+      entry.sendRaw('core:hello', hello());
 
       socket.on('message', (data) => {
         let msg: { type?: unknown; payload?: unknown };
@@ -112,7 +111,5 @@ export function createWsHub(log: Logger): WsHub {
     dropModule(moduleId) {
       for (const [type, h] of handlers) if (h.moduleId === moduleId) handlers.delete(type);
     },
-
-    clientCount: () => clients.size,
   };
 }

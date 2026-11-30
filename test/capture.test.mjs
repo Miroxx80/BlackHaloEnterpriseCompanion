@@ -1,7 +1,8 @@
 // Schnelle Bereichsaufnahme fürs Live-Lesen (ohne Electron, ohne echten Bildschirm) und Takt des Live-Lesens.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { frameHash, isBlack, mapRegion, meanDiff, referenceFrame, toRgb, validRegion } from '../dist/desktop/regionMath.js';
+import { frameHash } from '../dist/core/frameHash.js';
+import { isBlack, mapRegion, meanDiff, referenceFrame, toRgb, validRegion } from '../dist/desktop/regionMath.js';
 import { RegionCapture, STALE_MAX_MS } from '../dist/desktop/regionCapture.js';
 import { DEFAULT_LIVE_PACING, ERROR_MAX_PAUSE_MS, FrameRate, liveInterval, livePause, MIN_INTERVAL_MS, SCREENSHOT_MIN_PAUSE_MS } from '../dist/modules/mining/livePacing.js';
 

@@ -79,10 +79,10 @@ nie ein Wert), 09-10-59 (rotes HUD, nie ein Wert), 09-07-45 und 09-12-03 (Pin mi
   Teilpixel-Probe lesen Erkennung und Schild-Schrift beide 25530 (bekannt, sicher, sofort angezeigt); mit ihr nichts
   (`unstable`). Erzeugt mit `retrain4/mkfix.mjs` im Messstand (Nachprüfung 2026-11-28).
 - `17200-faded1top-sx50.png` (Kasten [45,15,42,18]): Satz-4-Ausschnitt 13-05-11 (17,200), obere Hälfte der führenden
-  1 auf Plattenfarbe, 0,5 px waagrecht verschoben (Angriff "verblasste 1", `retrain6/attacks/fade1.mjs`). Beide Leser
+  1 auf Plattenfarbe, 0,5 px waagrecht verschoben (Angriff "verblasste 1", `retrain6/attacks/fade1.mjs` im Messstand). Beide Leser
   sehen 7200; der Lage-Entscheid (`RATIO_TIE`) darf dort nicht 7200 gegen 21200 wählen.
 - `42000-bar-left.png` (Kasten [45,15,42,18]): Satz-4-Ausschnitt 13-04-16 (42,000) mit einem weißen Strich, 3 px breit,
-  in Ziffernhöhe, 1 px vor der 4 (Nachprüfung 2026-11-29, `adv-r6/tiescan.mjs` "barL"). Die Erkennung liest "142,000",
+  in Ziffernhöhe, 1 px vor der 4 (Nachprüfung 2026-11-29, `adv-r6/tiescan.mjs` "barL" im Messstand). Die Erkennung liest "142,000",
   unsicher gegen 42000; die Schild-Schrift sieht 142000 und 92000. Der frühere Lage-Entscheid wählte 142000, und die
   Rettung "nur eine 1 knapp" bestätigte es ab dem zweiten Bild. Muss ungelesen bleiben.
 - `2000-bar-left-grey.png` (Kasten [45,15,30,11]): Flug-2-Ausschnitt 09-10-05 (2,000) mit einem Strich 2 px breit,

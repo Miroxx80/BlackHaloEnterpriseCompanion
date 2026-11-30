@@ -48,7 +48,8 @@ const sessions = (si > 0 ? process.argv[si + 1] : 'flight1,flight2').split(',');
  * Nachgeprüft 2026-11-28 mit sechs Sitzungen (200 Ausschnitte, --sessions mit allen), Schwellen unverändert. Je Wert
  * ohne ihn gelernt (Schild-Schrift allein, mit Lage-Entscheid RATIO_TIE): 143 richtig / 3 falsch von 203 (3,170 mit
  * Symbol auf dem Komma -> 3370, 7,110 Tagseite -> 7170, 48,000 -> 46000); die Kette liest dort nichts. Je Sitzung ohne
- * sie gelernt (sigbench/loso6.mjs): 0 falsch bestätigt; aber der Angriff oben (verblasste 9), deshalb nicht ausgeliefert.
+ * sie gelernt (sigbench/loso6.mjs, Messstand, nicht im Repo): 0 falsch bestätigt; aber der Angriff oben (verblasste 9),
+ * deshalb nicht ausgeliefert.
  */
 const THRESHOLDS = { pin: 0.4, slot: 0.0, veto: 0.0 };
 
@@ -66,7 +67,7 @@ const load = async (file) => {
 const dir = join(root, 'test/fixtures/hud/signature');
 const labels = JSON.parse(readFileSync(join(dir, 'tags', 'labels.json'), 'utf8'));
 const samples = [];
-for (const l of labels.filter((x) => sessions.includes(x.session ?? 'flight1')))
+for (const l of labels.filter((x) => sessions.includes(x.session)))
   samples.push({ name: l.file, img: await load(join(dir, 'tags', l.file)), box: l.box, value: l.value });
 for (const b of BANDS) samples.push({ name: b.file, img: await load(join(dir, b.file)), box: b.box, value: b.value });
 

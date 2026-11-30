@@ -1,8 +1,9 @@
 import { desktopCapturer, Notification, screen } from 'electron';
+import type { CaptureRegion } from '../core/types.js';
 import type { LogFile } from './log.js';
 
 /** Screenshot des Hauptbildschirms (dort läuft das Spiel) als PNG in 1920x1080, optional nur ein Ausschnitt. */
-export async function captureScreen(region?: { x: number; y: number; width: number; height: number }): Promise<Buffer> {
+export async function captureScreen(region?: CaptureRegion): Promise<Buffer> {
   const primary = screen.getPrimaryDisplay();
   const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1920, height: 1080 } });
   const source = sources.find((s) => s.display_id === String(primary.id)) ?? sources[0];
@@ -31,7 +32,7 @@ export async function captureAndRead(server: { port: number; token: string } | n
       headers: { 'content-type': 'image/png', ...(server.token ? { 'x-bh-token': server.token } : {}) },
       body: new Uint8Array(png),
     });
-    const result = (await res.json()) as { error?: string; panelFound?: boolean; marks?: object; notes?: string[] };
+    const result = (await res.json()) as { error?: string; panelFound?: boolean; marks?: object };
     if (!res.ok) throw new Error(result.error ?? `HTTP ${res.status}`);
     const checks = Object.keys(result.marks ?? {}).length;
     log.line('INFO', `Scan per Hotkey gelesen (${Date.now() - t0} ms), Panel ${result.panelFound ? 'gefunden' : 'nicht gefunden'}`);

@@ -193,7 +193,7 @@ export class OverlayWatchdog {
   }
 }
 
-export interface LoadRetryOptions {
+interface LoadRetryOptions {
   /** Erster Abstand nach einem Ladefehler, danach doppelt so lang ... */
   baseMs: number;
   /** ... bis höchstens maxMs. */
@@ -206,7 +206,7 @@ export interface LoadRetryOptions {
   logEveryMs: number;
 }
 
-export const LOAD_RETRY_DEFAULTS: LoadRetryOptions = { baseMs: 2000, maxMs: 30_000, httpMs: 60_000, logFirst: 5, logEveryMs: 5 * 60_000 };
+const LOAD_RETRY_DEFAULTS: LoadRetryOptions = { baseMs: 2000, maxMs: 30_000, httpMs: 60_000, logFirst: 5, logEveryMs: 5 * 60_000 };
 
 /**
  * Erneutes Laden der Overlay-Seite nach Fehlschlägen: wachsender Abstand (2, 4, 8, 16, 30, 30 ... s), bei HTTP-Fehlern

@@ -15,8 +15,8 @@ import { expectedMass, readScan } from '../dist/modules/mining/ocr/pipeline.js';
 import { noReader } from '../dist/modules/mining/ocr/engine.js';
 import { createPaddleDetector, createPaddleReader } from '../dist/modules/mining/ocr/paddle.js';
 import { loadGlyphModel, validModel, glyphFeatures, classify, trainClassifier, PIXEL_DIMS, SHAPE_DIMS } from '../dist/modules/mining/ocr/glyphs.js';
-import { matchParts, compareScan } from '../scripts/ocr-compare.mjs';
-import { confusableSignatures, conflictingSignatures, DEFAULT_LEXICON, DEFAULT_TRACKER, lexiconPasses, liveFrame, lookDiff, readSignatures, shiftedCrop, signatureLook, SignatureTracker, TAG_FIT_MIN } from '../dist/modules/mining/ocr/signatures.js';
+import { matchParts, compareScan, zoomScreen } from '../scripts/ocr-compare.mjs';
+import { DEFAULT_LEXICON, DEFAULT_TRACKER, lexiconPasses, liveFrame, lookDiff, readSignatures, shiftedCrop, signatureLook, SignatureTracker, TAG_FIT_MIN } from '../dist/modules/mining/ocr/signatures.js';
 import { buildLexicon, ctcLogLik, differByOne1, digitNeighbours, freeCovers, LEXICON_CHARS, plausibleDigits, readLexicon, signatureFormats } from '../dist/modules/mining/ocr/lexicon.js';
 import { findPin } from '../dist/modules/mining/ocr/pin.js';
 import { layoutValue, loadTagFont, locateTag, RATIO_TIE, readTag, trainTagFont } from '../dist/modules/mining/ocr/tagfont.js';
@@ -192,12 +192,14 @@ for (const [name, dx, dy] of [['Standard-Lage', 0, 0], ['Panel verschoben wie im
   });
 }
 
+/** Wahrheit der PC-Test-Bilder (Suchbereich je Datei); nur lesen, wird von mehreren Tests geteilt. */
+const REGIONS = JSON.parse(readFileSync(new URL('./fixtures/hud/panel-2026-11-26/regions.json', import.meta.url), 'utf8'));
+
 test('PC-Test-Bilder mit bekannten Werten: kein falscher Wert und kein falsches Erz unmarkiert', async () => {
-  const truths = JSON.parse(readFileSync(new URL('./fixtures/hud/panel-2026-11-26/regions.json', import.meta.url), 'utf8'));
+  const truths = REGIONS;
   for (const [file, truth] of Object.entries(truths)) {
     // Suchbereich (576x608 ab 1184,392) zurück an seine Stelle im Bild
-    const screen = await sharp({ create: { width: 1920, height: 1080, channels: 3, background: '#787878' } })
-      .composite([{ input: await sharp(fixture(`hud/panel-2026-11-26/${file}`)).png().toBuffer(), left: 1184, top: 392 }]).png().toBuffer();
+    const screen = await pcTestScreen(file);
     const { result } = await readScan(screen, paddle.reader, data.ores, { detector: paddle.detector, glyphs: paddle.glyphs });
     assert.ok(result.panelFound, file);
     assert.deepEqual(silentErrors(result, truth), [], file);
@@ -228,15 +230,6 @@ test('Panel finden in den Scans vom PC-Test (heller Planet, Panel bis 96 px vers
   assert.equal((await readScan(empty, paddle.reader, data.ores, { detector: paddle.detector, glyphs: paddle.glyphs })).result.panelFound, false);
 });
 
-/** Screenshot um die Bildmitte skalieren, wie sich das HUD mit dem FOV ändert (k < 1: höheres FOV), wieder 1920x1080. */
-async function zoomScreen(buf, k) {
-  const [w, h] = [Math.round(1920 * k), Math.round(1080 * k)];
-  const big = await sharp(buf).removeAlpha().resize(w, h, { kernel: 'lanczos3' }).png().toBuffer();
-  if (k >= 1) return sharp(big).extract({ left: Math.round((w - 1920) / 2), top: Math.round((h - 1080) / 2), width: 1920, height: 1080 }).png().toBuffer();
-  return sharp({ create: { width: 1920, height: 1080, channels: 3, background: '#787878' } })
-    .composite([{ input: big, left: Math.round((1920 - w) / 2), top: Math.round((1080 - h) / 2) }]).png().toBuffer();
-}
-
 /** Gespeicherten Suchbereich (576x608 ab 1184,392) zurück an seine Stelle in einem 1920x1080-Bild. */
 const regionScreen = async (input) =>
   sharp({ create: { width: 1920, height: 1080, channels: 3, background: '#787878' } })
@@ -254,7 +247,7 @@ for (const k of [0.78, 1.15]) {
     const helix = JSON.parse(readFileSync(new URL('./fixtures/hud/prospector-helix1-20pct.json', import.meta.url), 'utf8')).scan;
     const ids = ['Raw_Silicon', 'Raw_Hephaestanite', 'Raw_Hephaestanite', 'Raw_Quartz', 'inert']; // Namen wie im HUD -> Kennungen
     helix.parts = helix.parts.map((p, i) => ({ ...p, ore: ids[i] }));
-    const regions = JSON.parse(readFileSync(new URL('./fixtures/hud/panel-2026-11-26/regions.json', import.meta.url), 'utf8'));
+    const regions = REGIONS;
     const cases = [
       ['Vollbild Helix', await sharp(fixture(HUD[0])).resize(1920, 1080, { fit: 'fill' }).png().toBuffer(), helix],
       ['region-rock-3698kg', await regionScreen(fixture('hud/panel-2026-11-26/region-rock-3698kg.webp')), regions['region-rock-3698kg.webp']],
@@ -419,9 +412,8 @@ test('API: "Alles geprüft" nach einer OCR speichert den korrigierten Scan als W
 
 test('Fremder Text direkt neben dem Panel wird nicht in Werte oder Qualität gelesen (Review-Fund)', async () => {
   // Echtes Bild; die Ziffern der Masse ("2296") werden rechts neben das Panel kopiert, in die INST-Zeile und Zeile 2
-  const truth = JSON.parse(readFileSync(new URL('./fixtures/hud/panel-2026-11-26/regions.json', import.meta.url), 'utf8'))['region-dark-ice-2296kg.png'];
-  const base = await sharp({ create: { width: 1920, height: 1080, channels: 3, background: '#787878' } })
-    .composite([{ input: fixture('hud/panel-2026-11-26/region-dark-ice-2296kg.png'), left: 1184, top: 392 }]).png().toBuffer();
+  const truth = REGIONS['region-dark-ice-2296kg.png'];
+  const base = await pcTestScreen('region-dark-ice-2296kg.png');
   const digits = await sharp(base).extract({ left: 1455, top: 523, width: 38, height: 21 }).png().toBuffer();
   for (const [x, y] of [[1560, 562], [1556, 668], [1555, 653]]) {
     const screen = await sharp(base).composite([{ input: digits, left: x, top: y }]).png().toBuffer();
@@ -487,7 +479,7 @@ test('Radar-Signatur live: Marker im Band gefunden (orange, grün, blau), kein F
   }
 });
 
-/** Lesungen der Stufe 'strong' (die frühere Lesung; nur sie kann aus einem Bild angezeigt werden). */
+/** Lesungen der Stufe 'strong' (die frühere Lesung; nur sie kann aus einem Bild bestätigt werden). */
 const strong = (reads) => reads.filter((r) => r.tier === 'strong');
 
 test('Radar-Signatur: Bilder aus dem Aaron Halo (9 px Ziffern, Farbsäume) - lieber nichts als ein falscher Wert', async () => {
@@ -506,7 +498,7 @@ test('Radar-Signatur: Bilder aus dem Aaron Halo (9 px Ziffern, Farbsäume) - lie
     for (const [tagFont, want] of [[null, lexOnly], [undefined, both]]) {
       const trace = [];
       const reads = await readSignatures(await signatureBand(file), paddle.reader, paddle.detector, isKnown, undefined, undefined, trace, { known, tagFont });
-      // Jede Stufe liest nur den wahren Wert; angezeigt aus einem Bild wird höchstens 'strong' (wie früher)
+      // Jede Stufe liest nur den wahren Wert; bestätigt aus einem Bild wird höchstens 'strong' (wie früher)
       assert.ok(reads.every((r) => r.value === truth), `${file}: ${JSON.stringify(reads)}`);
       assert.deepEqual(strong(reads).map((r) => `${r.value}/${r.source}`), want, `${file} ${tagFont === null ? 'ohne' : 'mit'} Schild-Schrift`);
       if (tagFont === null) assert.deepEqual(reads, [], 'ohne Schild-Schrift keine Stufe');
@@ -726,19 +718,20 @@ test('Radar-Schild: Lage-Entscheid nie bei blasser führender 1 (17,200 ohne obe
   for (const ratioTie of [undefined, 0]) {
     const trace = [];
     const reads = await readSignatures(img, paddle.reader, { name: 'fest', detect: async () => [box] }, isKnown, undefined, undefined, trace, { known, ratioTie });
-    // Höchstens 'weak' (die Probe kippt): nie aus einem Bild angezeigt, und ohne einen Blick 'firm' auch nie über
+    // Höchstens 'weak' (die Probe kippt): nie aus einem Bild bestätigt, und ohne einen Blick 'firm' auch nie über
     // mehrere (7200 hat dazu den Zwilling 17200: es bräuchte einen Blick 'strong')
     assert.deepEqual(reads.filter((r) => r.tier !== 'weak').map((r) => `${r.value}/${r.tier}`), [], JSON.stringify(trace[0]));
   }
 });
 
 test('Radar-Schild: heller Strich vor der Zahl wird keine führende 1 (42,000 nie 142,000, 2,000 nie 12,000)', async () => {
-  // Nachprüfung 2026-11-29 (adv-r6/tiescan "barL"): ein Strich in Ziffernhöhe 1–3 px links vor der ersten Ziffer.
-  // 42,000 (Satz 4, 13-04-16, Strich 3 px weiß): Die Erkennung liest "142,000", gegen 42000 unsicher. Die Schild-Schrift
-  // sieht 142000 (ratio 0,04) und 92000 (Strich + 4 als breite 9, ratio 0,28); 42000 passt nicht mehr auf die Zeile.
-  // Der Lage-Entscheid wählte 142000, die Rettung "nur eine 1 knapp" ließ es durch, ab dem zweiten Bild bestätigt.
-  // 2,000 (Flug 2, 09-10-05, Strich 2 px grau, Deckung 0,6): ebenso 12000 (gegen 32000). Jetzt: kein Lage-Entscheid für einen Wert,
-  // der ein anderer bekannter Wert mit einer 1 mehr ist, und keine Rettung über einen Wert aus dem Lage-Entscheid.
+  // Nachprüfung 2026-11-29 (Messstand adv-r6/tiescan "barL", nicht im Repo): ein Strich in Ziffernhöhe 1–3 px links vor
+  // der ersten Ziffer. 42,000 (Satz 4, 13-04-16, Strich 3 px weiß): Die Erkennung liest "142,000", gegen 42000
+  // unsicher. Die Schild-Schrift sieht 142000 (ratio 0,04) und 92000 (Strich + 4 als breite 9, ratio 0,28); 42000 passt
+  // nicht mehr auf die Zeile. Der Lage-Entscheid wählte 142000, die Rettung "nur eine 1 knapp" ließ es durch, ab dem
+  // zweiten Bild bestätigt. 2,000 (Flug 2, 09-10-05, Strich 2 px grau, Deckung 0,6): ebenso 12000 (gegen 32000). Jetzt:
+  // kein Lage-Entscheid für einen Wert, der ein anderer bekannter Wert mit einer 1 mehr ist, und keine Rettung über
+  // einen Wert aus dem Lage-Entscheid.
   const isKnown = (v) => matchSignature(v, data).exact;
   const known = knownSignatures(data);
   for (const [file, box, phantom, rival] of [
@@ -937,7 +930,7 @@ test('Radar-Signatur: Schild-Schrift als zweite Meinung (bestätigt, entscheidet
   assert.deepEqual(r21.reads, ['11565/both!']);
   assert.ok(r21.trace.tagFit >= TAG_FIT_MIN, JSON.stringify(r21.trace));
   // Dasselbe an 08-57-30: die Schild-Schrift liest 11565 nur knapp (Abstand ~0,015 < TAG_FIT_MIN) -> nur Stufe 'firm',
-  // nie aus einem Bild angezeigt. So knapp lagen alle gemeinsamen Fehllesungen der Angriffe (z. B. 4,370 -> 4300).
+  // nie aus einem Bild bestätigt. So knapp lagen alle gemeinsamen Fehllesungen der Angriffe (z. B. 4,370 -> 4300).
   assert.deepEqual(await run(says('11,565'), model), { reads: ['11565/both/firm'], dropped: 'tag-weak' });
   // Klar 11,520 (Lexikon sicher), Schild-Schrift liest 11565: Widerspruch -> nichts
   assert.deepEqual(await run(says('11,520'), model), { reads: [], dropped: 'tag-conflict' });
@@ -1062,30 +1055,18 @@ test('Radar-Signatur: Lexikon-Lesung (CTC) mit Abständen, unbekannte Zahlen wer
     assert.equal(freeCovers(free, v), want, `${free} / ${v}`);
   // Stufe 'tag' nur gegen einen Wert mit einer 1 mehr/weniger
   assert.ok(differByOne1(17200, 7200) && differByOne1(1520, 11520) && differByOne1(12000, 2000) && !differByOne1(8000, 9000) && !differByOne1(3185, 3385) && !differByOne1(11520, 11565));
-  // Künstliche Modellausgabe: je Zeichen ein Schritt mit p=0.9 (Rest verteilt), dazwischen Leerzeichen (blank)
-  const K = LEXICON_CHARS.length + 1;
-  const fake = (text, sure = 0.9) => {
-    const cols = [];
-    for (const c of text) cols.push(0, LEXICON_CHARS.indexOf(c) + 1);
-    cols.push(0);
-    const lp = new Float64Array(cols.length * K);
-    cols.forEach((c, t) => {
-      for (let j = 0; j < K; j++) lp[t * K + j] = Math.log(j === c ? sure : (1 - sure) / (K - 1));
-    });
-    return { chars: LEXICON_CHARS, steps: cols.length, lp, other: 0.01 };
-  };
-  const p = fake('11,565');
+  const p = fakeLogProbs('11,565');
   assert.ok(ctcLogLik(p, [...'11,565'].map((c) => LEXICON_CHARS.indexOf(c) + 1)) > ctcLogLik(p, [...'1,565'].map((c) => LEXICON_CHARS.indexOf(c) + 1)));
   const lexicon = buildLexicon(knownSignatures(data));
-  const ok = readLexicon(fake('11,565'), lexicon);
+  const ok = readLexicon(fakeLogProbs('11,565'), lexicon);
   assert.equal(ok.value, 11565);
   assert.ok(lexiconPasses(ok, DEFAULT_LEXICON), JSON.stringify(ok));
   // Das Bild zeigt "16,620" (kein bekannter Wert, z. B. zwei Kontakte): Bestes Lexikon-Wort wäre 10,620 -> abgelehnt
-  const other = readLexicon(fake('16,620'), lexicon);
+  const other = readLexicon(fakeLogProbs('16,620'), lexicon);
   assert.equal(other.rival, '16620');
   assert.ok(!lexiconPasses(other, DEFAULT_LEXICON), JSON.stringify(other));
   // Gelesen "1,520" (eine 1 fehlt, 1520 kann nicht auf einem Schild stehen): 11,520 nur, wenn das Modell die 1 sieht
-  assert.ok(!lexiconPasses(readLexicon(fake('1,520'), lexicon), DEFAULT_LEXICON));
+  assert.ok(!lexiconPasses(readLexicon(fakeLogProbs('1,520'), lexicon), DEFAULT_LEXICON));
   // Text statt Zahl ("UNKNOWN"): hoher Anteil anderer Zeichen
   assert.ok(!lexiconPasses({ ...ok, other: 0.5 }, DEFAULT_LEXICON));
   // Lexikon = genaue Treffer von matchSignature (Stichprobe, alle Werte dauert ~3 s)
@@ -1102,7 +1083,7 @@ const fakeLook = (bgId, pin = [880, 390]) => {
   Object.defineProperty(look, 'bg', { value: bg, enumerable: false });
   return look;
 };
-const tr = (value, tier, bgId, extra = {}) => ({ value, text: String(value), confidence: 1, separator: true, ambiguous: false, margin: 3, gap: 0, open: 3, sure: tier === 'strong' && extra.sure !== false, source: 'both', tier, look: bgId === null ? undefined : fakeLook(bgId), x: 900, y: 400, ...extra });
+const tr = (value, tier, bgId, extra = {}) => ({ value, text: String(value), confidence: 1, margin: 3, gap: 0, open: 3, sure: tier === 'strong' && extra.sure !== false, source: 'both', tier, look: bgId === null ? undefined : fakeLook(bgId), x: 900, y: 400, ...extra });
 
 test('Radar-Signatur: lookDiff misst den Hintergrund ums Schild (am Pin ausgerichtet, ohne Helligkeitsversatz, ohne HUD-Striche)', () => {
   const W = 200, H = 80;
@@ -1772,7 +1753,7 @@ test('Eigene Ziffernerkennung: Modell gültig, ändert nie einen Wert, neue Mark
   assert.equal(validModel({ ...paddle.glyphs, version: 1 }), false, 'alte Version wird nicht benutzt');
   assert.equal(validModel({ ...paddle.glyphs, thresholds: { ...paddle.glyphs.thresholds, lookalike: [0.1, 0.1] } }), false, 'zu lockere Schwelle');
   assert.equal(loadGlyphModel(tmpdir()), null, 'ohne Datei: keine Ziffernerkennung');
-  const truths = JSON.parse(readFileSync(new URL('./fixtures/hud/panel-2026-11-26/regions.json', import.meta.url), 'utf8'));
+  const truths = REGIONS;
   let removed = 0;
   for (const [file, truth] of Object.entries(truths)) {
     const screen = await pcTestScreen(file);
@@ -1849,7 +1830,7 @@ test('Ziffernerkennung hebt keinen Zweifel auf, wenn zwei gleiche Ziffern zu ein
     if (i < 0) return null;
     return chars.filter((_, k) => k !== i).map((c, k) => (k === i - 1 ? { ...c, p: 0.5, ...('0689'.includes(c.c) ? { amb: true } : {}) } : c));
   });
-  const truths = JSON.parse(readFileSync(new URL('./fixtures/hud/panel-2026-11-26/regions.json', import.meta.url), 'utf8'));
+  const truths = REGIONS;
   for (const file of ['region-confirmed-10323kg.png', 'region-dark-ice-2296kg.png', 'region-confirmed-inst-85.png', 'region-dark-ice-3312kg.png']) {
     const { result } = await readScan(await pcTestScreen(file), merge, data.ores, { detector: paddle.detector, glyphs: paddle.glyphs });
     assert.deepEqual(silentErrors(result, truths[file]), [], file);
@@ -1865,7 +1846,7 @@ test('Ziffernerkennung widerspricht einer sicher, aber falsch gelesenen 0/8 (gly
     if (i < 0) return null;
     return chars.map((c, k) => (k === i ? { ...c, c: c.c === '0' ? '8' : '0', p: 0.999, amb: undefined } : c));
   });
-  const truths = JSON.parse(readFileSync(new URL('./fixtures/hud/panel-2026-11-26/regions.json', import.meta.url), 'utf8'));
+  const truths = REGIONS;
   let vetoed = 0;
   for (const file of ['region-confirmed-10323kg.png', 'region-confirmed-6079kg.png', 'region-dark-ice-3312kg.png', 'region-confirmed-6859kg.png']) {
     const { result } = await readScan(await pcTestScreen(file), swap, data.ores, { detector: paddle.detector, glyphs: paddle.glyphs });
@@ -1876,7 +1857,7 @@ test('Ziffernerkennung widerspricht einer sicher, aber falsch gelesenen 0/8 (gly
 });
 
 test('JPEG oder andere Auflösung: erkannt, Ziffernerkennung bestätigt nichts, nichts still falsch', async () => {
-  const truths = JSON.parse(readFileSync(new URL('./fixtures/hud/panel-2026-11-26/regions.json', import.meta.url), 'utf8'));
+  const truths = REGIONS;
   for (const file of ['region-confirmed-6079kg.png', 'region-confirmed-10323kg.png']) {
     const png = await pcTestScreen(file);
     const area = PROSPECTOR_1080.search;
@@ -1920,7 +1901,7 @@ test('Formprüfung: führende Null ("05.56" statt 85.56) wird durch 8 ersetzt un
 test('Führende 0 statt 8 ("055" statt 855): ersetzt, bleibt gelb; falsch geraten bleibt ebenfalls gelb', async () => {
   // Jede 8 am Anfang einer Zahl sicher als 0 lesen (schlimmster Fall: PaddleOCR ohne Zweifel, wie "055" mit 0,99)
   const eightToZero = forgingReader((chars) => (chars[0]?.c === '8' ? chars.map((c, k) => (k ? c : { ...c, c: '0', p: 0.999, amb: undefined })) : null));
-  const truths = JSON.parse(readFileSync(new URL('./fixtures/hud/panel-2026-11-26/regions.json', import.meta.url), 'utf8'));
+  const truths = REGIONS;
   const file = 'region-confirmed-inst-85.png'; // Instabilität 85.56, Anteil 88.04, Qualität 854
   const { result } = await readScan(await pcTestScreen(file), eightToZero, data.ores, { detector: paddle.detector, glyphs: paddle.glyphs });
   assert.ok(eightToZero.counts.changed >= 2, `verfälscht: ${eightToZero.counts.changed}`); // Instabilität liest PaddleOCR hier schon selbst als "05.56"
@@ -1955,7 +1936,7 @@ test('Führende 0 bei Anteilen: geht die Summe nur wie gelesen auf, bleibt die L
   // Review: "00.55"/"04.14" -> 80.55/84.14 ergab 179.98 %, damit fiel die Dichte-Prüfung weg und die Masse wurde grün.
   // Hier jeden einstelligen Anteil mit führender 0 lesen ("4.54" -> "04.54"): ersetzt ginge die Summe weit daneben.
   const file = 'region-confirmed-10323kg.png'; // 4.54/3.95/9.87/62.88/18.74, Instabilität 22.65, SCU 18.62
-  const truths = JSON.parse(readFileSync(new URL('./fixtures/hud/panel-2026-11-26/regions.json', import.meta.url), 'utf8'));
+  const truths = REGIONS;
   const pre0 = forgingReader((chars) => (/^\d\.\d{2}%$/.test(chars.map((c) => c.c).join('')) ? [{ ...chars[0], c: '0', p: 0.999, amb: undefined }, ...chars] : null));
   const opts = { detector: paddle.detector, glyphs: paddle.glyphs };
   const plain = (await readScan(await pcTestScreen(file), paddle.reader, data.ores, opts)).result;
@@ -1972,7 +1953,7 @@ test('Führende 0 bei Anteilen: geht die Summe nur wie gelesen auf, bleibt die L
 
 test('Doppelte Null bei Resistenz und Instabilität ("00", "00.00") wird nicht zu 80 / 80.00', async () => {
   const file = 'region-dark-ice-3312kg.png'; // Resistenz 0, Instabilität 0
-  const truths = JSON.parse(readFileSync(new URL('./fixtures/hud/panel-2026-11-26/regions.json', import.meta.url), 'utf8'));
+  const truths = REGIONS;
   const dbl = forgingReader((chars) => (/^0(\.00)?%?$/.test(chars.map((c) => c.c).join('')) ? [{ ...chars[0], c: '0', p: 0.999, amb: undefined }, ...chars] : null));
   const { result } = await readScan(await pcTestScreen(file), dbl, data.ores, { detector: paddle.detector, glyphs: paddle.glyphs });
   assert.ok(dbl.counts.changed >= 1, `verfälscht: ${dbl.counts.changed}`);

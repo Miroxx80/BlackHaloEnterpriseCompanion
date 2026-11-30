@@ -5,19 +5,19 @@
 import sharp from 'sharp';
 
 /** Zahl aus einem Wert ("9.84", "901.80m" = Milli-SCU, "11,77" mit Komma). NaN, wenn leer. */
-export const value = (v) => {
+const value = (v) => {
   const s = String(v ?? '').trim().replace(',', '.');
   if (!s) return NaN;
   return s.endsWith('m') ? Number(s.slice(0, -1)) / 1000 : Number(s);
 };
 
 /** Leer gelassen = nicht geprüft. */
-export const blank = (v) => String(v ?? '').trim() === '';
+const blank = (v) => String(v ?? '').trim() === '';
 
-export const MAIN_FIELDS = ['mass', 'resistance', 'instability', 'scu', 'resColor', 'instColor'];
+const MAIN_FIELDS = ['mass', 'resistance', 'instability', 'scu', 'resColor', 'instColor'];
 
 /** Gleich? Farben und Erze als Text, Zahlen als Wert; leere Qualität = 0. */
-export function same(field, read, want) {
+function same(field, read, want) {
   if (field === 'ore' || field.endsWith('Color')) return read === want;
   if (field === 'quality' && !Number(want || 0) && !Number(read || 0)) return true;
   return value(read) === value(want);

@@ -10,17 +10,12 @@
 // eine reine Kopie (pixelgleich zum alten Weg), sonst eine Flächenmittelung wie beim Verkleinern des alten Screenshots.
 // Beide Wege sehen damit dieselbe Stelle des Bildschirms, auch wenn ein Bild über den Rückfall kommt.
 
-export { frameHash } from '../core/frameHash.js';
+import type { CaptureRegion } from '../core/types.js';
 
-export interface Region {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
+export type Region = CaptureRegion;
 
 /** Bezugsgröße aller OCR-Koordinaten. */
-export const REFERENCE = { width: 1920, height: 1080 } as const;
+const REFERENCE = { width: 1920, height: 1080 } as const;
 
 /** Bereich in echten Bildschirmpixeln: ganzzahlig zu lesen (grab) plus die genaue Lage darin (für die Skalierung). */
 export interface SourceRect {

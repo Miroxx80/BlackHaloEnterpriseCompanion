@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { confirmByWitnesses, fieldValue } from '../dist/modules/mining/ocr/witness.js';
 
-export const FIXTURE = fileURLToPath(new URL('../test/fixtures/hud/witness/stones.json', import.meta.url));
+const FIXTURE = fileURLToPath(new URL('../test/fixtures/hud/witness/stones.json', import.meta.url));
 
 export const loadStones = (file = FIXTURE) => JSON.parse(readFileSync(file, 'utf8')).stones;
 

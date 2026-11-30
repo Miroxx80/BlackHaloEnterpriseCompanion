@@ -8,8 +8,9 @@
  *
  * Mehrbild-Prinzip (2026-11-29): Pro Bild wird lockerer gelesen als früher, dafür entscheidet der Tracker über
  * mehrere Bilder mit verschiedenem Hintergrund. Jede Lesung hat eine Stufe (SignatureTier):
- * - 'strong': die frühere Lesung (beide Leser, Lexikon-Schwellen, TAG_FIT_MIN, Teilpixel-Probe). Ist sie dazu sure
- *   und hat der Wert keinen bekannten Zwilling mit einer 1 mehr/weniger, genügt ein Bild (wie bisher).
+ * - 'strong': die frühere Lesung (beide Leser, Lexikon-Schwellen, TAG_FIT_MIN, Teilpixel-Probe). Ist sie dazu sure,
+ *   genügt ein Bild, wenn der Wert keinen bekannten Zwilling hat (twinsOf in tracker.ts) und am Schild nichts
+ *   Verwechselbares dagegen spricht.
  * - 'firm': dasselbe ohne TAG_FIT_MIN (Teilpixel-Probe bestanden).
  * - 'weak': beide Leser lesen denselben Wert, das Lexikon ist aber nur knapp vorn (WEAK_LEXICON), oder die Lesung
  *   'firm' kippt schon einen halben Pixel daneben (Teilpixel-Probe).
@@ -41,26 +42,22 @@ export interface SignatureReading {
   text: string;
   /** Lexikon-Lesung: exp(-gap), 1 = das Lexikon-Wort ist genau das, was das Modell auch ohne Lexikon sieht. */
   confidence: number;
-  /** Mit Tausendertrenner gelesen (sicherer: unterscheidet von anderen HUD-Zahlen). */
-  separator: boolean;
-  /** Eine 0/6/8/9 war zweifelhaft. */
-  ambiguous: boolean;
   /** Lexikon-Lesung: Abstände zum zweitbesten bekannten Wert, zum freien Pfad, zu Zahlen mit einer Ziffer Unterschied. */
   margin?: number;
   gap?: number;
   open?: number;
   /**
    * Stufe 'strong' und Lexikon sicher und die Schild-Schrift liest denselben Wert (source 'both'): Eine Lesung genügt,
-   * wenn der Wert keinen bekannten Zwilling mit einer 1 mehr/weniger hat (SignatureTracker).
+   * wenn der Wert keinen bekannten Zwilling hat (SignatureTracker.twinsOf) und kein Gegenkandidat sie aufhält
+   * (SignatureTracker).
    */
   sure?: boolean;
   /**
    * Wer las: 'both' (Lexikon-Schwellen erfüllt und die Schild-Schrift liest denselben Wert), 'tag' (Lexikon allein
    * zu knapp, aber sein bester Wert ist genau der, den die Schild-Schrift liest, Rettung "nur eine 1 knapp"),
-   * 'agree' (beide lesen denselben Wert, das Lexikon nur knapp vorn: WEAK_LEXICON, Stufe 'weak'). 'lexicon'
-   * (Lexikon allein) liefert readSignatures nicht mehr.
+   * 'agree' (beide lesen denselben Wert, das Lexikon nur knapp vorn: WEAK_LEXICON, Stufe 'weak').
    */
-  source?: 'lexicon' | 'both' | 'tag' | 'agree';
+  source?: 'both' | 'tag' | 'agree';
   /**
    * Stufe der Lesung (siehe Kopf der Datei); fehlt bei Lesungen von außen (Tests), dann gilt 'strong'. Fehlt auch, wenn
    * exact false ist.
@@ -91,13 +88,12 @@ export interface SignatureReading {
  * oder eine Lesung 'firm', die die Teilpixel-Probe nicht besteht).
  */
 export type SignatureTier = 'strong' | 'firm' | 'weak';
-const TIER_RANK: Record<SignatureTier, number> = { weak: 1, firm: 2, strong: 3 };
 
 /**
  * Was ein Leser allein an einem Schild gelesen hätte (keine Lesung, nur ein Kandidat): die Schild-Schrift mit einem
  * eindeutigen Wert, oder das Lexikon mit DEFAULT_LEXICON bzw. HINT_LEXICON. Auch die Teilpixel-Lagen der Probe
- * liefern solche Kandidaten. Der Tracker bestätigt keinen Wert, solange in derselben Zeit ein verwechselbarer Wert
- * (eine Ziffer anders, eine 1 mehr oder weniger) als Kandidat oder Lesung vorkam. Nie selbst angezeigt.
+ * liefern solche Kandidaten. Ein verwechselbarer Kandidat hält die Bestätigung eines Werts auf (Regeln: tracker.ts);
+ * er wird als unsichere Alternative angezeigt, bestätigt selbst aber nie.
  */
 export interface SignatureHint {
   value: number;
@@ -130,8 +126,8 @@ export interface SignatureLook {
   bg?: Uint8Array;
 }
 
-export const MIN_VALUE = 1500;
-export const MAX_VALUE = 300_000;
+const MIN_VALUE = 1500;
+const MAX_VALUE = 300_000;
 
 /** Fehlersuche: jeder gefundene Textkasten, was gelesen wurde und warum er verworfen wurde (leer = übernommen). */
 export interface SignatureTrace {
@@ -246,7 +242,7 @@ export const DEFAULT_LEXICON: LexiconOptions = { maxGap: 2, minMargin: 4, minOpe
  * Preis: Im Belastungstest fallen etwa 85 % der Lesungen der alten Stufe weg (meist unscharfe 11,565, deren 6 die
  * Erkennung nicht sieht); an den echten Bildern eine (17,200 in 08-56-53 bleibt).
  */
-export const TAG_LEXICON: LexiconOptions = { maxGap: 2, minMargin: 1, minOpen: 2, maxOther: 0.1 };
+const TAG_LEXICON: LexiconOptions = { maxGap: 2, minMargin: 1, minOpen: 2, maxOther: 0.1 };
 /**
  * Mindestabstand der Schild-Schrift für den Wert des Lexikons (tagFit: schwächste Ziffer gegen die beste andere Ziffer
  * an ihrer Stelle). Nur ein schwacher Zusatzfilter: Die Sicherheit tragen die Lexikon-Schwellen, die Einigkeit beider
@@ -280,7 +276,7 @@ export const TAG_FIT_MIN = 0.02;
  * mit der senkrechten Probe 9).
  * Kostet je Lesung 2 Erkennungen mehr (nur für Schilder, die sonst gelesen wären).
  */
-export const STABILITY_SHIFTS: readonly (readonly [number, number])[] = [
+const STABILITY_SHIFTS: readonly (readonly [number, number])[] = [
   [0, -0.5],
   [0, 0.5],
 ];
@@ -296,14 +292,14 @@ export const lexiconPasses = (r: { gap: number; margin: number; open: number; ot
  * falsch (25,980 -> 25080 in 6 von 6 Bildern, margin 2,5–12). Deshalb zählt das Lexikon allein nie als Lesung, auch
  * nicht als Stimme im Tracker; es liefert nur Widerspruchs-Kandidaten (SignatureHint). An Angriffen liest diese Stufe
  * pro Bild 4- bis 20-mal öfter falsch als 'strong' (verblasste 1, Strich vor der Zahl): Eine 'weak'-Lesung allein
- * zeigt der Tracker nie an.
+ * bestätigt der Tracker nie (er zeigt sie nur als unsichere Alternative).
  */
-export const WEAK_LEXICON: LexiconOptions = { maxGap: 4, minMargin: 1e-6, minOpen: -Infinity, maxOther: 0.2 };
+const WEAK_LEXICON: LexiconOptions = { maxGap: 4, minMargin: 1e-6, minOpen: -Infinity, maxOther: 0.2 };
 /**
  * Widerspruchs-Kandidat aus dem Lexikon allein (SignatureHint), lockerer als DEFAULT_LEXICON: Was die Erkennung mit
  * diesem Abstand liest, ist plausibel genug, um eine knappe Bestätigung eines Nachbarwerts zu verhindern.
  */
-export const HINT_LEXICON: LexiconOptions = { maxGap: 3, minMargin: 2, minOpen: 1, maxOther: 0.15 };
+const HINT_LEXICON: LexiconOptions = { maxGap: 3, minMargin: 2, minOpen: 1, maxOther: 0.15 };
 /**
  * Lockere Kandidaten (SignatureHint.loose), nur zum Anzeigen: Was die Erkennung höchstens 4 vom freien Pfad entfernt und
  * mit kaum Buchstaben liest (wie WEAK_LEXICON ohne Abstand zum Zweitbesten), dazu der Zweitbeste, wenn er weniger als
@@ -315,9 +311,9 @@ export const HINT_LEXICON: LexiconOptions = { maxGap: 3, minMargin: 2, minOpen: 
  * Schild nichts und füllte nur die Liste). Gemessen nur das Ganze: an 6.781 Kästen ohne Schild kein lockerer Kandidat,
  * an 198 von 223 Schildern irgendein Kandidat, 193 davon mit der Wahrheit (die 5 übrigen: unbekannte Werte).
  */
-export const LOOSE_HINT: LexiconOptions = { maxGap: 4, minMargin: 0, minOpen: -Infinity, maxOther: 0.2 };
-export const LOOSE_SECOND = 1;
-export const LOOSE_TAG_MAX = 3;
+const LOOSE_HINT: LexiconOptions = { maxGap: 4, minMargin: 0, minOpen: -Infinity, maxOther: 0.2 };
+const LOOSE_SECOND = 1;
+const LOOSE_TAG_MAX = 3;
 
 export interface ReadSignatureOptions extends Partial<LexiconOptions> {
   /** Bekannte Signaturen (sonst einmalig aus isKnown bestimmt, dauert ~3 s). */
@@ -711,8 +707,9 @@ export async function readSignatures(
       // macht aus 42,000 genauso gut 142,000); dann nur mit den eigenen Schwellen des Lexikons.
       const oneShort = r.second !== null && differByOne1(r.value, r.second) && !tag.tie;
       if (passes || (oneShort && lexiconPasses(r, TAG_LEXICON) && freeCovers(r.free, r.value))) exact = { tier: 'firm', passes, fit: tag.fit };
-      // Beide lesen denselben Wert, das Lexikon nur knapp vorn: Stimme für den Tracker, nie allein angezeigt. Ein Wert
-      // aus dem Lage-Entscheid zählt hier nicht (er entscheidet nach der Breite der Zeile, nicht nach den Ziffern).
+      // Beide lesen denselben Wert, das Lexikon nur knapp vorn: Stimme für den Tracker, allein nie bestätigt (nur
+      // unsicher angezeigt). Ein Wert aus dem Lage-Entscheid zählt hier nicht (er entscheidet nach der Breite der
+      // Zeile, nicht nach den Ziffern).
       else if ((!tag.tie || options.weakTie) && lexiconPasses(r, WEAK_LEXICON)) exact = { tier: 'weak', passes: false, fit: tag.fit };
       else t.dropped = 'not-sure';
     }
@@ -837,8 +834,6 @@ export async function readSignatures(
       value: r.value,
       text: signatureFormats(r.value)[0],
       confidence: Math.exp(-Math.max(0, r.gap)),
-      separator: true,
-      ambiguous: false,
       margin: r.margin,
       gap: r.gap,
       open: r.open,

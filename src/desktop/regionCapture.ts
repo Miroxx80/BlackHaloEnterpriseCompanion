@@ -49,17 +49,17 @@ export interface RegionCaptureOptions {
   staleMs?: number;
 }
 
-export const IDLE_MS = 30_000;
-export const RETRY_MS = 60_000;
-export const BLACK_LIMIT = 3;
-export const STALE_MS = 3_000;
+const IDLE_MS = 30_000;
+const RETRY_MS = 60_000;
+const BLACK_LIMIT = 3;
+const STALE_MS = 3_000;
 export const STALE_MAX_MS = 60_000;
 /**
  * Mittlerer Unterschied (je Kanalwert), ab dem der Screenshot "anders" ist als das stehende Bild. Beide Wege bilden
  * gleich ab: bei 1920x1080 0, bei anderen Auflösungen gemessen ~1–1,6 (anders gerundet gemittelt). Ein Spielbild, das
  * sich seit Sekunden bewegt hat, liegt weit darüber.
  */
-export const STALE_DIFF = 4;
+const STALE_DIFF = 4;
 
 export class RegionCapture {
   private screen: NativeScreen | null = null;

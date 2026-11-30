@@ -12,7 +12,7 @@
  */
 import type { Dataset, Ore, Rarity, SignatureLocation } from './types.js';
 
-export interface SignaturePart {
+interface SignaturePart {
   /** Erz-ID (z. B. "Ore_Copper"), Familie ("roc", "fps", "small") oder "debris". */
   id: string;
   name: string;
@@ -20,7 +20,7 @@ export interface SignaturePart {
   base: number;
 }
 
-export interface SignatureCandidate {
+interface SignatureCandidate {
   kind: 'ore' | 'ground' | 'debris' | 'sum' | 'near';
   label: string;
   parts: SignaturePart[];
@@ -33,7 +33,7 @@ export interface SignatureCandidate {
   outOfPlace?: boolean;
 }
 
-export interface SignatureResult {
+interface SignatureResult {
   value: number;
   /** true: mindestens ein genauer Treffer (Einzelkontakt). */
   exact: boolean;
@@ -42,7 +42,7 @@ export interface SignatureResult {
   notes: string[];
 }
 
-export const MAX_SIGNATURE = 300_000;
+const MAX_SIGNATURE = 300_000;
 const NEAR_TOLERANCE = (v: number) => Math.max(30, v * 0.006);
 const MAX_SUMS = 6;
 /** Bodenfelder in Summen erst ab dieser Größe (kleinere Felder sind selten, sonst gäbe es zu viele Deutungen). */
@@ -158,8 +158,8 @@ function normalize(list: SignatureCandidate[]): SignatureCandidate[] {
 }
 
 /** Alle Werte mit genauem Treffer (wie matchSignature(...).exact), aufsteigend. Für die Lexikon-Lesung live. */
-export function knownSignatures(data: Dataset, upTo = MAX_SIGNATURE): number[] {
-  return [...new Set(terms(data, undefined, upTo).map((t) => t.value))].sort((a, b) => a - b);
+export function knownSignatures(data: Dataset): number[] {
+  return [...new Set(terms(data, undefined, MAX_SIGNATURE).map((t) => t.value))].sort((a, b) => a - b);
 }
 
 export function matchSignature(value: number, data: Dataset, options: { location?: string } = {}): SignatureResult {
@@ -236,7 +236,7 @@ export function matchSignature(value: number, data: Dataset, options: { location
 }
 
 /** Kurzfassung für Live-Liste und Overlay. */
-export interface SignatureSummary {
+interface SignatureSummary {
   exact: boolean;
   /**
    * Höchstens 3 Deutungen; mit Ort nur die, die dort vorkommen können (falls es solche gibt). short: kompakt, Anzahl

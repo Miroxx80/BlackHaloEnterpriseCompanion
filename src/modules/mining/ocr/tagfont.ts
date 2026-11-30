@@ -1,10 +1,10 @@
 /**
- * Eigene Lesung der Radar-Schilder (zweiter Leser neben der Lexikon-Lesung mit PaddleOCR, siehe signatures.ts:
- * ein Wert gilt nur, wenn beide ihn lesen; liest nie allein). Das Schild hat immer denselben Aufbau: links ein
- * Pin in HUD-Farbe, dann weiße Ziffern mit Tausender-Komma ("11,565") auf einer matten Platte. Die Schrift ist fest,
- * bei 1080p aber nur ~9 px hoch, unscharf und mit rot/blauen Farbsäumen. PaddleOCR verliert dort gern die schmale
- * führende 1 ("1.520"), liest 5 als 6 oder 9 als 0. Hier wird deshalb nicht frei gelesen, sondern geprüft, welche
- * bekannte Signatur das Schild am besten erklärt:
+ * Eigene Lesung der Radar-Schilder (zweiter Leser neben der Lexikon-Lesung der Texterkennung, PaddleOCR oder
+ * BlackHaloOCR, siehe signatures.ts: ein Wert gilt nur, wenn beide ihn lesen; liest nie allein). Das Schild hat immer
+ * denselben Aufbau: links ein Pin in HUD-Farbe, dann weiße Ziffern mit Tausender-Komma ("11,565") auf einer matten
+ * Platte. Die Schrift ist fest, bei 1080p aber nur ~9 px hoch, unscharf und mit rot/blauen Farbsäumen. PaddleOCR
+ * verliert dort gern die schmale führende 1 ("1.520"), liest 5 als 6 oder 9 als 0. Hier wird deshalb nicht frei
+ * gelesen, sondern geprüft, welche bekannte Signatur das Schild am besten erklärt:
  *
  * 1. Lage: Ziffernzeile (helle Pixel in allen Kanälen) am Detektor-Kasten, Gruppen heller Spalten, das Komma (nur unten
  *    hell) mit genau 3 Ziffern danach, links davon der Pin (gesättigte Fläche, Vorlage `pin`).
@@ -24,8 +24,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Rgb } from './image.js';
 import type { Box } from './layout.js';
+import { differByOne1 } from './lexicon.js';
 
-export const TAGFONT_VERSION = 1;
+const TAGFONT_VERSION = 1;
 
 export interface TagFontModel {
   /** Aufbau der Merkmale; ein Modell mit anderer Version wird nicht benutzt. */
@@ -368,16 +369,11 @@ export interface TagValueCheck {
 }
 
 export interface TagReading {
-  /** Schild gefunden (Ziffernzeile mit Komma und Pin)? */
-  located: boolean;
   /** Bekannte Signatur, die das Schild eindeutig erklärt, sonst null. */
   value: number | null;
   /** Bester Wert, dessen Ziffern alle passen (sonst der mit der höchsten mittleren Korrelation, nur zur Fehlersuche). */
   best: TagValueCheck | null;
   pin: number;
-  /** Mitte der Ziffernzeile (Bildkoordinaten). */
-  x: number;
-  y: number;
   /** Beliebigen Wert am gefundenen Schild prüfen (null: passt nicht auf die Zeile, z. B. eine Ziffer zu wenig). */
   check(value: number): TagValueCheck | null;
   /** value kommt aus dem Lage-Entscheid (RATIO_TIE): ohne ihn passten mehrere Werte. */
@@ -395,14 +391,9 @@ export interface TagReading {
   agreeing: number[];
 }
 
-/** Ist long derselbe Wert wie short mit einer eingefügten 1 (17200 / 7200, 11520 / 1520; wie lexicon.ts differByOne1, gerichtet)? */
-function oneMore1(long: number, short: number): boolean {
-  const l = String(long);
-  const s = String(short);
-  if (l.length !== s.length + 1) return false;
-  for (let i = 0; i < l.length; i++) if (l[i] === '1' && l.slice(0, i) + l.slice(i + 1) === s) return true;
-  return false;
-}
+/** Ist long derselbe Wert wie short mit einer eingefügten 1 (17200 / 7200, 11520 / 1520; differByOne1, gerichtet)? */
+const oneMore1 = (long: number, short: number): boolean =>
+  String(long).length === String(short).length + 1 && differByOne1(long, short);
 const preDigits = (v: number) => String(Math.floor(v / 1000)).length;
 
 /** Darf der Lage-Entscheid w gegen die anderen passenden Werte wählen? Bedingungen siehe RATIO_TIE. */
@@ -513,14 +504,10 @@ export function readTag(
   const kilo = agreeing.size > 0 && [...agreeing.keys()].every((v) => v % 1000 === 0) && !!best && best.slotMargin >= model.thresholds.slot;
   const kiloFit = kilo ? Math.max(...[...agreeing.values()].map((a) => a.r.slotMargin)) : null;
   const k = best ? bestK : topK;
-  const g = found[k].g;
   return {
-    located: true,
     value: sure ? best!.value : null,
     best: best ?? top,
     pin: found[k].pin,
-    x: (g.left + g.right) / 2,
-    y: (g.top + g.bottom) / 2,
     check,
     tie: sure && tie,
     kilo,
@@ -531,7 +518,7 @@ export function readTag(
 
 // ---------------------------------------------------------------- Lernen
 
-export interface TagSample {
+interface TagSample {
   img: Rgb;
   box: Box;
   value: number;
@@ -559,11 +546,12 @@ const meanVector = (vs: number[][]) => {
 
 /**
  * Vorlagen lernen: je Schild die Lage wählen, zu der der Wert am besten passt, Ziffern ausschneiden, Mittel je Ziffer.
- * Dreimal: danach mit den Vorlagen ausgerichtet (beste Verschiebung) und nur mit Lagen, an denen der Pin passt.
+ * Dreimal (ROUNDS): danach mit den Vorlagen ausgerichtet (beste Verschiebung) und nur mit Lagen, an denen der Pin passt.
  */
-export function trainTagFont(samples: TagSample[], thresholds: TagFontModel['thresholds'], rounds = 3): TagFontModel {
+export function trainTagFont(samples: TagSample[], thresholds: TagFontModel['thresholds']): TagFontModel {
+  const ROUNDS = 3;
   let model: TagFontModel | null = null;
-  for (let round = 0; round < rounds; round++) {
+  for (let round = 0; round < ROUNDS; round++) {
     const acc: Record<string, number[][]> = {};
     const pins: number[][] = [];
     for (const s of samples) {
@@ -629,7 +617,10 @@ function validModel(m: unknown): m is TagFontModel {
   );
 }
 
-/** Modell aus data/ocr/tagfont.json; null, wenn es fehlt oder nicht passt (dann liest nur PaddleOCR). */
+/**
+ * Modell aus data/ocr/tagfont.json; null, wenn es fehlt oder nicht passt (dann liefert readSignatures keine Lesungen,
+ * nur Kandidaten des Lexikons).
+ */
 export function loadTagFont(dir: string): TagFontModel | null {
   const file = join(dir, 'tagfont.json');
   if (!existsSync(file)) return null;

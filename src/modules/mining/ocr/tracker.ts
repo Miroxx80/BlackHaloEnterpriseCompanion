@@ -15,7 +15,7 @@
  * ganz andere neu auftaucht (Schiff gedreht), (b) einer seiner Werte bestätigt ist (dann bestätigt), oder (c) holdMs
  * lang nichts mehr an ihm gelesen wurde. Regeln im Einzelnen: SignatureTracker.
  */
-import { isKiloValue } from './lexicon.js';
+import { differByOne1, isKiloValue } from './lexicon.js';
 import { lookDiff, type SignatureHint, type SignatureLook, type SignaturePin, type SignatureReading, type SignatureTier } from './signatures.js';
 
 const TIER_RANK: Record<SignatureTier, number> = { weak: 1, firm: 2, strong: 3 };
@@ -29,18 +29,10 @@ export function confusableSignatures(a: number, b: number): boolean {
   if (a === b) return false;
   const s = String(a);
   const t = String(b);
-  if (s.length !== t.length) return differByOne1(s, t);
+  if (s.length !== t.length) return differByOne1(a, b);
   let n = 0;
   for (let i = 0; i < s.length; i++) if (s[i] !== t[i]) n++;
   return n === 1;
-}
-
-/** Ist eine der Ziffernfolgen die andere mit einer eingefügten 1? */
-function differByOne1(s: string, t: string): boolean {
-  const [a, b] = s.length < t.length ? [s, t] : [t, s];
-  if (b.length !== a.length + 1) return false;
-  for (let i = 0; i < b.length; i++) if (b[i] === '1' && b.slice(0, i) + b.slice(i + 1) === a) return true;
-  return false;
 }
 
 /**
@@ -84,7 +76,6 @@ function oneTwins(v: number): number[] {
  * Dazu kommt immer die führende oder eingeschobene 1 (verblasst, abgeschnitten, Strich vor der Zahl).
  */
 const STROKE_PAIRS = new Set(['86', '68', '56', '65', '80', '08', '90', '09', '60', '06', '38', '83', '89', '98', '69', '96']);
-// (welche davon auch ungesehen als Zwilling gelten, siehe twinsOf)
 /**
  * Strichpaare, deren Zwillinge auch ungesehen als Alternative gelten (twinsOf): zwischen zwei Erz-Werten alle
  * STROKE_PAIRS (oreStrokeTwins; 3,870 / 3,370, 8,540 / 3,540, 16,960 / 16,900: Bildangriff "nur der Fehler" bestätigte
@@ -115,7 +106,7 @@ function digitPair(a: number, b: number, pairs: Set<string>): boolean {
 export function systematicPair(a: number, b: number): boolean {
   if (a === b || !conflictingSignatures(a, b)) return false;
   // Doppelfehler (eine 1 und eine Ziffer, 14,160 -> 4180) enthalten immer die 1
-  return isKiloValue(a) !== isKiloValue(b) || differByOne1(String(a), String(b)) || digitPair(a, b, STROKE_PAIRS) || !confusableSignatures(a, b);
+  return isKiloValue(a) !== isKiloValue(b) || differByOne1(a, b) || digitPair(a, b, STROKE_PAIRS) || !confusableSignatures(a, b);
 }
 
 // ---------------------------------------------------------------- Typen
@@ -150,13 +141,10 @@ export interface LiveContact {
    */
   alternatives: LiveAlternative[];
   more: number;
-  /** uncertain: warum (noch) nicht bestätigt, z. B. "twin:7080", "cross:12000", "looks" (Fehlersuche). */
+  /** uncertain: warum (noch) nicht bestätigt, z. B. "twin:7080", "cross:12000", "few-looks" (Fehlersuche). */
   why?: string;
-  firstSeen: number;
   /** Letzte Lesung oder letzter Kandidat an diesem Kontakt. */
   lastSeen: number;
-  /** Bilder mit Lesung oder Kandidat. */
-  hits: number;
   x: number;
   y: number;
 }
@@ -229,7 +217,7 @@ export interface TrackerOptions {
   /**
    * Zwillinge zwischen zwei Werten auf ,000 (die Zahl einer Klasse): alle Strichpaare (STROKE_PAIRS) statt nur 8/6 und
    * 5/6. Für BlackHaloOCR (verwechselt 0/6/8/9 auch sicher, Bildangriff 6,000 -> 9,000: Zahl sonst falsch bestätigt, die
-   * Klasse stimmte); mit PaddleOCR aus (dort im selben Angriff kein Fehler). Siehe kiloStrokeTwinsFor.
+   * Klasse stimmte); mit PaddleOCR aus (dort im selben Angriff kein Fehler). Siehe trackerOptionsFor.
    */
   kiloStrokeTwins: boolean;
   /**
@@ -272,8 +260,8 @@ export interface TrackerOptions {
 // - Blicke (Mehrbild-Prinzip, 2026-11-29, unverändert): ein Bild ist ein neuer Blick, wenn es mindestens lookMinMs nach
 //   jedem schon gezählten Blick des Werts an diesem Kontakt kommt und sein Hintergrund ums Schild (lookDiff, ohne
 //   HUD-Striche) sich von jedem um mindestens lookMinBg unterscheidet. lookMinBg 5: Rauschen/Teilpixel/Helligkeit
-//   ergeben höchstens 2,7, echte Hintergrundwechsel 6,9–15,8 (scratchpad mf/fix2). minLooks 3: Folgen-Angriff mit
-//   schwankender Stärke.
+//   ergeben höchstens 2,7, echte Hintergrundwechsel 6,9–15,8 (docs/research/mining-companion.md). minLooks 3:
+//   Folgen-Angriff mit schwankender Stärke.
 // - holdMs 45 s (Notablauf, Regel 2c): wie die frühere Haltezeit bestätigter Kontakte. Kürzer würde einen Kontakt, den
 //   man beim Abbau still anschaut und der gerade nicht lesbar ist, wegnehmen (20 s: real 60 statt 64, x4 226 statt
 //   264 bestätigt); ersetzt wird er ohnehin meist früher (Regel 2a). Länger: eine alte, nicht mehr sichtbare Zahl
@@ -371,7 +359,8 @@ export const DEFAULT_TRACKER: TrackerOptions = {
  * (angezeigt, unsicher), 'hold' (noch nicht angezeigt: wartet darauf, einen Kontakt an derselben Stelle zu ersetzen),
  * 'ignored' (feste Anzeige). why: bei confirmed 'sure' oder 'looks' (bei der Klasse 'class:sure' / 'class:looks'), sonst
  * warum nicht (SignatureTracker, Regel 3): 'twin:W', 'pair:W', 'cross:W', 'kilo:W', 'rival:W', 'few-looks', 'spread',
- * 'no-firm', 'no-read', 'repeat', 'pending:sN', 'stuck'. cands: die ersten Kandidaten (v Wert, s Beleg, l Blicke,
+ * 'no-firm', 'no-read', 'repeat', 'pending:sN', 'stuck', 'contested:W', 'class:<Grund>', 'not-now', 'revived', 'off:W'
+ * (bzw. 'off:klasse'), 'demoted:W'. cands: die ersten Kandidaten (v Wert, s Beleg, l Blicke,
  * st davon 'strong', h Bilder als Kandidat, tw Zwilling von).
  */
 export interface SignatureVote {
@@ -411,8 +400,6 @@ interface Cand {
   lastT: number;
   /** Nie beobachtet: Zwilling dieses Werts (twinsOf). */
   twinOf?: number;
-  /** Bester Wert einer Lesung nur der Klasse (beide Leser sehen ",000", die Zahl ist uneins). */
-  kread?: boolean;
 }
 
 interface Slot {
@@ -421,7 +408,6 @@ interface Slot {
   y: number;
   firstSeen: number;
   lastSeen: number;
-  hits: number;
   /** Letztes Bild (Nummer ohne Wiederholungen) mit Beobachtung bzw. mit Beobachtung oder Pin. */
   lastFrame: number;
   presentFrame: number;
@@ -537,13 +523,15 @@ export class SignatureTracker {
 
   /**
    * Bekannte Zwillinge von v: Werte, die ein in jedem Bild gleicher Glyphen-Fehler aus v machen würde (oder umgekehrt):
-   * eine 1 mehr/weniger; 8/6 oder 5/6 an einer Stelle; über die Klassengrenze (Erz gegen ,000) jede Ziffer
-   * (crossTwins 'confusable': 4,300 / 4,000, 12,900 / 12,000; mit 'stroke' nur 8/0, 9/0, 6/0); dazu Doppelfehler aus der
-   * 1 und 8/6, 5/6 (14,160 -> 4,180) bzw. aus der 1 und einem Strich zu 0 über die Klassengrenze (17,080 / 117,000).
-   * Andere Doppelfehler (17,200 / 117,000: 1 und 2 -> 0) nicht; die halten nur auf, wenn sie gelesen oder gemeldet
-   * werden. Gemessen an den 322 Werten: 30 von 122 Werten außerhalb ,000 haben einen Zwilling (10 einen Erz- oder
-   * Wrack-Zwilling, 21 einen auf ,000), 22 von 200 Werten auf ,000 einen Erz-Zwilling (2,000 / 2,400, 3,000 / 3,600 ...);
-   * 47 Werte auf ,000 haben gar keinen (nur deren Zahl kann bestätigt werden).
+   * eine 1 mehr/weniger; zwischen zwei Erz-Werten jedes Strichpaar an einer Stelle (STROKE_PAIRS, oreStrokeTwins),
+   * zwischen zwei Werten auf ,000 8/6 oder 5/6 (mit kiloStrokeTwins jedes Strichpaar); über die Klassengrenze (Erz
+   * gegen ,000) jede Ziffer (crossTwins 'confusable': 4,300 / 4,000, 12,900 / 12,000; mit 'stroke' nur 8/0, 9/0, 6/0);
+   * dazu Doppelfehler aus der 1 und 8/6, 5/6 (14,160 -> 4,180) bzw. aus der 1 und einem Strich zu 0 über die
+   * Klassengrenze (17,080 / 117,000). Andere Doppelfehler (17,200 / 117,000: 1 und 2 -> 0) nicht; die halten nur auf,
+   * wenn sie gelesen oder gemeldet werden. Gemessen an den 322 Werten (noch mit nur 8/6, 5/6, vor oreStrokeTwins): 30
+   * von 122 Werten außerhalb ,000 haben einen Zwilling (10 einen Erz- oder Wrack-Zwilling, 21 einen auf ,000), 22 von
+   * 200 Werten auf ,000 einen Erz-Zwilling (2,000 / 2,400, 3,000 / 3,600 ...); 47 Werte auf ,000 haben gar keinen (nur
+   * deren Zahl kann bestätigt werden).
    */
   twinsOf(v: number): number[] {
     let r = this.twinCache.get(v);
@@ -842,7 +830,7 @@ export class SignatureTracker {
   }
 
   private newSlot(g: Group, now: number): Slot {
-    const s: Slot = { id: `s${++this.seq}`, x: g.x, y: g.y, firstSeen: now, lastSeen: now, hits: 0, lastFrame: 0, presentFrame: 0, presentT: now, confSeenT: now, offCount: 0, cands: new Map(), classLooks: [], shown: false, pendingCount: 0 };
+    const s: Slot = { id: `s${++this.seq}`, x: g.x, y: g.y, firstSeen: now, lastSeen: now, lastFrame: 0, presentFrame: 0, presentT: now, confSeenT: now, offCount: 0, cands: new Map(), classLooks: [], shown: false, pendingCount: 0 };
     this.slots.push(s);
     return s;
   }
@@ -861,7 +849,6 @@ export class SignatureTracker {
     s.lastFrame = frame;
     s.presentFrame = frame;
     s.presentT = now;
-    s.hits++;
     let first: (LookResult & { value: number }) | undefined;
     for (const r of g.reads) {
       const tier: SignatureTier = r.tier ?? 'strong';
@@ -869,7 +856,6 @@ export class SignatureTracker {
       c.lastT = now;
       c.twinOf = undefined;
       if (r.exact === false) {
-        c.kread = true;
         if (c.hints[c.hints.length - 1] !== now) c.hints.push(now);
       } else {
         const lk = countLook(c.looks, { t: now, tier, look: r.look, sure: tier === 'strong' && r.sure === true }, this.opts);
@@ -1076,7 +1062,6 @@ export class SignatureTracker {
     return evidence(c.looks, o);
   }
 
-  /** Klasse: 'sure' / 'looks' oder der Grund dagegen. */
   /**
    * Wert eines Kontakts, mit dem sich dieser an derselben Stelle abwechselt, aus der anderen Klasse als kilo (Erz gegen
    * ,000), noch im Fenster (sonst undefined). Nur über die Klassengrenze: auch innerhalb der Klasse kostete es an den
@@ -1091,6 +1076,7 @@ export class SignatureTracker {
     return undefined;
   }
 
+  /** Klasse: 'sure' / 'looks' oder der Grund dagegen. */
   private classCheck(s: Slot, live: Cand[]): string {
     return this.classBlock(s, live) ?? evidence(s.classLooks, this.opts);
   }
@@ -1189,7 +1175,7 @@ export class SignatureTracker {
     const out: LiveContact[] = [];
     for (const s of this.slots) {
       if (!s.shown || s.pendingFor) continue;
-      const base = { id: s.id, firstSeen: s.firstSeen, lastSeen: s.lastSeen, hits: s.hits, x: s.x, y: s.y };
+      const base = { id: s.id, lastSeen: s.lastSeen, x: s.x, y: s.y };
       if (s.confirmed) {
         const cv = s.confirmed.value;
         const alt: LiveAlternative =

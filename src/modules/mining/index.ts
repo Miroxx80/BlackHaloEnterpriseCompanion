@@ -31,12 +31,6 @@ import { loadWin32 } from '../controls/input/win32.js';
 import sharp from 'sharp';
 import type { CalcOptions, Dataset, LoadoutInput, ScanInput } from './types.js';
 
-/** Service "mining.scan" für andere Module (z. B. OCR): aktuellen Scan lesen oder ersetzen. */
-export interface MiningScanService {
-  get(): { revision: number; scan: ScanDraft };
-  replace(scan: ScanDraft, origin?: string): { revision: number; scan: ScanDraft };
-}
-
 /** Ein gespeichertes Loadout (Schiff + Laser + Module). */
 interface SavedLoadout extends LoadoutInput {
   id: string;
@@ -72,6 +66,9 @@ let stopLive: (() => void) | null = null;
 /** Laufende Vergleichsbilder abbrechen (gesetzt in setup). */
 let cancelWitnesses: (() => void) | null = null;
 
+/** Zeitstempel für Dateinamen (ISO ohne ":" und "."). */
+const stamp = (d = new Date()) => d.toISOString().replace(/[:.]/g, '-');
+
 function loadDataset(dir: string): Dataset {
   const file = join(dir, 'data', 'dataset.json');
   if (!existsSync(file)) throw new Error(`Datensatz fehlt: ${file} (npm run build kopiert ihn nach dist)`);
@@ -79,7 +76,7 @@ function loadDataset(dir: string): Dataset {
 }
 
 /**
- * Mining Companion, Stufe 1: Scan-Werte eingeben (später per OCR), Loadout wählen, Ergebnis wie Bedrock.
+ * Mining Companion: Scan-Werte eingeben oder per OCR einlesen, Loadout wählen, Ergebnis wie Bedrock.
  * Rechenkern: calc.ts. Daten: data/dataset.json (scripts/mining-data.mjs).
  */
 const mod: BhModule = {
@@ -134,7 +131,7 @@ const mod: BhModule = {
 
     /** Sicherungskopie einer Datei, die nicht gelesen werden konnte, bevor sie ersetzt wird. */
     function backupBrokenFile(reason: string) {
-      const backup = `${storeFile}.kaputt-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+      const backup = `${storeFile}.kaputt-${stamp()}`;
       try {
         copyFileSync(storeFile, backup);
         ctx.log.warn(`loadouts.json nicht lesbar (${reason}), Sicherung: ${backup}. Starte mit Standard.`);
@@ -217,7 +214,6 @@ const mod: BhModule = {
 
     ctx.http.get('/loadouts', async () => publicStore());
 
-    /** Ganze Liste speichern (einfach und robust bei wenigen Einträgen), mit Schutz vor veraltetem Stand. */
     // ---------- Gemeinsamer aktueller Scan (für alle Geräte) ----------
     const validator = createScanValidator(data);
     const scanFile = join(ctx.dataDir, 'scan.json');
@@ -264,24 +260,15 @@ const mod: BhModule = {
       writeScan();
     };
 
-    /** Änderung übernehmen, speichern und an alle Geräte verteilen. origin: wer geändert hat (Gerät/OCR). */
     /** Overlay neu verteilen (wird unten gesetzt, sobald alles da ist). */
     let notifyOverlay = () => {};
+    /** Änderung übernehmen, speichern und an alle Geräte verteilen. origin: wer geändert hat (Gerät/OCR). */
     function commitScan(next: ScanDraft, origin: string) {
       current = { revision: current.revision + 1, scan: next };
       saveScan();
       ctx.ws.broadcast('scan', { ...current, origin });
       return current;
     }
-
-    ctx.services.provide<MiningScanService>('mining.scan', {
-      get: () => current,
-      replace: (scan, origin = 'service') => {
-        const next = validator.validateDraft(scan);
-        rowEdits++;
-        return commitScan(next, origin);
-      },
-    });
 
     ctx.http.get('/scan', async () => current);
 
@@ -351,7 +338,8 @@ const mod: BhModule = {
     const detector: TextDetector = ctx.config.ocr === false ? noDetector : createPaddleDetector(ocrDir);
     // Eigene Ziffernerkennung (bestätigt nur zweifelhafte Ziffern); fehlt das Modell, bleibt alles markiert wie bisher
     const glyphs = ctx.config.ocr === false ? null : loadGlyphModel(ocrDir);
-    // Schrift der Radar-Schilder (zweite Meinung beim Live-Lesen); fehlt das Modell, liest das Lexikon allein
+    // Schrift der Radar-Schilder (zweiter Leser beim Live-Lesen); fehlt das Modell, liest das Live-Lesen keine Signaturen
+    // (nur unsichere Kandidaten)
     const tagFont = ctx.config.ocr === false ? null : loadTagFont(ocrDir);
     /** Schalter aus dem Menü "Dev" (zur Zeit des Aufrufs gelesen); ohne Dev-Modul gilt der Standard (aus). */
     const devSetting = (key: keyof DevSettings) => ctx.services.get<DevSettingsService>(DEV_SETTINGS_SERVICE)?.get()[key] ?? DEV_DEFAULTS[key];
@@ -378,7 +366,7 @@ const mod: BhModule = {
     let lastOcrId = '';
     let sameIdCount = 0;
     function newOcrId(): string {
-      const t = new Date().toISOString().replace(/[:.]/g, '-');
+      const t = stamp();
       sameIdCount = t === lastOcrId.slice(0, t.length) ? sameIdCount + 1 : 0;
       lastOcrId = sameIdCount ? `${t}-${sameIdCount}` : t;
       return lastOcrId;
@@ -544,7 +532,7 @@ const mod: BhModule = {
           (skipped ? `, abgebrochen: ${skipped}` : '') +
           (done.length < outcome.cleared.length ? ` (${outcome.cleared.length - done.length} inzwischen geändert)` : ''),
       );
-      ctx.ws.broadcast('ocr-witness', { sample, shots: reads.length, counted: outcome.counted, cleared: done.length, marks: total, ...(skipped ? { skipped } : {}) });
+      ctx.ws.broadcast('ocr-witness', { sample, shots: reads.length, counted: outcome.counted, cleared: done.length });
     }
 
     /** Vergleichsbilder im Hintergrund starten (nur bei gelben Feldern). Gibt die Zahl der geplanten Bilder zurück. */
@@ -554,7 +542,7 @@ const mod: BhModule = {
       const primary: WitnessRead = structuredClone({ panelFound: result.panelFound, draft: result.draft, marks: result.marks });
       runWitnesses(gen, sample, primary, rowEdits, reader).catch((err) => {
         ctx.log.error('Vergleichsbilder fehlgeschlagen:', err);
-        if (gen === witnessGen) ctx.ws.broadcast('ocr-witness', { sample, shots: 0, counted: 0, cleared: 0, marks: Object.keys(primary.marks).length, skipped: 'Fehler beim Lesen' });
+        if (gen === witnessGen) ctx.ws.broadcast('ocr-witness', { sample, shots: 0, counted: 0, cleared: 0 });
       });
       return WITNESS_SHOTS;
     }
@@ -773,18 +761,20 @@ const mod: BhModule = {
       lastBroadcastAt = now;
       ctx.ws.broadcast('signatures', state);
     };
-    /** Bild mit neu bestätigter Signatur aufheben (Trainingsdaten für eine spätere eigene Erkennung). */
-    const keepSignatureSample = (png: Buffer, info: unknown) => {
+    /** Bild des Suchbands plus JSON (id-band.png, id<jsonSuffix>) in dir aufheben, höchstens max Bilder. */
+    const keepBand = (dir: string, max: number, jsonSuffix: string, what: string) => (png: Buffer, info: unknown) => {
       try {
-        mkdirSync(sigSamplesDir, { recursive: true });
-        const id = new Date().toISOString().replace(/[:.]/g, '-');
-        writeFileSync(join(sigSamplesDir, `${id}-band.png`), png);
-        writeFileSync(join(sigSamplesDir, `${id}-reads.json`), JSON.stringify(info, null, 2));
-        rotate(sigSamplesDir, MAX_SAMPLES, '-band.png');
+        mkdirSync(dir, { recursive: true });
+        const id = stamp();
+        writeFileSync(join(dir, `${id}-band.png`), png);
+        writeFileSync(join(dir, `${id}${jsonSuffix}`), JSON.stringify(info, null, 2));
+        rotate(dir, max, '-band.png');
       } catch (err) {
-        ctx.log.warn(`Signatur-Beispiel nicht gespeichert: ${(err as Error).message}`);
+        ctx.log.warn(`${what} nicht gespeichert: ${(err as Error).message}`);
       }
     };
+    /** Bild mit neu bestätigter Signatur aufheben (Trainingsdaten für die eigene Erkennung). */
+    const keepSignatureSample = keepBand(sigSamplesDir, MAX_SAMPLES, '-reads.json', 'Signatur-Beispiel');
 
     // Beispiel-Ordner fürs Menü "Dev": Größe anzeigen und leeren (nur Dateien direkt im Ordner, confirmed/ ist ein eigener)
     const sampleStore = (id: string, label: string, dir: string, image: string): SampleStore => {
@@ -824,17 +814,7 @@ const mod: BhModule = {
       sampleStore('signature-frames-dense', 'Radar-Bilder dicht (Mehrbild-Messung)', sigDenseDir, '-band.png'),
     ]);
     /** Fehlersuche: Bild des Suchbands mit allen Kästen und Lesungen aufheben (auch ohne Treffer). */
-    const keepFrame = (png: Buffer, info: unknown) => {
-      try {
-        mkdirSync(sigFramesDir, { recursive: true });
-        const id = new Date().toISOString().replace(/[:.]/g, '-');
-        writeFileSync(join(sigFramesDir, `${id}-band.png`), png);
-        writeFileSync(join(sigFramesDir, `${id}-trace.json`), JSON.stringify(info, null, 2));
-        rotate(sigFramesDir, MAX_FRAMES, '-band.png');
-      } catch (err) {
-        ctx.log.warn(`Radar-Bild (Fehlersuche) nicht gespeichert: ${(err as Error).message}`);
-      }
-    };
+    const keepFrame = keepBand(sigFramesDir, MAX_FRAMES, '-trace.json', 'Radar-Bild (Fehlersuche)');
     /**
      * Dichtes Speichern (Dev): jedes Bild, ohne auf die Platte zu warten (das Lesen läuft weiter; die CPU-Zeit des
      * PNG-Kodierens, ~9 ms je Bild, kann den Takt über die CPU-Grenze leicht senken). Kennung mit Millisekunden.
@@ -850,7 +830,7 @@ const mod: BhModule = {
         .then(async () => {
           const png = await bandPng(band, 3);
           mkdirSync(sigDenseDir, { recursive: true });
-          const id = new Date(Number(info.t)).toISOString().replace(/[:.]/g, '-');
+          const id = stamp(new Date(Number(info.t)));
           writeFileSync(join(sigDenseDir, `${id}-band.png`), png);
           writeFileSync(join(sigDenseDir, `${id}-trace.json`), JSON.stringify({ ...info, skippedBefore: skipped }));
           // beim ersten Bild nach dem Start und dann alle DENSE_ROTATE_EVERY: die Grenze hält auch über viele kurze Aufnahmen
@@ -960,12 +940,6 @@ const mod: BhModule = {
       if (on) void liveTick();
       broadcastLive(true);
     };
-    stopLive = () => {
-      live.on = false;
-      if (liveTimer) clearTimeout(liveTimer);
-      liveTimer = null;
-    };
-
     /** GET /api/mining/signature/live: Stand des Live-Lesens (an, Status, bestätigte Kontakte). */
     ctx.http.get('/signature/live', async () => liveState());
 
@@ -1016,15 +990,16 @@ const mod: BhModule = {
         .filter((c) => live.on && c.lastSeen >= live.frameAt - OVERLAY_GRACE_MS && liveClock() - c.lastSeen < 3000)
         .map((c) => {
           const p = present(c);
-          return { id: p.id, state: p.state, kind: p.kind, value: p.value, label: p.label, alternatives: p.alternatives, more: p.more, x: p.x, y: p.y, lastSeen: p.lastSeen, ...(p.state === 'confirmed' && p.value !== null ? summarize(p.value) : {}) };
+          return { id: p.id, state: p.state, kind: p.kind, value: p.value, label: p.label, alternatives: p.alternatives, more: p.more, x: p.x, y: p.y, lastSeen: p.lastSeen, ...(p.state === 'confirmed' && p.value !== null ? { exact: p.exact, candidates: p.candidates, ...(p.outOfPlace ? { outOfPlace: true } : {}) } : {}) };
         }),
     });
     // Signatur-Beschriftungen nach 3 s ausblenden, auch wenn kein neues Bild kommt (z. B. Spiel nicht vorne)
     const overlayClock = setInterval(() => notifyOverlay(), 1000);
     overlayClock.unref();
-    const stopLiveOnly = stopLive;
     stopLive = () => {
-      stopLiveOnly?.();
+      live.on = false;
+      if (liveTimer) clearTimeout(liveTimer);
+      liveTimer = null;
       clearInterval(overlayClock);
     };
     let lastOverlay = '';
@@ -1071,6 +1046,7 @@ const mod: BhModule = {
       }
     });
 
+    /** Ganze Liste speichern (einfach und robust bei wenigen Einträgen), mit Schutz vor veraltetem Stand. */
     ctx.http.put('/loadouts', async (req, reply) => {
       try {
         const body = (req.body ?? {}) as Partial<LoadoutStore>;
