@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { startApp } from '../dist/core/app.js';
 import { calculate, distanceTable } from '../dist/modules/mining/calc.js';
 import { kiloClass, knownSignatures, matchSignature, parseSignature, shortLabel, signatureTable, summarizeSignature } from '../dist/modules/mining/signature.js';
+import { OVERLAY_SURE_WEIGHT, overlayLabel } from '../dist/modules/mining/overlayText.js';
 
 const data = JSON.parse(readFileSync(new URL('../src/modules/mining/data/dataset.json', import.meta.url), 'utf8'));
 const L = (name) => data.lasers.find((l) => l.name === name).id;
@@ -535,6 +536,42 @@ test('Live-Lesen: Klasse Bodenvorkommen/Bergung (alle Werte auf ,000) und kurze 
   assert.equal(shortLabel([{ id: 'Raw_Beryl', name: 'Beryl', count: 2, base: 3540 }]), '2× Beryl');
   assert.equal(summarizeSignature(7080, data).candidates[0].short, '2× Beryl');
   assert.equal(summarizeSignature(3400, data).candidates[0].short, 'Lindinium');
+});
+
+test('Overlay: eine Zeile je Kontakt, nur die wahrscheinlichste Deutung, unsicher schräg (overlayLabel)', () => {
+  const halo = 'HPP_AaronHalo';
+  // Wie present() in index.ts: Alternative mit kurzer Deutung, bestätigt mit genauem Wert dazu summarizeSignature
+  const val = (v, loc) => ({ value: v, kind: 'value', label: summarizeSignature(v, data, loc).candidates[0].short });
+  const cls = (loc) => ({ value: null, kind: 'class', label: kiloClass(data, loc).label });
+  const exact = (v, loc) => ({ state: 'confirmed', kind: 'exact', value: v, alternatives: [val(v, loc)], more: 0, ...summarizeSignature(v, data, loc) });
+  const clean = (t) => assert.doesNotMatch(t, /\?|oder|…|mehrdeutig|passt nicht/, t);
+  assert.equal(OVERLAY_SURE_WEIGHT, 0.95);
+  // Bestätigt, genauer Wert: kurze Deutung, normale Schrift
+  assert.deepEqual(overlayLabel(exact(10620)), { text: '3× Beryl', sure: true });
+  // Unsicher: nur die vorderste Alternative, ohne "?" und ohne "oder …", schräg
+  const uncertain = { state: 'uncertain', kind: 'uncertain', value: null, alternatives: [val(7080), val(17080), cls()], more: 2, label: '? 2× Beryl oder …' };
+  const u = overlayLabel(uncertain);
+  assert.deepEqual(u, { text: '2× Beryl', sure: false });
+  clean(u.text);
+  // Unsicher mit Klasse vorn: die Klassen-Bezeichnung, schräg
+  assert.deepEqual(overlayLabel({ ...uncertain, alternatives: [cls(halo), val(3400)] }), { text: 'Bergung', sure: false });
+  // Bestätigte Klasse (Wert auf ,000): Klassen-Bezeichnung, normale Schrift; auch mit genau bestätigter Zahl, deren
+  // Deutungen sich aufteilen (4.000 ohne Ort: ROC oder Bergung/Pflanzen je 50 %)
+  assert.deepEqual(overlayLabel({ state: 'confirmed', kind: 'class', value: null, alternatives: [cls()], more: 0 }), { text: 'Bodenvorkommen/Bergung', sure: true });
+  assert.deepEqual(overlayLabel({ state: 'confirmed', kind: 'class', value: 4000, alternatives: [cls(halo)], more: 0, ...summarizeSignature(4000, data, halo) }), { text: 'Bergung', sure: true });
+  assert.deepEqual(overlayLabel({ state: 'confirmed', kind: 'class', value: 4000, alternatives: [cls()], more: 0, ...summarizeSignature(4000, data) }), { text: 'Bodenvorkommen/Bergung', sure: true });
+  // Passt nicht zum Ort (Stileron im Aaron Halo): Deutung ohne Zusatz, schräg
+  const off = overlayLabel(exact(3185, halo));
+  assert.deepEqual(off, { text: 'Stileron', sure: false });
+  clean(off.text);
+  // Beste Deutung unter 95 %: schräg, nur die beste; ab 95 % normal
+  const split = (w) => ({ state: 'confirmed', kind: 'exact', value: 1, alternatives: [{ kind: 'value', label: 'A' }], more: 0, candidates: [{ short: 'A', weight: w }, { short: 'B', weight: 1 - w }] });
+  assert.deepEqual(overlayLabel(split(0.9)), { text: 'A', sure: false });
+  assert.deepEqual(overlayLabel(split(0.95)), { text: 'A', sure: true });
+  // Kaputte Einträge: nie leerer Text, nie sicher
+  assert.deepEqual(overlayLabel({ state: 'confirmed', kind: 'exact', value: 1, alternatives: [], candidates: [] }), { text: 'unbekannt', sure: false });
+  assert.deepEqual(overlayLabel({ state: 'uncertain', kind: 'uncertain', value: null, alternatives: [{ label: '' }] }), { text: 'unbekannt', sure: false });
+  assert.deepEqual(overlayLabel({ state: 'uncertain', kind: 'uncertain', value: null }), { text: 'unbekannt', sure: false });
 });
 
 test('API: Ort fürs Live-Lesen (für alle Geräte, bleibt nach Neustart, auch ohne Desktop-App)', async () => {

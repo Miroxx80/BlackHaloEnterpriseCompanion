@@ -1639,6 +1639,12 @@ test('API: Live-Lesen über die Desktop-App (Attrappe), an/aus, Kontakte an alle
     assert.equal(c0.label, '? Lindinium oder Bodenvorkommen/Bergung', 'unsicher: "?" auch in der ganzen Zeile');
     assert.equal(c0.kind, 'uncertain');
     assert.equal(c0.why, 'twin:3000');
+    // Overlay: je Kontakt nur eine Zeile (wahrscheinlichste Deutung, unsicher schräg), keine Alternativen, keine Zahl
+    const ov = await (await fetch(`${base}/overlay`)).json();
+    assert.equal(ov.visible, true);
+    assert.equal(ov.contacts.length, 1);
+    assert.deepEqual(Object.keys(ov.contacts[0]).sort(), ['id', 'lastSeen', 'sure', 'text', 'x', 'y']);
+    assert.deepEqual({ ...ov.contacts[0], lastSeen: 0 }, { id: c0.id, text: 'Lindinium', sure: false, x: c0.x, y: c0.y, lastSeen: 0 });
     assert.deepEqual(regions[0], { x: 636, y: 230, width: 648, height: 352 });
     const framesDir = join(opts.dataRoot, 'mining', 'signature-frames');
     // Das Bild wird nach dem Lesen gespeichert (PNG kodieren): der Kontakt kann schon da sein, bevor die Datei liegt

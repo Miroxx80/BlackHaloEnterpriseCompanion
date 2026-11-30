@@ -14,6 +14,7 @@ import {
   type ScreenCaptureService,
 } from '../../core/types.js';
 import { calculate, DEFAULT_OPTIONS, InputError, POWER_BONUS_RANGE } from './calc.js';
+import { overlayLabel } from './overlayText.js';
 import { kiloClass, knownSignatures, matchSignature, parseSignature, signatureTable, summarizeSignature } from './signature.js';
 import { createScanValidator, emptyDraft, type ScanDraft } from './scanState.js';
 import { noDetector, noReader, type LineReader, type TextDetector } from './ocr/engine.js';
@@ -711,9 +712,10 @@ const mod: BhModule = {
     }
     const summarize = (value: number) => summarizeSignature(value, data, liveLocation);
     /**
-     * Kontakt fürs Anzeigen (Liste, Handy, Overlay): jede Alternative mit ihrer Deutung (Wert: summarizeSignature, kurz
-     * "2× Beryl"; Klasse: kiloClass je nach Ort, ohne Zahl), dazu label = die ganze Zeile ("2× Beryl oder 3× Copper",
-     * bestätigt: die Deutung). Bestätigt mit genauem Wert: wie früher exact/candidates/outOfPlace der Deutung obendrauf.
+     * Kontakt fürs Anzeigen (Liste, Handy; das Overlay macht daraus mit overlayLabel eine Zeile): jede Alternative mit
+     * ihrer Deutung (Wert: summarizeSignature, kurz "2× Beryl"; Klasse: kiloClass je nach Ort, ohne Zahl), dazu label =
+     * die ganze Zeile ("2× Beryl oder 3× Copper", bestätigt: die Deutung). Bestätigt mit genauem Wert: wie früher
+     * exact/candidates/outOfPlace der Deutung obendrauf.
      */
     const present = (c: LiveContact) => {
       const alternatives = c.alternatives.map((a) => {
@@ -724,7 +726,7 @@ const mod: BhModule = {
         const m = summarize(a.value);
         return { ...a, kind: 'value' as const, label: m.candidates[0]?.short ?? 'unbekannt', ...m };
       });
-      // unsicher: "? " vorn wie in Liste und Overlay (wer nur label zeigt, zeigt die Unsicherheit mit)
+      // unsicher: "? " vorn wie in der Liste (wer nur label zeigt, zeigt die Unsicherheit mit; das Overlay nutzt label nicht)
       const label = (c.state === 'uncertain' ? '? ' : '') + alternatives.map((a) => a.label).join(' oder ') + (c.more ? ' …' : '');
       return { ...c, alternatives, label, ...(c.state === 'confirmed' && c.value !== null ? summarize(c.value) : {}) };
     };
@@ -988,9 +990,10 @@ const mod: BhModule = {
       contacts: tracker
         .contacts(liveClock())
         .filter((c) => live.on && c.lastSeen >= live.frameAt - OVERLAY_GRACE_MS && liveClock() - c.lastSeen < 3000)
+        // Je Kontakt nur eine Zeile: die wahrscheinlichste Deutung, sure = normale Schrift, sonst schräg (overlayText.ts)
         .map((c) => {
           const p = present(c);
-          return { id: p.id, state: p.state, kind: p.kind, value: p.value, label: p.label, alternatives: p.alternatives, more: p.more, x: p.x, y: p.y, lastSeen: p.lastSeen, ...(p.state === 'confirmed' && p.value !== null ? { exact: p.exact, candidates: p.candidates, ...(p.outOfPlace ? { outOfPlace: true } : {}) } : {}) };
+          return { id: p.id, ...overlayLabel(p), x: p.x, y: p.y, lastSeen: p.lastSeen };
         }),
     });
     // Signatur-Beschriftungen nach 3 s ausblenden, auch wenn kein neues Bild kommt (z. B. Spiel nicht vorne)

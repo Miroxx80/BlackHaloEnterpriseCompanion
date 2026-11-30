@@ -15,7 +15,8 @@
 <svg id="o" viewBox="0 0 1920 1080" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg"></svg>
 <script type="module">
 // Overlay über dem Spiel: nur Anzeige (Fenster ist durchklickbar und nimmt keinen Fokus an). Zeichnet die Deutung
-// live gelesener Radar-Signaturen neben den Marker, in Bildschirm-Koordinaten (1920x1080). Daten: /api/mining/overlay + WebSocket.
+// live gelesener Radar-Signaturen neben den Marker, in Bildschirm-Koordinaten (1920x1080). Daten: /api/mining/overlay + WebSocket,
+// je Kontakt { id, text, sure, x, y, lastSeen }: eine Zeile, nur die wahrscheinlichste Deutung, unsicher schräg.
 const token = new URLSearchParams(location.search).get('token') || '';
 const authHeaders = token ? { 'x-bh-token': token } : {};
 const svg = document.getElementById('o');
@@ -48,7 +49,6 @@ const node = (tag, attrs = {}, text) => {
   if (text != null) n.textContent = text;
   return n;
 };
-const fmt = (v) => (typeof v === 'number' ? v.toLocaleString('de-DE') : String(v ?? ''));
 
 function render() {
   svg.replaceChildren();
@@ -57,39 +57,11 @@ function render() {
   const placed = [];
   for (const c of Array.isArray(state.contacts) ? state.contacts : []) {
     // Ein unerwarteter Eintrag darf die anderen nicht verhindern
-    if (!c || !Number.isFinite(c.x) || !Number.isFinite(c.y) || !(Date.now() - c.lastSeen <= 3000)) continue;
+    if (!c || typeof c.text !== 'string' || !c.text.trim() || !Number.isFinite(c.x) || !Number.isFinite(c.y) || !(Date.now() - c.lastSeen <= 3000)) continue;
     if (placed.some(([x, y]) => Math.abs(x - c.x) < 160 && Math.abs(y - c.y) < 40)) continue;
     placed.push([c.x, c.y]);
-    const alts = Array.isArray(c.alternatives) ? c.alternatives.filter((a) => a && typeof a === 'object') : [];
-    if (c.state === 'uncertain') {
-      // Unsicher: gelb mit "?" vorn, die wahrscheinlichste Deutung groß ("2× Beryl"), die übrigen klein dahinter
-      // ("oder 3× Copper"); darunter die Zahlen, die der ersten etwas größer
-      const name = (a) => String(a?.label ?? '?');
-      const num = (a) => (a.value === null || a.value === undefined ? '…,000' : fmt(a.value));
-      const [lead, ...rest] = alts;
-      const line = node('text', { x: c.x + 40, y: c.y + 6, fill: '#ffe14d', 'font-size': 20, 'font-style': 'italic' }, '? ' + (lead ? name(lead) : 'unbekannt'));
-      const tail = rest.map((a) => ' oder ' + name(a)).join('') + (c.more ? ' …' : '');
-      if (tail) line.append(node('tspan', { 'font-size': 14, opacity: 0.75 }, tail));
-      svg.append(line);
-      if (lead) {
-        const nums = node('text', { x: c.x + 40, y: c.y + 26, fill: '#ffe14d', 'font-size': 14, opacity: 0.9 }, num(lead));
-        if (rest.length) nums.append(node('tspan', { 'font-size': 11, opacity: 0.7 }, ' / ' + rest.map(num).join(' / ')));
-        svg.append(nums);
-      }
-      continue;
-    }
-    if (c.kind === 'class') {
-      // Bestätigt als Bodenvorkommen/Bergung: Zahl nur, wenn genau bestätigt
-      const cls = alts[0] ?? {};
-      svg.append(node('text', { x: c.x + 40, y: c.y + 6, fill: '#ffd28c', 'font-size': 19 }, String(cls.label ?? 'Bodenvorkommen/Bergung')));
-      svg.append(node('text', { x: c.x + 40, y: c.y + 26, fill: '#ffffff', 'font-size': 13, opacity: 0.8 }, c.value === null || c.value === undefined ? '…,000' : fmt(c.value)));
-      continue;
-    }
-    const candidates = Array.isArray(c.candidates) ? c.candidates : [];
-    const top = candidates[0];
-    const label = top ? String(top.short ?? '?') + (c.outOfPlace ? ' (passt nicht zum Ort)' : candidates.length > 1 ? ' (mehrdeutig)' : '') : 'unbekannt';
-    svg.append(node('text', { x: c.x + 40, y: c.y + 6, fill: '#ffd28c', 'font-size': 19 }, label));
-    svg.append(node('text', { x: c.x + 40, y: c.y + 26, fill: '#ffffff', 'font-size': 13, opacity: 0.8 }, fmt(c.value)));
+    // Eine Zeile je Kontakt: die wahrscheinlichste Deutung (rechnet der Server), unsicher schräg (sure: false)
+    svg.append(node('text', { x: c.x + 40, y: c.y + 6, fill: '#ffd28c', 'font-size': 19, ...(c.sure === true ? {} : { 'font-style': 'italic' }) }, c.text));
   }
 }
 const draw = () => {
