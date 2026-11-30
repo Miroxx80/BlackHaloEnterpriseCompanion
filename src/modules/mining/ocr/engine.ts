@@ -41,7 +41,9 @@ export interface CharLogProbs {
   /**
    * Zeitschritte ab der ersten Ziffer, an denen die Erkennung über alle ihre Zeichen am ehesten ein anderes als blank
    * und chars sieht (Buchstabe, Leerzeichen, Klammer). Die Einheit einer Entfernung ("7.1m") steht dort; eine Signatur
-   * hat nach der ersten Ziffer nur Ziffern und Trenner. Was links davon steht (Rest des Pins), zählt nicht.
+   * hat nach der ersten Ziffer nur Ziffern und Trenner. Was links davon steht (Rest des Pins), zählt nicht. Nur
+   * BlackHaloOCR (kleiner Zeichensatz, liest Einheiten gern als Ziffern); PaddleOCR immer 0 (dort kostete die Prüfung
+   * 6 von 223 Schildern einen Kandidaten mit der Wahrheit und verhinderte nichts).
    */
   foreign: number;
 }
@@ -49,9 +51,9 @@ export interface CharLogProbs {
 /**
  * Lexikon-Lesung (LineReader.logProbs) aus den Wahrscheinlichkeiten einer CTC-Erkennung: je Zeitschritt blank und die
  * Zeichen chars (Klassen ids, ids[0] = blank) über diese renormalisiert, other = mittlerer Anteil aller anderen Zeichen.
- * Gemeinsam für PaddleOCR und BlackHaloOCR. probs: steps x classes, nicht logarithmiert.
+ * Gemeinsam für PaddleOCR und BlackHaloOCR. probs: steps x classes, nicht logarithmiert. countForeign: foreign zählen.
  */
-export function renormLogProbs(probs: Float32Array, steps: number, classes: number, ids: number[], chars: string): CharLogProbs {
+export function renormLogProbs(probs: Float32Array, steps: number, classes: number, ids: number[], chars: string, countForeign = false): CharLogProbs {
   const k = ids.length;
   const lp = new Float64Array(steps * k);
   const own = new Set(ids);
@@ -64,6 +66,7 @@ export function renormLogProbs(probs: Float32Array, steps: number, classes: numb
     for (const i of ids) s += probs[t * classes + i];
     other += 1 - s;
     for (let j = 0; j < k; j++) lp[t * k + j] = Math.log(Math.max(1e-12, probs[t * classes + ids[j]] / Math.max(s, 1e-12)));
+    if (!countForeign) continue;
     let top = 0;
     for (let c = 1; c < classes; c++) if (probs[t * classes + c] > probs[t * classes + top]) top = c;
     if (digit.has(top)) afterDigit = true;

@@ -760,6 +760,9 @@ test('Radar: Entfernung zum Stein ("320m") neben einem Pin ist kein Kandidat (ta
   for (const [free, located, want] of [['7,080', false, true], ['17.080', false, true], ['42,000', false, true], ['320', false, false], ['3201', false, false], ['7.1', false, false], ['2.4', false, false], ['1,32', false, false], [',017', false, false], ['320', true, true]]) {
     assert.equal(tagShaped(free, located), want, `${free} ${located}`);
   }
+  // BlackHaloOCR sieht hinter der Zahl ein anderes Zeichen (Einheit "m" -> foreign > 0): kein Schild
+  assert.equal(tagShaped('7,110', false, 1), false);
+  assert.equal(tagShaped('7,110', true, 1), true);
   const isKnown = (v) => matchSignature(v, data).exact;
   const known = knownSignatures(data);
   const { data: px, info } = await sharp(fixture('hud/signature/attacks/mining-distance-320m.webp')).removeAlpha().raw().toBuffer({ resolveWithObject: true });

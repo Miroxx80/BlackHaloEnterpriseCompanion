@@ -433,7 +433,7 @@ export function createBlackHaloReader(modelDir: string, { fit = true, debug = fa
       const { m, probs, steps, classes } = r;
       const ids = [0, ...[...chars].map((c) => m.chars.indexOf(c))];
       if (ids.some((i) => i < 0)) return null;
-      return renormLogProbs(probs, steps, classes, ids, chars);
+      return renormLogProbs(probs, steps, classes, ids, chars, true);
     },
   };
 }

@@ -2067,6 +2067,54 @@ Stein ("320m"). Messstand `minecheck/` (nicht im Repo).
   keine Schild-Zeile). Nicht ausgeschlossen: Der angepingte Stein selbst hat ein echtes Radar-Schild in der Bildmitte;
   das wäre eine richtige Lesung. Klärt der Dev-Schalter „Radar: alle Bilder speichern“ beim Minen.
 - Regressionstest: `test/fixtures/hud/signature/attacks/mining-distance-320m.webp`.
+- Nachtrag (BlackHaloOCR v2, gleicher Tag): v2 macht aus der Einheit öfter Ziffern ("7.1m" -> "7.110", "1.2km" ->
+  "2.710", "0.8km" -> ",017") und kam so durch den Trenner-Test (3 von 108 Folgen mit Pin, v1 0). Zwei Schärfungen:
+  vor dem Trenner muss eine Ziffer stehen, und bei BlackHaloOCR darf die Erkennung ab der ersten Ziffer kein Zeichen
+  außerhalb des Lexikons am ehesten sehen (`CharLogProbs.foreign`; bei PaddleOCR nicht, dort kostete es 6 von 223
+  Schildern einen Kandidaten und verhinderte nichts). Danach v2: 2 von 108 Folgen ("7.110" und "2.710" sehen für das
+  Modell wie eine Zahl aus), nur unsicher, je ~2 s; mit natürlichen Funken und Glühen (360 Folgen) 0 bei v1, v2 und
+  PaddleOCR. Ganz schließen ließe es sich nur über den Tracker (Kandidat eines Lesers allein erst ab dem zweiten Bild).
+
+## BlackHaloOCR Version 2 (2026-11-30)
+
+Paket `sc-ocr-v2`: mit 56 weiteren Mining-Screenshots nachgelernt (jetzt 123), gleicher Vertrag und Zeichensatz.
+Angabe des Pakets (Kreuzvalidierung, nur ungesehene Bilder): HUD-Felder 99,2 % (v1 98,4 %). Live-Test des Besitzers mit
+v1: 6 Fehler bei 902 Werten, alle gelb (3 echte Lesefehler, 2 Sonderfälle ohne Lernbeispiel, 1 unscharfes Feld).
+Referenzbilder des Pakets 20/20 (Tensor, Ausgabe, Text, Kandidaten). Eingefrorene Builds `distfix` (v1) und `v2`
+(gleicher Code, nur das Modell getauscht), alle Suiten wie oben, dazu eine unabhängige Gegenprüfung (Messstand
+`v2review/`).
+
+**Geschönt:** Die 122 HUD-Scans und die sechs Radar-Sitzungen sind sehr wahrscheinlich Lernbilder beider Versionen
+(v2 hat 123 Screenshots gelernt; die Referenzbilder von v2 stammen aus Scans, die hier nicht liegen). Die Zahlen zeigen,
+ob die App mit v2 sicher bleibt, nicht wie gut v2 auf Neuem liest.
+
+HUD (122 Scans; richtig % / falsch, alle gelb / falsch ohne Markierung), v1 -> v2: keine Verfälschung 95,0 / 107 / 0 ->
+95,2 / 104 / 0; JPEG 70 92,1 / 169 / 0 -> 92,1 / 168 / 0; Zoom 0,78 94,0 / 130 / 0 -> 94,6 / 117 / 0; Zoom 1,15
+94,8 / 111 / 0 -> 95,4 / 98 / 0; Zoom 0,9 + JPEG 60 88,5 / 245 / 0 -> 87,7 / 263 / 0; Zoom 0,85 + JPEG 50
+86,2 / 297 / 0 -> 87,0 / 278 / 0; Dunst 60 92,9 / 153 / 0 -> 92,7 / 157 / 0; Dunst 110 88,3 / 250 / 2 -> 88,1 / 255 /
+2 (dieselben zwei: verlorene erste Zeile im Scan 2026-11-27T19-36-31, vor der Erkennung, auch PaddleOCR); 2560x1440
+94,9 / 109 / 0 -> 95,0 / 107 / 0; 1280x720 94,4 / 120 / 0 -> 94,3 / 122 / 0; Unschärfe 0,8 94,8 / 111 / 0 ->
+95,0 / 108 / 0. Ohne Verfälschung 15 Felder schlechter (alle gelb, u. a. 6,02 -> 5,02, eine Resistenz 0 -> 70, zwei
+erfundene Zeilen), 18 besser (meist 0/8). Bei Zoom 0,9 + JPEG 60 liest v2 kleine, komprimierte Nullen öfter als 8
+(Resistenz "0%" falsch 5 -> 18 von 66), alles gelb. Unnötig gelb bleibt gleich (base 966 -> 959): jede 0/3/5/6/8/9
+bleibt zweifelhaft, bis PaddleOCR dasselbe liest; ein besser kalibriertes Modell ändert daran nichts. Knapp: Einmal
+bestätigte PaddleOCR einen verkürzten Anteil "14.3" (echt 14.38), gelb blieb er über Format und Summe.
+
+Radar-Signaturen: in keiner Suite eine falsche Bestätigung (Zeitleisten real/seq/x4/dicht, alle Angriffe, Schilder
+einzeln verändert, Tracker-Suiten); Zeitleisten real/seq/x4 gleich, dicht 731 -> 727 gezeigt (ein Schild set5 13-48-54
+bleibt ohne Kontakt). Verfälschte Folgen (`seq-static`/`seq-hud`) zeigen mehr Schilder (193 -> 257, 191 -> 255), alle
+unsicher mit der Wahrheit. Sofort sichere falsche Einzellesungen in den Angriffen 166 -> 192 (12 Suiten), alle mit der
+Wahrheit unter den Zwillingen (`surecover`: 1661/1661), also nie bestätigt; die Sicherheit hängt damit an den
+Zwillingsregeln. An den 200 markierten Schildern (Tracker, echte Zeiten): gleich (173 gezeigt, 71 richtig bestätigt).
+Direkt am Modell: falsche Lesungen mit Sicherheit >= 0,99 an diesen Schildern v1 6–13 -> v2 0.
+
+Rechenzeit gleich: je Zeile 6,41 -> 6,35 ms, je Live-Bild Median 88,0 -> 88,1 ms, je HUD-Scan 811 -> 817 ms.
+
+Entfernung zum Stein: siehe oben (Nachtrag); v2 macht aus "m"/"km" öfter Ziffern. Nicht messbar mit diesen Daten:
+Milli-SCU (kein Scan unter 1 SCU), die 8 nie gelernten Erznamen, andere Schiffe und HUD-Größen.
+
+Entscheidung: v2 ersetzt v1 (BlackHaloOCR bleibt „Test“, PaddleOCR Standard). Für eine ehrliche Zahl braucht es weiter
+Aufnahmen, die nicht im Lernen waren.
 
 ## BlackHaloOCR: eigenes Zeilen-OCR als zweite Texterkennung (2026-11-29)
 

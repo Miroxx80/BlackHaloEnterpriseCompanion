@@ -301,14 +301,16 @@ const WEAK_LEXICON: LexiconOptions = { maxGap: 4, minMargin: 1e-6, minOpen: -Inf
  */
 const HINT_LEXICON: LexiconOptions = { maxGap: 3, minMargin: 2, minOpen: 1, maxOther: 0.15 };
 /**
- * Sieht die Stelle nach Schild aus? Die freie Lesung hat eine Ziffer, einen Tausender-Trenner und genau 3 Ziffern danach ("7,080"),
- * oder die Schild-Schrift fand dort eine Schild-Zeile (located). Nur dann meldet das Lexikon allein Kandidaten
+ * Sieht die Stelle nach Schild aus? Die freie Lesung hat eine Ziffer, einen Tausender-Trenner und genau 3 Ziffern
+ * danach ("7,080"), und ab der ersten Ziffer sieht die Erkennung kein anderes Zeichen (foreign, nur BlackHaloOCR); oder
+ * die Schild-Schrift fand dort eine Schild-Zeile (located). Nur dann meldet das Lexikon allein Kandidaten
  * (HINT_LEXICON, LOOSE_HINT). Grund (Prüfung 2026-11-30): Beim Minen steht mitten im Bild die Entfernung zum Stein
  * ("320m", "7.1m", "2.4km"). Halten Laserstreifen oder Funken links davon als Pin her, las das Lexikon daraus einen
  * Wert ("320m" -> 3,200, die Buchstaben zählen in r.other kaum) und das Overlay zeigte ihn einige Sekunden als
- * unsicheren Kontakt. Entfernungen haben weder Trenner noch Schild-Zeile. Gemessen an 200 echten Schildern
- * (sigframes1-6, beide Erkennungen): angezeigt, Wahrheit unter den Alternativen und richtig bestätigt unverändert,
- * nie falsch bestätigt; an 108 Folgen mit Pin neben der Entfernung kein Kontakt mehr (vorher 2 bzw. 8).
+ * unsicheren Kontakt. BlackHaloOCR v2 macht aus der Einheit gern Ziffern samt Trenner ("7.1m" -> "7.110"); das
+ * fängt foreign zum Teil ab. Gemessen an 200 echten Schildern (sigframes1-6, PaddleOCR, v1, v2): angezeigt, Wahrheit
+ * unter den Alternativen und richtig bestätigt unverändert, nie falsch bestätigt; an 108 Folgen mit Pin neben der
+ * Entfernung PaddleOCR 2 -> 0, v1 8 -> 0, v2 2 (nur unsicher). docs/research/mining-companion.md, "Entfernung zum Stein".
  */
 export function tagShaped(free: string, located: boolean, foreign = 0): boolean {
   return located || (foreign === 0 && /\d[,.]\d{3}(?!\d)/.test(free));
