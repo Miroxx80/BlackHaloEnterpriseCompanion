@@ -915,14 +915,14 @@ export async function mount(root, api) {
     }
   }
 
-  // Leiste "Bitte prüfen": solange Felder gelb markiert sind. "Alles geprüft" nimmt die Markierungen weg und speichert,
+  // Leiste "Werte bitte prüfen": solange Felder gelb markiert sind. "Alles geprüft" nimmt die Markierungen weg und speichert,
   // wenn "OCR-Scans als Bild speichern" an ist, den korrigierten Scan als Wahrheit zum Beispielbild (Trainingsdaten);
   // nur dann steht die Leiste auch ohne gelbe Felder da, bis der Scan bestätigt ist.
   const checkCount = el('span', { class: 'grow' });
   const checkBar = el(
     'div',
     { class: 'mn-checkbar', role: 'status', hidden: true },
-    el('b', {}, 'Bitte prüfen'),
+    el('b', {}, 'Werte bitte prüfen'),
     checkCount,
     button('Alles geprüft', {
       iconName: 'check',

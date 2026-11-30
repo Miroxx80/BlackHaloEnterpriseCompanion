@@ -368,7 +368,7 @@ const mod: BhModule = {
     /**
      * Kennung einer OCR (Zeitstempel). Jede OCR bekommt eine, auch wenn kein Bild gespeichert wird: Sie schützt den
      * neuen Scan vor verspäteten Änderungen zum alten (409 bei POST /scan, "Alles geprüft" nur für den gesehenen Scan)
-     * und zeigt "Bitte prüfen" an allen Geräten. Gleicher Zeitstempel zweimal (sehr selten): Zähler anhängen.
+     * und zeigt "Werte bitte prüfen" an allen Geräten. Gleicher Zeitstempel zweimal (sehr selten): Zähler anhängen.
      */
     let lastOcrId = '';
     let sameIdCount = 0;
@@ -569,7 +569,7 @@ const mod: BhModule = {
       // "OCR-Scans als Bild speichern" an: Nur dann braucht es "Alles geprüft" auch ohne gelbe Felder (Trainingsdaten)
       keepSamples: devSetting('saveOcrSamples'),
     });
-    /** Dev-Schalter umgelegt: allen Geräten sagen, ob gespeichert wird (Leiste "Bitte prüfen"). Erst bei Bedarf, weil
+    /** Dev-Schalter umgelegt: allen Geräten sagen, ob gespeichert wird (Leiste "Werte bitte prüfen"). Erst bei Bedarf, weil
      * das Dev-Modul seinen Dienst eventuell nach diesem Modul anmeldet. */
     let devWatched = false;
     const watchDev = () => {
