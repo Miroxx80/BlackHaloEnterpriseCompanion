@@ -1,8 +1,8 @@
 // electron-builder afterPack: prüft das gepackte Programm, bevor der Installer entsteht.
-// Grund (Release 0.3.2, 2026-11-30): Liegt im Projektordner ein Ordner "app" (oder "www") mit package.json, nimmt
-// electron-builder ihn als Programmordner. Der Installer hieß dann 0.3.2, enthielt aber einen alten Stand, der sich als
-// 0.3.1 meldete (samt src/, test/, docs/). Deshalb steht "directories.app": "." in package.json, und hier wird geprüft:
-// gleiche Version, keine Quellen im Paket, Oberfläche und Programm vorhanden.
+// Grund (Release 0.3.2, 2026-11-30): "win.files" enthielt nur Ausschlüsse (onnxruntime anderer Plattformen). Dann
+// nimmt electron-builder unter Windows alles aus dem Projekt mit (src/, test/, docs/, scripts/, ...). Die Ausschlüsse
+// stehen jetzt in "files"; hier wird geprüft: gleiche Version wie im Projekt, keine Quellen im Paket, Programm und
+// Oberfläche vorhanden. Sonst bricht "npm run dist" ab, bevor ein Installer entsteht.
 const { existsSync, readFileSync } = require('node:fs');
 const { join } = require('node:path');
 
