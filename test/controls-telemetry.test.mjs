@@ -116,6 +116,23 @@ test('Hub (Fake-Uhr): idle nach 2 s, Stand leer bei searching, nichts senden ohn
   }
 });
 
+test('Hub: viele Frames ohne Clients, hz zählt nur die letzte Sekunde', async () => {
+  let onFrame, onStatus;
+  let clock = 0;
+  const source = { kind: 'mock', start(f, s) { onFrame = f; onStatus = s; }, async stop() {} };
+  const hub = createTelemetryHub({ kind: 'mock', source, fieldmap: bundledMap, uiHz: 20, send() {}, clientCount: () => 0, log: quiet, now: () => clock });
+  hub.start();
+  try {
+    onStatus({ status: 'connected' });
+    for (let i = 0; i < 5000; i++) { clock += 10; onFrame({}); }
+    assert.equal(hub.snapshot().hz, 100);
+    clock += 1500;
+    assert.equal(hub.snapshot().hz, 0);
+  } finally {
+    await hub.stop();
+  }
+});
+
 test('Hub kind off: Status off, nie senden', async () => {
   const sent = [];
   const hub = createTelemetryHub({ kind: 'off', source: null, fieldmap: bundledMap, uiHz: 20, send: (m) => sent.push(m), clientCount: () => 3, log: quiet });
@@ -157,15 +174,16 @@ test('WS controls:telemetry: erst voll, dann gedrosselt (<= uiHz), Deltas nur mi
   });
 });
 
-test('später Client: GET voll, spätestens nach 5,5 s ein voller Stand über WS', async () => {
+test('später Client: GET voll, zweiter WS bekommt bei laufendem Strom spätestens nach 5,5 s ein full', async () => {
   await withApp(opts(ptuRoot(), { driver: 'mock', telemetry: { mock: { speed: 1 } } }), async (app) => {
-    await sleep(500);
+    const first = listen(app, 8000);
+    await sleep(1500);
     const snap = await get(app, '/telemetry');
     assert.equal(snap.kind, 'full');
     assert.equal(snap.status, 'connected');
     const msgs = (await listen(app, 5500)).filter((m) => m.type === 'controls:telemetry').map((m) => m.payload);
-    assert.equal(msgs[0].kind, 'full');
-    assert.ok(msgs.filter((m) => m.kind === 'full').length >= 1);
+    assert.ok(msgs.some((m) => m.kind === 'full'), 'kein full für den späten Client');
+    await first;
   });
 });
 

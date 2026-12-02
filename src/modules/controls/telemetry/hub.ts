@@ -102,6 +102,7 @@ export function createTelemetryHub(opts: {
     const t = now();
     const changed = tracker.frame(t);
     frames.push(t);
+    while (frames.length > 0 && t - frames[0] >= 1000) frames.shift();
     setState(normalize(raw, fieldmap));
     if (changed) statusChanged();
   }
