@@ -12,6 +12,7 @@ export async function startFakeGame({
   port = 0,
   frame = (i) => ({ vehicle: { state: { class_name: 'AEGS_Gladius', flight: { instruments: { speed: i } } } } }),
   intervalMs = 20,
+  delayMs = 0,
   actions = [],
   trigger = () => ({ status: 'TRIGGER_GAME_ACTION_STATUS_OK' }),
   implement = ['TelemetryStream', 'TriggerGameAction', 'ListTriggerableActions'],
@@ -36,7 +37,11 @@ export async function startFakeGame({
     };
   }
   if (implement.includes('TriggerGameAction')) {
-    impl.TriggerGameAction = (call, cb) => { triggers.push(call.request); cb(null, trigger(call.request)); };
+    impl.TriggerGameAction = (call, cb) => {
+      triggers.push(call.request);
+      if (delayMs > 0) setTimeout(() => cb(null, trigger(call.request)), delayMs);
+      else cb(null, trigger(call.request));
+    };
   }
   if (implement.includes('ListTriggerableActions')) {
     impl.ListTriggerableActions = (_call, cb) => cb(null, { actions });

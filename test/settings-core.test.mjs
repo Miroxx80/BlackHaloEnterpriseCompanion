@@ -87,7 +87,7 @@ test('Datei speichert nur Nutzerwerte (kein driver nach Sprachpaket-Update)', ()
   assert.equal(JSON.stringify(saved).includes('driver'), false);
   // geänderter Standard greift trotz vorhandener Datei: fehlende Felder kommen aus dem Code
   const again = createCoreSettings({ role: 'companion', file, localSwitches: {}, log });
-  assert.equal(again.service.profiles().profiles[1].modules.controls.driver, 'keys');
+  assert.equal(again.service.profiles().profiles[1].modules.controls.driver, 'game-action');
 });
 
 test('Schreibfehler: Error, Zustand im Speicher unverändert', () => {
@@ -131,7 +131,7 @@ test('laufendes Profil aus Datei: ptu', () => {
   const { service, moduleLayer } = make();
   assert.equal(service.get().profile, 'ptu');
   assert.deepEqual(service.get().telemetry, { source: 'grpc', grpc: { port: 3000 } });
-  assert.deepEqual(moduleLayer(), { controls: { enabled: true, driver: 'keys', telemetry: { source: 'grpc', grpc: { port: 3000 } } } });
+  assert.deepEqual(moduleLayer(), { controls: { enabled: true, driver: 'game-action', telemetry: { source: 'grpc', grpc: { port: 3000 } } } });
 });
 
 test('local.json-Schalter: Herkunft local', () => {

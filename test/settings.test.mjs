@@ -69,7 +69,7 @@ test('Profil ptu: Werte kommen bei Controls an (Treiber keys -> läuft)', async 
   });
 });
 
-test('Profil ptu mit Standardwerten: Controls läuft mit Treiber keys', async () => {
+test('Profil ptu mit Standardwerten: Controls läuft mit dem Standardtreiber', async () => {
   const dataRoot = newRoot();
   writeSettings(dataRoot, { version: 1, activeProfile: 'ptu' });
   await withApp(opts(dataRoot), async (app) => {
@@ -77,13 +77,13 @@ test('Profil ptu mit Standardwerten: Controls läuft mit Treiber keys', async ()
   });
 });
 
-test('Profil ptu mit Treiber game-action (noch nicht eingebaut): Controls meldet klar, warum es nicht startet', async () => {
+test('Profil ptu mit Standardwerten: Treiber game-action, Controls läuft', async () => {
   const dataRoot = newRoot();
-  writeSettings(dataRoot, { version: 1, activeProfile: 'ptu', profiles: { ptu: { modules: { controls: { driver: 'game-action' } } } } });
+  writeSettings(dataRoot, { version: 1, activeProfile: 'ptu', profiles: { ptu: { modules: { controls: { telemetry: { source: 'off' } } } } } });
   await withApp(opts(dataRoot), async (app) => {
-    const c = controls(await modules(app));
-    assert.equal(c.state, 'failed');
-    assert.match(c.error, /game-action/);
+    assert.equal(controls(await modules(app)).state, 'running');
+    const b = await (await fetch(`http://127.0.0.1:${app.port}/api/controls/buttons`)).json();
+    assert.equal(b.driver, 'game-action');
   });
 });
 

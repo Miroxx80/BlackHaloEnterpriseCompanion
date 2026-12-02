@@ -35,7 +35,7 @@ export const DEFAULT_SETTINGS: SettingsFile = {
     live: { languagePack: 'standard', modules: { controls: { enabled: false, telemetry: { source: 'off' } } } },
     ptu: {
       languagePack: 'standard',
-      modules: { controls: { enabled: true, driver: 'keys', telemetry: { source: 'grpc', grpc: { port: DEFAULT_GRPC_PORT } } } },
+      modules: { controls: { enabled: true, driver: 'game-action', telemetry: { source: 'grpc', grpc: { port: DEFAULT_GRPC_PORT } } } },
     },
   },
 };
