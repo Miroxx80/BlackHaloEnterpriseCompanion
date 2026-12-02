@@ -5,12 +5,13 @@ import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
-import { loadConfig } from './config.js';
+import { loadConfig, localModuleSwitches } from './config.js';
 import { createEventBus, createServiceRegistry } from './events.js';
 import { createLogger } from './logger.js';
 import { loadModules } from './moduleLoader.js';
+import { createCoreSettings } from './settings.js';
 import { createWsHub, type RawSocket } from './ws.js';
-import type { AppConfig } from './types.js';
+import { CORE_SETTINGS_SERVICE, type AppConfig, type ResolvedProfile } from './types.js';
 
 export interface BhApp {
   config: AppConfig;
@@ -30,6 +31,8 @@ export interface CreateAppOptions {
   localConfigPath?: string;
   /** Services der Umgebung (z. B. "desktop.screen" aus der Desktop-App), für Module über ctx.services. */
   services?: Record<string, unknown>;
+  /** Wird nach einem Profilwechsel aufgerufen (die Desktop-App startet dann neu). */
+  requestRestart?: () => void;
 }
 
 /** Zeitkonstanter Vergleich. Über den Hash haben beide Seiten gleiche Länge. */
@@ -74,11 +77,23 @@ export async function startApp(options: CreateAppOptions = {}): Promise<BhApp> {
   const rootDir = join(distDir, '..');
 
   const log = createLogger('core');
-  const config = loadConfig(rootDir, options.overrides, options.localConfigPath);
+  const localPath = options.localConfigPath ?? join(rootDir, 'config', 'local.json');
+  const dataRoot = options.dataRoot ?? join(rootDir, 'data');
+  const base = loadConfig(rootDir, options.overrides, localPath);
+  const settings = createCoreSettings({
+    role: base.role,
+    file: join(dataRoot, 'core', 'settings.json'),
+    localSwitches: localModuleSwitches(localPath),
+    requestRestart: options.requestRestart,
+    log: createLogger('settings'),
+  });
+  const config = base.role === 'companion' ? loadConfig(rootDir, options.overrides, localPath, { profileModules: settings.moduleLayer() }) : base;
+  const profile = (): ResolvedProfile | null => (config.role === 'companion' ? settings.service.get() : null);
   const version = readVersion(rootDir);
   const events = createEventBus(log);
   const services = createServiceRegistry();
   for (const [name, impl] of Object.entries(options.services ?? {})) services.provide(name, impl);
+  services.provide(CORE_SETTINGS_SERVICE, settings.service);
   const ws = createWsHub(log);
 
   const app = Fastify({ logger: false });
@@ -100,17 +115,17 @@ export async function startApp(options: CreateAppOptions = {}): Promise<BhApp> {
     app,
     config,
     modulesDir: options.modulesDir ?? join(distDir, 'modules'),
-    dataRoot: options.dataRoot ?? join(rootDir, 'data'),
+    dataRoot,
     ws,
     events,
     services,
     log,
   });
 
-  app.get('/api/modules', async () => ({ role: config.role, version, modules: result.statuses }));
+  app.get('/api/modules', async () => ({ role: config.role, version, profile: profile(), modules: result.statuses }));
 
   app.get('/ws', { websocket: true }, (socket) => {
-    ws.attach(socket as unknown as RawSocket, () => ({ role: config.role, version, modules: result.statuses }));
+    ws.attach(socket as unknown as RawSocket, () => ({ role: config.role, version, profile: profile(), modules: result.statuses }));
   });
 
   // UI-Dateien der Module unter /modules/<id>/

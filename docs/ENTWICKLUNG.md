@@ -117,7 +117,8 @@ Electron-Hauptprozess (main.ts)
 | `moduleLoader.ts` | Findet Module, prüft sie, sortiert nach `dependsOn`, startet sie isoliert |
 | `ws.ts` | WebSocket-Router mit Namensräumen pro Modul |
 | `events.ts` | Event-Bus und Service-Registry für lose Kopplung zwischen Modulen |
-| `config.ts` | `config/default.json`, dann `config/local.json`, dann Umgebungsvariablen |
+| `config.ts` | `config/default.json`, dann Profil (`data/core/settings.json`, nur Companion), dann `config/local.json`, dann Umgebungsvariablen, dann Overrides; `localModuleSwitches` liest Modul-Schalter aus `local.json` |
+| `settings.ts` | Zentrale Einstellungen mit Profilen LIVE/PTU (Service `core.settings`); die Datei speichert nur Nutzerwerte, Standardwerte stehen im Code |
 | `app.ts` | Server, Token-Schutz, statische Dateien |
 
 ### Stabilität

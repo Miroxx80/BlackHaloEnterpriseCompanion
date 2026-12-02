@@ -39,7 +39,7 @@ function openWs(port, query = '') {
 }
 
 test('echte Module: REST, UI-Dateien und WebSocket', async () => {
-  const app = await startApp({ overrides: LOCAL });
+  const app = await startApp({ overrides: LOCAL, dataRoot: mkdtempSync(join(tmpdir(), 'bh-smoke-')) });
   const base = `http://127.0.0.1:${app.port}`;
   try {
     const mods = await (await fetch(`${base}/api/modules`)).json();

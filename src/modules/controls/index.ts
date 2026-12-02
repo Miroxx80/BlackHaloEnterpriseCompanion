@@ -76,10 +76,13 @@ function parseOptions(cfg: Record<string, unknown>): DriverOptions {
 
 async function createDriver(cfg: Record<string, unknown>, log: Logger, options: DriverOptions): Promise<InputDriver> {
   const wanted = String(cfg.driver ?? 'auto');
-  const name = wanted === 'auto' ? (process.platform === 'win32' ? 'windows' : 'mock') : wanted;
+  if (wanted === 'game-action') {
+    throw new Error('Treiber "game-action" (Befehle über die 5.0-Schnittstelle) ist noch nicht eingebaut. In den Einstellungen den Treiber "keys" wählen.');
+  }
+  const name = wanted === 'auto' || wanted === 'keys' ? (process.platform === 'win32' ? 'windows' : 'mock') : wanted;
   const factory = drivers[name];
   if (!factory) {
-    throw new Error(`Unbekannter Treiber "${wanted}" (verfügbar: auto, ${Object.keys(drivers).join(', ')})`);
+    throw new Error(`Unbekannter Treiber "${wanted}" (verfügbar: auto, keys, ${Object.keys(drivers).join(', ')})`);
   }
   return factory(log, options);
 }
