@@ -1,6 +1,7 @@
 // Die Shell: Verbindung, Navigation und Laden der Modul-UIs. Kennt keine konkreten Module.
 import { installIcons } from '/icons.js';
 import { icon } from '/ui.js';
+import { profileLabel } from '/profileHints.js';
 
 installIcons();
 for (const slot of document.querySelectorAll('.mark-slot')) {
@@ -65,6 +66,7 @@ async function request(method, path, body, rawType) {
 const get = (path) => request('GET', path);
 const post = (path, body) => request('POST', path, body ?? {});
 const put = (path, body) => request('PUT', path, body ?? {});
+const patch = (path, body) => request('PATCH', path, body ?? {});
 /** Rohe Daten senden (z. B. ein Bild als Blob). */
 const postRaw = (path, body, contentType) => request('POST', path, body, contentType || 'application/octet-stream');
 
@@ -81,6 +83,31 @@ function setOnline(online) {
   pillText.textContent = online ? 'Online' : everConnected ? 'Offline' : 'Verbinde';
 }
 connMeta.textContent = location.host;
+
+// ---- Aktives Profil (LIVE/PTU) ----
+let profile = null; // ResolvedProfile oder null (Hub)
+const profileSubs = new Set();
+const chips = [document.getElementById('profile-chip'), document.getElementById('profile-chip-top')];
+
+function setProfile(p) {
+  const next = p ?? null;
+  if (JSON.stringify(next) === JSON.stringify(profile)) return;
+  profile = next;
+  const text = profileLabel(profile);
+  for (const chip of chips) {
+    chip.hidden = !profile;
+    if (!profile) continue;
+    chip.dataset.profile = profile.profile;
+    chip.setAttribute('aria-label', `Aktives Profil: ${text}`);
+    chip.replaceChildren(
+      Object.assign(document.createElement('span'), { className: 'pc-short', textContent: profile.label }),
+      Object.assign(document.createElement('span'), { className: 'pc-ver', textContent: profile.dataVersion }),
+    );
+  }
+  for (const fn of profileSubs) {
+    try { fn(profile); } catch (err) { console.error(err); }
+  }
+}
 
 // ---- WebSocket mit Auto-Reconnect ----
 const listeners = new Map(); // type -> Set<fn>
@@ -104,10 +131,12 @@ function connect() {
     let msg;
     try { msg = JSON.parse(ev.data); } catch { return; }
     if (msg.type === 'core:hello') {
+      setProfile(msg.payload.profile);
       buildNav(msg.payload.modules);
       document.getElementById('rail-foot').textContent = `BHE-COMPANION v${msg.payload.version ?? '?'} · ${msg.payload.role}`;
       get('/api/status/update').then(showUpdateBadge).catch(() => {});
     }
+    if (msg.type === 'settings:changed') setProfile(msg.payload?.current);
     if (msg.type === 'status:update') showUpdateBadge(msg.payload);
     for (const fn of listeners.get(msg.type) ?? []) {
       try { fn(msg.payload); } catch (err) { console.error(err); }
@@ -136,7 +165,15 @@ function createApi(moduleId, subs, meta) {
     get,
     post,
     put,
+    patch,
     postRaw,
+    /** Aktives Profil ({ profile, label, dataVersion, ... }) oder null (Hub). */
+    profile: () => profile,
+    /** Ruft fn bei jeder Änderung des Profils auf. Wird beim Verlassen des Moduls automatisch entfernt. */
+    onProfile(fn) {
+      profileSubs.add(fn);
+      subs.push(() => profileSubs.delete(fn));
+    },
     /** Sendet "<modul>:<name>". Gibt false zurück, wenn keine Verbindung besteht. */
     send(name, payload) {
       if (!socket || socket.readyState !== WebSocket.OPEN) return false;
@@ -269,7 +306,10 @@ window.addEventListener('hashchange', route);
 
 // Navigation schon vor dem WebSocket per REST aufbauen, damit die Seite schnell erscheint.
 get('/api/modules')
-  .then((d) => buildNav(d.modules))
+  .then((d) => {
+    setProfile(d.profile);
+    buildNav(d.modules);
+  })
   .catch((err) => {
     // Schlüssel-Fehler sind schon verständlich formuliert, alles andere ist meist ein Netzwerkproblem
     const p = document.createElement('p');

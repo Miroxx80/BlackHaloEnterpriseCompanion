@@ -126,6 +126,16 @@ Der Aaron Halo ist der Asteroidengürtel in Stanton (rund 19,7 bis 21,3 Gm vom S
 - Im Spiel bestätigt (4.10): MIC-L1 Shallow Frontier Station -> Hurston, Abbruch bei 13,2 Gm, sehr dichter Bereich.
 - Daten: Positionen aus den Spieldaten 4.10.3, Bänder aus der Vermessung von CaptSheppard / Cornerstone (Alpha 3.16.1).
 
+## Einstellungen: Profil LIVE/PTU
+
+Unter „Einstellungen“ wählst du das Profil: **LIVE** (Spieldaten 4.10) oder **PTU** (Spieldaten 5.0). Welches läuft, zeigt der Kasten „LIVE 4.10“ bzw. „PTU 5.0“ oben in der Seitenleiste. Beim Wechsel startet das Tool kurz neu, die Seite verbindet sich danach von selbst wieder.
+
+- **Sprachpaket:** Standard oder StarStrings. StarStrings gibt es nur für LIVE, unter PTU ist es gesperrt.
+- **Controls:** schaltet die Seite „Controls“ je Profil ein oder aus. Steht der Schalter in `local.json`, ist er hier gesperrt („festgelegt in local.json“).
+- **Treiber, Telemetrie-Quelle und Port:** erscheinen, wenn das Profil mehrere Möglichkeiten hat (PTU).
+
+Die Einstellungen gelten für alle Geräte und bleiben nach Neustart und Update erhalten (`data\core\settings.json`).
+
 ## Menü „Dev“
 
 Schalter für die Entwicklung des Tools. Für normales Spielen alles auf „Aus“ lassen.

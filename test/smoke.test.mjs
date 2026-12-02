@@ -57,6 +57,8 @@ test('echte Module: REST, UI-Dateien und WebSocket', async () => {
     assert.equal((await fetch(`${base}/modules/mining/index.js`)).status, 200);
     assert.equal((await fetch(`${base}/modules/navigation/index.js`)).status, 200);
     assert.equal((await fetch(`${base}/modules/dev/index.js`)).status, 200);
+    assert.equal((await fetch(`${base}/modules/settings/index.js`)).status, 200);
+    assert.equal((await fetch(`${base}/profileHints.js`)).status, 200);
 
     const ws = await openWs(app.port);
     const hello = await ws.next('core:hello');
