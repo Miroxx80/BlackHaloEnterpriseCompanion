@@ -1,0 +1,3 @@
+syntax = "proto3";
+package x.v1;
+message Nothing { string a = 1; }

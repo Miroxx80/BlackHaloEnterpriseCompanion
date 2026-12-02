@@ -136,6 +136,20 @@ Unter „Einstellungen“ wählst du das Profil: **LIVE** (Spieldaten 4.10) oder
 
 Die Einstellungen gelten für alle Geräte und bleiben nach Neustart und Update erhalten (`data\core\settings.json`).
 
+## Telemetrie (PTU 5.0)
+
+Unter PTU kann das Spiel seinen Zustand (Fahrwerk, Licht, Geschwindigkeit …) über eine lokale Schnittstelle melden. Das Tool zeigt diese Werte nur an, es steuert damit nichts.
+
+1. **Im Spiel einschalten:** Lege im PTU-Ordner eine Datei `user.cfg` an (oder ergänze sie) mit `server.game.telemetry.enabled = 1`. Für Befehle zusätzlich `server.game.telemetry.trigger.actions.enabled = 1` (die zweite Zeile nur, wenn du das willst). Starte das Spiel neu. Im `Game.log` steht dann `Local services server is running on 127.0.0.1:2942`.
+2. **Schema ablegen:** Das Tool liefert keine `.proto`-Dateien mit. Lege die Schema-Dateien des Spiels nach `%APPDATA%\BlackHalo\data\controls\proto\` (Unterordner sind erlaubt, z. B. `sc\game\telemetry\v1\…`). Bei `npm start` liegt der Ordner unter `data\controls\proto\`.
+3. **Statusmeldungen:**
+   - „Verbinde mit 127.0.0.1:2942 …“ / „Keine Verbindung zu …“: Das Tool sucht das Spiel und versucht es mit wachsenden Pausen (1, 2, 4, 8, 16, dann 30 s) erneut. Läuft Star Citizen (PTU) und ist die Telemetrie in der `user.cfg` eingeschaltet?
+   - „Keine Schema-Datei gefunden …“ oder „Schema passt nicht …“: Die Schema-Dateien fehlen oder enthalten den Dienst `sc.game.telemetry.v1.GameTelemetryService` nicht. Nach dem Ablegen genügt es zu warten, das Tool prüft von selbst erneut.
+   - „Telemetrie im Spiel nicht aktiv: user.cfg prüfen …“: Das Spiel läuft, bietet den Dienst aber nicht an.
+   - „Nur lokale Adressen erlaubt …“: Der eingestellte Host ist nicht 127.0.0.1, ::1 oder localhost. Andere Adressen lehnt das Tool immer ab.
+4. **Nur lokal:** Die Schnittstelle bleibt auf diesem Rechner (nur 127.0.0.1). Schalte **nie** `grpc.client.server.external` ein.
+5. **Hinweis:** In manchen PTU-Builds ist die Telemetrie vom Spiel abgeschaltet. Dann bleibt der Status „sucht“.
+
 ## Menü „Dev“
 
 Schalter für die Entwicklung des Tools. Für normales Spielen alles auf „Aus“ lassen.
