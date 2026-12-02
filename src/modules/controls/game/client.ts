@@ -9,21 +9,32 @@ export interface GameClient {
   close(): void;
 }
 
+type Svc = grpc.Client & Record<string, any>;
+
+/** grpc-js würde sonst bis 120 s zwischen Verbindungsversuchen warten: Spielstart bliebe lange unbemerkt. */
+export const CHANNEL_OPTIONS = { 'grpc.initial_reconnect_backoff_ms': 1000, 'grpc.max_reconnect_backoff_ms': 5000 };
+
 export function createGameClient(opts: { protoDir: string; host: string; port: number }): GameClient {
-  let cached: (grpc.Client & Record<string, any>) | null = null;
+  let cached: Svc | null = null;
+  let inflight: Promise<Svc> | null = null;
   let closed = false;
   return {
-    async get() {
-      if (cached) return cached;
-      const addr = await resolveLoopback(opts.host);
-      const Service = loadGameService(opts.protoDir);
-      if (closed) throw new Error('Client geschlossen');
-      cached = new Service(`${addr}:${opts.port}`, grpc.credentials.createInsecure()) as grpc.Client & Record<string, any>;
-      return cached;
+    get() {
+      if (cached) return Promise.resolve(cached);
+      inflight ??= (async () => {
+        const addr = await resolveLoopback(opts.host);
+        const Service = loadGameService(opts.protoDir);
+        const c = new Service(`${addr}:${opts.port}`, grpc.credentials.createInsecure(), CHANNEL_OPTIONS) as Svc;
+        if (closed) { c.close(); throw new Error('Client geschlossen'); }
+        cached = c;
+        return c;
+      })().catch((e) => { inflight = null; throw e; });
+      return inflight;
     },
     target() { return `${opts.host}:${opts.port}`; },
     close() {
       closed = true;
+      inflight = null;
       if (cached) { cached.close(); cached = null; }
     },
   };

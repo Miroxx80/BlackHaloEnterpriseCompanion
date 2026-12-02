@@ -1,5 +1,6 @@
 import type { Logger } from '../../../core/types.js';
 import { LoopbackError } from '../game/loopback.js';
+import { UNIMPLEMENTED_REASON } from '../game/messages.js';
 import { SchemaError } from '../game/schema.js';
 import { backoffMs } from '../game/backoff.js';
 import type { ActionTransport } from './actionTransport.js';
@@ -22,6 +23,7 @@ export const TRIGGER_MESSAGES: Record<'UNKNOWN_ACTION' | 'MAP_INACTIVE' | 'RATE_
 const UNREACHABLE = 'Spiel nicht erreichbar: Läuft Star Citizen (PTU) mit eingeschalteter Telemetrie?';
 const GRPC_DEADLINE_EXCEEDED = 4;
 const GRPC_UNAVAILABLE = 14;
+const GRPC_UNIMPLEMENTED = 12;
 
 export function createGameActionDriver(opts: { log: Logger; transport: ActionTransport; refreshMs?: number; backoff?: (n: number) => number }): InputDriver {
   const { log, transport } = opts;
@@ -77,6 +79,8 @@ export function createGameActionDriver(opts: { log: Logger; transport: ActionTra
     if (err instanceof SchemaError || err instanceof LoopbackError) return new ActionError(err.message, 409);
     const code = (err as { code?: unknown } | null)?.code;
     if (code === GRPC_UNAVAILABLE || code === GRPC_DEADLINE_EXCEEDED) return new ActionError(UNREACHABLE, 409);
+    if (code === GRPC_UNIMPLEMENTED) return new ActionError(UNIMPLEMENTED_REASON, 409);
+    if (typeof code === 'number') return new ActionError(`Das Spiel hat den Befehl abgelehnt (Code ${code}).`, 409);
     return err;
   }
 

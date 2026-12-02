@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Klassennamen aus öffentlicher Community-Doku, außer AEGS_Gladius ungeprüft",
+  "note": "Alle Klassennamen ungeprüft, außer AEGS_Gladius (aus der öffentlichen Community-Proto-Doku)",
   "outlines": {
     "snub": "outlines/snub.svg",
     "small": "outlines/small.svg",

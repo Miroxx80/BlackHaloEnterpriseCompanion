@@ -3,10 +3,11 @@ import * as grpc from '@grpc/grpc-js';
 import type { Logger } from '../../../core/types.js';
 import type { GameClient } from '../game/client.js';
 import { LoopbackError } from '../game/loopback.js';
+import { UNIMPLEMENTED_REASON } from '../game/messages.js';
 import { SchemaError } from '../game/schema.js';
 import { backoffMs, type SourceStatus, type TelemetrySource } from './source.js';
 
-export const UNIMPLEMENTED_REASON = 'Telemetrie im Spiel nicht aktiv: user.cfg prüfen (server.game.telemetry.enabled = 1)';
+export { UNIMPLEMENTED_REASON };
 
 export function createGrpcSource(opts: { client: GameClient; log: Logger; backoff?: (attempt: number) => number }): TelemetrySource {
   const { client, log } = opts;

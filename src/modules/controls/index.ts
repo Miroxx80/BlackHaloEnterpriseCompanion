@@ -163,6 +163,8 @@ const mod: BhModule = {
     if (needClient) {
       client = createGameClient({ protoDir: join(ctx.dataDir, 'proto'), host: telemetry.grpc.host, port: telemetry.grpc.port });
     }
+    // Spielaktionen gegen den Mock-Transport lösen nichts im Spiel aus: Testmodus, auch wenn der Treiber game-action heißt
+    const actionMock = telemetry.source === 'mock' && String(ctx.config.driver ?? 'auto') === 'game-action';
     const driver = await createDriver(ctx.config, ctx.log, options, () =>
       createGameActionDriver({
         log: ctx.log,
@@ -238,6 +240,7 @@ const mod: BhModule = {
     ctx.http.get('/buttons', async () => ({
       driver: driver.name,
       target: options.target.process,
+      testMode: driver.name === 'mock' || actionMock,
       telemetry: telemetry.source,
       buttons: buttons.map(({ id, label, combo, hold, icon, state, action }) => ({ id, label, keys: combo.spec, hold, icon, state, action, available: availableOf(action) })),
     }));
