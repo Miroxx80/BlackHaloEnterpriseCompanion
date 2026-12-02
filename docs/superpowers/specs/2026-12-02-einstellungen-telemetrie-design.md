@@ -16,8 +16,7 @@ Deshalb braucht die Software **eine zentrale Stelle für Einstellungen, die für
    - LIVE wie heute: Controls aus, Sprachpaket Standard.
    - PTU: Controls an, Telemetrie an (Quelle gRPC 5.0).
 4. Seite **„Einstellungen“** für PC, Handy und Tablet.
-5. Modul **„Telemetrie“**: liest die Daten, normalisiert sie und stellt sie allen Modulen bereit. Dazu eine Anzeigeseite.
-6. **Controls** zeigt unter PTU den Zustand am Knopf (z. B. Fahrwerk „AUSGEFAHREN“).
+5. **Controls wird unter PTU voll auf die 5.0-Telemetrie ausgelegt:** Controls liest die Telemetrie selbst, zeigt den Zustand am Knopf (z. B. Fahrwerk „AUSGEFAHREN“) und hat eine Instrumenten-Ansicht. Es gibt **kein eigenes Modul „Telemetrie“** (Entscheidung des Besitzers).
 7. Alles lässt sich über GitHub vollständig zurücknehmen.
 
 ## Nicht-Ziele (dieses Projekt)
@@ -50,7 +49,7 @@ Deshalb braucht die Software **eine zentrale Stelle für Einstellungen, die für
 | B | Alles in einem Modul „Einstellungen“ | Ist es aus oder defekt, kennt keiner mehr die Spielversion. |
 | C | Desktop-Einstellungen (`desktop.json`) erweitern | Nur Electron-Fenster, Server und Handy kommen nicht heran. |
 
-Für die Telemetrie: neues Modul als Datenquelle statt Einbau in Controls. Das trennt Lesen und Drücken, und andere Module können die Daten auch nutzen.
+Für die Telemetrie: **Einbau in Controls** (Entscheidung des Besitzers). Ein eigenes Modul war vorgeschlagen, wird aber nicht gebaut. Die Trennung von Lesen und Drücken passiert innerhalb von Controls über eigene Unterordner und einen Regeltest (Abschnitt 3).
 
 ## Entwurf
 
@@ -63,8 +62,8 @@ Für die Telemetrie: neues Modul als Datenquelle statt Einbau in Controls. Das t
     "version": 1,
     "activeProfile": "live",
     "profiles": {
-      "live": { "languagePack": "standard", "modules": { "controls": { "enabled": false }, "telemetry": { "enabled": false } } },
-      "ptu":  { "languagePack": "standard", "modules": { "controls": { "enabled": true }, "telemetry": { "enabled": true, "source": "grpc", "grpc": { "port": 2942 } } } }
+      "live": { "languagePack": "standard", "modules": { "controls": { "enabled": false, "telemetry": { "source": "off" } } } },
+      "ptu":  { "languagePack": "standard", "modules": { "controls": { "enabled": true, "telemetry": { "source": "grpc", "grpc": { "port": 2942 } } } } }
     }
   }
   ```
@@ -87,19 +86,24 @@ Für die Telemetrie: neues Modul als Datenquelle statt Einbau in Controls. Das t
 - Navigation: „Einstellungen“, weit unten (über „Dev“). Nur `companion`.
 - Seite:
   - Profilwahl LIVE/PTU als deutlicher Umschalter, mit Hinweis „Tool startet kurz neu“.
-  - Darunter die Optionen des Profils: Sprachpaket (unter PTU ausgegraut, mit Grund), Module an/aus (zur Zeit Controls), Telemetrie (Quelle, Port).
+  - Darunter die Optionen des Profils: Sprachpaket (unter PTU ausgegraut, mit Grund), Module an/aus (zur Zeit Controls), Telemetrie von Controls (Quelle, Port).
 - REST: `GET /api/settings`, `PATCH /api/settings/profiles/:id`, `POST /api/settings/active`. WS-Broadcast `settings:changed`.
 - Die Shell zeigt das aktive Profil dauerhaft in der Seitenleiste (z. B. Chip „PTU 5.0“), damit man nicht versehentlich im falschen Profil arbeitet.
 
-### 3. Modul „Telemetrie“ (`src/modules/telemetry/`)
+### 3. Controls mit 5.0-Telemetrie (`src/modules/controls/`)
 
-- `sources/`: Interface `TelemetrySource { start(onFrame, onStatus); stop() }`
-  - `mock.ts` spielt einen Flug nach (Start, Fahrwerk hoch, QT, Landung) oder JSON-Aufnahmen.
-  - `grpc.ts`: `@grpc/grpc-js` + `@grpc/proto-loader`.
-- `model.ts`: `ShipState`, alles optional, fehlend = unbekannt. `normalize(raw, fieldmap)`, `diff(prev, next)`.
+Alles bleibt im Modul Controls, intern sauber getrennt:
+
+- `telemetry/` (nur Lesen, kennt den Treiber nicht):
+  - `source.ts`: Interface `TelemetrySource { start(onFrame, onStatus); stop() }`
+  - `mock.ts`: spielt einen Flug nach (Start, Fahrwerk hoch, QT, Landung) oder JSON-Aufnahmen
+  - `grpc.ts`: `@grpc/grpc-js` + `@grpc/proto-loader`
+  - `model.ts`: `ShipState`, alles optional, fehlend = unbekannt; `normalize(raw, fieldmap)`, `diff(prev, next)`
+  - `throttle.ts`: Drossel und Änderungsfilter
+- `input/` (nur Drücken, wie heute): bekommt nie Telemetriedaten.
 - `data/fieldmap.json`: Normfeld → Liste möglicher Rohpfade. Neue Builds brauchen meist nur eine neue Map.
-- **Schema:** gesucht in `<dataDir>/proto/*.proto`, vom Nutzer abgelegt. Fehlt es oder passt es nicht, gilt Status `error` mit Anleitung im Klartext. Kein Absturz.
-- **Host nur Loopback** (`127.0.0.1`, `::1`, `localhost`, auch nach Auflösung). Alles andere ist ein Config-Fehler.
+- **Config** `modules.controls.telemetry`: `source` (`off` | `grpc` | `mock`), `grpc.host` (nur Loopback: `127.0.0.1`, `::1`, `localhost`, auch nach Auflösung), `grpc.port`, `uiHz`. Kommt aus dem Profil.
+- **Schema:** gesucht in `<dataDir>/proto/*.proto`. Fehlt es oder passt es nicht, gilt Status `error` mit Anleitung im Klartext. Kein Absturz. (Herkunft des Schemas: offene Frage an den Besitzer.)
 - **Status:**
   - `off`
   - `searching`: Backoff 1 → 30 s
@@ -108,20 +112,17 @@ Für die Telemetrie: neues Modul als Datenquelle statt Einbau in Controls. Das t
   - `error`
 - **Fluss:**
   - Quelle mit ~20 Hz
-  - Service `telemetry.state` mit `get()` und `onChange()`
-  - WS `telemetry:state` gedrosselt auf 5 Hz, nur Änderungen mit Schwellwerten, alle 5 s ein voller Stand
-  - Eine neu geöffnete Seite holt `GET /api/telemetry/state`
+  - Controls hält den neuesten Stand
+  - WS `controls:telemetry` gedrosselt auf 5 Hz, nur Änderungen mit Schwellwerten, alle 5 s ein voller Stand
+  - Eine neu geöffnete Seite holt `GET /api/controls/telemetry`
   - Ohne verbundene Geräte wird nichts gesendet.
-- Seite „Telemetrie“ (MVP): Status mit Grund, Schiff, SCM/NAV, Geschwindigkeit, Vertikalspeed, Radarhöhe, Wasserstoff- und Quantum-Treibstoff, Hülle/Schilde, Fahrwerk/Lichter/Türen, Warnungen. Werte älter als 2 s werden ausgegraut.
-- `setup()` wirft nie wegen einer fehlenden Quelle. Ohne Spiel läuft das Modul mit Status `searching`/`off`. `stop()` beendet Stream, Timer und Backoff.
-
-### 4. Controls mit Telemetrie
-
-- Neues optionales Button-Feld `"state": "vehicle.gear"`. Erlaubt sind nur Normfelder aus einer festen Liste. Ein Tippfehler bricht den Start des Moduls mit Button-Namen ab.
-- Controls liest den Zustand per `services.get('telemetry.state')` erst zur Laufzeit (nicht in `setup()`, Ladereihenfolge). Es abonniert `onChange` und sendet `controls:state` nur bei Änderungen an zugeordneten Knöpfen. Eine neu geöffnete Seite fragt `GET /api/controls/state`.
-- Anzeige am Knopf: Zustand (z. B. „AUSGEFAHREN“, „AN“, „QT BEREIT“) oder grau „unbekannt“. „Unbekannt“ gilt bei fehlender Telemetrie, Status `idle` oder fehlendem Feld.
+- **Service** `controls.telemetry` (`get()`, `onChange()`), damit andere Module die Daten später lesen können, ohne dass ein zweites Modul nötig ist.
+- **Knöpfe:** Neues optionales Button-Feld `"state": "vehicle.gear"`. Erlaubt sind nur Normfelder aus einer festen Liste. Ein Tippfehler bricht den Start des Moduls mit Button-Namen ab. Anzeige am Knopf: Zustand (z. B. „AUSGEFAHREN“, „AN“, „QT BEREIT“) oder grau „unbekannt“ (keine Telemetrie, Status `idle`, Feld fehlt). Ist `source: off`, sehen die Knöpfe aus wie heute. Standard-Buttons erhalten Zuordnungen (Fahrwerk, Lichter, Quantum).
+- **Seite Controls:** Statuszeile der Telemetrie (mit Grund, z. B. „Telemetrie im Spiel nicht aktiv: user.cfg prüfen“) und ein Bereich **Instrumente**: Schiff, SCM/NAV, Geschwindigkeit, Vertikalspeed, Radarhöhe, Wasserstoff- und Quantum-Treibstoff, Hülle/Schilde, Fahrwerk/Lichter/Türen, Warnungen. Werte älter als 2 s werden ausgegraut.
 - **Regel im Code:** Der Druckpfad (`press`) bekommt nie Telemetriedaten. Ein Test prüft: Viele Telemetrie-Änderungen erzeugen null Treiberaufrufe.
-- Standard-Buttons erhalten Zuordnungen (Fahrwerk, Lichter, Quantum).
+- `setup()` wirft nie wegen einer fehlenden Quelle. Ohne Spiel läuft Controls mit Status `searching`/`off`. Neues `stop()` beendet Stream, Timer und Backoff.
+
+### 4. (entfällt, in Abschnitt 3 enthalten)
 
 ### 5. Zurücknehmen
 
@@ -133,10 +134,10 @@ Für die Telemetrie: neues Modul als Datenquelle statt Einbau in Controls. Das t
 
 - **Unit:**
   - Einstellungen: Standardwerte, kaputte Datei, ungültige Werte, PTU + StarStrings wird abgelehnt, Reihenfolge der Config-Ebenen.
-  - Telemetrie: `normalize` mit fehlenden, unbekannten und falsch typisierten Feldern; Drossel/Delta mit Fake-Uhr; Statusübergänge; Loopback-Prüfung.
+  - Telemetrie in Controls: `normalize` mit fehlenden, unbekannten und falsch typisierten Feldern; Drossel/Delta mit Fake-Uhr; Statusübergänge; Loopback-Prüfung.
   - Controls: Allowlist, Zustand kommt auch an, wenn Telemetrie später startet oder aus ist, null Treiberaufrufe durch Telemetrie.
 - **E2E** über `startApp`:
-  - Profil `ptu` → Controls und Telemetrie laufen (Mock).
+  - Profil `ptu` → Controls läuft mit Telemetrie (Mock).
   - Profil `live` → Controls `disabled` wie heute.
   - Profilwechsel löst einen Neustart aus.
   - gRPC gegen einen lokalen grpc-js-Testserver mit Test-Proto.
@@ -152,9 +153,8 @@ Für die Telemetrie: neues Modul als Datenquelle statt Einbau in Controls. Das t
 1. Kern-Einstellungen + Profil-Ebene in der Config + Neustart beim Wechsel + Tests
 2. Modul „Einstellungen“ (Seite) + Profil-Chip in der Shell
 2b. Hinweise in Mining/Navigation (Abschnitt 6)
-3. Modul „Telemetrie“ mit Mock + Seite + Tests
+3. Telemetrie in Controls mit Mock: Modell, Drossel, Status, Knopf-Zustand, Instrumente, Regeltest
 4. gRPC-Quelle + Testserver + Anleitung (`docs/ANLEITUNG.md`: user.cfg, .proto ablegen)
-5. Controls-Zustand + Regeltest
 6. Doku: `PROJEKT-BRIEFING.md` (Entscheidungen), `ENTWICKLUNG.md`
 
 ### 6. Hinweise in bestehenden Modulen
@@ -163,7 +163,7 @@ Kein Sperren, nur ehrliche Hinweise. Mining/OCR und Signaturen zeigen einen Hinw
 
 ## Entscheidungen des Teamleiters nach der Prüfung
 
-- **Unter LIVE ändert sich nichts an Controls:** Das Modul „Telemetrie“ ist im Profil `live` aus (`modules.telemetry.enabled: false`). Controls zeigt die Zustandsanzeige nur, wenn der Dienst `telemetry.state` existiert. Sonst sehen die Knöpfe aus wie heute, ohne „unbekannt“.
+- **Unter LIVE ändert sich nichts an Controls:** Im Profil `live` ist Controls aus und `telemetry.source` ist `off`. Wer Controls unter LIVE per `local.json` einschaltet, sieht die Knöpfe wie heute, ohne „unbekannt“.
 - **Neue Einträge** „Einstellungen“ in der Navigation und der Profil-Chip sind gewollte Unterschiede (vom Besitzer verlangt).
 - **`local.json` überstimmt das Profil:** Die Seite zeigt den Schalter gesperrt mit „festgelegt in local.json“. `profiles()` liefert dafür je Modul-Schalter die Herkunft (`profile` | `local`). Die Seite schreibt nie in `local.json`. Umgebungsvariablen und Overrides betreffen keine Modul-Schalter.
 - **Rolle `hub`:** Kern-Einstellungen und Profil-Ebene gelten nur für `companion`. Der Hub startet wie bisher. Der Dienst gibt dort die Standardwerte zurück, `switchProfile` ist abgelehnt.
@@ -178,6 +178,7 @@ Genaue Dateiaufteilung innerhalb der Module, CSS-Details nach dem bestehenden St
 - Profile LIVE und PTU, **manueller Wechsel**.
 - Sprachpaket Standard/StarStrings, StarStrings nur unter LIVE.
 - Unter PTU 5.0 Controls an und auf Telemetrie angepasst. LIVE bleibt wie heute (Controls aus).
+- **Kein eigenes Modul „Telemetrie“:** Die Telemetrie wird vollständig in Controls umgesetzt.
 - Arbeit auf `feature/neu`, rücknehmbar über GitHub.
 
 ## Annahmen des Teamleiters (bitte prüfen)
