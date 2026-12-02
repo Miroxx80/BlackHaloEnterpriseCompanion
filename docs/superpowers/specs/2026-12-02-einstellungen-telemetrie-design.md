@@ -23,7 +23,6 @@ Deshalb braucht die Software **eine zentrale Stelle für Einstellungen, die für
 
 - 5.0-Spieldaten für Mining/Navigation, Wortlisten oder Training der OCR für StarStrings. Die Einstellung steht bereit, die Module melden nur ehrlich „für diese Kombination noch nicht ausgelegt“.
 - Automatische Erkennung von LIVE/PTU (Entscheidung: manueller Wechsel).
-- Aktionen über die Schnittstelle (`TriggerGameAction`). Tastendrücke bleiben beim bestehenden Treiber.
 - Telemetrie an den Hub/die Org schicken. Bleibt lokal.
 - Game.log als Ersatzquelle (spätere Phase).
 
@@ -122,7 +121,20 @@ Alles bleibt im Modul Controls, intern sauber getrennt:
 - **Regel im Code:** Der Druckpfad (`press`) bekommt nie Telemetriedaten. Ein Test prüft: Viele Telemetrie-Änderungen erzeugen null Treiberaufrufe.
 - `setup()` wirft nie wegen einer fehlenden Quelle. Ohne Spiel läuft Controls mit Status `searching`/`off`. Neues `stop()` beendet Stream, Timer und Backoff.
 
-### 4. (entfällt, in Abschnitt 3 enthalten)
+### 4. Befehle über die Schnittstelle und Schiffsansicht
+
+**Treiber `game-action`** (`src/modules/controls/input/gameActionDriver.ts`) neben `mock` und `windows`, hinter dem bestehenden `InputDriver`-Gedanken:
+- Button bekommt optional `"action": "<Aktionsname>"` zusätzlich zu `key`. Einstellung je Profil `modules.controls.driver`: `game-action` (Standard PTU) oder `keys`.
+- Beim Verbinden `ListTriggerableActions` abfragen. Knöpfe ohne verfügbare Aktion werden als „nicht verfügbar“ angezeigt.
+- **Feste Sperrliste im Code** (z. B. `v_eject`, `v_self_destruct` und alles Unwiderrufliche), weder per Config noch per WS aufhebbar. Sperrliste wird beim Start der Config geprüft (Fehler mit Button-Namen).
+- Rückgabecodes (`OK`, `UNKNOWN_ACTION`, `MAP_INACTIVE`, `RATE_LIMITED`, `FAILED`, `HOLD_NOT_ALLOWED`, `FILTERED`) in verständliche Meldungen. Dieselbe Warteschlange wie heute (1 Klick = 1 Befehl).
+- Kein automatisches Ausweichen auf Tastendrücke.
+
+**Schiffsansicht** (Teil der Controls-Seite, nur wenn Telemetrie aktiv):
+- Erkanntes Schiff (Hersteller + Modell aus der Telemetrie) → Bild über `data/ships/index.json` (Modell-Schlüssel → Datei, Größenklasse, Quelle/Lizenz).
+- Kein Bild → eigener Umriss je Größenklasse (SVG im Projektstil). Kein Schiff / keine Telemetrie → klarer Hinweis, nie ein altes Schiff stehen lassen.
+- Um das Bild: Zustandsfelder (Fahrwerk, Lichter, Türen, Boost …) im Stil des Projekts (`web/shell.css`, Panels, Barlow Condensed / JetBrains Mono). Darunter die Knopfleiste.
+- **Bilder:** endgültig aus dem Fan Kit, sobald Vereinbarung geklärt (öffentliches Repo!). Platzhalter nur mit klarer freier Lizenz und Quellenangabe in `data/ships/QUELLEN.md`, sonst eigener Umriss.
 
 ### 5. Zurücknehmen
 
@@ -155,6 +167,8 @@ Alles bleibt im Modul Controls, intern sauber getrennt:
 2b. Hinweise in Mining/Navigation (Abschnitt 6)
 3. Telemetrie in Controls mit Mock: Modell, Drossel, Status, Knopf-Zustand, Instrumente, Regeltest
 4. gRPC-Quelle + Testserver + Anleitung (`docs/ANLEITUNG.md`: user.cfg, .proto ablegen)
+5. Treiber `game-action` mit Sperrliste + Tests
+5b. Schiffsansicht mit Platzhaltern
 6. Doku: `PROJEKT-BRIEFING.md` (Entscheidungen), `ENTWICKLUNG.md`
 
 ### 6. Hinweise in bestehenden Modulen
@@ -179,13 +193,15 @@ Genaue Dateiaufteilung innerhalb der Module, CSS-Details nach dem bestehenden St
 - Sprachpaket Standard/StarStrings, StarStrings nur unter LIVE.
 - Unter PTU 5.0 Controls an und auf Telemetrie angepasst. LIVE bleibt wie heute (Controls aus).
 - **Kein eigenes Modul „Telemetrie“:** Die Telemetrie wird vollständig in Controls umgesetzt.
-- **Knöpfe senden weiter Tastendrücke (Treiber wie heute).** Aktionen direkt über die Schnittstelle (`TriggerGameAction`) kommen vielleicht später. Der Aufbau muss das zulassen: ein weiterer Treiber `game-action` hinter dem bestehenden `InputDriver`, ohne Umbau der Knöpfe.
-- **Merge nach `main` erst nach einem Test im Spiel.** Bis dahin bleibt alles auf `feature/neu`. Wege zum Test: PTU per `user.cfg`/Konsole versuchen; sonst lesend in LIVE 4.10 über die Umgebungsvariable `GRPC_CLIENT_SERVER_ENABLED=true`.
+- **Knöpfe senden unter PTU Befehle direkt über die Schnittstelle (`TriggerGameAction`)**, Tastendrücke bleiben als umschaltbarer zweiter Weg (Einstellung je Profil). Kein automatisches Ausweichen auf die Taste (Gefahr doppelter Auslösung).
+- **LIVE wird nicht angefasst.** Kein Test über LIVE.
+- **Merge nach `main` erst nach einem Test im PTU.** Bis dahin bleibt alles auf `feature/neu`.
+- **Schiffsansicht** im Control Panel unter PTU: automatisch erkanntes Schiff als Bild, Gestaltung passend zum bestehenden Projekt. Endgültige Bilder aus dem offiziellen Fan Kit (Vereinbarung und Inhalt liefert der Besitzer nach). Bis dahin Platzhalter.
 - Arbeit auf `feature/neu`, rücknehmbar über GitHub.
 
 ## Annahmen des Teamleiters (bitte prüfen)
 
 - Profilwechsel startet den Server kurz neu (wenige Sekunden), statt Module im Betrieb umzuschalten.
 - Die Telemetrie-Schema-Datei legt der Nutzer selbst ab. Wir liefern keine Community-`.proto` mit (ToS-Grauzone).
-- Kein `TriggerGameAction`, Telemetrie bleibt lokal.
+- Telemetrie bleibt lokal.
 - Eine `local.json` mit `modules.controls.enabled` überstimmt das Profil (für Entwickler).
