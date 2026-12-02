@@ -170,3 +170,32 @@ Module sollen sich nicht gegenseitig importieren. Für Zusammenarbeit gibt es `c
 ## Controls: Buttons-Konfiguration für Entwickler
 
 Im Standard gesperrt (`config/default.json`: `"enabled": false`). Ausgeschaltete Module mit Oberfläche zeigt die Shell ausgegraut und ohne Link. Siehe [Anleitung, Tasten anpassen](ANLEITUNG.md#tasten-anpassen). Treiber und Tastennamen: `src/modules/controls/input/`.
+
+### Aufbau des Moduls (`src/modules/controls`)
+
+- `telemetry/`: lesen. `config.ts` (Config prüfen), `model.ts` (Normfelder, Fieldmap-Auswertung, Diff), `source.ts` (Quelle off/grpc/mock), `grpc.ts`, `mock.ts`, `hub.ts` (Zustand, Status, WS `controls:telemetry`), `throttle.ts`, `ships.ts` (Schiff -> Bild).
+- `game/`: Verbindung zum Spiel. `client.ts` (gRPC-Client), `schema.ts` (sucht `<dataDir>/proto/**/*.proto`), `loopback.ts` (nur lokale Adressen), `backoff.ts`.
+- `input/`: drücken. Treiber `mock`, `windows`, `game-action` (`gameActionDriver.ts`, `actionTransport.ts`), `blocklist.ts` (feste Sperrliste), `sequence.ts`, `keys.ts`.
+- `ui/`: Knöpfe, `telemetryView.js` (Statuszeile, Instrumente), `shipView.js` (Schiffsansicht), `ships/` (Umrisse).
+- `data/`: `fieldmap.json`, `ships/index.json`, `ships/QUELLEN.md`.
+
+Regel: `input/**` importiert nichts aus `telemetry/**` und umgekehrt (Regeltest). Telemetrie löst nie einen Druck aus. `dataDir` von Controls ist `<dataRoot>/controls`. Eine Änderung an `controls.telemetry` braucht einen Neustart.
+
+### Fieldmap aktualisieren
+
+`data/fieldmap.json` ordnet die Normfelder (`vehicle.gear`, `vehicle.speed` ...; Liste `STATE_FIELDS` in `telemetry/model.ts`) Pfaden im Telemetrie-Frame zu: `fields.<Normfeld>` mit `type` (`string`, `number`, `bool`, `enum`, `annunciators`), `paths` (Pfade im Frame, der erste vorhandene gilt), bei `enum` `values` (Name oder Zahl -> Normwert) und optional `implicit` (Wert, wenn nur das Elternobjekt fehlt, proto3-Standard). Eine eigene Datei `<dataDir>/fieldmap.json` überstimmt die mitgelieferte (ganz, nicht feldweise); ist sie unlesbar oder leer, gilt die mitgelieferte. Die Datei wird beim Start gelesen. Pfade stammen aus öffentlicher Community-Doku und sind im PTU nicht geprüft.
+
+### Schiffsbilder
+
+`data/ships/index.json`: `outlines` (Größenklasse -> Umriss) und `ships` (Klassenname -> `size`, `image`). Neues Bild: Datei nach `ui/ships/` legen, im Eintrag `image` (Pfad relativ zu `ui/ships`) sowie `source` und `license` setzen, dasselbe in `data/ships/QUELLEN.md` eintragen. Keine Codeänderung nötig. Fan-Kit-Bilder erst nach geklärter Vereinbarung.
+
+### Telemetrie ohne Spiel testen
+
+- Mock-Quelle: `telemetry.source: "mock"` (unter PTU in den Einstellungen wählbar), `telemetry.mock.speed` (1 bis 100) steuert die Geschwindigkeit der Testwerte.
+- Testserver `test/helpers/fakeGame.mjs` (`startFakeGame`, `copyProto`): lokaler gRPC-Server nur auf Loopback, mit eigener Test-Proto unter `test/fixtures/telemetry/proto/`. Keine Community-Dateien im Repo. Frames, Verzögerung, Aktionsliste und Antwort auf `TriggerGameAction` sind einstellbar.
+- `test/helpers/tmpApp.mjs` (`tmpPaths()`): eigener `dataRoot` und eigene `localConfigPath` je Test. Jeder `startApp`-Test muss das nutzen, sonst landen Daten im echten Nutzerordner.
+- Jede neue Testdatei einzeln ins `test`-Skript in `package.json` eintragen.
+
+### Quellen der Recherche
+
+Öffentliche Community-Doku zur Spiel-Telemetrie (u. a. greenygh0st/sc-telemetry) für Dienstname `sc.game.telemetry.v1.GameTelemetryService` und Feldpfade; Details und Entscheidungen in `docs/superpowers/specs/2026-12-02-einstellungen-telemetrie-design.md` und dem Plan `docs/superpowers/plans/2026-12-02-controls-telemetrie.md`. Nichts davon ist im PTU geprüft.
