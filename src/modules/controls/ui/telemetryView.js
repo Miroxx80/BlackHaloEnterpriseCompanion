@@ -28,7 +28,9 @@ export function applyMessage(snapshot, msg) {
     if (!snapshot) return snapshot ?? null;
     const state = { ...snapshot.state, ...(msg.changed ?? {}) };
     for (const k of msg.removed ?? []) delete state[k];
-    return { ...snapshot, state, seq: msg.seq, ageMs: msg.ageMs };
+    const next = { ...snapshot, state, seq: msg.seq, ageMs: msg.ageMs };
+    if ('ship' in msg) next.ship = msg.ship ?? null;
+    return next;
   }
   return snapshot ?? null;
 }
@@ -124,5 +126,41 @@ export function instrumentRows(snapshot) {
     if (value !== null && TONES[id]) tone = describe(TONES[id], state[TONES[id]], state)?.tone ?? 'plain';
     if (id === 'warnings' && value !== null) tone = value === 'keine' ? 'plain' : 'bad';
     return { id, label, value: value ?? '–', tone, stale };
+  });
+}
+
+/** Schiffsansicht: null = keine Ansicht (Quelle aus), sonst Hinweis oder Schiff. */
+export function shipPanel(snapshot) {
+  if (!snapshot || snapshot.source === 'off' || snapshot.status === 'off') return null;
+  const { status } = snapshot;
+  if (status === 'searching' || status === 'error') {
+    return { mode: 'hint', text: `Keine Telemetrie: ${snapshot.reason ?? 'unbekannt'}` };
+  }
+  const ship = snapshot.ship;
+  if (!ship || !ship.image) return { mode: 'hint', text: 'Kein Schiff erkannt (zu Fuß oder nicht im Sitz)' };
+  return {
+    mode: 'ship',
+    title: ship.known ? ship.label : `${ship.label} (nicht in der Liste)`,
+    image: ship.image,
+    size: ship.size ?? null,
+    known: !!ship.known,
+    stale: status !== 'connected',
+  };
+}
+
+const FIELDS = [
+  ['gear', 'Fahrwerk', 'vehicle.gear'],
+  ['lights', 'Lichter', 'vehicle.lights'],
+  ['doors', 'Türen', 'vehicle.doors'],
+  ['boost', 'Boost', 'vehicle.boost'],
+  ['mode', 'Modus', 'vehicle.masterMode'],
+  ['landed', 'Gelandet', 'vehicle.landed'],
+];
+
+export function shipFields(snapshot) {
+  const state = snapshot?.state ?? {};
+  return FIELDS.map(([id, label, field]) => {
+    const d = describe(field, state[field], state);
+    return { id, label, text: d?.text ?? 'unbekannt', tone: d?.tone ?? 'unknown' };
   });
 }

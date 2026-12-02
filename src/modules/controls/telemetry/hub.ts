@@ -1,5 +1,5 @@
 // Telemetrie-Hub: verbindet Quelle, Status, Normalisierung und Drossel. Sendet nur, wenn Clients da sind.
-import type { Logger, TelemetryMessage, TelemetrySnapshot, TelemetrySourceKind } from '../../../core/types.js';
+import type { Logger, ShipInfo, TelemetryMessage, TelemetrySnapshot, TelemetrySourceKind } from '../../../core/types.js';
 import { DEFAULT_THRESHOLDS, diff, normalize, type FieldMap, type ShipState } from './model.js';
 import { createStatusTracker, type TelemetrySource } from './source.js';
 import { createThrottle } from './throttle.js';
@@ -16,6 +16,7 @@ export function createTelemetryHub(opts: {
   source: TelemetrySource | null;
   fieldmap: FieldMap;
   uiHz: number;
+  resolveShip?: (s: ShipState) => ShipInfo | null;
   send(msg: TelemetryMessage): void;
   clientCount(): number;
   log: Logger;
@@ -30,6 +31,8 @@ export function createTelemetryHub(opts: {
   const throttle = createThrottle({ fullEveryMs: opts.fullEveryMs ?? 5000, thresholds: DEFAULT_THRESHOLDS });
   const listeners = new Set<(s: TelemetrySnapshot) => void>();
   let state: ShipState = {};
+  let ship: ShipInfo | null = null;
+  let shipSent: ShipInfo | null = null;
   let seq = 0;
   let frames: number[] = [];
   let timer: NodeJS.Timeout | null = null;
@@ -42,7 +45,7 @@ export function createTelemetryHub(opts: {
 
   function snapshot(): TelemetrySnapshot {
     const t = now();
-    if (off) return { source: 'off', status: 'off', state: {}, ageMs: null, hz: 0, seq };
+    if (off) return { source: 'off', status: 'off', state: {}, ageMs: null, hz: 0, seq, ship: null };
     const info = tracker.current();
     const snap: TelemetrySnapshot = {
       source: kind,
@@ -51,6 +54,7 @@ export function createTelemetryHub(opts: {
       ageMs: info.lastFrameAt === null ? null : Math.max(0, t - info.lastFrameAt),
       hz: hz(t),
       seq,
+      ship,
     };
     if (info.reason !== undefined) snap.reason = info.reason;
     return snap;
@@ -77,14 +81,18 @@ export function createTelemetryHub(opts: {
     if (out.kind === 'full') {
       safeSend({ kind: 'full', ...snapshot(), state: { ...out.state } });
     } else {
-      safeSend({ kind: 'delta', seq, changed: { ...out.changed }, removed: [...out.removed], ageMs: snapshot().ageMs });
+      const msg: TelemetryMessage = { kind: 'delta', seq, changed: { ...out.changed }, removed: [...out.removed], ageMs: snapshot().ageMs };
+      if (JSON.stringify(ship) !== JSON.stringify(shipSent)) msg.ship = ship;
+      safeSend(msg);
     }
+    shipSent = ship;
   }
 
   function setState(next: ShipState): void {
     const { changed, removed } = diff(state, next);
     if (Object.keys(changed).length === 0 && removed.length === 0) return;
     state = next;
+    ship = opts.resolveShip ? opts.resolveShip(next) : null;
     throttle.update(next);
     emitChange();
   }

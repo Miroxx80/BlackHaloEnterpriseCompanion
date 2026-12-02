@@ -1,4 +1,5 @@
 import { el, icon, chip, pageHead, panel, button, fmtDec } from '/ui.js';
+import { createShipView } from './shipView.js';
 import { applyMessage, buttonState, statusLine, instrumentRows } from './telemetryView.js';
 
 const ALERT_MS = 6000;
@@ -37,7 +38,8 @@ export async function mount(root, api) {
   const logEmpty = el('p', { class: 'panel-body empty' }, 'Noch keine Eingaben.');
   const logPanel = panel({ idx: 'LOG', title: 'Rückmeldung', id: 'h-controls-log' }, logList, logEmpty);
 
-  root.append(head, alertEl, el('div', { class: 'controls-grid' }, keys, logPanel));
+  const grid0 = el('div', { class: 'controls-grid' }, keys, logPanel);
+  root.append(head, alertEl, grid0);
 
   function later(fn, ms) {
     const t = setTimeout(() => {
@@ -130,6 +132,10 @@ export async function mount(root, api) {
     const instPanel = panel({ idx: 'TM', title: 'Instrumente', id: 'h-controls-inst' }, el('div', { class: 'panel-body' }, grid));
     head.after(statusEl);
     alertEl.after(instPanel);
+    // Schiffsansicht: Knopfleiste zieht in das Panel um
+    const ship = createShipView();
+    ship.keysSlot.append(keys);
+    grid0.prepend(ship.el);
 
     renderTelemetry = () => {
       const snap = snapshot ?? { source: data.telemetry, status: 'searching', reason: 'Warte auf Daten', state: {}, hz: 0 };
@@ -141,6 +147,7 @@ export async function mount(root, api) {
           el('div', { class: `inst tone-${r.tone}${r.stale ? ' is-stale' : ''}` }, el('span', { class: 'inst-label' }, r.label), el('span', { class: 'inst-value' }, r.value)),
         ),
       );
+      ship.update(snap);
       for (const [id, node] of stateEls) {
         const s = buttonState(byId.get(id), snap);
         node.className = `key-state tone-${s?.tone ?? 'unknown'}`;

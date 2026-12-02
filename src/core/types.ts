@@ -128,6 +128,9 @@ export interface TelemetrySettings {
   source: TelemetrySourceKind;
   grpc?: { port: number };
 }
+export type ShipSizeClass = 'snub' | 'small' | 'medium' | 'large' | 'capital';
+/** Erkanntes Schiff samt Bild (eigener Umriss je Größenklasse oder Bild aus data/ships/index.json). */
+export interface ShipInfo { key: string | null; label: string; size: ShipSizeClass | null; image: string; known: boolean; source?: string; license?: string }
 /** Stand der Telemetrie, wie Controls ihn per REST und WS ausgibt. */
 export interface TelemetrySnapshot {
   source: TelemetrySourceKind;
@@ -141,10 +144,12 @@ export interface TelemetrySnapshot {
   hz: number;
   /** Steigt mit jeder gesendeten Nachricht. */
   seq: number;
+  /** Erkanntes Schiff, null ohne Schiff. */
+  ship: ShipInfo | null;
 }
 export type TelemetryMessage =
   | ({ kind: 'full' } & TelemetrySnapshot)
-  | { kind: 'delta'; seq: number; changed: Record<string, unknown>; removed: string[]; ageMs: number | null };
+  | { kind: 'delta'; seq: number; changed: Record<string, unknown>; removed: string[]; ageMs: number | null; ship?: ShipInfo | null };
 /** Service "controls.telemetry": Telemetrie-Stand für andere Module. */
 export interface ControlsTelemetryService {
   get(): TelemetrySnapshot;

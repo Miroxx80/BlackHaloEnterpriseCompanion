@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "note": "Klassennamen aus öffentlicher Community-Doku, außer AEGS_Gladius ungeprüft",
+  "outlines": {
+    "snub": "outlines/snub.svg",
+    "small": "outlines/small.svg",
+    "medium": "outlines/medium.svg",
+    "large": "outlines/large.svg",
+    "capital": "outlines/capital.svg"
+  },
+  "ships": {
+    "AEGS_Gladius": {
+      "size": "small",
+      "image": null
+    },
+    "ANVL_Arrow": {
+      "size": "small",
+      "image": null
+    },
+    "RSI_Aurora_MR": {
+      "size": "small",
+      "image": null
+    },
+    "MISC_Prospector": {
+      "size": "small",
+      "image": null
+    },
+    "ORIG_85X": {
+      "size": "snub",
+      "image": null
+    },
+    "DRAK_Cutlass_Black": {
+      "size": "medium",
+      "image": null
+    },
+    "MISC_Freelancer": {
+      "size": "medium",
+      "image": null
+    },
+    "CRUS_C2": {
+      "size": "large",
+      "image": null
+    },
+    "ANVL_Carrack": {
+      "size": "large",
+      "image": null
+    },
+    "RSI_Polaris": {
+      "size": "capital",
+      "image": null
+    },
+    "AEGS_Idris": {
+      "size": "capital",
+      "image": null
+    }
+  }
+}

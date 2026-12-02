@@ -14,6 +14,7 @@ import { createWindowsDriver } from './input/windowsDriver.js';
 import { parseTelemetryConfig } from './telemetry/config.js';
 import { createGrpcSource } from './telemetry/grpc.js';
 import { createTelemetryHub } from './telemetry/hub.js';
+import { loadShipIndex, resolveShip } from './telemetry/ships.js';
 import { createMockSource } from './telemetry/mock.js';
 import { BUTTON_STATE_FIELDS, parseFieldmap, type FieldMap } from './telemetry/model.js';
 import type { TelemetrySource } from './telemetry/source.js';
@@ -204,11 +205,15 @@ const mod: BhModule = {
     } else if (telemetry.source === 'grpc') {
       source = createGrpcSource({ client: client!, log: ctx.log });
     }
+    const shipIndex = telemetry.source === 'off'
+      ? null
+      : loadShipIndex(join(ctx.dir, 'data', 'ships', 'index.json'), join(ctx.dir, 'ui', 'ships'), (m) => ctx.log.warn(m));
     const hub = createTelemetryHub({
       kind: telemetry.source,
       source,
       fieldmap: telemetry.source === 'off' ? {} : loadFieldmap(ctx.dataDir, ctx.dir, ctx.log),
       uiHz: telemetry.uiHz,
+      resolveShip: shipIndex ? (st) => resolveShip(st, shipIndex) : undefined,
       send: (msg) => ctx.ws.broadcast('telemetry', msg),
       clientCount: () => ctx.ws.clientCount(),
       log: ctx.log,
