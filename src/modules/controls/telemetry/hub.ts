@@ -1,0 +1,145 @@
+// Telemetrie-Hub: verbindet Quelle, Status, Normalisierung und Drossel. Sendet nur, wenn Clients da sind.
+import type { Logger, TelemetryMessage, TelemetrySnapshot, TelemetrySourceKind } from '../../../core/types.js';
+import { DEFAULT_THRESHOLDS, diff, normalize, type FieldMap, type ShipState } from './model.js';
+import { createStatusTracker, type TelemetrySource } from './source.js';
+import { createThrottle } from './throttle.js';
+
+export interface TelemetryHub {
+  start(): void;
+  stop(): Promise<void>;
+  snapshot(): TelemetrySnapshot;
+  onChange(fn: (s: TelemetrySnapshot) => void): () => void;
+}
+
+export function createTelemetryHub(opts: {
+  kind: TelemetrySourceKind;
+  source: TelemetrySource | null;
+  fieldmap: FieldMap;
+  uiHz: number;
+  send(msg: TelemetryMessage): void;
+  clientCount(): number;
+  log: Logger;
+  now?: () => number;
+  idleMs?: number;
+  fullEveryMs?: number;
+}): TelemetryHub {
+  const { kind, source, fieldmap, log } = opts;
+  const now = opts.now ?? Date.now;
+  const off = kind === 'off' || source === null;
+  const tracker = createStatusTracker({ idleMs: opts.idleMs ?? 2000 });
+  const throttle = createThrottle({ fullEveryMs: opts.fullEveryMs ?? 5000, thresholds: DEFAULT_THRESHOLDS });
+  const listeners = new Set<(s: TelemetrySnapshot) => void>();
+  let state: ShipState = {};
+  let seq = 0;
+  let frames: number[] = [];
+  let timer: NodeJS.Timeout | null = null;
+  let stopped = false;
+
+  function hz(t: number): number {
+    frames = frames.filter((f) => t - f < 1000);
+    return frames.length;
+  }
+
+  function snapshot(): TelemetrySnapshot {
+    const t = now();
+    if (off) return { source: 'off', status: 'off', state: {}, ageMs: null, hz: 0, seq };
+    const info = tracker.current();
+    const snap: TelemetrySnapshot = {
+      source: kind,
+      status: info.status,
+      state: { ...state },
+      ageMs: info.lastFrameAt === null ? null : Math.max(0, t - info.lastFrameAt),
+      hz: hz(t),
+      seq,
+    };
+    if (info.reason !== undefined) snap.reason = info.reason;
+    return snap;
+  }
+
+  function emitChange(): void {
+    if (listeners.size === 0) return;
+    const snap = snapshot();
+    for (const fn of [...listeners]) {
+      try { fn(snap); } catch (err) { log.error('Telemetrie-Listener fehlgeschlagen:', err); }
+    }
+  }
+
+  function safeSend(msg: TelemetryMessage): void {
+    try { opts.send(msg); } catch (err) { log.error('Telemetrie senden fehlgeschlagen:', err); }
+  }
+
+  /** Eine Drossel-Runde: sendet, falls es etwas zu senden gibt. */
+  function flush(): void {
+    if (opts.clientCount() === 0) { throttle.reset(); return; }
+    const out = throttle.tick(now());
+    if (!out) return;
+    seq++;
+    if (out.kind === 'full') {
+      safeSend({ kind: 'full', ...snapshot(), state: { ...out.state } });
+    } else {
+      safeSend({ kind: 'delta', seq, changed: { ...out.changed }, removed: [...out.removed], ageMs: snapshot().ageMs });
+    }
+  }
+
+  function setState(next: ShipState): void {
+    const { changed, removed } = diff(state, next);
+    if (Object.keys(changed).length === 0 && removed.length === 0) return;
+    state = next;
+    throttle.update(next);
+    emitChange();
+  }
+
+  /** Nach jedem Statuswechsel: bei searching/error Stand leeren, dann sofort voller Stand. */
+  function statusChanged(): void {
+    const { status } = tracker.current();
+    if (status === 'searching' || status === 'error') setState({});
+    throttle.reset();
+    flush();
+  }
+
+  function onFrame(raw: unknown): void {
+    if (stopped) return;
+    const t = now();
+    const changed = tracker.frame(t);
+    frames.push(t);
+    setState(normalize(raw, fieldmap));
+    if (changed) statusChanged();
+  }
+
+  function onStatus(s: { status: 'searching' | 'connected' | 'error'; reason?: string }): void {
+    if (stopped) return;
+    if (tracker.source(s, now())) statusChanged();
+  }
+
+  function tick(): void {
+    if (stopped) return;
+    if (tracker.check(now())) { statusChanged(); return; }
+    flush();
+  }
+
+  return {
+    start() {
+      if (off || timer || stopped) return;
+      timer = setInterval(tick, Math.max(1, Math.round(1000 / opts.uiHz)));
+      timer.unref();
+      try {
+        source!.start(onFrame, onStatus);
+      } catch (err) {
+        log.error('Telemetrie-Quelle konnte nicht starten:', err);
+        onStatus({ status: 'error', reason: `Telemetrie-Quelle konnte nicht starten: ${(err as Error).message}` });
+      }
+    },
+    async stop() {
+      stopped = true;
+      if (timer) clearInterval(timer);
+      timer = null;
+      listeners.clear();
+      try { await source?.stop(); } catch (err) { log.warn('Telemetrie-Quelle beenden fehlgeschlagen:', err); }
+    },
+    snapshot,
+    onChange(fn) {
+      listeners.add(fn);
+      return () => { listeners.delete(fn); };
+    },
+  };
+}

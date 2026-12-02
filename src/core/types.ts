@@ -128,6 +128,29 @@ export interface TelemetrySettings {
   source: TelemetrySourceKind;
   grpc?: { port: number };
 }
+/** Stand der Telemetrie, wie Controls ihn per REST und WS ausgibt. */
+export interface TelemetrySnapshot {
+  source: TelemetrySourceKind;
+  status: TelemetryStatus;
+  reason?: string;
+  /** Normfelder aus controls/telemetry/model.ts, fehlend = unbekannt. */
+  state: Record<string, unknown>;
+  /** Alter des letzten Frames beim Erstellen der Nachricht. */
+  ageMs: number | null;
+  /** Frames in der letzten Sekunde. */
+  hz: number;
+  /** Steigt mit jeder gesendeten Nachricht. */
+  seq: number;
+}
+export type TelemetryMessage =
+  | ({ kind: 'full' } & TelemetrySnapshot)
+  | { kind: 'delta'; seq: number; changed: Record<string, unknown>; removed: string[]; ageMs: number | null };
+/** Service "controls.telemetry": Telemetrie-Stand für andere Module. */
+export interface ControlsTelemetryService {
+  get(): TelemetrySnapshot;
+  onChange(fn: (s: TelemetrySnapshot) => void): () => void;
+}
+export const CONTROLS_TELEMETRY_SERVICE = 'controls.telemetry';
 export interface ControlsProfile {
   enabled: boolean;
   driver?: ControlsDriver;

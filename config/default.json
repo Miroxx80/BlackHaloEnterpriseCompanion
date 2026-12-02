@@ -19,19 +19,22 @@
           "id": "landing-gear",
           "label": "Fahrwerk",
           "key": "n",
-          "icon": "gear"
+          "icon": "gear",
+          "state": "vehicle.gear"
         },
         {
           "id": "lights",
           "label": "Lichter",
           "key": "l",
-          "icon": "lights"
+          "icon": "lights",
+          "state": "vehicle.lights"
         },
         {
           "id": "quantum",
           "label": "Quantum-Modus",
           "key": "b",
-          "icon": "quantum"
+          "icon": "quantum",
+          "state": "vehicle.masterMode"
         },
         {
           "id": "scan",
@@ -39,7 +42,15 @@
           "key": "tab",
           "icon": "scan"
         }
-      ]
+      ],
+      "telemetry": {
+        "source": "off",
+        "grpc": {
+          "host": "127.0.0.1",
+          "port": 2942
+        },
+        "uiHz": 5
+      }
     }
   }
 }
