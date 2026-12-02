@@ -52,6 +52,8 @@
 
 ## Stand (2026-12-02)
 - Einstellungen und Telemetrie (2026-12-02, Branch `feature/neu`, noch nicht in `main`): Profile LIVE/PTU in den Einstellungen. Controls unter PTU mit Telemetrie (Statuszeile, Instrumente, Zustand am Knopf, Schiffsansicht mit eigenen Umrissen), Quelle gRPC oder Mock, Treiber `game-action` mit fester Sperrliste. Gegen einen lokalen Testserver mit eigener Test-Proto geprüft, noch nicht gegen das echte PTU (Telemetrie dort zur Zeit abgeschaltet). Controls unter LIVE bleibt gesperrt.
+
+## Stand (2026-11-30)
 - Grundgerüst fertig und getestet: Core, Modul-System, Web-Shell, Module `status`, `pairing` und `controls` (Mock-Treiber)
 - Desktop-Hülle (Electron) fertig: Tray, Hauptfenster mit gemerkter Position, Server als eigener Prozess mit automatischem Neustart, Nutzerordner `%APPDATA%\BlackHalo`, automatisch erzeugter Zugangsschlüssel, QR-Code zum Verbinden (ohne Link-Local-Adressen, mit Adapternamen). Unter Windows getestet (2 Durchläufe): Start, Firewall, Tablet-Verbindung per QR (nur noch die richtige Adresse), Fenster in allen Ansichten normal bedienbar, Fensterposition, Tray, Beenden. Buttons per Handy lösen aus (Mock-Treiber).
 - Windows-Eingabetreiber gebaut: SendInput mit Scancodes (Tastennamen im US-Layout wie in den SC-Keybinds), Kombinationen, Halten, Warteschlange, Vordergrund-Prüfung mit Wiederherstellen aus der Minimierung. Unter Windows mit Notepad getestet: Eingabe im Vordergrund, Wechsel aus dem Hintergrund, Wiederherstellen aus der Minimierung, Fehlermeldung bei geschlossenem Ziel. Test in Star Citizen steht aus.

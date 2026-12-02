@@ -169,7 +169,7 @@ Module sollen sich nicht gegenseitig importieren. Für Zusammenarbeit gibt es `c
 
 ## Controls: Buttons-Konfiguration für Entwickler
 
-Im Standard gesperrt (`config/default.json`: `"enabled": false`). Ausgeschaltete Module mit Oberfläche zeigt die Shell ausgegraut und ohne Link. Siehe [Anleitung, Tasten anpassen](ANLEITUNG.md#tasten-anpassen). Treiber und Tastennamen: `src/modules/controls/input/`.
+Unter dem Profil LIVE aus (`config/default.json`: `"enabled": false`), unter PTU an. Reihenfolge: `config/default.json`, dann Profil (Einstellungen), dann `local.json`. Ausgeschaltete Module mit Oberfläche zeigt die Shell ausgegraut und ohne Link. Siehe [Anleitung, Tasten anpassen](ANLEITUNG.md#tasten-anpassen). Treiber und Tastennamen: `src/modules/controls/input/`.
 
 ### Aufbau des Moduls (`src/modules/controls`)
 
@@ -191,7 +191,7 @@ Regel: `input/**` importiert nichts aus `telemetry/**` und umgekehrt (Regeltest)
 
 ### Telemetrie ohne Spiel testen
 
-- Mock-Quelle: `telemetry.source: "mock"` (unter PTU in den Einstellungen wählbar), `telemetry.mock.speed` (1 bis 100) steuert die Geschwindigkeit der Testwerte.
+- Mock-Quelle: `modules.controls.telemetry.source: "mock"` (unter PTU in den Einstellungen wählbar), `modules.controls.telemetry.mock.speed` (1 bis 100) steuert die Geschwindigkeit der Testwerte.
 - Testserver `test/helpers/fakeGame.mjs` (`startFakeGame`, `copyProto`): lokaler gRPC-Server nur auf Loopback, mit eigener Test-Proto unter `test/fixtures/telemetry/proto/`. Keine Community-Dateien im Repo. Frames, Verzögerung, Aktionsliste und Antwort auf `TriggerGameAction` sind einstellbar.
 - `test/helpers/tmpApp.mjs` (`tmpPaths()`): eigener `dataRoot` und eigene `localConfigPath` je Test. Jeder `startApp`-Test muss das nutzen, sonst landen Daten im echten Nutzerordner.
 - Jede neue Testdatei einzeln ins `test`-Skript in `package.json` eintragen.
