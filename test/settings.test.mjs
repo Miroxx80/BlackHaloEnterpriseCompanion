@@ -1,7 +1,7 @@
 // Profil-Ebene in der Config: settings.json -> Profil-Werte kommen bei den Modulen an.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startApp } from '../dist/core/app.js';
@@ -121,5 +121,108 @@ test('Hub: keine Profil-Ebene, profile null', async () => {
     const mods = await modules(app);
     assert.equal(mods.profile, null);
     assert.equal(mods.role, 'hub');
+  });
+});
+
+function openWs(port) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+    const inbox = [];
+    const waiters = [];
+    ws.onmessage = (e) => {
+      const msg = JSON.parse(e.data);
+      const i = waiters.findIndex((w) => w.type === msg.type);
+      if (i >= 0) waiters.splice(i, 1)[0].resolve(msg);
+      else inbox.push(msg);
+    };
+    ws.onerror = () => reject(new Error('WS-Fehler'));
+    ws.onopen = () =>
+      resolve({
+        next: (type) =>
+          new Promise((res, rej) => {
+            const i = inbox.findIndex((m) => m.type === type);
+            if (i >= 0) return res(inbox.splice(i, 1)[0]);
+            const t = setTimeout(() => rej(new Error(`Timeout auf ${type}`)), 2000);
+            waiters.push({ type, resolve: (m) => { clearTimeout(t); res(m); } });
+          }),
+        close: () => ws.close(),
+      });
+  });
+}
+const send = (app, method, path, body, raw) =>
+  fetch(`http://127.0.0.1:${app.port}/api/settings${path}`, {
+    method,
+    headers: { 'content-type': 'application/json' },
+    body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
+  });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('REST: lesen, ändern, ungültige Eingaben abgelehnt, WS settings:changed', async () => {
+  const dataRoot = newRoot();
+  await withApp(opts(dataRoot), async (app) => {
+    const view = await (await send(app, 'GET', '')).json();
+    assert.equal(view.active, 'live');
+    assert.equal(view.running, 'live');
+    assert.equal(view.restartAvailable, false);
+    assert.deepEqual(view.profiles.map((p) => p.id), ['live', 'ptu']);
+
+    const ws = await openWs(app.port);
+    await ws.next('core:hello');
+    const res = await send(app, 'PATCH', '/profiles/live', { languagePack: 'starstrings' });
+    assert.equal(res.status, 200);
+    const out = await res.json();
+    assert.equal(out.restart, false);
+    assert.equal(out.current.languagePack, 'starstrings');
+    const msg = await ws.next('settings:changed');
+    assert.equal(msg.payload.current.languagePack, 'starstrings');
+    ws.close();
+
+    const file = join(dataRoot, 'core', 'settings.json');
+    const before = readFileSync(file, 'utf8');
+    const bad = [
+      ['PATCH', '/profiles/ptu', { languagePack: 'starstrings' }],
+      ['PATCH', '/profiles/ptu', { modules: { controls: { telemetry: { grpc: { port: 0 } } } } }],
+      ['PATCH', '/profiles/ptu', { modules: { controls: { telemetry: { grpc: { port: 70000 } } } } }],
+      ['PATCH', '/profiles/ptu', { modules: { controls: { telemetry: { grpc: { port: 'abc' } } } } }],
+      ['PATCH', '/profiles/live', { modules: { controls: { driver: 'game-action' } } }],
+      ['PATCH', '/profiles/live', { foo: 1 }],
+      ['PATCH', '/profiles/pu', {}],
+      ['PATCH', '/profiles/live', undefined, '[]'],
+      ['POST', '/active', { profile: 'pu' }],
+    ];
+    for (const [m, p, b, raw] of bad) {
+      const r = await send(app, m, p, b, raw);
+      assert.equal(r.status, 400, `${m} ${p} ${raw ?? JSON.stringify(b)}`);
+      const body = await r.json();
+      assert.match(body.error, /[a-zäöü]/i);
+      assert.equal(readFileSync(file, 'utf8'), before);
+    }
+  });
+});
+
+test('Profilwechsel fordert den Neustart an', async () => {
+  const dataRoot = newRoot();
+  let calls = 0;
+  await withApp({ ...opts(dataRoot), requestRestart: () => calls++ }, async (app) => {
+    const r = await send(app, 'POST', '/active', { profile: 'ptu' });
+    assert.equal(r.status, 200);
+    const out = await r.json();
+    assert.equal(out.restart, true);
+    assert.equal(out.active, 'ptu');
+    assert.equal(out.running, 'live');
+    await sleep(300);
+    assert.equal(calls, 1);
+    assert.equal(JSON.parse(readFileSync(join(dataRoot, 'core', 'settings.json'), 'utf8')).activeProfile, 'ptu');
+  });
+});
+
+test('local.json-Schalter auf der Seite als gesperrt gemeldet', async () => {
+  const dataRoot = newRoot();
+  writeFileSync(join(dataRoot, 'local.json'), JSON.stringify({ modules: { controls: { enabled: true } } }));
+  await withApp(opts(dataRoot), async (app) => {
+    const view = await (await send(app, 'GET', '')).json();
+    const c = view.profiles.find((p) => p.id === 'live').modules.controls;
+    assert.equal(c.enabledSource, 'local');
+    assert.equal(c.enabled, true);
   });
 });
