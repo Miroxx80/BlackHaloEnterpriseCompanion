@@ -2,7 +2,8 @@
 // Quantum-Sprung abbricht, um in einem Band des Halo zu landen. Rechnet auf dem PC (GET /api/navigation/...).
 // Nur Anzeige: keine Eingaben ans Spiel.
 // Aussehen: gemeinsame Bausteine aus shell.css (Design "Industrial"), hier nur wenige Ergänzungen mit Präfix "nv-".
-import { el, icon, chip, pageHead, panel, button, notice, fmtDec } from '/ui.js';
+import { profileHints } from '/profileHints.js';
+import { el, icon, chip, hintChip, pageHead, panel, button, notice, fmtDec } from '/ui.js';
 
 const STYLE = `
 .nv-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(320px, .85fr); gap: 20px; align-items: start; }
@@ -214,10 +215,14 @@ export async function mount(root, api) {
     ),
   );
 
+  const hintBox = el('span', { class: 'hint-chips' });
+  const renderHints = (profile) => hintBox.replaceChildren(...profileHints(profile, { dataBuild: data.build, ocr: false }).map(hintChip));
   const head = pageHead(api, {
     title: 'Sprunghilfen',
-    meta: [chip('Spieldaten', data.build.replace(/-LIVE.*/, '')), chip('System', data.system)],
+    meta: [chip('Spieldaten', data.build.replace(/-LIVE.*/, '')), chip('System', data.system), hintBox],
   });
+  renderHints(api.profile());
+  api.onProfile(renderHints);
   const credits = el(
     'p',
     { class: 'nv-credits' },

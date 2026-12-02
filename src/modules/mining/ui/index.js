@@ -1,6 +1,7 @@
 // Mining Companion: Scan eingeben, Loadout wählen, Ergebnis wie Bedrock. Rechnet auf dem PC (POST /api/mining/calc).
 // Aussehen: gemeinsame Bausteine aus shell.css (Design "Industrial"), hier nur wenige Ergänzungen mit Präfix "mn-".
-import { el, icon, chip, pageHead, button, notice, fmtInt, fmtDec } from '/ui.js';
+import { profileHints } from '/profileHints.js';
+import { el, icon, chip, hintChip, pageHead, button, notice, fmtInt, fmtDec } from '/ui.js';
 
 const STYLE = `
 .mn-dist { margin: 10px 0 0; font-size: var(--fs-s); color: var(--text-dim); line-height: 1.6; }
@@ -223,11 +224,15 @@ export async function mount(root, api) {
     el('span', { class: 'lbl' }, 'Loadout bearbeiten'),
   );
   const modelChip = chip('Modell', modelName());
+  const hintBox = el('span', { class: 'hint-chips' });
+  const renderHints = (profile) => hintBox.replaceChildren(...profileHints(profile, { dataBuild: data.build, ocr: true }).map(hintChip));
   const head = pageHead(api, {
     title: 'Mining',
-    meta: [chip('Spieldaten', data.build.replace(/-LIVE.*/, '')), modelChip],
+    meta: [chip('Spieldaten', data.build.replace(/-LIVE.*/, '')), modelChip, hintBox],
     actions: [loadoutSelect, editButton],
   });
+  renderHints(api.profile());
+  api.onProfile(renderHints);
 
   const scanPanel = el('div', { class: 'panel' });
   const resultContent = el('div', {});
