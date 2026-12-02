@@ -80,7 +80,8 @@ test('echte Module: REST, UI-Dateien und WebSocket', async () => {
 });
 
 test('Standard: Controls gesperrt (keine Tastendrücke, keine Oberfläche), Rest läuft', async () => {
-  const app = await startApp({ overrides: { server: { host: '127.0.0.1', port: 0 } } });
+  const dataRoot = mkdtempSync(join(tmpdir(), 'bh-smoke-'));
+  const app = await startApp({ overrides: { server: { host: '127.0.0.1', port: 0 } }, dataRoot, localConfigPath: join(dataRoot, 'local.json') });
   const base = `http://127.0.0.1:${app.port}`;
   try {
     const mods = await (await fetch(`${base}/api/modules`)).json();
