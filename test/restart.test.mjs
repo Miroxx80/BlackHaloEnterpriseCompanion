@@ -68,6 +68,7 @@ test('Profilwechsel startet die App im selben Prozess neu', async () => {
     ws2.close();
 
     assert.equal(started, 2, 'genau ein Neustart');
+
   } finally {
     await runner.stop();
   }
@@ -86,4 +87,38 @@ test('runner.restart parallel: ein Neustart', async () => {
     await runner.stop();
   }
   assert.equal(runner.current(), null);
+});
+
+test('bootId ändert sich durch einen Neustart', async () => {
+  const runner = newRunner();
+  const first = await runner.start();
+  try {
+    const a = (await (await fetch(`http://127.0.0.1:${first.port}/api/settings`)).json()).bootId;
+    const next = await runner.restart();
+    const b = (await (await fetch(`http://127.0.0.1:${next.port}/api/settings`)).json()).bootId;
+    assert.notEqual(a, b);
+  } finally {
+    await runner.stop();
+  }
+});
+
+test('restart nach stop startet nichts mehr', async () => {
+  let started = 0;
+  const runner = newRunner({ onStarted: () => started++ });
+  await runner.start();
+  await runner.stop();
+  await runner.restart();
+  assert.equal(runner.current(), null);
+  assert.equal(started, 1);
+});
+
+test('stop während eines laufenden Neustarts endet gestoppt', async () => {
+  let started = 0;
+  const runner = newRunner({ onStarted: () => started++ });
+  await runner.start();
+  const r = runner.restart().catch(() => null);
+  await runner.stop();
+  await r;
+  assert.equal(runner.current(), null);
+  assert.equal(started <= 2, true);
 });

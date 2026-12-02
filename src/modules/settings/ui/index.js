@@ -4,7 +4,7 @@
 import { el, pageHead, panel, notice } from '/ui.js';
 
 const STYLE = `
-.st > .note, .st > .panel { margin-bottom: 20px; }
+.st > .note, .st > .panel, .st > .st-error:not(:empty), .st-body > .panel { margin-bottom: 20px; }
 .st-list { display: grid; margin: 0; padding: 0; list-style: none; }
 .st-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 280px); gap: 8px 20px; align-items: center; padding: 16px 0; border-bottom: var(--bw) solid color-mix(in srgb, var(--line) 60%, transparent); }
 .st-row:first-child { padding-top: 0; }
@@ -21,11 +21,21 @@ const STYLE = `
 .st-hint.is-warn { color: var(--warn); }
 .st-msg { margin: 12px 0 0; font-size: var(--fs-s); color: var(--text-dim); }
 .st-msg:empty { margin: 0; }
+.st-sum { list-style: none; cursor: pointer; user-select: none; }
+.st-sum::-webkit-details-marker { display: none; }
+.st-sum:hover { background: var(--s2); }
+.st-sum:focus-visible { outline-offset: -2px; }
+.st-prof:not([open]) > .st-sum { border-bottom: 0; }
+.st-active { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
+.st-chev { width: 9px; height: 9px; margin: 0 6px 3px 2px; border-right: 2px solid var(--text-dim); border-bottom: 2px solid var(--text-dim); transform: rotate(45deg); transition: transform .15s; }
+.st-prof[open] > .st-sum .st-chev { transform: rotate(-135deg) translate(-2px, -2px); }
+@media (prefers-reduced-motion: reduce) { .st-chev { transition: none; } }
 @media (max-width: 620px) {
   .st-row { grid-template-columns: minmax(0, 1fr); }
 }
 `;
 
+const PROFILE_NAMES = { live: 'PU (LIVE)', ptu: 'PTU' };
 const PACK_NAMES = { standard: 'Standard', starstrings: 'StarStrings' };
 const DRIVER_NAMES = { 'game-action': 'Spielaktion', keys: 'Tasten' };
 const SOURCE_NAMES = { off: 'Aus', grpc: 'gRPC', mock: 'Test' };
@@ -37,11 +47,14 @@ export function mount(root, api) {
   if (!document.getElementById('st-style')) document.head.append(el('style', { id: 'st-style' }, STYLE));
 
   let view = null;
+  let openState = null; // welche Profil-Kästen aufgeklappt sind; Start: nur das aktive
+  let bootAtAction = null;
   let disposed = false;
   let waiting = false; // Neustart läuft: auf den Server warten
   let pollTimer = null;
   const msg = el('p', { class: 'st-msg', role: 'status', 'aria-live': 'polite' });
-  const body = el('div', {});
+  const body = el('div', { class: 'st-body' });
+  const pageError = el('div', { class: 'st-error' });
 
   const profileById = (id) => view.profiles.find((p) => p.id === id);
 
@@ -94,23 +107,24 @@ export function mount(root, api) {
     );
   }
 
-  function optionsPanel() {
-    const p = profileById(view.active);
+  /** Ein Profil als ein- und aufklappbarer Kasten. Bearbeitbar, egal welches Profil gerade aktiv ist. */
+  function profileSection(p) {
     const c = p.modules.controls;
     const rows = [];
+    const saveTo = (patch) => save(p.id, patch);
 
     rows.push(
       row(
         'Sprachpaket',
         'Welche Übersetzung das Spiel nutzt, damit Texte vom Tool erkannt werden.',
         seg(
-          'Sprachpaket',
+          `Sprachpaket ${PROFILE_NAMES[p.id]}`,
           ALL_PACKS.map((v) => {
             const disabled = !p.languagePacks.includes(v);
             return { value: v, label: PACK_NAMES[v] ?? v, disabled, reason: disabled ? PACK_REASONS[v] ?? 'Für dieses Profil nicht verfügbar' : null };
           }),
           p.languagePack,
-          (v) => save({ languagePack: v }),
+          (v) => saveTo({ languagePack: v }),
         ),
         ALL_PACKS.filter((v) => !p.languagePacks.includes(v)).map((v) => PACK_REASONS[v] ?? 'Für dieses Profil nicht verfügbar')[0],
       ),
@@ -122,13 +136,13 @@ export function mount(root, api) {
         'Controls',
         'Schaltet die Seite „Controls“ ein oder aus.',
         seg(
-          'Controls',
+          `Controls ${PROFILE_NAMES[p.id]}`,
           [
             { value: false, label: 'Aus', disabled: local, reason: 'festgelegt in local.json' },
             { value: true, label: 'An', disabled: local, reason: 'festgelegt in local.json' },
           ],
           c.enabled,
-          (v) => save({ modules: { controls: { enabled: v } } }),
+          (v) => saveTo({ modules: { controls: { enabled: v } } }),
         ),
         local ? 'festgelegt in local.json' : null,
       ),
@@ -140,10 +154,10 @@ export function mount(root, api) {
           'Treiber',
           'Wie Controls Eingaben an das Spiel sendet.',
           seg(
-            'Treiber',
+            `Treiber ${PROFILE_NAMES[p.id]}`,
             p.drivers.map((v) => ({ value: v, label: DRIVER_NAMES[v] ?? v })),
             c.driver,
-            (v) => save({ modules: { controls: { driver: v } } }),
+            (v) => saveTo({ modules: { controls: { driver: v } } }),
           ),
         ),
       );
@@ -155,10 +169,10 @@ export function mount(root, api) {
           'Telemetrie-Quelle',
           'Woher die Live-Daten aus dem Spiel kommen.',
           seg(
-            'Telemetrie-Quelle',
+            `Telemetrie-Quelle ${PROFILE_NAMES[p.id]}`,
             p.telemetrySources.map((v) => ({ value: v, label: SOURCE_NAMES[v] ?? v })),
             c.telemetry.source,
-            (v) => save({ modules: { controls: { telemetry: { source: v } } } }),
+            (v) => saveTo({ modules: { controls: { telemetry: { source: v } } } }),
           ),
         ),
       );
@@ -167,14 +181,14 @@ export function mount(root, api) {
     if (c.telemetry.source === 'grpc') {
       const input = el('input', {
         class: 'input',
-        id: 'st-port',
+        id: `st-port-${p.id}`,
         type: 'number',
         inputmode: 'numeric',
         min: '1',
         max: '65535',
         step: '1',
         value: String(c.telemetry.grpc?.port ?? ''),
-        'aria-label': 'Port',
+        'aria-label': `Port ${PROFILE_NAMES[p.id]}`,
       });
       input.addEventListener('change', () => {
         const n = Number(input.value);
@@ -184,23 +198,46 @@ export function mount(root, api) {
           return;
         }
         input.removeAttribute('aria-invalid');
-        save({ modules: { controls: { telemetry: { grpc: { port: n } } } } });
+        saveTo({ modules: { controls: { telemetry: { grpc: { port: n } } } } });
       });
       rows.push(row('Port', 'gRPC-Port der Telemetrie im Spiel.', input));
     }
 
-    return panel({ idx: '02', title: `Optionen für ${p.label}`, id: 'st-h-options', tag: `Daten ${p.dataVersion}` }, el('div', { class: 'panel-body' }, el('ul', { class: 'st-list' }, rows), msg));
+    const headId = `st-h-${p.id}`;
+    const det = el(
+      'details',
+      { class: 'panel st-prof', 'data-profile': p.id, open: openState[p.id] ? true : null },
+      el(
+        'summary',
+        { class: 'panel-head st-sum' },
+        el(
+          'h2',
+          { id: headId },
+          el('span', { class: 'idx' }, p.id === 'live' ? '02' : '03'),
+          PROFILE_NAMES[p.id],
+          el('span', { class: 'tag' }, `Daten ${p.dataVersion}`),
+        ),
+        p.id === view.active ? el('span', { class: 'chip st-active' }, el('span', { class: 'dot' }), 'aktiv') : null,
+        el('span', { class: 'st-chev', 'aria-hidden': 'true' }),
+      ),
+      el('div', { class: 'panel-body' }, el('ul', { class: 'st-list' }, rows)),
+    );
+    det.addEventListener('toggle', () => {
+      openState[p.id] = det.open;
+    });
+    return det;
   }
 
   function render() {
     if (!view || disposed) return;
     // Fokus merken: nach dem Neuzeichnen zurück auf den gleichen Schalter
     const active = document.activeElement;
-    const focusKey = active && body.contains(active) ? active.closest('[aria-label]')?.getAttribute('aria-label') + '|' + active.textContent : null;
-    body.replaceChildren(profilePanel(), optionsPanel());
+    const keyOf = (n) => n.closest('[aria-label]')?.getAttribute('aria-label') + '|' + n.textContent;
+    const focusKey = active && body.contains(active) && active.matches('button.seg-btn') ? keyOf(active) : null;
+    body.replaceChildren(profilePanel(), ...view.profiles.map(profileSection), msg);
     if (focusKey) {
       for (const b of body.querySelectorAll('button.seg-btn')) {
-        if (b.closest('[aria-label]')?.getAttribute('aria-label') + '|' + b.textContent === focusKey) {
+        if (keyOf(b) === focusKey) {
           b.focus();
           break;
         }
@@ -210,21 +247,23 @@ export function mount(root, api) {
 
   function setView(v) {
     view = v;
+    openState ??= { live: v.active === 'live', ptu: v.active === 'ptu' };
     render();
   }
 
   async function load() {
     try {
       setView(await api.get('/api/settings'));
+      pageError.replaceChildren();
       return true;
     } catch (err) {
-      if (!waiting) msg.textContent = `Einstellungen nicht erreichbar: ${err.message}`;
+      if (!waiting) pageError.replaceChildren(notice('alert', `Einstellungen nicht erreichbar: ${err.message}`));
       return false;
     }
   }
 
   /** Nach einem Neustart jede Sekunde nachsehen (höchstens 30 s), bis das gewünschte Profil läuft. */
-  function waitForRestart() {
+  function waitForRestart(bootBefore) {
     waiting = true;
     msg.textContent = 'Tool startet neu ...';
     render();
@@ -237,7 +276,7 @@ export function mount(root, api) {
         const v = await api.get('/api/settings');
         if (disposed) return;
         view = v;
-        ok = v.running === v.active;
+        ok = v.bootId !== bootBefore && v.running === v.active;
       } catch { /* Server ist gerade weg: ignorieren */ }
       if (ok) {
         waiting = false;
@@ -259,19 +298,25 @@ export function mount(root, api) {
   async function run(fn) {
     if (waiting) return;
     try {
+      const bootBefore = view.bootId;
       const out = await fn();
       if (disposed) return;
       msg.textContent = '';
       const { restart, ...rest } = out;
       setView(rest);
-      if (restart) waitForRestart();
+      if (restart) waitForRestart(bootBefore);
+      return true;
     } catch (err) {
       if (disposed) return;
       msg.textContent = `Nicht gespeichert: ${err.message}`;
     }
   }
 
-  const save = (patch) => run(() => api.patch(`/api/settings/profiles/${view.active}`, patch));
+  const save = async (profileId, patch) => {
+    const ok = await run(() => api.patch(`/api/settings/profiles/${profileId}`, patch));
+    // Optionen am laufenden Profil wirken erst nach einem Start; ohne automatischen Neustart sagen wir das
+    if (ok && !waiting && patch.modules && profileId === view.running && !view.restartAvailable) msg.textContent = 'Gilt nach dem nächsten Start.';
+  };
   const switchProfile = (id) => run(() => api.post('/api/settings/active', { profile: id }));
 
   // Änderungen von anderen Geräten
@@ -284,6 +329,7 @@ export function mount(root, api) {
   root.replaceChildren(
     pageHead(api, { title: 'Einstellungen', eyebrow: 'Profil und Optionen' }),
     notice('note', 'Gilt für das ganze Tool und alle Geräte.'),
+    pageError,
     body,
   );
   load();

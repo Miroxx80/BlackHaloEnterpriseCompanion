@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startApp } from '../dist/core/app.js';
+import { tmpPaths } from './helpers/tmpApp.mjs';
 import { lanInterfaces } from '../dist/core/net.js';
 import { ensureToken } from '../dist/desktop/token.js';
 
@@ -39,7 +40,7 @@ function openWs(port, query = '') {
 }
 
 test('echte Module: REST, UI-Dateien und WebSocket', async () => {
-  const app = await startApp({ overrides: LOCAL, dataRoot: mkdtempSync(join(tmpdir(), 'bh-smoke-')) });
+  const app = await startApp({ overrides: LOCAL, ...tmpPaths('bh-smoke-') });
   const base = `http://127.0.0.1:${app.port}`;
   try {
     const mods = await (await fetch(`${base}/api/modules`)).json();
@@ -100,7 +101,7 @@ test('Standard: Controls gesperrt (keine Tastendrücke, keine Oberfläche), Rest
 });
 
 test('Rolle hub lädt Companion-Module nicht', async () => {
-  const app = await startApp({ overrides: { ...LOCAL, role: 'hub' } });
+  const app = await startApp({ overrides: { ...LOCAL, role: 'hub' }, ...tmpPaths() });
   try {
     const mods = await (await fetch(`http://127.0.0.1:${app.port}/api/modules`)).json();
     const states = Object.fromEntries(mods.modules.map((m) => [m.id, m.state]));
@@ -112,7 +113,7 @@ test('Rolle hub lädt Companion-Module nicht', async () => {
 });
 
 test('Token-Schutz für /api und /ws', async () => {
-  const app = await startApp({ overrides: { ...LOCAL, security: { token: 'geheim' } } });
+  const app = await startApp({ overrides: { ...LOCAL, security: { token: 'geheim' } }, ...tmpPaths() });
   const base = `http://127.0.0.1:${app.port}`;
   try {
     assert.equal((await fetch(`${base}/api/modules`)).status, 401);
@@ -180,6 +181,7 @@ test('ein defektes Modul reißt die anderen nicht mit', async () => {
     overrides: { ...LOCAL, modules: { off: { enabled: false } } },
     modulesDir: dir,
     dataRoot: join(dir, '_data'),
+    localConfigPath: join(dir, '_data', 'local.json'),
   });
   const base = `http://127.0.0.1:${app.port}`;
   try {
@@ -259,7 +261,7 @@ test('Desktop: Zugangsschlüssel erzeugen, behalten, ungültigen ersetzen, kaput
 });
 
 test('Updates: ohne Desktop-App "unsupported", mit Desktop-App an sie weitergeleitet', async () => {
-  const opts = () => ({ overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' } } }, dataRoot: mkdtempSync(join(tmpdir(), 'bh-upd-')) });
+  const opts = () => ({ overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' } } }, ...tmpPaths('bh-upd-') });
   const plain = await startApp(opts());
   try {
     const base = `http://127.0.0.1:${plain.port}/api/status/update`;

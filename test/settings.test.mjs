@@ -226,3 +226,53 @@ test('local.json-Schalter auf der Seite als gesperrt gemeldet', async () => {
     assert.equal(c.enabled, true);
   });
 });
+
+test('Änderung mit Neustart am laufenden Profil fordert den Neustart genau einmal an', async () => {
+  const dataRoot = newRoot();
+  let calls = 0;
+  await withApp({ ...opts(dataRoot), requestRestart: () => calls++ }, async (app) => {
+    const r = await send(app, 'PATCH', '/profiles/live', { modules: { controls: { enabled: true } } });
+    assert.equal((await r.json()).restart, true);
+    const r2 = await send(app, 'PATCH', '/profiles/live', { modules: { controls: { enabled: false } } });
+    assert.equal((await r2.json()).restart, true);
+    await sleep(300);
+    assert.equal(calls, 1);
+  });
+});
+
+test('Änderung ohne Neustart-Zugang meldet restart:false und plant nichts', async () => {
+  const dataRoot = newRoot();
+  await withApp(opts(dataRoot), async (app) => {
+    const r = await send(app, 'PATCH', '/profiles/live', { modules: { controls: { enabled: true } } });
+    const out = await r.json();
+    assert.equal(out.restart, false);
+    assert.equal(out.restartAvailable, false);
+  });
+});
+
+test('Änderung am anderen Profil oder am Sprachpaket startet nicht neu', async () => {
+  const dataRoot = newRoot();
+  let calls = 0;
+  await withApp({ ...opts(dataRoot), requestRestart: () => calls++ }, async (app) => {
+    assert.equal((await (await send(app, 'PATCH', '/profiles/ptu', { modules: { controls: { enabled: false } } })).json()).restart, false);
+    assert.equal((await (await send(app, 'PATCH', '/profiles/live', { languagePack: 'starstrings' })).json()).restart, false);
+    await sleep(300);
+    assert.equal(calls, 0);
+  });
+});
+
+test('bootId: stabil innerhalb eines Starts, neu bei jedem Start', async () => {
+  const dataRoot = newRoot();
+  let first;
+  await withApp(opts(dataRoot), async (app) => {
+    const a = (await (await send(app, 'GET', '')).json()).bootId;
+    const b = (await (await send(app, 'GET', '')).json()).bootId;
+    assert.equal(typeof a, 'string');
+    assert.ok(a.length > 0);
+    assert.equal(a, b);
+    first = a;
+  });
+  await withApp(opts(dataRoot), async (app) => {
+    assert.notEqual((await (await send(app, 'GET', '')).json()).bootId, first);
+  });
+});

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type {
@@ -209,7 +210,16 @@ export function createCoreSettings(opts: {
   }
   const running: ProfileId = state.activeProfile;
   const listeners = new Set<(p: ResolvedProfile) => void>();
+  const bootId = randomUUID();
   let restartScheduled = false;
+  const scheduleRestart = (): boolean => {
+    if (!requestRestart) return false;
+    if (!restartScheduled) {
+      restartScheduled = true;
+      setTimeout(requestRestart, opts.restartDelayMs ?? 100);
+    }
+    return true;
+  };
 
   const resolved = () => resolveAll(state.activeProfile, state.user);
 
@@ -282,7 +292,7 @@ export function createCoreSettings(opts: {
           },
         };
       });
-      return { active: state.activeProfile, running, restartAvailable: !!requestRestart && companion, current: get(), profiles };
+      return { bootId, active: state.activeProfile, running, restartAvailable: !!requestRestart && companion, current: get(), profiles };
     },
     update(profileId, patch: ProfilePatch) {
       requireCompanion();
@@ -293,17 +303,14 @@ export function createCoreSettings(opts: {
       user[id] = { ...user[id], ...values };
       const after = resolveProfile(id, user[id]);
       commit({ activeProfile: state.activeProfile, user });
-      const restart = id === running && changedKeys(before, after).some((k) => RESTART_REQUIRED[k]);
-      return { restart };
+      const needed = id === running && changedKeys(before, after).some((k) => RESTART_REQUIRED[k]);
+      return { restart: needed && scheduleRestart() };
     },
     switchProfile(idRaw) {
       requireCompanion();
       const id = parseId(idRaw);
       commit({ activeProfile: id, user: state.user });
-      if (id !== running && requestRestart && !restartScheduled) {
-        restartScheduled = true;
-        setTimeout(requestRestart, opts.restartDelayMs ?? 100);
-      }
+      if (id !== running) scheduleRestart();
       return { restart: restartScheduled };
     },
     onChange(fn) {

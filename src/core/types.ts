@@ -164,6 +164,8 @@ export interface ProfileView {
   };
 }
 export interface SettingsView {
+  /** Eindeutig pro Start der App; die Seite erkennt daran, dass ein Neustart stattgefunden hat. */
+  bootId: string;
   active: ProfileId;
   running: ProfileId;
   restartAvailable: boolean;

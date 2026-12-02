@@ -66,6 +66,8 @@ Die Module bringen ihre Daten als `src/modules/<id>/data/dataset.json` mit. Erze
 - `node scripts/mining-data.mjs`: Mining (Laser, Module, Gadgets, Erze, Signaturen).
 - `node scripts/navigation-data.mjs`: Sprunghilfen (Orte in Stanton, Sternradius, Bänder des Aaron Halo). Das Skript prüft Namen, Quantum-Ziele und die Referenzroute ARC L1 -> CRU L4 gegen die Cornerstone-Karte und bricht bei Abweichungen ab. Die Monde von microTech liegen in scunpacked gespiegelt, das Skript korrigiert das.
 
+**Wichtig:** Passen die neuen Daten zu einer anderen Spielversion, `dataVersion` des Kanals LIVE (bzw. PTU) in `CHANNELS` in `src/core/settings.ts` mitziehen. Sonst zeigen Mining und Navigation den LIVE-Nutzern einen Hinweis, dass Daten und Profil nicht zusammenpassen.
+
 Referenzwerte für die Sprunghilfen: `test/fixtures/halo` (Abschrift der Cornerstone-Karten 3.16.1, siehe README dort).
 
 ## Architektur

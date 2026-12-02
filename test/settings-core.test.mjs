@@ -119,9 +119,11 @@ test('switchProfile ohne requestRestart: gespeichert, restart false', () => {
 });
 
 test('update am laufenden Profil: Controls-Schalter verlangt Neustart, anderes Profil nicht', () => {
-  const { service } = make();
+  const { service } = make({ requestRestart: () => {} });
   assert.equal(service.update('live', { modules: { controls: { enabled: true } } }).restart, true);
   assert.equal(service.update('ptu', { modules: { controls: { enabled: false } } }).restart, false);
+  // ohne Neustart-Zugang: nichts geplant
+  assert.equal(make().service.update('live', { modules: { controls: { enabled: false } } }).restart, false);
 });
 
 test('laufendes Profil aus Datei: ptu', () => {
