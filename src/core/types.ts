@@ -123,6 +123,7 @@ export type ProfileId = 'live' | 'ptu';
 export type LanguagePack = 'standard' | 'starstrings';
 export type ControlsDriver = 'game-action' | 'keys';
 export type TelemetrySourceKind = 'off' | 'grpc' | 'mock';
+export type TelemetryStatus = 'off' | 'searching' | 'connected' | 'idle' | 'error';
 export interface TelemetrySettings {
   source: TelemetrySourceKind;
   grpc?: { port: number };
