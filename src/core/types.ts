@@ -117,6 +117,71 @@ export interface DevSettingsService {
   onChange(fn: (s: DevSettings) => void): () => void;
 }
 export const DEV_SETTINGS_SERVICE = 'dev.settings';
+
+// --- Zentrale Einstellungen (Profile live/ptu) ---
+export type ProfileId = 'live' | 'ptu';
+export type LanguagePack = 'standard' | 'starstrings';
+export type ControlsDriver = 'game-action' | 'keys';
+export type TelemetrySourceKind = 'off' | 'grpc' | 'mock';
+export interface TelemetrySettings {
+  source: TelemetrySourceKind;
+  grpc?: { port: number };
+}
+export interface ControlsProfile {
+  enabled: boolean;
+  driver?: ControlsDriver;
+  telemetry: TelemetrySettings;
+}
+export interface ProfileSettings {
+  languagePack: LanguagePack;
+  modules: { controls: ControlsProfile };
+}
+export interface SettingsFile {
+  version: 1;
+  activeProfile: ProfileId;
+  profiles: Record<ProfileId, ProfileSettings>;
+}
+/** Aufgelöstes Profil, mit dem der Server gerade läuft. */
+export interface ResolvedProfile {
+  profile: ProfileId;
+  label: string;
+  channelFolder: string;
+  dataVersion: string;
+  languagePack: LanguagePack;
+  telemetry: TelemetrySettings;
+}
+export interface ProfileView {
+  id: ProfileId;
+  label: string;
+  channelFolder: string;
+  dataVersion: string;
+  languagePack: LanguagePack;
+  languagePacks: LanguagePack[];
+  drivers: ControlsDriver[];
+  telemetrySources: TelemetrySourceKind[];
+  modules: {
+    controls: { enabled: boolean; enabledSource: 'profile' | 'local'; driver: ControlsDriver; telemetry: TelemetrySettings };
+  };
+}
+export interface SettingsView {
+  active: ProfileId;
+  running: ProfileId;
+  restartAvailable: boolean;
+  current: ResolvedProfile;
+  profiles: ProfileView[];
+}
+export interface ProfilePatch {
+  languagePack?: unknown;
+  modules?: { controls?: { enabled?: unknown; driver?: unknown; telemetry?: { source?: unknown; grpc?: { port?: unknown } } } };
+}
+export interface CoreSettingsService {
+  get(): ResolvedProfile;
+  profiles(): SettingsView;
+  update(profileId: string, patch: ProfilePatch): { restart: boolean };
+  switchProfile(id: string): { restart: boolean };
+  onChange(fn: (p: ResolvedProfile) => void): () => void;
+}
+export const CORE_SETTINGS_SERVICE = 'core.settings';
 /** Ein Ordner mit gespeicherten Beispielbildern, den das Dev-Menü anzeigt und leeren kann. */
 export interface SampleStore {
   id: string;
