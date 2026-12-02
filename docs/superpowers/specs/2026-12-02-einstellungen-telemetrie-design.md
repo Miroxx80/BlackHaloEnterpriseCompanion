@@ -179,6 +179,8 @@ Genaue Dateiaufteilung innerhalb der Module, CSS-Details nach dem bestehenden St
 - Sprachpaket Standard/StarStrings, StarStrings nur unter LIVE.
 - Unter PTU 5.0 Controls an und auf Telemetrie angepasst. LIVE bleibt wie heute (Controls aus).
 - **Kein eigenes Modul „Telemetrie“:** Die Telemetrie wird vollständig in Controls umgesetzt.
+- **Knöpfe senden weiter Tastendrücke (Treiber wie heute).** Aktionen direkt über die Schnittstelle (`TriggerGameAction`) kommen vielleicht später. Der Aufbau muss das zulassen: ein weiterer Treiber `game-action` hinter dem bestehenden `InputDriver`, ohne Umbau der Knöpfe.
+- **Merge nach `main` erst nach einem Test im Spiel.** Bis dahin bleibt alles auf `feature/neu`. Wege zum Test: PTU per `user.cfg`/Konsole versuchen; sonst lesend in LIVE 4.10 über die Umgebungsvariable `GRPC_CLIENT_SERVER_ENABLED=true`.
 - Arbeit auf `feature/neu`, rücknehmbar über GitHub.
 
 ## Annahmen des Teamleiters (bitte prüfen)
