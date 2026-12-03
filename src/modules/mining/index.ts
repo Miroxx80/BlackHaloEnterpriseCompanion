@@ -84,7 +84,7 @@ const mod: BhModule = {
   manifest: {
     id: 'mining',
     name: 'Mining',
-    version: '0.1.0',
+    version: '0.2.0',
     roles: ['companion'],
     nav: { label: 'Mining', icon: 'mining', description: 'Mining Companion' },
     ui: true,
