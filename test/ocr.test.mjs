@@ -2004,3 +2004,35 @@ test('Auswertung (ocr-eval): Zeilen ohne Rücksicht auf die Reihenfolge zuordnen
   assert.deepEqual(fields.filter((f) => !f.ok).map((f) => f.key), ['parts.2.pct', 'parts.2.ore', 'parts.2.quality']);
   assert.ok(fields.filter((f) => !f.ok).every((f) => f.marked), 'fehlende Zeile gilt als gewarnt, wenn ein Anteil markiert ist');
 });
+
+test('API: Korrektur nach "Alles geprüft" landet in der Wahrheit; eine neue Lesung beendet das; abgelehnte Eingabe ändert nichts', async () => {
+  const dataRoot = mkdtempSync(join(tmpdir(), 'bh-follow-'));
+  const app = await startApp({ overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' }, dev: { saveOcrSamples: true } } }, dataRoot });
+  const base = `http://127.0.0.1:${app.port}/api/mining`;
+  const ocr = async () => (await fetch(`${base}/ocr?apply=1`, { method: 'POST', headers: { 'content-type': 'image/webp' }, body: fixture(HUD[0]) })).json();
+  const post = (body) => fetch(`${base}/scan`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const truth = (sample) => JSON.parse(readFileSync(join(dataRoot, 'mining', 'ocr-samples', 'confirmed', `${sample}-truth.json`), 'utf8'));
+  try {
+    const s1 = (await ocr()).sample;
+    assert.equal((await post({ origin: 'handy', base: s1, ops: [{ op: 'unmark', sample: s1 }] })).status, 200);
+    const before = truth(s1);
+    assert.equal(before.updatedAt, undefined);
+    // Handy-Ablauf: erst bestätigt, dann noch ein Erz korrigiert
+    assert.equal((await post({ origin: 'handy', base: '', ops: [{ op: 'part', index: 0, field: 'ore', value: 'Raw_Quartz' }] })).status, 200);
+    const after = truth(s1);
+    assert.equal(after.scan.parts[0].ore, 'Raw_Quartz', 'spätere Korrektur steht in der Wahrheit');
+    assert.equal(after.confirmedAt, before.confirmedAt);
+    assert.ok(after.updatedAt);
+    // Neue Lesung: Der bestätigte Scan ist abgeschlossen; Eingaben mit veraltetem Stand lehnt der Server ab
+    const s2 = (await ocr()).sample;
+    assert.equal((await post({ origin: 'handy', base: '', ops: [{ op: 'part', index: 0, field: 'ore', value: 'Ore_Iron' }] })).status, 409);
+    assert.equal((await post({ origin: 'handy', base: s2, ops: [{ op: 'part', index: 0, field: 'ore', value: 'Ore_Iron' }] })).status, 200);
+    assert.equal(truth(s1).scan.parts[0].ore, 'Raw_Quartz', 'Wahrheit des alten Scans bleibt');
+    // Scan leeren nach dem Bestätigen: Eingaben zum nächsten Stein ändern die Wahrheit nicht mehr
+    assert.equal((await post({ origin: 'handy', base: s2, ops: [{ op: 'unmark', sample: s2 }] })).status, 200);
+    assert.equal((await post({ origin: 'handy', base: '', ops: [{ op: 'reset' }, { op: 'set', field: 'mass', value: '12345' }] })).status, 200);
+    assert.notEqual(truth(s2).scan.mass, '12345');
+  } finally {
+    await app.stop();
+  }
+});

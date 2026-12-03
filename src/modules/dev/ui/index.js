@@ -37,12 +37,12 @@ const TOGGLES = [
   {
     key: 'saveOcrSamples',
     title: 'OCR-Scans als Bild speichern',
-    text: 'Speichert bei jedem „Einlesen“ den Bildausschnitt mit dem Ergebnis (die letzten 60), Vergleichsbilder getrennt (die letzten 120). „Alles geprüft“ legt den korrigierten Scan als Wahrheit dazu (bis 200). Das sind Trainingsdaten, um die Texterkennung zu verbessern. Ca. 0,5 MB pro Scan.',
+    text: 'Speichert bei jedem „Einlesen“ den Bildausschnitt mit dem Ergebnis (die letzten 120), Vergleichsbilder getrennt (die letzten 240). „Alles geprüft“ legt den korrigierten Scan als Wahrheit dazu (bis 200). Das sind Trainingsdaten, um die Texterkennung zu verbessern. Ca. 0,5 MB pro Scan.',
   },
   {
     key: 'saveSignatureSamples',
     title: 'Radar-Bilder speichern',
-    text: 'Speichert beim Live-Lesen der Radar-Signaturen das Bild, wenn eine neue Zahl erkannt wurde (die letzten 60). Trainingsdaten für die eigene Erkennung (BlackHaloOCR).',
+    text: 'Speichert beim Live-Lesen der Radar-Signaturen das Bild, wenn ein Schild neu erscheint (auch unsicher gelesen) oder eine Zahl neu bestätigt wurde (die letzten 120). Ein Schild, das stehen bleibt, wird nicht erneut gespeichert. Trainingsdaten für die eigene Erkennung (BlackHaloOCR).',
   },
   {
     key: 'saveSignatureFrames',

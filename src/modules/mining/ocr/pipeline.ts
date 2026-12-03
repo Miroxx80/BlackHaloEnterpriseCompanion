@@ -6,8 +6,9 @@ import type { ScanDraft } from '../scanState.js';
 import { emptyDraft } from '../scanState.js';
 import type { Ore } from '../types.js';
 import { noDetector, type LineReader, type ReadKind, type ReadResult, type TextDetector } from './engine.js';
-import { blockArtifacts, crop, cropPadded, findBand, loadScreen, rescaleRegion, textColor, toPng, type Rgb } from './image.js';
+import { blockArtifacts, crop, cropPadded, findBand, inkGap, loadScreen, rescaleRegion, suppressBlue, textColor, toPng, type Rgb } from './image.js';
 import { PANEL_LABELS, PROSPECTOR_1080, type Box, type HudLayout, type PanelLabel } from './layout.js';
+import { findRows } from './rows.js';
 import { judgeDigits, validModel, type DigitJudgement, type GlyphModel } from './glyphs.js';
 import {
   cleanNumber,
@@ -259,7 +260,7 @@ export async function readScan(
   reader: LineReader,
   ores: Ore[],
   { layout = PROSPECTOR_1080, detector = noDetector, trace, glyphs }: ReadScanOptions = {},
-): Promise<{ result: OcrResult; panelPng: Buffer }> {
+): Promise<{ result: OcrResult; panelPng: Buffer; nativePng?: Buffer }> {
   const t0 = Date.now();
   const screen = await loadScreen(input, layout);
   /**
@@ -278,7 +279,12 @@ export async function readScan(
   const draft = emptyDraft();
   const withDetection = detector !== noDetector;
   // Beispielbild: der ganze Suchbereich, damit auch verschobene Panels vollständig drin sind
-  const panelPng = await toPng(crop(screen, withDetection ? layout.wide : layout.panel));
+  const sampleBox = withDetection ? layout.wide : layout.panel;
+  const panelPng = await toPng(crop(screen, sampleBox));
+  // Screenshot in höherer Auflösung: derselbe Bereich zusätzlich unverkleinert (Lerndaten in voller Schärfe)
+  const nativePng = screen.native
+    ? await toPng(crop(screen.native, clampBox(screen.native, sampleBox.map((v) => v * screen.nativeScale) as Box)))
+    : undefined;
   /**
    * conf: geringe Sicherheit, amb: 0/6/8/9 zweifelhaft, glyph: eigene Ziffernerkennung widerspricht einer Ziffer,
    * variant: zweite Lesung anders, format: Form passt nicht,
@@ -299,6 +305,7 @@ export async function readScan(
       reasons: Object.fromEntries(Object.entries(why).filter(([k]) => marks[k]).map(([k, r]) => [k, [...r]])),
     },
     panelPng,
+    ...(nativePng ? { nativePng } : {}),
   });
 
   // ---------- Panel finden ----------
@@ -371,8 +378,9 @@ export async function readScan(
   const at = (b: Box) => shift(b, dx, dy);
   // Eigene Ziffernerkennung nur bei der HUD-Größe, an der sie gelernt hat (sonst sieht die Schrift anders aus). Die
   // Pixel kommen immer aus dem Screenshot: Bei umgerechnetem Panel (anderes FOV) sind die Ziffern dort kleiner oder
-  // größer als beim Lernen, dann nie (auch wenn der Zeilenabstand gerade noch passt).
-  const glyphsFit = validModel(glyphs) && view.s === 1 && rowPitch != null && rowPitch >= glyphs.rowPitch[0] && rowPitch <= glyphs.rowPitch[1];
+  // größer als beim Lernen, dann nie (auch wenn der Zeilenabstand gerade noch passt). Ebenso bei einem Screenshot in
+  // höherer Auflösung (screen.native): Die Ausschnitte sind dann größer als die Lerndaten der Ziffernerkennung.
+  const glyphsFit = validModel(glyphs) && view.s === 1 && !screen.native && rowPitch != null && rowPitch >= glyphs.rowPitch[0] && rowPitch <= glyphs.rowPitch[1];
   // Widersprechen (zusätzlich markieren) darf sie dann immer; Zweifel aufheben nur bei einem Bild wie beim Lernen:
   // Bei JPEG lagen beide Modelle sicher daneben (eine 8 als 6, Review), PaddleOCR hatte dort richtig gezweifelt.
   const glyphsConfirm = glyphsFit && nativeInput;
@@ -389,12 +397,15 @@ export async function readScan(
    */
   const pixels = ([x, y, w, h]: Box, pad = 0): Crop => {
     const { s, tx, ty } = view;
-    const p = Math.round(pad * s);
-    const [cx, cy0, cw, ch] = clampBox(screen, [s * x + tx, s * y + ty, s * w, s * h]);
+    // Screenshot in höherer Auflösung (z. B. 2560x1440): aus dem unverkleinerten Bild lesen (k-fach größer)
+    const src: Rgb = screen.native ?? screen;
+    const k = screen.native ? screen.nativeScale : 1;
+    const p = Math.round(pad * s * k);
+    const [cx, cy0, cw, ch] = clampBox(src, [k * (s * x + tx), k * (s * y + ty), k * s * w, k * s * h]);
     const x0 = Math.max(0, cx - p);
     const y0 = Math.max(0, cy0 - p);
-    const image = crop(screen, [x0, y0, Math.min(screen.width, cx + cw + p) - x0, Math.min(screen.height, cy0 + ch + p) - y0]);
-    return { image, left: (x0 - tx) / s, width: image.width / s };
+    const image = crop(src, [x0, y0, Math.min(src.width, cx + cw + p) - x0, Math.min(src.height, cy0 + ch + p) - y0]);
+    return { image, left: (x0 / k - tx) / s, width: image.width / (s * k) };
   };
 
   /** Kasten der Beschriftung (gefunden oder aus der Standard-Lage geschätzt). */
@@ -418,11 +429,18 @@ export async function readScan(
     const inside = row.filter((b) => right(b) <= panelRight);
     if (inside.length < row.length) boxDoubt.add(field); // Text ragt über den Panelrand
     if (!inside.length) return at(window);
-    const chain = [inside[0]];
-    for (const b of inside.slice(1)) {
-      if (b[0] - right(chain[chain.length - 1]) <= 12) chain.push(b);
-      else break;
+    // Ketten direkt anschließender Kästen (Lücke <= 12 px). Genommen wird die Kette, die an der festen Stelle des Werts
+    // steht (siehe unten), nicht einfach die erste neben der Beschriftung: Vor Asteroidentrümmern findet die Detektion
+    // kleine Kästen zwischen Beschriftung und Wert, und gelesen wurde dann der Splitter ("0" statt "15.35 SCU"). Das
+    // Feld bleibt in dem Fall gelb (box), der Wert stimmt aber.
+    const chains: Box[][] = [];
+    for (const b of inside) {
+      const last = chains[chains.length - 1];
+      if (last && b[0] - right(last[last.length - 1]) <= 12) last.push(b);
+      else chains.push([b]);
     }
+    const misplaced = (c: Box[]) => (field === 'scu' ? Math.abs(right(union(c)) - label[0] - 177) : Math.abs(union(c)[0] - label[0] - 90));
+    const chain = chains.reduce((a, b) => (misplaced(b) < misplaced(a) ? b : a));
     if (chain.length < inside.length) boxDoubt.add(field);
     if (chain.length > 1 && field !== 'scu') boxDoubt.add(field); // "3.32" + "SCU" ist normal
     const box = union(chain);
@@ -443,6 +461,8 @@ export async function readScan(
     return pixels([x, y, w, h], 3);
   };
 
+  /** Lesung ohne Blaufilter, wo die gefilterte anders ausfiel und gilt (siehe read). */
+  const otherRead: Record<string, string> = {};
   /** Zeichen des Werts je Feld (ohne "%" und "SCU"), für Prüfungen nach dem Lesen. */
   const valueOf: Record<string, Char[]> = {};
   /**
@@ -456,17 +476,34 @@ export async function readScan(
    * Sicherheit ist gering oder eine Ziffer zweifelhaft (ReadResult.ambiguous, strengere Schwelle für 0/6/8/9): zum
    * Prüfen markieren. Namen prüft die Erzliste.
    */
-  const read = async (key: string, box: Box | null, kind: ReadKind): Promise<ReadResult | null> => {
+  const read = async (key: string, box: Box | null, kind: ReadKind, blue = false): Promise<ReadResult | null> => {
     if (!box) {
       raw[key] = null;
       return null;
     }
     const { image } = cropFor(box, kind);
-    const a = await reader.read(image, kind);
+    let a = await reader.read(image, kind);
+    // blue (nur gelbe Schrift: Anteil, Qualität): derselbe Ausschnitt noch einmal mit Blaufilter (image.ts,
+    // suppressBlue). Liest die Erkennung dort etwas anderes, lag meist ein Splitter auf oder an der Schrift, und die
+    // gefilterte Lesung stimmt (gemessen 7 von 8). Sie gilt dann, das Feld bleibt gelb (variant), und die Lesung ohne
+    // Filter bleibt als zweite Möglichkeit erhalten (otherRead: bei Anteilen entscheidet die Summe).
+    let blueChanged = false;
+    if (blue) {
+      const f = await reader.read(suppressBlue(image), kind);
+      if (f?.text && f.text.replace(/\s/g, '') !== (a?.text ?? '').replace(/\s/g, '')) {
+        if (a?.text) {
+          otherRead[key] = a.text;
+          raw[`${key}~blau`] = a.text;
+        }
+        a = f;
+        blueChanged = true;
+      }
+    }
     trace?.(key, image, kind, a);
     raw[key] = a?.text ?? null;
     if (!a || !a.text || kind === 'text') return a;
     const reasons = new Set<Reason>();
+    if (blueChanged) reasons.add('variant');
     // Sicherheit nur über die Zeichen des Werts ("%" beim Anteil und "SCU" gehören nicht dazu)
     const value = a.chars?.length ? valueChars(key, kind, a.chars) : null;
     if (value) valueOf[key] = value;
@@ -608,7 +645,8 @@ export async function readScan(
 
   // ---------- Zusammensetzung (nur mit Detektion) ----------
   /** pctRead: Anteil wie gelesen (vor dem Ersetzen der führenden 0), für den Rückfall über die Summe. */
-  const rows: { pct: string | null; pctRead: string | null; ore: string | null; quality: string | null }[] = [];
+  /** pctOther: Anteil laut der Lesung ohne Blaufilter, wenn sie anders ausfiel und ein möglicher Anteil ist. */
+  const rows: { pct: string | null; pctRead: string | null; pctOther: string | null; ore: string | null; quality: string | null }[] = [];
   let rowMissing = false;
   if (withDetection) {
     const comp = labelBox('comp');
@@ -629,6 +667,14 @@ export async function readScan(
       } else break;
     }
     if (lines.length > layout.rows.max) rowMissing = true;
+    // Zeilen über ihre feste Lage unter "COMP." (rows.ts): Die Kästen der Detektion oben gelten nur noch, wenn das
+    // Raster keine Zeile findet. Vor Asteroidentrümmern lieferte die Detektion Zeilen zu viel und verschobene Kästen.
+    const raster = findRows(img, comp, layout.rows.max, panelRight);
+    if (raster) {
+      lines.length = 0;
+      rowMissing = false;
+      for (const r of raster) lines.push(r.quality ? [r.left, r.quality] : [r.left]);
+    }
     for (const line of lines.slice(0, layout.rows.max)) {
       const i = rows.length;
       line.sort((a, b) => a[0] - b[0]);
@@ -648,16 +694,26 @@ export async function readScan(
       // COMP, die dreistellige Qualität beginnt ab ~147 px. Verschluckt der Name eine Ziffer der Qualität, fehlt sie
       // dort: das fängt die Formprüfung (dreistellig) ab.
       const nameEnd = q ? Math.min(q[0] - 3, comp[0] + 145) : comp[0] + 130;
-      const qualityDoubt = qCol.length > 1 || rest.some((b) => right(b) > nameEnd);
       const left = union(rest);
-      const split = await splitPercent(reader, left, cropFor);
-      const pctText = await read(`parts.${i}.pct`, split?.pct ?? left, 'number');
+      // Ohne eigenen Kasten für die Qualität (lange Namen wie "QUANTAINIUM (RAW) 669": die Detektion fasst Name und
+      // Qualität zusammen) steht sie am Ende der ganz gelesenen Zeile: dort abteilen statt sie zu verlieren.
+      const split = await splitPercent(reader, left, cropFor, !q);
+      const derivedQ = !q && split?.quality ? split.quality : null;
+      const pctText = await read(`parts.${i}.pct`, split?.pct ?? left, 'number', true);
       const oreText = split?.name ? await read(`parts.${i}.ore`, split.name, 'text') : null;
-      const qualityText = q ? await read(`parts.${i}.quality`, q, 'integer') : null;
       const ore = matchOre(oreText?.text, ores);
+      // Inert hat keine Qualität, das HUD zeigt dort immer 0: nicht lesen, 0 eintragen (eine gelesene "0" war als
+      // verwechselbare Ziffer oft unnötig gelb, ein Splitter daneben ergab falsche Werte).
+      const inert = ore?.id === 'inert';
+      const qualityText = !inert && (q || derivedQ) ? await read(`parts.${i}.quality`, (q ?? derivedQ)!, 'integer', true) : null;
+      // Abgeteilte Qualität: sicher nur, wenn die Lesung des abgeteilten Kastens dieselben Ziffern ergibt wie die der
+      // ganzen Zeile (zwei Lesungen aus verschiedenen Ausschnitten).
+      const qualityDoubt = derivedQ
+        ? (qualityText?.text ?? '').replace(/\D/g, '') !== split!.qualityText
+        : qCol.length > 1 || rest.some((b) => right(b) > nameEnd);
       if (!ore || !ore.exact) flag(`parts.${i}.ore`, 'ore');
-      let quality = cleanNumber(qualityText?.text, { int: true });
-      if (quality == null && ore?.id !== 'inert') flag(`parts.${i}.quality`, 'empty');
+      let quality = inert ? '0' : cleanNumber(qualityText?.text, { int: true });
+      if (quality == null) flag(`parts.${i}.quality`, 'empty');
       // Qualität: dreistellig bis 1000 (Stufenwerte des Erzes, keine unter 100), Inert zeigt 0
       const qualityOk = (q: string) => (ore?.id === 'inert' ? q === '0' : /^([1-9]\d{2}|1000)$/.test(q));
       if (quality != null && !qualityOk(quality)) {
@@ -673,7 +729,7 @@ export async function readScan(
         flag(`parts.${i}.ore`, 'box');
         flag(`parts.${i}.quality`, 'box');
       }
-      if (qualityDoubt) flag(`parts.${i}.quality`, 'box');
+      if (qualityDoubt && !inert) flag(`parts.${i}.quality`, 'box');
       // Nichts Lesbares (z. B. Teil des Balkens vor hellem Boden): keine Zeile daraus machen
       if (!pctText?.text && !oreText?.text && !qualityText?.text) {
         for (const k of Object.keys(marks)) if (k.startsWith(`parts.${i}.`)) delete marks[k];
@@ -698,10 +754,24 @@ export async function readScan(
         pct = pctAlt;
         pctGuessed = true;
       }
+      // Ein Anteil liegt immer zwischen 0 und 100. Darüber steckt meist ein fremdes Zeichen vor der Zahl (ein Splitter
+      // als Ziffer gelesen: "418.00" statt 18.00, ebenso "013.97" statt 13.97): vordere Ziffern weglassen, bis ein
+      // möglicher Anteil bleibt. Das Feld bleibt gelb (plaus); geht nichts auf, bleibt der gelesene Wert stehen.
+      if (pct && /^d+.d{2}$/.test(pct) && (Number(pct) > 100 || impossibleLeadingZero(pct))) {
+        flag(`parts.${i}.pct`, 'plaus');
+        let cut = pct;
+        while (cut.length > 4 && (Number(cut) > 100 || impossibleLeadingZero(cut))) cut = cut.slice(1);
+        if (Number(cut) <= 100 && !impossibleLeadingZero(cut)) pct = cut;
+      }
       // Anteil oder Erz der Zeile nicht lesbar: Dann ist auch nicht sicher, dass der Qualitätskasten zu dieser Zeile
       // gehört (vor hellem Boden nahm eine Zeile die Qualität der Nachbarzeile, Review)
+      // Das gilt auch für Inert (dort steht zwar immer 0, aber ob die Zeile wirklich die Inert-Zeile ist, hängt an ihr)
       if (!pct || why[`parts.${i}.pct`]?.has('format') || !ore) flag(`parts.${i}.quality`, 'box');
-      rows.push({ pct, pctRead, ore: ore?.id ?? null, quality });
+      const other = cleanNumber(otherRead[`parts.${i}.pct`]);
+      const pctOther = other && other !== pct && /^\d+\.\d{2}$/.test(other) && Number(other) <= 100 && !impossibleLeadingZero(other) ? other : null;
+      rows.push({ pct, pctRead, pctOther, ore: ore?.id ?? null, quality });
+      // "INERT MATERIALS" ist immer die letzte Zeile: Was das Raster darunter noch als Zeile sieht, sind Splitter
+      if (raster && inert && ore!.exact) break;
     }
   }
   // Fehlt eine Zeile, können die Kästen verrutscht sein: auch jede Qualität prüfen lassen
@@ -721,6 +791,82 @@ export async function readScan(
         pctGuessed = false;
       }
     }
+    // Die Summe als Schiedsrichter (nur wenn keine Zeile fehlt). Die angezeigten Anteile ergeben 99,96 bis 100,00
+    // (gemessen an 173 bestätigten Scans); für eine Korrektur gilt diese enge Spanne, nicht das weitere SUM_WINDOW.
+    // Nur bei einem Bild wie die gemessenen (HUD in Normalgröße, verlustfrei, 1920x1080): Bei umgerechnetem HUD (anderes
+    // FOV) sind oft mehrere Anteile zugleich falsch, und eine einzelne passende Ziffer täuscht (FOV 100: 50.45 -> 80.45
+    // neben 3.17 statt 33.17).
+    if (!sumFits(resolved) && !rowMissing && view.s === 1 && nativeInput) {
+      const values = [...resolved.values];
+      const tight = (vals: (string | null)[]) => {
+        if (!vals.every((v) => v)) return false;
+        const t = vals.reduce((x, v) => x + Number(v), 0);
+        return t >= 99.955 && t <= 100.005;
+      };
+      const withValue = (i: number, v: string) => values.map((x, k) => (k === i ? v : x));
+      let fixed = -1;
+      let how = '';
+      // 1. Eine Zeile hat zwei Lesungen (mit und ohne Blaufilter): Geht die Summe mit der anderen auf, gilt die.
+      const second = rows.map((r, i) => i).filter((i) => rows[i].pctOther != null && tight(withValue(i, rows[i].pctOther!)));
+      if (second.length === 1) {
+        fixed = second[0];
+        values[fixed] = rows[fixed].pctOther;
+        how = 'Lesung ohne Blaufilter';
+      } else {
+        // Eine einzelne verwechselte Ziffer (0, 3, 5, 6, 8, 9 untereinander), mit der die Summe aufgeht
+        const LOOK = '035689';
+        const swaps: { i: number; v: string }[] = [];
+        values.forEach((v, i) => {
+          if (!v) return;
+          [...v].forEach((c, k) => {
+            if (!LOOK.includes(c)) return;
+            for (const d of LOOK) {
+              const alt = v.slice(0, k) + d + v.slice(k + 1);
+              if (d !== c && !impossibleLeadingZero(alt) && Number(alt) <= 100 && tight(withValue(i, alt))) swaps.push({ i, v: alt });
+            }
+          });
+        });
+        // Unsicher: leer oder aus einem anderen Grund gelb als dem pauschalen Zweifel an 0/3/5/6/8/9 (amb), der fast
+        // jeden Anteil trifft
+        const unsure = rows.map((_, i) => i).filter((i) => !values[i] || (marks[`parts.${i}.pct`] && [...(why[`parts.${i}.pct`] ?? [])].some((r) => r !== 'amb')));
+        // doubted: An der Lesung dieses Anteils zweifelt auch eine Prüfung am Bild (geringe Sicherheit, Ziffernerkennung,
+        // zweite Lesung). Ohne das hat eine passende Ziffer einmal einen richtig gelesenen Anteil verändert, weil in einer
+        // anderen Zeile eine Ziffer fehlte (50.45 -> 80.45 neben 3.17 statt 33.17).
+        const doubted = (i: number) => [...(why[`parts.${i}.pct`] ?? [])].some((r) => r === 'conf' || r === 'glyph' || r === 'variant');
+        if (swaps.length === 1 && doubted(swaps[0].i) && (unsure.length !== 1 || unsure[0] === swaps[0].i)) {
+          // 2. Genau eine verwechselte Ziffer erklärt die Summe (und kein anderer einzelner Anteil ist der unsichere).
+          // Wie viele Anteile sonst gelb sind, spielt keine Rolle: An den Aaron-Halo-Scans war fast jeder aus
+          // irgendeinem Grund gelb, die eine passende Ziffer war trotzdem eindeutig (2.85 -> 2.65, 45.02 -> 49.02).
+          fixed = swaps[0].i;
+          values[fixed] = swaps[0].v;
+          how = 'verwechselte Ziffer';
+        } else if (unsure.length === 1 && !swaps.some((x) => x.i !== unsure[0])) {
+          // 3. Genau ein Anteil ist unsicher, und keine verwechselte Ziffer in einer anderen Zeile erklärt die Summe:
+          // Die anderen legen ihn auf fünf Hundertstel fest. Es gilt der mögliche Wert, der der gelesenen Ziffernfolge
+          // am nächsten kommt (höchstens zwei Zeichen anders, eindeutig); nichts Lesbares: der Wert zur häufigsten
+          // Summe 99,98. Passt die Lesung zu keinem möglichen Wert, bleibt sie stehen.
+          const i = unsure[0];
+          const others = values.reduce((t, v, k) => t + (k !== i && v ? Number(v) : 0), 0);
+          const cands = [99.96, 99.97, 99.98, 99.99, 100].map((t) => t - others).filter((v) => v >= 0 && v <= 100).map((v) => v.toFixed(2));
+          const readText = values[i] ?? '';
+          const scored = cands.map((c) => ({ c, d: levenshtein(readText, c) })).sort((x, y) => x.d - y.d);
+          if (!readText && cands.includes((99.98 - others).toFixed(2))) {
+            values[i] = (99.98 - others).toFixed(2);
+            fixed = i;
+            how = 'aus den übrigen Anteilen';
+          } else if (readText && scored.length && scored[0].d <= 2 && (scored.length === 1 || scored[1].d > scored[0].d)) {
+            values[i] = scored[0].c;
+            fixed = i;
+            how = 'aus den übrigen Anteilen';
+          }
+        }
+      }
+      if (fixed >= 0 && tight(values)) {
+        resolved = { ...resolved, values, changed: [], ok: true };
+        flag(`parts.${fixed}.pct`, 'sum');
+        notes.push(`Anteil in Zeile ${fixed + 1} über die Summe der Anteile bestimmt (${values[fixed]} %, ${how}). Bitte prüfen.`);
+      }
+    }
     const markAllPct = () => rows.forEach((_, i) => flag(`parts.${i}.pct`, 'sum'));
     const finalSum = resolved.values.reduce((s, v) => s + (v ? Number(v) : 0), 0);
     const complete = resolved.values.every((v) => v);
@@ -731,6 +877,9 @@ export async function readScan(
           : `Die Anteile ergeben ${finalSum.toFixed(2)} % statt 100 %. Bitte die Zusammensetzung prüfen.`,
       );
     const sumOff = !complete || finalSum < SUM_WINDOW[0] || finalSum > SUM_WINDOW[1] || rowMissing;
+    // Die 0 der Inert-Zeile ist eingetragen, nicht gelesen: Geht die Summe nicht auf, können die Zeilen verrutscht sein
+    // (gekipptes Panel: eine Erzzeile stand an der Stelle der Inert-Zeile), dann auch sie prüfen lassen.
+    if (sumOff) rows.forEach((r, i) => r.ore === 'inert' && flag(`parts.${i}.quality`, 'sum'));
     if (resolved.changed.length || pctGuessed) {
       // Eine Tauschung hat die Summe repariert, aber welche Zeile wirklich falsch war, ist nicht sicher. Ebenso nach
       // einer ersetzten führenden 0 (wie vorher, als die Summe sie getauscht hat)
@@ -903,25 +1052,60 @@ const SUM_WINDOW: [number, number] = [99.94, 100.08];
 
 /**
  * "42.10% HEPH (RAW)" in Anteil und Name teilen: Zeile einmal ganz lesen, Lage des "%" (bzw. des ersten
- * Buchstabens) bestimmen. Die Detektion fasst die beiden Spalten oft zu einem Kasten zusammen.
+ * Buchstabens) bestimmen. Die Detektion fasst die beiden Spalten oft zu einem Kasten zusammen. Geteilt wird an der
+ * Lücke der Schrift nächst der geschätzten Stelle (inkGap): Die Lage der Zeichen aus der Erkennung ist zu ungenau,
+ * wenn "%" direkt an den Namen stößt.
+ * withQuality: Der Kasten enthält auch die Qualität (die Detektion gab ihr keinen eigenen, z. B. hinter langen Namen).
+ * Endet die gelesene Zeile nach dem Namen mit 1 bis 4 Ziffern, werden sie als Qualität abgeteilt (quality,
+ * qualityText: die Ziffern laut dieser Lesung); der Name endet dann davor.
  */
 async function splitPercent(
   reader: LineReader,
   box: Box,
   cropFor: (b: Box, k: ReadKind) => Crop,
-): Promise<{ pct: Box; name: Box | null } | null> {
+  withQuality = false,
+): Promise<{ pct: Box; name: Box | null; quality: Box | null; qualityText: string | null } | null> {
   const { image, left, width } = cropFor(box, 'row');
   const r = await reader.read(image, 'row');
   if (!r?.chars?.length) return null;
-  // Lage im Ausschnitt (0..1) -> Standard-Lage
-  const toX = (at: number) => left + at * width;
-  const pctIdx = r.chars.findIndex((c) => c.c === '%');
-  const letterIdx = r.chars.findIndex((c) => /[A-Z(]/.test(c.c));
+  const chars = r.chars;
+  // Lage im Ausschnitt (0..1) -> Spalte im Ausschnitt -> Standard-Lage; Lücke höchstens 4 Standard-px daneben
+  const radius = (4 * image.width) / width;
+  const mid = (a: number, b: number) => left + ((chars[a].at + chars[b].at) / 2) * width;
+  const between = (a: number, b: number) => left + (inkGap(image, ((chars[a].at + chars[b].at) / 2) * image.width, radius) / image.width) * width;
+  const pctIdx = chars.findIndex((c) => c.c === '%');
+  const letterIdx = chars.findIndex((c) => /[A-Z(]/.test(c.c));
+  // splitX: Mitte zwischen den beiden Zeichen (dort beginnt der Name, wie bisher: PaddleOCR liest den Namen je nach
+  // linkem Rand anders, gemessen "SIUICON" statt "SILICON" bei 2 px Unterschied). gapX: die Lücke daneben, dort endet
+  // der Anteil.
   let splitX: number | null = null;
-  if (pctIdx >= 0 && pctIdx < r.chars.length - 1) splitX = (toX(r.chars[pctIdx].at) + toX(r.chars[pctIdx + 1].at)) / 2;
-  else if (letterIdx > 0) splitX = (toX(r.chars[letterIdx - 1].at) + toX(r.chars[letterIdx].at)) / 2;
-  if (splitX == null) return /^[\d.%]+$/.test(r.text) ? { pct: box, name: null } : null;
+  let gapX: number | null = null;
+  if (pctIdx >= 0 && pctIdx < chars.length - 1) [splitX, gapX] = [mid(pctIdx, pctIdx + 1), between(pctIdx, pctIdx + 1)];
+  else if (letterIdx > 0) [splitX, gapX] = [mid(letterIdx - 1, letterIdx), between(letterIdx - 1, letterIdx)];
+  if (splitX == null) return /^[\d.%]+$/.test(r.text) ? { pct: box, name: null, quality: null, qualityText: null } : null;
   const sx = Math.round(splitX);
   if (sx <= box[0] + 4 || sx >= right(box) - 4) return null;
-  return { pct: [box[0], box[1], sx - box[0], box[3]], name: [sx, box[1], right(box) - sx, box[3]] };
+  // Qualität am Ende: Ziffern nach dem letzten Zeichen des Namens (Buchstabe oder Klammer), Leerzeichen dazwischen egal
+  let qx: number | null = null;
+  let qualityText: string | null = null;
+  if (withQuality && letterIdx >= 0) {
+    let first = chars.length;
+    while (first > 0 && /\d/.test(chars[first - 1].c)) first--;
+    let last = first;
+    while (last > 0 && chars[last - 1].c === ' ') last--;
+    const digits = chars.length - first;
+    if (digits >= 1 && digits <= 4 && last - 1 > letterIdx && /[A-Z)]/.test(chars[last - 1].c)) {
+      const x = Math.round(between(last - 1, first));
+      if (x > sx + 8 && x < right(box) - 3) {
+        qx = x;
+        qualityText = chars.slice(first).map((c) => c.c).join('');
+      }
+    }
+  }
+  return {
+    pct: [box[0], box[1], Math.max(5, Math.round(gapX ?? sx) - box[0]), box[3]],
+    name: [sx, box[1], (qx ?? right(box)) - sx, box[3]],
+    quality: qx == null ? null : [qx, box[1], right(box) - qx, box[3]],
+    qualityText,
+  };
 }

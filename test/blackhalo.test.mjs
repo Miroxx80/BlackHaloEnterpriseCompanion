@@ -17,7 +17,8 @@ import { knownSignatures, matchSignature } from '../dist/modules/mining/signatur
 const MODEL_DIR = fileURLToPath(new URL('../dist/modules/mining/data/ocr/blackhalo', import.meta.url));
 const OCR_DIR = fileURLToPath(new URL('../dist/modules/mining/data/ocr', import.meta.url));
 const REF = fileURLToPath(new URL('./fixtures/blackhalo-ocr/', import.meta.url));
-// Referenzbilder des Pakets (sc-ocr-v2); mass-1786.png ist ein Ausschnitt aus dem Paket v1 (Masse 1786) für die Tests,
+// Referenzbilder des Pakets (sc-ocr-v2, Werte mit Modell Version 4 neu berechnet; row_1.png getauscht, weil Version 3 die
+// alte Zeile "... 508" als 588 liest); mass-1786.png ist ein Ausschnitt aus dem Paket v1 (Masse 1786) für die Tests,
 // die nicht vom Paket abhängen sollen (Zuschnitt, Zweifel, Laden).
 const SIG = fileURLToPath(new URL('./fixtures/hud/signature/', import.meta.url));
 const dataset = JSON.parse(readFileSync(fileURLToPath(new URL('../src/modules/mining/data/dataset.json', import.meta.url)), 'utf8'));

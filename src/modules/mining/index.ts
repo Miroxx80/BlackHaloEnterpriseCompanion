@@ -354,7 +354,7 @@ const mod: BhModule = {
     const confirmedDir = join(samplesDir, 'confirmed');
     /** Vergleichsbilder eigens (2 je Aufnahme): Sonst verdrängen sie die primären Beispiele vor "Alles geprüft". */
     const witnessSamplesDir = join(samplesDir, 'witness');
-    const MAX_SAMPLES = 60;
+    const MAX_SAMPLES = 120;
     const MAX_WITNESS_SAMPLES = 2 * MAX_SAMPLES;
     const MAX_CONFIRMED = 200;
     /** Älteste Beispiele (Bild + JSON-Dateien mit derselben Kennung) über der Grenze löschen. */
@@ -379,10 +379,12 @@ const mod: BhModule = {
       return lastOcrId;
     }
     /** Panel-Ausschnitt + Ergebnis unter der Kennung der OCR aufheben (verlustfreie Beispiele, um die Erkennung zu verbessern). */
-    function keepSample(id: string, panelPng: Buffer, result: unknown, dir = samplesDir, max = MAX_SAMPLES) {
+    function keepSample(id: string, panelPng: Buffer, result: unknown, dir = samplesDir, max = MAX_SAMPLES, nativePng?: Buffer) {
       try {
         mkdirSync(dir, { recursive: true });
         writeFileSync(join(dir, `${id}-panel.png`), panelPng);
+        // Bei höherer Auflösung als 1920x1080 zusätzlich der unverkleinerte Ausschnitt (rotiert und bestätigt mit dem Beispiel)
+        if (nativePng) writeFileSync(join(dir, `${id}-native.png`), nativePng);
         writeFileSync(join(dir, `${id}-result.json`), JSON.stringify(result, null, 2));
         rotate(dir, max);
       } catch (err) {
@@ -393,17 +395,48 @@ const mod: BhModule = {
      * "Alles geprüft" nach einer OCR: Beispiel nach confirmed/ verschieben und den bestätigten Scan als Wahrheit
      * daneben legen (Trainingsdaten). Bestätigte Beispiele werden nicht mit den übrigen rotiert.
      */
+    /**
+     * Zuletzt bestätigtes Beispiel, dessen Wahrheit späteren Korrekturen noch folgt (updateConfirmed). Gemessen an 19
+     * am Handy bestätigten Scans: In einem kamen neun Zahlen-Korrekturen in der Wahrheit an, vier Erz-Auswahlen und die
+     * Resistenz aber nicht. "Alles geprüft" schrieb die Wahrheit im Moment des Drückens; was danach noch korrigiert
+     * wurde (erst die gelben Zahlen, bestätigen, dann die leeren Erzfelder bemerken), änderte nur noch den Scan.
+     * Endet mit der nächsten Lesung (auch ohne Panel), mit "Scan leeren"/Ersetzen und nach CONFIRM_FOLLOW_MS: Danach
+     * gehören Eingaben vermutlich schon zum nächsten Stein und dürfen diese Wahrheit nicht mehr verändern.
+     */
+    let followConfirmed: { id: string; until: number } | null = null;
+    const CONFIRM_FOLLOW_MS = 180_000;
+    /** Spätere Korrektur am eben bestätigten Scan: Wahrheit neu schreiben (confirmedAt bleibt, updatedAt kommt dazu). */
+    function updateConfirmed(scan: ScanDraft) {
+      const f = followConfirmed;
+      if (!f) return;
+      if (Date.now() > f.until) {
+        followConfirmed = null;
+        return;
+      }
+      try {
+        const file = join(confirmedDir, `${f.id}-truth.json`);
+        if (!existsSync(file)) return; // schon rotiert oder nie gespeichert
+        const old = JSON.parse(readFileSync(file, 'utf8')) as { confirmedAt?: string; scan?: unknown };
+        const { marks: _m, ocrSample: _o, ...truth } = scan;
+        if (JSON.stringify(old.scan) === JSON.stringify(truth)) return;
+        writeFileSync(file, JSON.stringify({ confirmedAt: old.confirmedAt, updatedAt: new Date().toISOString(), scan: truth }, null, 2));
+        ctx.log.info(`OCR-Beispiel ${f.id}: Wahrheit nach späterer Korrektur aktualisiert`);
+      } catch (err) {
+        ctx.log.warn(`OCR-Beispiel nicht aktualisiert: ${(err as Error).message}`);
+      }
+    }
     function confirmSample(id: string, scan: ScanDraft) {
       try {
         const panel = join(samplesDir, `${id}-panel.png`);
         if (!existsSync(panel)) return; // schon rotiert
         mkdirSync(confirmedDir, { recursive: true });
-        for (const suffix of ['-panel.png', '-result.json']) {
+        for (const suffix of ['-panel.png', '-native.png', '-result.json']) {
           if (existsSync(join(samplesDir, id + suffix))) renameSync(join(samplesDir, id + suffix), join(confirmedDir, id + suffix));
         }
         const { marks: _m, ocrSample: _o, ...truth } = scan;
         writeFileSync(join(confirmedDir, `${id}-truth.json`), JSON.stringify({ confirmedAt: new Date().toISOString(), scan: truth }, null, 2));
         rotate(confirmedDir, MAX_CONFIRMED);
+        followConfirmed = { id, until: Date.now() + CONFIRM_FOLLOW_MS };
         ctx.log.info(`OCR-Beispiel ${id} bestätigt (Trainingsdaten)`);
       } catch (err) {
         ctx.log.warn(`OCR-Beispiel nicht bestätigt: ${(err as Error).message}`);
@@ -422,13 +455,15 @@ const mod: BhModule = {
      * afterApply: nach dem Übernehmen aufgerufen (Vergleichsbilder starten), gibt die Zahl der geplanten Bilder zurück.
      */
     async function ocrImage(image: Buffer, apply: boolean, reply: FastifyReply, afterApply?: (sample: string, result: OcrResult, reader: LineReader) => number) {
+      // Neue Lesung (auch ohne Panel oder ohne Übernehmen): Der bestätigte Scan davor ist abgeschlossen
+      followConfirmed = null;
       try {
         const reader = await readerNow();
-        const { result, panelPng } = await readScan(image, reader, data.ores, { detector, glyphs });
+        const { result, panelPng, nativePng } = await readScan(image, reader, data.ores, { detector, glyphs });
         const sample = newOcrId();
         // Beispielbild nur, wenn im Menü "Dev" eingeschaltet (sonst wächst der Ordner bei jedem Scan).
         // Ohne Bild bleibt "Alles geprüft" harmlos: confirmSample findet kein Bild und speichert nichts.
-        if (devSetting('saveOcrSamples')) keepSample(sample, panelPng, result);
+        if (devSetting('saveOcrSamples')) keepSample(sample, panelPng, result, samplesDir, MAX_SAMPLES, nativePng);
         let applied = false;
         if (apply && result.panelFound) {
           commitScan(validator.validateDraft({ ...result.draft, marks: result.marks, ocrSample: sample }), 'ocr');
@@ -872,7 +907,9 @@ const mod: BhModule = {
           live.note = band.note ?? '';
           screenshot = band.method === 'Screenshot';
           // bestätigte Kontakte vorher (Beispiele speichern: nur neu bestätigte)
-          const before = new Set(tracker.contacts(liveClock()).filter((c) => c.state === 'confirmed').map((c) => c.id));
+          const shownBefore = tracker.contacts(liveClock());
+          const before = new Set(shownBefore.filter((c) => c.state === 'confirmed').map((c) => c.id));
+          const seenBefore = new Set(shownBefore.map((c) => c.id));
           const frames = devSetting('saveSignatureFrames') && Date.now() - lastFrameSaved >= FRAME_EVERY_MS;
           const denseOn = devSetting('saveSignatureFramesDense');
           const trace: SignatureTrace[] | undefined = frames || denseOn ? [] : undefined;
@@ -899,7 +936,18 @@ const mod: BhModule = {
           frameRate.add(live.frameAt);
           const contacts = tracker.contacts(liveClock());
           const fresh = contacts.filter((c) => c.state === 'confirmed' && !before.has(c.id));
-          if (fresh.length && devSetting('saveSignatureSamples')) keepSignatureSample(await bandPng(band), { engine: reader.name, reads, confirmed: fresh.map((c) => c.value ?? 'klasse') });
+          // Beispiel aufheben, wenn eine Signatur neu bestätigt wurde ODER ein Kontakt neu erscheint, auch unsicher. Vorher
+          // nur bei neu bestätigten: Das ergab ein Bild je Signatur, und gerade die unsicher gelesenen (für das Lernen die
+          // wertvollsten) wurden nie gespeichert. appeared: neu angezeigte Kontakte mit Zustand und Möglichkeiten.
+          const appeared = contacts.filter((c) => !seenBefore.has(c.id));
+          if ((fresh.length || appeared.length) && devSetting('saveSignatureSamples')) {
+            keepSignatureSample(await bandPng(band), {
+              engine: reader.name,
+              reads,
+              confirmed: fresh.map((c) => c.value ?? 'klasse'),
+              appeared: appeared.map((c) => ({ state: c.state, value: c.value, alternatives: c.alternatives.map((a) => a.value ?? `k${(a.values ?? []).join('/')}`) })),
+            });
+          }
           // Trace: je Kontakt Zustand, Alternativen und warum (noch) nicht bestätigt; votes: je Kontakt die Kandidaten
           const shownTrace = contacts.map((c) => ({ id: c.id, state: c.state, value: c.value, alt: c.alternatives.map((a) => a.value ?? `k${(a.values ?? []).join('/')}`), more: c.more, why: c.why }));
           if (frames) {
@@ -1041,6 +1089,8 @@ const mod: BhModule = {
         // die Änderungen den neuen Scan verfälschen (z. B. verspätet gesendet nach einem Funkloch): ablehnen.
         const now = current.scan.ocrSample ?? '';
         if (typeof body.base === 'string' && now && body.base !== now) {
+          // Ins Log: So lässt sich nachvollziehen, wenn Eingaben eines Geräts nicht ankamen (veralteter Stand am Handy)
+          ctx.log.warn(`Scan-Änderung von ${origin} abgelehnt: ${Array.isArray(body.ops) ? body.ops.length : 0} Befehl(e) zu Scan "${body.base}", aktuell ist "${now}"`);
           return reply.code(409).send({ error: 'Inzwischen wurde ein neuer Scan eingelesen. Die Änderung wurde nicht übernommen.', current });
         }
         // "Alles geprüft" nach einer OCR: korrigierten Scan (Stand beim Bestätigen) als Wahrheit speichern.
@@ -1048,9 +1098,17 @@ const mod: BhModule = {
         const confirmed: [string, ScanDraft][] = [];
         const next = validator.apply(current.scan, body.ops, (sample, scan) => confirmed.push([sample, scan]));
         for (const [sample, scan] of confirmed) confirmSample(sample, scan);
-        if ((body.ops as { op?: unknown }[]).some((o) => ['addPart', 'removePart', 'replace', 'reset'].includes(String(o?.op)))) rowEdits++;
+        const kinds = (body.ops as { op?: unknown }[]).map((o) => String(o?.op));
+        if (kinds.some((k) => ['addPart', 'removePart', 'replace', 'reset'].includes(k))) rowEdits++;
+        // Korrektur nach "Alles geprüft": Wahrheit nachziehen. Leeren oder Ersetzen beginnt einen neuen Scan.
+        if (kinds.some((k) => k === 'reset' || k === 'replace')) followConfirmed = null;
+        else if (!confirmed.length && !next.ocrSample) updateConfirmed(next);
         return commitScan(next, origin);
       } catch (err) {
+        if (err instanceof InputError) {
+          const b = (req.body ?? {}) as { ops?: unknown; origin?: unknown };
+          ctx.log.warn(`Scan-Änderung von ${typeof b.origin === 'string' ? b.origin.slice(0, 64) : 'unbekannt'} ungültig (${err.message}): ${Array.isArray(b.ops) ? b.ops.length : 0} Befehl(e) nicht übernommen`);
+        }
         return badRequest(reply, err);
       }
     });
