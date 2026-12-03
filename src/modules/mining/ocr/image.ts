@@ -16,6 +16,15 @@ interface Screen extends Rgb {
   format: string;
   /** Auf die Layout-Größe skaliert (andere Auflösung): Die Ziffern sind dann neu abgetastet. */
   resized: boolean;
+  /**
+   * Nur bei höherer Auflösung als das Layout (z. B. 2560x1440): der Screenshot unverkleinert. Gesucht und vermessen
+   * wird weiter im auf Layout-Größe verkleinerten Bild; die Ausschnitte für die Erkennung kommen aus diesem (pipeline.ts,
+   * pixels). Beim Verkleinern gingen an den nur etwa 6 x 9 px großen Ziffern die Details verloren, an denen 0, 6 und 8
+   * zu unterscheiden sind; die Erkennung skaliert jede Zeile ohnehin selbst auf ihre Eingabehöhe.
+   */
+  native?: Rgb;
+  /** Größe von native gegenüber dem Layout (z. B. 1,333 bei 2560x1440); 1 ohne native. */
+  nativeScale: number;
 }
 
 /**
@@ -31,11 +40,19 @@ export async function loadScreen(input: Buffer, layout: HudLayout): Promise<Scre
     throw new ScreenError(`Nur 16:9-Bilder werden unterstützt (dieses: ${meta.width}x${meta.height})`);
   }
   const resized = meta.width !== layout.width || meta.height !== layout.height;
+  let native: Rgb | undefined;
   if (resized) {
+    if (meta.width > layout.width) {
+      const full = await img.clone().removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      native = { width: full.info.width, height: full.info.height, data: full.data };
+    }
     img = img.resize(layout.width, layout.height, { fit: 'fill', kernel: 'lanczos3' });
   }
   const { data, info } = await img.removeAlpha().raw().toBuffer({ resolveWithObject: true });
-  return { width: info.width, height: info.height, data, format: meta.format ?? 'unbekannt', resized };
+  return {
+    width: info.width, height: info.height, data, format: meta.format ?? 'unbekannt', resized,
+    ...(native ? { native } : {}), nativeScale: native ? native.width / info.width : 1,
+  };
 }
 
 /**
@@ -166,6 +183,79 @@ export function findBand(img: Rgb, [wx, wy, ww, wh]: Box): Box | null {
     }
   }
   return x0 < 0 ? null : [x0, y0, x1 - x0 + 1, y1 - y0 + 1];
+}
+
+/**
+ * Lücke zwischen zwei Zeichen nahe Spalte x (px im Ausschnitt), höchstens radius entfernt: Mitte des breitesten Laufs
+ * von Spalten ohne Schrift (bei gleicher Breite der nächste an x); gibt es keine leere Spalte, die mit der wenigsten
+ * Schrift. Schrift = Helligkeit (größter Kanal) über einer Schwelle zwischen Hintergrund und Schrift wie in
+ * blackhalo.ts (inkBounds); gezählt wird nur im mittleren Teil der Höhe (oben und unten ragt oft die Nachbarzeile
+ * herein). Die Lage eines Zeichens aus der Erkennung ist nur auf einige Pixel genau: Stößt "%" direkt an den Namen,
+ * schnitt die Mitte zwischen beiden ein Stück des ersten Buchstabens ab ("68.16%4"). Kein Kontrast: x unverändert.
+ */
+export function inkGap(img: Rgb, x: number, radius: number): number {
+  const { width: w, height: h, data } = img;
+  if (w < 2 || h < 2) return x;
+  const m = new Uint8Array(w * h);
+  for (let i = 0, k = 0; k < w * h; i += 3, k++) m[k] = Math.max(data[i], data[i + 1], data[i + 2]);
+  const sorted = Uint8Array.from(m).sort();
+  const q = (p: number) => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
+  const lo = q(0.3);
+  const hi = q(0.98);
+  if (hi - lo < 40) return x;
+  const th = Math.max(80, lo + 0.45 * (hi - lo));
+  const y0 = Math.floor(h * 0.2);
+  const y1 = Math.max(y0 + 1, Math.ceil(h * 0.8));
+  const from = Math.max(0, Math.round(x - radius));
+  const to = Math.min(w - 1, Math.round(x + radius));
+  if (to < from) return x;
+  const count = (cx: number) => {
+    let n = 0;
+    for (let y = y0; y < y1; y++) if (m[y * w + cx] >= th) n++;
+    return n;
+  };
+  let best: { mid: number; len: number } | null = null;
+  let least = { cx: from, n: Infinity };
+  let start = -1;
+  for (let cx = from; cx <= to + 1; cx++) {
+    const n = cx <= to ? count(cx) : 1;
+    if (cx <= to && (n < least.n || (n === least.n && Math.abs(cx - x) < Math.abs(least.cx - x)))) least = { cx, n };
+    if (n === 0) {
+      if (start < 0) start = cx;
+    } else if (start >= 0) {
+      const run = { mid: (start + cx - 1) / 2, len: cx - start };
+      if (!best || run.len > best.len || (run.len === best.len && Math.abs(run.mid - x) < Math.abs(best.mid - x))) best = run;
+      start = -1;
+    }
+  }
+  return best ? best.mid : least.cx;
+}
+
+/**
+ * Blaufilter gegen Asteroidentrümmer: dunkelt Pixel ab, bei denen Blau der stärkste Kanal ist. Gemessen an einem Scan
+ * aus dem Aaron Halo: Die Brocken sind durchgehend bläulich (Farbton 200-208 Grad, Blau 1,3- bis 1,6-mal Rot), gelbe
+ * Schrift (Anteil, Qualität) hat kaum Blau (0,35- bis 0,75-mal Rot). Nur für gelbe Schrift: Die weiße HUD-Schrift ist
+ * selbst bläulich-weiß und wird mit abgedunkelt (von 176 weißen Feldern blieben je nach Stärke 4 bis 82 lesbar).
+ * Stärke (ab 15 Stufen Blau über Rot und Grün, voll ab 35; nur helle Pixel; Rest 12 % Helligkeit) gewählt an 44 Scans
+ * aus dem Aaron Halo und 123 älteren: 7 von 14 falsch gelesenen gelben Feldern richtig, 1 von 1357 schlechter; stärkere
+ * Stufen und ein Rand um die Brocken fraßen die Schrift an. Kopie, das Original bleibt.
+ */
+export function suppressBlue(img: Rgb): Rgb {
+  const out = Buffer.from(img.data);
+  const n = img.width * img.height * 3;
+  for (let i = 0; i < n; i += 3) {
+    const r = out[i];
+    const g = out[i + 1];
+    const b = out[i + 2];
+    const excess = b - Math.max(r, g);
+    if (excess <= 15) continue;
+    const bright = Math.min(1, Math.max(0, (Math.max(r, g, b) - 60) / 40));
+    const k = 1 - Math.min(1, (excess - 15) / 20) * bright * 0.88;
+    out[i] = Math.round(r * k);
+    out[i + 1] = Math.round(g * k);
+    out[i + 2] = Math.round(b * k);
+  }
+  return { width: img.width, height: img.height, data: out };
 }
 
 /** Ausschnitt mit Rand (für die Texterkennung), am Bildrand begrenzt. */

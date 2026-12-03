@@ -265,7 +265,7 @@ export function calculate(
   const k = finite(options.resistanceExponent, 'resistanceExponent', 0.5, 2);
   const mass = finite(scan.mass, 'Masse', 1, 1_000_000);
   const resPrinted = finite(scan.resistance, 'Resistenz', 0, 100);
-  const instPrinted = finite(scan.instability, 'Instabilität', 0, 1000);
+  const instPrinted = finite(scan.instability, 'Instabilität', 0, 100000);
   const scu = scan.scu == null ? null : finite(scan.scu, 'SCU', 0, 1000);
   const decay = data.ruleset.decayPerMass;
   const notes: string[] = [];

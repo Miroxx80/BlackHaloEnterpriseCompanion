@@ -84,6 +84,8 @@ connMeta.textContent = location.host;
 
 // ---- WebSocket mit Auto-Reconnect ----
 const listeners = new Map(); // type -> Set<fn>
+/** Bei jedem (Wieder-)Verbinden aufgerufen: Module holen dann nach, was sie ohne Verbindung verpasst haben. */
+const connectFns = new Set();
 let socket = null;
 let retry = 1000;
 
@@ -94,6 +96,9 @@ function connect() {
     retry = 1000;
     everConnected = true;
     setOnline(true);
+    for (const fn of connectFns) {
+      try { fn(); } catch (err) { console.error(err); }
+    }
   };
   socket.onclose = () => {
     setOnline(false);
@@ -144,6 +149,11 @@ function createApi(moduleId, subs, meta) {
       return true;
     },
     /** Hört auf "<modul>:<name>". Wird beim Verlassen des Moduls automatisch entfernt. */
+    /** fn bei jedem Aufbau der Verbindung (auch nach einem Abriss) aufrufen. */
+    onConnect(fn) {
+      connectFns.add(fn);
+      subs.push(() => connectFns.delete(fn));
+    },
     on(name, fn) {
       const type = `${moduleId}:${name}`;
       if (!listeners.has(type)) listeners.set(type, new Set());

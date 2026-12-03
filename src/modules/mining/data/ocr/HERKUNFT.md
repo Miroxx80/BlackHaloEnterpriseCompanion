@@ -29,8 +29,16 @@ und ergibt so genau dieses Modell (geprüft: Vorlagen und Pin gleich). Siehe doc
 ## BlackHaloOCR (eigenes Modell, Ordner `blackhalo/`)
 
 Eigenes Zeilen-OCR für die Star-Citizen-HUD-Schrift, kein PaddleOCR und kein fremdes Modell. Gelernt von Miroxx80
-(Black Halo Enterprises): Version 1 am 2026-11-29 (Paket `sc-ocr-v1`), seit 2026-11-30 Version 2 (Paket `sc-ocr-v2`,
-mit 56 weiteren Mining-Screenshots nachgelernt, jetzt 123; gleicher Vertrag und Zeichensatz).
+(Black Halo Enterprises): Version 1 am 2026-11-29 (Paket `sc-ocr-v1`), am 2026-11-30 Version 2 (Paket `sc-ocr-v2`,
+mit 56 weiteren Mining-Screenshots nachgelernt, 123), am 2026-12-01 Version 3: 167 Mining-Screenshots (44 neue aus dem
+Aaron Halo) und beim Lernen erschwerte Bilder (echte Asteroidentrümmer aufgelegt, Farbton bis Violett gedreht, HUD
+verkleinert wie bei FOV 100 oder 2K, JPEG). Gleicher Vertrag und Zeichensatz. Gemessen in der Kreuzvalidierung
+(Bilder, die das jeweilige Modell nicht kennt): Aaron Halo 700 von 704 Feldern (ohne Erschwerung 694), ältere Scans
+1961 von 1976 (1964), Signaturen 135 von 160 (142; dort schlechter, weil die kleinen Ziffern unter der Erschwerung
+leiden). Seit 2026-12-01 Version 4: 225 Mining-Screenshots (58 neue: FOV 100 vor hellem Grund, Aaron Halo, Planet) und
+222 Radar-Schilder (62 neue). Erschwerung milder (HUD nur noch auf 70 bis 95 % verkleinert), Radar-Schilder ohne
+Trümmer, Verkleinern und JPEG, 6000 statt 4000 Lernschritte. Kreuzvalidierung: Signaturen 211 von 222 (95,0 %),
+Aaron Halo 700 von 704, ältere Scans 1963 von 1976, FOV 100 291 von 297, Planet 227 von 229.
 
 **Lizenz: Alle Rechte am Modell liegen bei Miroxx80 (Black Halo Enterprises). Keine kommerzielle Nutzung; Nutzung nur
 als Teil dieses Tools.** Volltext in `blackhalo/LICENSE.txt`. Die Apache-2.0-Lizenz in diesem Ordner gilt nur für die
@@ -42,7 +50,7 @@ wenn das Modell fehlt oder nicht lädt. Code:
 
 | Datei | Inhalt | SHA-256 |
 |---|---|---|
-| `blackhalo/blackhalo-ocr-v2.onnx` | Modell Version 2 (6,3 MB), im Paket `sc_ocr.onnx` (Version 1: `fea53395…`, in der Git-Geschichte) | `f3e3413e9275a8b96102a52e8ebce3b7af70d6ca7ee018100234151beeed99f5` |
+| `blackhalo/blackhalo-ocr-v4.onnx` | Modell Version 4 (6,3 MB), aus dem Training `sc_ocr.onnx` (Version 1: `fea53395…`, Version 2: `f3e3413e…`, Version 3: `21e530c6…`, in der Git-Geschichte) | `1ece01b5bb070e0811b5891cae785c5194d88fcc1a229d158dcd337995198bde` |
 | `blackhalo/charset.txt` | 45 Zeichen in einer Zeile, ohne Zeilenumbruch, enthält ein Leerzeichen: `0123456789.%() ABCDEFGHIJKLMNOPQRSTUVWXYZ:-/,` | `a99c4ace40a61c3fbe33819a226cd4d80f1e39352f7a9ceb8cdc1b0c91653874` |
 | `blackhalo/sc_ocr.json` | dieselben Angaben maschinenlesbar (Material aus dem Paket; die App liest es nicht, nur der Test) | `b4c5d4c5681b12c38516b35bf99a6feaccc947e1d7e253308753654edc9732b4` |
 | `blackhalo/ores.txt` | Erznamen, wie sie im HUD stehen (z. B. `HEPH (RAW)`, `INERT MATERIALS`); Material aus dem Paket, die App liest es nicht (Erznamen kommen aus `dataset.json`) | `53fd86d1f9f76eb8be1b345525c81db375d0e093c1c8f636a67c070df4bbb1cf` |
@@ -79,6 +87,6 @@ Bekannte Schwächen (laut Paket und eigener Messung, docs/research/mining-compan
 - Lässt sich das Modell nicht laden (Datei fehlt, beschädigt, `charset.txt` fehlt oder passt nicht zur Ausgabe), liest
   die App mit PaddleOCR und zeigt den Grund bei "Texterkennung".
 
-Neue Version: Dateien im Ordner ersetzen (Modellname `blackhalo-ocr-v2.onnx` steht in `ocr/blackhalo.ts`,
+Neue Version: Dateien im Ordner ersetzen (Modellname `blackhalo-ocr-v4.onnx` steht in `ocr/blackhalo.ts`,
 `BLACKHALO_MODEL`; zum Ausprobieren ohne Ersetzen `modules.mining.blackHaloDir` auf einen anderen Ordner setzen), Referenzbilder in `test/fixtures/blackhalo-ocr/` mit dem neuen Paket tauschen, `npm test` und die
 Messungen wiederholen (docs/ENTWICKLUNG.md).
