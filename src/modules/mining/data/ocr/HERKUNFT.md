@@ -35,7 +35,7 @@ Aaron Halo) und beim Lernen erschwerte Bilder (echte Asteroidentrümmer aufgeleg
 verkleinert wie bei FOV 100 oder 2K, JPEG). Gleicher Vertrag und Zeichensatz. Gemessen in der Kreuzvalidierung
 (Bilder, die das jeweilige Modell nicht kennt): Aaron Halo 700 von 704 Feldern (ohne Erschwerung 694), ältere Scans
 1961 von 1976 (1964), Signaturen 135 von 160 (142; dort schlechter, weil die kleinen Ziffern unter der Erschwerung
-leiden). Seit 2026-12-01 Version 4: 225 Mining-Screenshots (58 neue: FOV 100 vor hellem Grund, Aaron Halo, Planet) und
+leiden). Seit 2026-12-01 Version 4 (in der App ab 0.3.3): 225 Mining-Screenshots (58 neue: FOV 100 vor hellem Grund, Aaron Halo, Planet) und
 222 Radar-Schilder (62 neue). Erschwerung milder (HUD nur noch auf 70 bis 95 % verkleinert), Radar-Schilder ohne
 Trümmer, Verkleinern und JPEG, 6000 statt 4000 Lernschritte. Kreuzvalidierung: Signaturen 211 von 222 (95,0 %),
 Aaron Halo 700 von 704, ältere Scans 1963 von 1976, FOV 100 291 von 297, Planet 227 von 229.
