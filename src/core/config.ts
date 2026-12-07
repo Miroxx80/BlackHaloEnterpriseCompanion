@@ -28,7 +28,8 @@ function readJson(path: string): Json {
 
 /**
  * Reihenfolge (spätere gewinnen):
- * config/default.json -> lokale Config (nicht im Git) -> Umgebungsvariablen -> overrides
+ * config/default.json -> Profil (aktives Profil aus data/core/settings.json, nur Companion)
+ * -> lokale Config (nicht im Git) -> Umgebungsvariablen -> overrides
  *
  * Die lokale Config liegt standardmäßig unter config/local.json. Die Desktop-App legt sie
  * unter %APPDATA%\BlackHalo\config\local.json ab, weil der Installationsordner nicht beschreibbar ist.
@@ -37,8 +38,10 @@ export function loadConfig(
   rootDir: string,
   overrides: Json = {},
   localConfigPath = join(rootDir, 'config', 'local.json'),
+  layers: { profileModules?: Record<string, unknown> } = {},
 ): AppConfig {
   let cfg = readJson(join(rootDir, 'config', 'default.json'));
+  if (layers.profileModules) cfg = deepMerge(cfg, { modules: layers.profileModules });
   cfg = deepMerge(cfg, readJson(localConfigPath));
 
   const env: Json = {};
@@ -70,4 +73,20 @@ export function loadConfig(
   if (!isObject(cfg.security)) cfg.security = { token: '' };
   if (!isObject(cfg.modules)) cfg.modules = {};
   return cfg as unknown as AppConfig;
+}
+
+/** Modul-Schalter, die der Nutzer in der lokalen Config gesetzt hat (`modules.<id>.enabled` als Boolean). Fehlende oder kaputte Datei: leer. */
+export function localModuleSwitches(localConfigPath: string): Record<string, boolean> {
+  let local: Json;
+  try {
+    local = readJson(localConfigPath);
+  } catch {
+    return {};
+  }
+  const out: Record<string, boolean> = {};
+  if (!isObject(local.modules)) return out;
+  for (const [id, m] of Object.entries(local.modules)) {
+    if (isObject(m) && typeof m.enabled === 'boolean') out[id] = m.enabled;
+  }
+  return out;
 }

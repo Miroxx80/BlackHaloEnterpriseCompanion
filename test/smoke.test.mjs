@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startApp } from '../dist/core/app.js';
+import { tmpPaths } from './helpers/tmpApp.mjs';
 import { lanInterfaces } from '../dist/core/net.js';
 import { ensureToken } from '../dist/desktop/token.js';
 
@@ -39,12 +40,12 @@ function openWs(port, query = '') {
 }
 
 test('echte Module: REST, UI-Dateien und WebSocket', async () => {
-  const app = await startApp({ overrides: LOCAL });
+  const app = await startApp({ overrides: LOCAL, ...tmpPaths('bh-smoke-') });
   const base = `http://127.0.0.1:${app.port}`;
   try {
     const mods = await (await fetch(`${base}/api/modules`)).json();
     const states = Object.fromEntries(mods.modules.map((m) => [m.id, m.state]));
-    assert.deepEqual(states, { controls: 'running', dev: 'running', mining: 'running', navigation: 'running', pairing: 'running', status: 'running' });
+    assert.deepEqual(states, { controls: 'running', dev: 'running', mining: 'running', navigation: 'running', pairing: 'running', settings: 'running', status: 'running' });
 
     const buttons = await (await fetch(`${base}/api/controls/buttons`)).json();
     assert.equal(buttons.buttons.length, 4);
@@ -57,6 +58,8 @@ test('echte Module: REST, UI-Dateien und WebSocket', async () => {
     assert.equal((await fetch(`${base}/modules/mining/index.js`)).status, 200);
     assert.equal((await fetch(`${base}/modules/navigation/index.js`)).status, 200);
     assert.equal((await fetch(`${base}/modules/dev/index.js`)).status, 200);
+    assert.equal((await fetch(`${base}/modules/settings/index.js`)).status, 200);
+    assert.equal((await fetch(`${base}/profileHints.js`)).status, 200);
 
     const ws = await openWs(app.port);
     const hello = await ws.next('core:hello');
@@ -80,7 +83,8 @@ test('echte Module: REST, UI-Dateien und WebSocket', async () => {
 });
 
 test('Standard: Controls gesperrt (keine Tastendrücke, keine Oberfläche), Rest läuft', async () => {
-  const app = await startApp({ overrides: { server: { host: '127.0.0.1', port: 0 } } });
+  const dataRoot = mkdtempSync(join(tmpdir(), 'bh-smoke-'));
+  const app = await startApp({ overrides: { server: { host: '127.0.0.1', port: 0 } }, dataRoot, localConfigPath: join(dataRoot, 'local.json') });
   const base = `http://127.0.0.1:${app.port}`;
   try {
     const mods = await (await fetch(`${base}/api/modules`)).json();
@@ -97,11 +101,11 @@ test('Standard: Controls gesperrt (keine Tastendrücke, keine Oberfläche), Rest
 });
 
 test('Rolle hub lädt Companion-Module nicht', async () => {
-  const app = await startApp({ overrides: { ...LOCAL, role: 'hub' } });
+  const app = await startApp({ overrides: { ...LOCAL, role: 'hub' }, ...tmpPaths() });
   try {
     const mods = await (await fetch(`http://127.0.0.1:${app.port}/api/modules`)).json();
     const states = Object.fromEntries(mods.modules.map((m) => [m.id, m.state]));
-    assert.deepEqual(states, { controls: 'skipped', dev: 'running', mining: 'skipped', navigation: 'skipped', pairing: 'skipped', status: 'running' });
+    assert.deepEqual(states, { controls: 'skipped', dev: 'running', mining: 'skipped', navigation: 'skipped', pairing: 'skipped', settings: 'skipped', status: 'running' });
     assert.equal((await fetch(`http://127.0.0.1:${app.port}/api/controls/buttons`)).status, 404);
   } finally {
     await app.stop();
@@ -109,7 +113,7 @@ test('Rolle hub lädt Companion-Module nicht', async () => {
 });
 
 test('Token-Schutz für /api und /ws', async () => {
-  const app = await startApp({ overrides: { ...LOCAL, security: { token: 'geheim' } } });
+  const app = await startApp({ overrides: { ...LOCAL, security: { token: 'geheim' } }, ...tmpPaths() });
   const base = `http://127.0.0.1:${app.port}`;
   try {
     assert.equal((await fetch(`${base}/api/modules`)).status, 401);
@@ -177,6 +181,7 @@ test('ein defektes Modul reißt die anderen nicht mit', async () => {
     overrides: { ...LOCAL, modules: { off: { enabled: false } } },
     modulesDir: dir,
     dataRoot: join(dir, '_data'),
+    localConfigPath: join(dir, '_data', 'local.json'),
   });
   const base = `http://127.0.0.1:${app.port}`;
   try {
@@ -256,7 +261,7 @@ test('Desktop: Zugangsschlüssel erzeugen, behalten, ungültigen ersetzen, kaput
 });
 
 test('Updates: ohne Desktop-App "unsupported", mit Desktop-App an sie weitergeleitet', async () => {
-  const opts = () => ({ overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' } } }, dataRoot: mkdtempSync(join(tmpdir(), 'bh-upd-')) });
+  const opts = () => ({ overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' } } }, ...tmpPaths('bh-upd-') });
   const plain = await startApp(opts());
   try {
     const base = `http://127.0.0.1:${plain.port}/api/status/update`;

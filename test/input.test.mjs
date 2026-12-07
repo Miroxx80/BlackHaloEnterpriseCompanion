@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp } from '../dist/core/app.js';
+import { tmpPaths } from './helpers/tmpApp.mjs';
 import { parseCombo } from '../dist/modules/controls/input/keys.js';
 import { runCombo } from '../dist/modules/controls/input/sequence.js';
 import { ensureForeground, TargetError } from '../dist/modules/controls/input/foreground.js';
@@ -113,6 +114,7 @@ test('Vordergrund: Fehler statt blind senden', async () => {
 
 test('controls: Warteschlange, Halten, Überlastschutz', async () => {
   const app = await startApp({
+    ...tmpPaths(),
     overrides: {
       ...LOCAL,
       modules: {
@@ -152,6 +154,7 @@ test('controls: Warteschlange, Halten, Überlastschutz', async () => {
 test('controls: Tippfehler in der Config -> Modul fällt aus, Meldung nennt den Button', async () => {
   const app = await startApp({
     overrides: { ...LOCAL, modules: { controls: { enabled: true, driver: 'mock', buttons: [{ id: 'x', label: 'X', key: 'alt+gibtsnicht' }] } } },
+    ...tmpPaths(),
   });
   try {
     const mods = await (await fetch(`http://127.0.0.1:${app.port}/api/modules`)).json();
@@ -165,7 +168,7 @@ test('controls: Tippfehler in der Config -> Modul fällt aus, Meldung nennt den 
 });
 
 test('controls: Treiber "windows" außerhalb von Windows -> klare Meldung', { skip: process.platform === 'win32' }, async () => {
-  const app = await startApp({ overrides: { ...LOCAL, modules: { controls: { enabled: true, driver: 'windows' } } } });
+  const app = await startApp({ overrides: { ...LOCAL, modules: { controls: { enabled: true, driver: 'windows' } } }, ...tmpPaths() });
   try {
     const mods = await (await fetch(`http://127.0.0.1:${app.port}/api/modules`)).json();
     assert.match(mods.modules.find((m) => m.id === 'controls').error, /nur unter Windows/);

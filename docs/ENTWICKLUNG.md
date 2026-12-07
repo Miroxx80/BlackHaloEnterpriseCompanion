@@ -66,6 +66,8 @@ Die Module bringen ihre Daten als `src/modules/<id>/data/dataset.json` mit. Erze
 - `node scripts/mining-data.mjs`: Mining (Laser, Module, Gadgets, Erze, Signaturen).
 - `node scripts/navigation-data.mjs`: Sprunghilfen (Orte in Stanton, Sternradius, Bänder des Aaron Halo). Das Skript prüft Namen, Quantum-Ziele und die Referenzroute ARC L1 -> CRU L4 gegen die Cornerstone-Karte und bricht bei Abweichungen ab. Die Monde von microTech liegen in scunpacked gespiegelt, das Skript korrigiert das.
 
+**Wichtig:** Passen die neuen Daten zu einer anderen Spielversion, `dataVersion` des Kanals LIVE (bzw. PTU) in `CHANNELS` in `src/core/settings.ts` mitziehen. Sonst zeigen Mining und Navigation den LIVE-Nutzern einen Hinweis, dass Daten und Profil nicht zusammenpassen.
+
 Referenzwerte für die Sprunghilfen: `test/fixtures/halo` (Abschrift der Cornerstone-Karten 3.16.1, siehe README dort).
 
 ## Architektur
@@ -104,6 +106,7 @@ Electron-Hauptprozess (main.ts)
   - Alle 5 s: Vordergrund und Sichtbarkeit setzen, `invalidate()` (einmal neu zeichnen), Herzschlag lesen. Herzschlag: Die Seite führt `window.__bhOverlay` (Takt alle 500 ms, WebSocket offen/zu seit, Schlüssel abgelehnt); der Hauptprozess liest ihn per `webContents.executeJavaScript` (kein Preload nötig, 3 s Zeitlimit). Regeln in `overlayWatchdog.ts` (ohne Electron, `test/overlay.test.mjs`): Befund (keine Antwort, Takt > 10 s alt, kein Herzschlag 15 s nach dem Laden, lädt > 30 s, verdeckt, Schlüssel abgelehnt, WebSocket > 20 s zu bei laufendem Server) muss 10 s bestehen (kein Befund bei gescheiterter Ladung oder HTTP-Fehler und, solange der Server nicht läuft, bei „lädt“/„kein Herzschlag“: das erneute Laden bzw. `setServer` beim Serverstart kümmert sich darum); dann neu laden, besteht er weiter, neu aufbauen; danach 20 s Ruhe; 60 s gesund -> wieder zuerst neu laden; mehr als 5 Heilungen in 10 min -> nur noch alle 5 min ein Versuch (eine ERROR-Zeile).
   - Seite: WebSocket mit wachsendem Abstand (1, 2, 5, 10 s), Verbindungsaufbau nach 10 s abgebrochen; nach jedem Verbinden ganzer Stand per REST, ebenso nach 30 s ohne Nachricht; nie verbunden -> REST zeigt, ob der Schlüssel abgelehnt wird. Jeder Eintrag einzeln geprüft (ein kaputter Eintrag verhindert die anderen nicht), Zeichnen in try/catch. `error`/`unhandledrejection` -> `console.error('[overlay] …')`; der Hauptprozess schreibt Konsolen-Fehler der Seite ins Log (`console-message`, eine Zeile, ohne Adresse und Schlüssel, gleiche Meldung einmal je Minute, höchstens 10 je Minute).
   - Ursache des Ausfalls im Nutzerbericht (ca. 5x am Tag, nur Tray Aus/An half) ist nicht belegt. Geprüft: Dev-Schalter ändern nur Server-Einstellungen und senden `dev:state`, das die Overlay-Seite nicht beachtet; Server-Neustart lädt das Overlay über `setServer` ohnehin neu. Wahrscheinlichste Kandidaten waren deshalb Fenster-/Grafikzustände ohne eigenes Ereignis (verdeckt gedrosselt, Grafikprozess, Bildschirmwechsel); die nächste Logzeile `Overlay: …` sagt, welcher.
+- Neustart auf Wunsch: Wechselt der Nutzer das Profil (Einstellungen), schickt der Server `restart-request` (`protocol.ts`, `serverEntry.ts` über `requestRestart`); der Supervisor startet ihn dann neu (nur im Zustand `running`, Logzeile `Server-Neustart auf Wunsch (Profilwechsel)`). Ohne Desktop-App (`npm start`) macht das `core/runner.ts` im selben Prozess. Kein automatischer Test für den Supervisor-Zweig (braucht Electron).
 - Die Desktop-App läuft immer mit Zugangsschlüssel. Fehlt einer, wird er beim ersten Start erzeugt.
 - Bildschirmaufnahme, zwei Wege (nur Bildschirm lesen, nie ins Spiel eingreifen):
   - **Screenshot** (`ocrCapture.ts`, Hauptprozess, `desktopCapturer`): ganzer Hauptbildschirm auf 1920x1080. Für „Am PC einlesen“ (Scan-Panel, Vergleichsbilder). Der Server fragt per Nachricht (`capture-request`). Kostet unter Windows ~0,7 s je Bild.
@@ -117,8 +120,10 @@ Electron-Hauptprozess (main.ts)
 | `moduleLoader.ts` | Findet Module, prüft sie, sortiert nach `dependsOn`, startet sie isoliert |
 | `ws.ts` | WebSocket-Router mit Namensräumen pro Modul |
 | `events.ts` | Event-Bus und Service-Registry für lose Kopplung zwischen Modulen |
-| `config.ts` | `config/default.json`, dann `config/local.json`, dann Umgebungsvariablen |
+| `config.ts` | `config/default.json`, dann Profil (`data/core/settings.json`, nur Companion), dann `config/local.json`, dann Umgebungsvariablen, dann Overrides; `localModuleSwitches` liest Modul-Schalter aus `local.json` |
+| `settings.ts` | Zentrale Einstellungen mit Profilen LIVE/PTU (Service `core.settings`); die Datei speichert nur Nutzerwerte, Standardwerte stehen im Code |
 | `app.ts` | Server, Token-Schutz, statische Dateien |
+| `runner.ts` | Hält die App und startet sie im selben Prozess neu (`npm start`: Profilwechsel); parallele Neustarts teilen sich einen |
 
 ### Stabilität
 
@@ -152,7 +157,7 @@ const mod: BhModule = {
 export default mod;
 ```
 
-3. Optional `ui/index.js` mit `export function mount(root, api) { ... }` (optional eine Aufräum-Funktion zurückgeben). Die API bietet `get(path)`, `post(path, body)`, `put(path, body)`, `send(name, payload)`, `on(name, handler)` und `meta` (Nummer, Name, Beschreibung für den Seitenkopf). Die Navigation erscheint automatisch.
+3. Optional `ui/index.js` mit `export function mount(root, api) { ... }` (optional eine Aufräum-Funktion zurückgeben). Die API bietet `get(path)`, `post(path, body)`, `put(path, body)`, `patch(path, body)`, `send(name, payload)`, `on(name, handler)` und `meta` (Nummer, Name, Beschreibung für den Seitenkopf). Dazu `profile()` (aktives Profil `{ profile, label, dataVersion, ... }` oder `null` im Hub) und `onProfile(fn)` (Aufruf bei jeder Änderung; `profileLabel(p)` aus `/profileHints.js` liefert z. B. „PTU 5.0“). Die Navigation erscheint automatisch.
    Für das Aussehen gibt es gemeinsame Bausteine: `import { el, icon, pageHead, panel, button, chip, notice } from '/ui.js'` und die Klassen in `web/shell.css` (Design „Industrial“: `.panel`, `.btn`, `.field`, `.input`, `.select`, `.seg`, `.note`, `.alert`, `.kv` ...). Keine Emojis, Icons kommen aus `web/icons.js`.
 4. Optional Einstellungen unter `modules.<id>` in der Config. Sie kommen als `ctx.config` an.
    Für eigene Dateien gibt es `ctx.dataDir` (`data/<id>/`). Der Ordner existiert schon, wenn `setup()` läuft.
@@ -164,4 +169,33 @@ Module sollen sich nicht gegenseitig importieren. Für Zusammenarbeit gibt es `c
 
 ## Controls: Buttons-Konfiguration für Entwickler
 
-Im Standard gesperrt (`config/default.json`: `"enabled": false`). Ausgeschaltete Module mit Oberfläche zeigt die Shell ausgegraut und ohne Link. Siehe [Anleitung, Tasten anpassen](ANLEITUNG.md#tasten-anpassen). Treiber und Tastennamen: `src/modules/controls/input/`.
+Unter dem Profil LIVE aus (`config/default.json`: `"enabled": false`), unter PTU an. Reihenfolge: `config/default.json`, dann Profil (Einstellungen), dann `local.json`. Ausgeschaltete Module mit Oberfläche zeigt die Shell ausgegraut und ohne Link. Siehe [Anleitung, Tasten anpassen](ANLEITUNG.md#tasten-anpassen). Treiber und Tastennamen: `src/modules/controls/input/`.
+
+### Aufbau des Moduls (`src/modules/controls`)
+
+- `telemetry/`: lesen. `config.ts` (Config prüfen), `model.ts` (Normfelder, Fieldmap-Auswertung, Diff), `source.ts` (Quelle off/grpc/mock), `grpc.ts`, `mock.ts`, `hub.ts` (Zustand, Status, WS `controls:telemetry`), `throttle.ts`, `ships.ts` (Schiff -> Bild).
+- `game/`: Verbindung zum Spiel. `client.ts` (gRPC-Client), `schema.ts` (sucht `<dataDir>/proto/**/*.proto`), `loopback.ts` (nur lokale Adressen), `backoff.ts`.
+- `input/`: drücken. Treiber `mock`, `windows`, `game-action` (`gameActionDriver.ts`, `actionTransport.ts`), `blocklist.ts` (feste Sperrliste), `sequence.ts`, `keys.ts`.
+- `ui/`: Knöpfe, `telemetryView.js` (Statuszeile, Instrumente), `shipView.js` (Schiffsansicht), `ships/` (Umrisse).
+- `data/`: `fieldmap.json`, `ships/index.json`, `ships/QUELLEN.md`.
+
+Regel: `input/**` importiert nichts aus `telemetry/**` und umgekehrt (Regeltest). Telemetrie löst nie einen Druck aus. `dataDir` von Controls ist `<dataRoot>/controls`. Eine Änderung an `controls.telemetry` braucht einen Neustart.
+
+### Fieldmap aktualisieren
+
+`data/fieldmap.json` ordnet die Normfelder (`vehicle.gear`, `vehicle.speed` ...; Liste `STATE_FIELDS` in `telemetry/model.ts`) Pfaden im Telemetrie-Frame zu: `fields.<Normfeld>` mit `type` (`string`, `number`, `bool`, `enum`, `annunciators`), `paths` (Pfade im Frame, der erste vorhandene gilt), bei `enum` `values` (Name oder Zahl -> Normwert) und optional `implicit` (Wert, wenn nur das Elternobjekt fehlt, proto3-Standard). Eine eigene Datei `<dataDir>/fieldmap.json` überstimmt die mitgelieferte (ganz, nicht feldweise); ist sie unlesbar oder leer, gilt die mitgelieferte. Die Datei wird beim Start gelesen. Pfade stammen aus öffentlicher Community-Doku und sind im PTU nicht geprüft.
+
+### Schiffsbilder
+
+`data/ships/index.json`: `outlines` (Größenklasse -> Umriss) und `ships` (Klassenname -> `size`, `image`). Neues Bild: Datei nach `ui/ships/` legen, im Eintrag `image` (Pfad relativ zu `ui/ships`) sowie `source` und `license` setzen, dasselbe in `data/ships/QUELLEN.md` eintragen. Keine Codeänderung nötig. Fan-Kit-Bilder erst nach geklärter Vereinbarung.
+
+### Telemetrie ohne Spiel testen
+
+- Mock-Quelle: `modules.controls.telemetry.source: "mock"` (unter PTU in den Einstellungen wählbar), `modules.controls.telemetry.mock.speed` (1 bis 100) steuert die Geschwindigkeit der Testwerte.
+- Testserver `test/helpers/fakeGame.mjs` (`startFakeGame`, `copyProto`): lokaler gRPC-Server nur auf Loopback, mit eigener Test-Proto unter `test/fixtures/telemetry/proto/`. Keine Community-Dateien im Repo. Frames, Verzögerung, Aktionsliste und Antwort auf `TriggerGameAction` sind einstellbar.
+- `test/helpers/tmpApp.mjs` (`tmpPaths()`): eigener `dataRoot` und eigene `localConfigPath` je Test. Jeder `startApp`-Test muss das nutzen, sonst landen Daten im echten Nutzerordner.
+- Jede neue Testdatei einzeln ins `test`-Skript in `package.json` eintragen.
+
+### Quellen der Recherche
+
+Öffentliche Community-Doku zur Spiel-Telemetrie (u. a. greenygh0st/sc-telemetry) für Dienstname `sc.game.telemetry.v1.GameTelemetryService` und Feldpfade; Details und Entscheidungen in `docs/superpowers/specs/2026-12-02-einstellungen-telemetrie-design.md` und dem Plan `docs/superpowers/plans/2026-12-02-controls-telemetrie.md`. Nichts davon ist im PTU geprüft.

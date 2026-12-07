@@ -12,7 +12,9 @@ export type ServerMessage =
   /** Server bittet um einen Screenshot des Hauptbildschirms (z. B. Knopf "Am PC einlesen" am Handy). */
   | { type: 'capture-request'; id: number; region?: CaptureRegion }
   /** Server leitet "Nach Updates suchen" / "Installieren" an die Desktop-App weiter. */
-  | { type: 'update-request'; id: number; action: 'check' | 'install' };
+  | { type: 'update-request'; id: number; action: 'check' | 'install' }
+  /** Server bittet um einen Neustart (Profilwechsel). */
+  | { type: 'restart-request' };
 
 export type SupervisorMessage =
   | { type: 'stop' }

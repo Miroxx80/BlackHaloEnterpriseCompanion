@@ -121,6 +121,7 @@ try {
   app = await startApp({
     localConfigPath,
     dataRoot: join(userDir, 'data'),
+    requestRestart: parent ? () => send({ type: 'restart-request' }) : undefined,
     services: parent ? { [SCREEN_CAPTURE_SERVICE]: screenCapture, [UPDATE_SERVICE]: updates } : {},
   });
   if (stopRequested) {

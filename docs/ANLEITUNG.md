@@ -33,14 +33,18 @@ Die Buttons stehen unter `modules.controls` in der Config. Eigene Buttons gehör
 - **US-Layout heißt:** Es zählt die Position der Taste, nicht die Beschriftung. Auf einer deutschen Tastatur ist `z` die Taste mit dem „Y“ und umgekehrt. Genau so erwartet es das Spiel.
 - **`hold`:** Taste so viele Millisekunden halten (für Aktionen, die im Spiel „halten“ verlangen). Ohne `hold` gibt es einen kurzen Druck (50 ms).
 - **`target.process`:** Programm, das die Tasten bekommt. Standard `StarCitizen.exe`, zum Testen z. B. `notepad.exe`.
-- **`driver`:** `auto` (Standard: unter Windows echte Tasten, sonst `mock`), `windows` oder `mock` (nur protokollieren).
+- **`action`:** Aktionsname des Spiels (z. B. `v_lights`) für den Treiber `game-action`. Ein Knopf kann `key` und `action` zugleich haben. Der Name besteht aus Kleinbuchstaben, Ziffern und `_`.
+- **`state`:** Zeigt am Knopf einen Telemetrie-Wert an (nur Anzeige, löst nie etwas aus). Erlaubt sind die Felder aus `BUTTON_STATE_FIELDS` (`src/modules/controls/telemetry/model.ts`).
+- **`driver`:** `game-action` (Standard unter PTU: Befehle gehen über die Schnittstelle des Spiels, keine Tasten), `keys`/`auto` (unter Windows echte Tasten, sonst `mock`), `windows` oder `mock` (nur protokollieren). Es gibt **kein Ausweichen**: Ist das Spiel mit `game-action` nicht erreichbar, kommt eine Meldung, es werden nie ersatzweise Tasten gesendet. Ein Knopf ohne `action` lässt sich mit `game-action` nicht drücken.
+- **Gesperrte Aktionen:** `v_eject`, `v_emergency_exit`, `v_self_destruct` und jeder Name, der `eject`, `self_destruct` oder `emergency_exit` enthält, lassen sich nicht eintragen. Das Modul startet dann nicht. Die Sperre ist fest im Programm und gilt für jeden Treiber.
+- **„nicht verfügbar“ am Knopf:** Das Spiel bietet die Aktion nicht an (Spielversion geändert oder Name falsch).
 - Feintuning, nur falls nötig: `tapMs` (Dauer eines kurzen Drucks), `comboGapMs` (Pause zwischen den Tasten einer Kombination), `focusSettleMs` (Wartezeit nach dem Wechsel ins Spiel).
 
 **So kommt der Tastendruck an:** Vor jedem Druck prüft das Tool, ob das Zielprogramm im Vordergrund ist, und holt es notfalls nach vorn (auch aus der Minimierung). Gelingt das nicht oder läuft es nicht, wird **nichts** gesendet, und die Oberfläche zeigt eine Meldung. Tasten landen nie in einem anderen Fenster. Mehrere Drücke laufen strikt nacheinander. Mehr als 5 wartende werden abgelehnt.
 
 **Wichtig:** Läuft Star Citizen bzw. der RSI Launcher **als Administrator**, lässt Windows Tastendrücke von normalen Programmen nicht durch (ohne Fehlermeldung). Dann das Spiel normal starten, nicht als Administrator.
 
-Ein Knopfdruck ist genau eine Tastenaktion, wie bei einem Stream Deck. Keine Automatik, keine Wiederholungen, keine Verbindung zwischen Texterkennung und Tastendrücken. Das Tool liest keinen Spielspeicher, schleust nichts ins Spiel ein und ändert keine Spieldateien. Tasten gehen über die normale Windows-Schnittstelle (`SendInput`).
+Ein Knopfdruck ist genau eine Tastenaktion bzw. ein Befehl, wie bei einem Stream Deck. Keine Automatik, keine Wiederholungen, keine Verbindung zwischen Texterkennung und Tastendrücken. Das Tool liest keinen Spielspeicher, schleust nichts ins Spiel ein und ändert keine Spieldateien. Tasten gehen über die normale Windows-Schnittstelle (`SendInput`).
 
 ## Mining Companion
 
@@ -125,6 +129,30 @@ Der Aaron Halo ist der Asteroidengürtel in Stanton (rund 19,7 bis 21,3 Gm vom S
 - Unter 1 Gm vor dem Ziel zeigt das HUD keine Gm mehr. Bänder, die erst so kurz vor dem Ziel kommen (z. B. auf dem Weg zur Wikelo Emporium Selo Station, die selbst in Band 4 liegt), stehen in der Tabelle mit „–“ und den Bereich in Mm (1 Mm = 1.000 km).
 - Im Spiel bestätigt (4.10): MIC-L1 Shallow Frontier Station -> Hurston, Abbruch bei 13,2 Gm, sehr dichter Bereich.
 - Daten: Positionen aus den Spieldaten 4.10.3, Bänder aus der Vermessung von CaptSheppard / Cornerstone (Alpha 3.16.1).
+
+## Einstellungen: Profil LIVE/PTU
+
+Unter „Einstellungen“ wählst du das Profil: **LIVE** (Spieldaten 4.10) oder **PTU** (Spieldaten 5.0). Welches läuft, zeigt der Kasten „LIVE 4.10“ bzw. „PTU 5.0“ oben in der Seitenleiste. Beim Wechsel startet das Tool kurz neu, die Seite verbindet sich danach von selbst wieder.
+
+- **Sprachpaket:** Standard oder StarStrings. StarStrings gibt es nur für LIVE, unter PTU ist es gesperrt.
+- **Controls:** schaltet die Seite „Controls“ je Profil ein oder aus. Steht der Schalter in `local.json`, ist er hier gesperrt („festgelegt in local.json“).
+- **Treiber, Telemetrie-Quelle und Port:** erscheinen, wenn das Profil mehrere Möglichkeiten hat (PTU).
+
+Die Einstellungen gelten für alle Geräte und bleiben nach Neustart und Update erhalten (`data\core\settings.json`).
+
+## Telemetrie (PTU 5.0)
+
+Unter PTU kann das Spiel seinen Zustand (Fahrwerk, Licht, Geschwindigkeit …) über eine lokale Schnittstelle melden. Das Tool zeigt diese Werte nur an, es steuert damit nichts.
+
+1. **Im Spiel einschalten:** Lege im PTU-Ordner eine Datei `user.cfg` an (oder ergänze sie) mit `server.game.telemetry.enabled = 1`. Für Befehle zusätzlich `server.game.telemetry.trigger.actions.enabled = 1` (die zweite Zeile nur, wenn du das willst). Starte das Spiel neu. Im `Game.log` steht dann `Local services server is running on 127.0.0.1:2942`.
+2. **Schema ablegen:** Das Tool liefert keine `.proto`-Dateien mit. Lege die Schema-Dateien des Spiels nach `%APPDATA%\BlackHalo\data\controls\proto\` (Unterordner sind erlaubt, z. B. `sc\game\telemetry\v1\…`). Bei `npm start` liegt der Ordner unter `data\controls\proto\`.
+3. **Statusmeldungen:**
+   - „Verbinde mit 127.0.0.1:2942 …“ / „Keine Verbindung zu …“: Das Tool sucht das Spiel und versucht es mit wachsenden Pausen (1, 2, 4, 8, 16, dann 30 s) erneut. Läuft Star Citizen (PTU) und ist die Telemetrie in der `user.cfg` eingeschaltet?
+   - „Keine Schema-Datei gefunden …“ oder „Schema passt nicht …“: Die Schema-Dateien fehlen oder enthalten den Dienst `sc.game.telemetry.v1.GameTelemetryService` nicht. Nach dem Ablegen genügt es zu warten, das Tool prüft von selbst erneut.
+   - „Telemetrie im Spiel nicht aktiv: user.cfg prüfen …“: Das Spiel läuft, bietet den Dienst aber nicht an.
+   - „Nur lokale Adressen erlaubt …“: Der eingestellte Host ist nicht 127.0.0.1, ::1 oder localhost. Andere Adressen lehnt das Tool immer ab.
+4. **Nur lokal:** Die Schnittstelle bleibt auf diesem Rechner (nur 127.0.0.1). Schalte **nie** `grpc.client.server.external` ein.
+5. **Hinweis:** In manchen PTU-Builds ist die Telemetrie vom Spiel abgeschaltet. Dann bleibt der Status „sucht“.
 
 ## Menü „Dev“
 

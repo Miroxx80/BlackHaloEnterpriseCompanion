@@ -36,6 +36,11 @@ export function chip(label, value, dot = false) {
   return el('span', { class: 'chip' }, dot ? el('span', { class: 'dot' }) : null, label, value != null ? ' ' : null, value != null ? el('b', {}, value) : null);
 }
 
+/** Hinweis-Kapsel (warnfarbig, nur Information): hintChip('Spieldaten 4.10, Profil PTU 5.0: ...'). */
+export function hintChip(text) {
+  return el('span', { class: 'chip is-warn', role: 'note' }, icon('edge', 's'), text);
+}
+
 /**
  * Seitenkopf wie im Design: kleine Zeile ("Modul 02 / Mining Companion"), großer Titel, Chips, Aktionen rechts.
  * api: das Modul-API aus der Shell (liefert Nummer, Name, Beschreibung).

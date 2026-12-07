@@ -1,0 +1,241 @@
+{
+  "version": 1,
+  "note": "Pfade aus öffentlicher Community-Doku (greenygh0st/sc-telemetry), im PTU nicht geprüft",
+  "fields": {
+    "actor.locomotion": {
+      "type": "enum",
+      "paths": [
+        "actor.state.locomotion",
+        "actor.state.locomotion"
+      ],
+      "values": {
+        "ACTOR_LOCOMOTION_STATE_ON_FOOT": "onFoot",
+        "1": "onFoot",
+        "ACTOR_LOCOMOTION_STATE_EVA": "eva",
+        "2": "eva",
+        "ACTOR_LOCOMOTION_STATE_SEATED": "seated",
+        "3": "seated"
+      }
+    },
+    "vehicle.name": {
+      "type": "string",
+      "paths": [
+        "vehicle.state.name",
+        "vehicle.state.name"
+      ]
+    },
+    "vehicle.className": {
+      "type": "string",
+      "paths": [
+        "vehicle.state.class_name",
+        "vehicle.state.className"
+      ]
+    },
+    "vehicle.manufacturer": {
+      "type": "string",
+      "paths": [
+        "vehicle.state.manufacturer",
+        "vehicle.state.manufacturer"
+      ]
+    },
+    "vehicle.type": {
+      "type": "enum",
+      "paths": [
+        "vehicle.state.type",
+        "vehicle.state.type"
+      ],
+      "values": {
+        "VEHICLE_TYPE_SPACESHIP": "spaceship",
+        "1": "spaceship",
+        "VEHICLE_TYPE_GROUND": "ground",
+        "2": "ground",
+        "VEHICLE_TYPE_GRAVLEV": "gravlev",
+        "3": "gravlev",
+        "VEHICLE_TYPE_BOAT": "boat",
+        "4": "boat"
+      }
+    },
+    "vehicle.lights": {
+      "type": "bool",
+      "paths": [
+        "vehicle.state.lights_enabled",
+        "vehicle.state.lightsEnabled"
+      ],
+      "implicit": false
+    },
+    "vehicle.landed": {
+      "type": "bool",
+      "paths": [
+        "vehicle.state.flight.state.is_landed",
+        "vehicle.state.flight.state.isLanded"
+      ],
+      "implicit": false
+    },
+    "vehicle.gear": {
+      "type": "enum",
+      "paths": [
+        "vehicle.state.flight.state.gear",
+        "vehicle.state.flight.state.gear"
+      ],
+      "values": {
+        "VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTED": "retracted",
+        "1": "retracted",
+        "VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYING": "deploying",
+        "2": "deploying",
+        "VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYED": "deployed",
+        "3": "deployed",
+        "VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTING": "retracting",
+        "4": "retracting"
+      }
+    },
+    "vehicle.vtol": {
+      "type": "enum",
+      "paths": [
+        "vehicle.state.flight.state.vtol",
+        "vehicle.state.flight.state.vtol"
+      ],
+      "values": {
+        "VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTED": "retracted",
+        "1": "retracted",
+        "VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYING": "deploying",
+        "2": "deploying",
+        "VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYED": "deployed",
+        "3": "deployed",
+        "VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTING": "retracting",
+        "4": "retracting"
+      }
+    },
+    "vehicle.doors": {
+      "type": "enum",
+      "paths": [
+        "vehicle.state.doors.open_state",
+        "vehicle.state.doors.openState"
+      ],
+      "values": {
+        "DOOR_OPEN_STATE_OPENED": "open",
+        "1": "open",
+        "DOOR_OPEN_STATE_CLOSED": "closed",
+        "2": "closed"
+      }
+    },
+    "vehicle.doorsLocked": {
+      "type": "enum",
+      "paths": [
+        "vehicle.state.doors.lock_state",
+        "vehicle.state.doors.lockState"
+      ],
+      "values": {
+        "DOOR_LOCK_STATE_UNLOCKED": "unlocked",
+        "1": "unlocked",
+        "DOOR_LOCK_STATE_LOCKED": "locked",
+        "2": "locked"
+      }
+    },
+    "vehicle.masterMode": {
+      "type": "enum",
+      "paths": [
+        "vehicle.state.master_mode.mode",
+        "vehicle.state.masterMode.mode"
+      ],
+      "values": {
+        "VEHICLE_MASTER_MODE_NAVIGATION": "nav",
+        "1": "nav",
+        "VEHICLE_MASTER_MODE_SCM": "scm",
+        "2": "scm",
+        "VEHICLE_MASTER_MODE_STEALTH": "stealth",
+        "3": "stealth"
+      }
+    },
+    "vehicle.spooled": {
+      "type": "bool",
+      "paths": [
+        "vehicle.state.master_mode.spooled",
+        "vehicle.state.masterMode.spooled"
+      ],
+      "implicit": false
+    },
+    "vehicle.speed": {
+      "type": "number",
+      "paths": [
+        "vehicle.state.flight.instruments.speed",
+        "vehicle.state.flight.instruments.speed"
+      ],
+      "implicit": 0
+    },
+    "vehicle.verticalSpeed": {
+      "type": "number",
+      "paths": [
+        "vehicle.state.flight.instruments.vertical_speed_indicator",
+        "vehicle.state.flight.instruments.verticalSpeedIndicator"
+      ],
+      "implicit": 0
+    },
+    "vehicle.altitude": {
+      "type": "number",
+      "paths": [
+        "vehicle.state.flight.instruments.altitude",
+        "vehicle.state.flight.instruments.altitude"
+      ],
+      "implicit": 0
+    },
+    "vehicle.radarAltitude": {
+      "type": "number",
+      "paths": [
+        "vehicle.state.flight.instruments.radar_altitude",
+        "vehicle.state.flight.instruments.radarAltitude"
+      ],
+      "implicit": 0
+    },
+    "vehicle.hydrogenFuel": {
+      "type": "number",
+      "paths": [
+        "vehicle.state.flight.instruments.hydrogen_fuel",
+        "vehicle.state.flight.instruments.hydrogenFuel"
+      ]
+    },
+    "vehicle.quantumFuel": {
+      "type": "number",
+      "paths": [
+        "vehicle.state.flight.instruments.quantum_fuel",
+        "vehicle.state.flight.instruments.quantumFuel"
+      ]
+    },
+    "vehicle.health": {
+      "type": "number",
+      "paths": [
+        "vehicle.state.health",
+        "vehicle.state.health"
+      ]
+    },
+    "vehicle.shields": {
+      "type": "number",
+      "paths": [
+        "vehicle.state.shields.level",
+        "vehicle.state.shields.level"
+      ]
+    },
+    "vehicle.boost": {
+      "type": "bool",
+      "paths": [
+        "vehicle.state.flight.instruments.boost.engaged",
+        "vehicle.state.flight.instruments.boost.engaged"
+      ],
+      "implicit": false
+    },
+    "vehicle.power": {
+      "type": "bool",
+      "paths": [
+        "vehicle.state.power.powerplants",
+        "vehicle.state.power.powerplants"
+      ],
+      "implicit": false
+    },
+    "vehicle.warnings": {
+      "type": "annunciators",
+      "paths": [
+        "vehicle.state.annunciators",
+        "vehicle.state.annunciators"
+      ]
+    }
+  }
+}

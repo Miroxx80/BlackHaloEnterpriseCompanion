@@ -115,6 +115,10 @@ export class ServerSupervisor extends EventEmitter {
         void this.answerCapture(child, msg.id, msg.region);
       } else if (msg?.type === 'update-request') {
         void this.answerUpdate(child, msg.id, msg.action);
+      } else if (msg?.type === 'restart-request') {
+        if (this.state !== 'running') return;
+        this.log.line('INFO', 'Server-Neustart auf Wunsch (Profilwechsel)');
+        void this.restart();
       }
     });
 

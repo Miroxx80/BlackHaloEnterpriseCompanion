@@ -1,0 +1,37 @@
+// Eigene minimale Test-Proto (nicht die Spiel-Schema-Datei).
+syntax = "proto3";
+package sc.game.telemetry.v1;
+
+enum VehicleComponentDeploymentState {
+  VEHICLE_COMPONENT_DEPLOYMENT_STATE_UNSPECIFIED = 0;
+  VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTED = 1;
+  VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYING = 2;
+  VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYED = 3;
+  VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTING = 4;
+}
+
+message VehicleFlightState {
+  bool is_landed = 1;
+  optional VehicleComponentDeploymentState gear = 2;
+}
+
+message VehicleFlightInstruments {
+  float speed = 1;
+}
+
+message VehicleFlight {
+  VehicleFlightState state = 1;
+  VehicleFlightInstruments instruments = 3;
+}
+
+message VehicleState {
+  string name = 1;
+  string class_name = 2;
+  string manufacturer = 3;
+  bool lights_enabled = 5;
+  VehicleFlight flight = 8;
+}
+
+message VehicleFrame {
+  VehicleState state = 2;
+}

@@ -23,6 +23,15 @@
 - **Overlay ohne Eingriff ins Spiel:** eigenes transparentes Fenster über dem Spiel, kein DirectX-Hook und kein Einschleusen in den Spielprozess (Anti-Cheat). Funktioniert nur im Modus „Randloses Fenster“. Das Overlay-Fenster nimmt keinen Fokus an, damit Tastendrücke weiter beim Spiel landen (für ein Overlay ohne Titelleiste unproblematisch, siehe Hauptfenster).
 - **Nur anzeigen, nie steuern:** Das Tool zeigt Hinweise an (Overlay, Rechner), steuert aber nie Spielabläufe automatisch. Keine Kopplung von OCR und Tastendrücken (z. B. kein automatisches Nachregeln der Laserleistung). Tastendrücke gibt es nur einzeln auf Knopfdruck eines Spielers.
 - **Tastendrücke nur ans Spiel:** Der Treiber prüft vor jedem Tastendruck, ob Star Citizen im Vordergrund ist, und holt es notfalls nach vorn. Gelingt das nicht, wird nichts gesendet und ein Fehler gemeldet. Nie blind in andere Fenster senden. Das löst auch den Fokus beim Hauptfenster: Klick im Fenster, Spiel kommt nach vorn, Taste geht ans Spiel.
+- **Einstellungen mit Profilen LIVE/PTU (2026-12-02):** Kern-Einstellungen mit Profil je Spielkanal (`src/core/settings.ts`, Modul `settings`). LIVE: Controls aus, keine Telemetrie, nur Tastentreiber. PTU: Controls an, Telemetrie wählbar, Standardtreiber `game-action`. Nutzerwerte stehen in `data/core/settings.json`.
+- **Telemetrie nur in Controls (2026-12-02):** Kein eigenes Modul. Intern getrennt: `telemetry/` (lesen) und `input/` (drücken), beide importieren einander nicht (Regeltest). Quelle `off`/`grpc`/`mock`; unter LIVE bleibt alles wie vorher (keine Statuszeile, keine Instrumente, keine Schiffsansicht).
+- **„Nur anzeigen, nie steuern“ gilt auch für Telemetrie (2026-12-02):** Gelesene Werte lösen nie einen Druck aus. 1 Klick = 1 Befehl, gleiche Warteschlange wie bei Tasten. Fehlende Werte heißen „unbekannt“, nie „AUS“.
+- **Befehle unter PTU über `TriggerGameAction` (2026-12-02):** Tasten bleiben umschaltbar (`keys`). Kein automatisches Ausweichen von `game-action` auf Tasten, Fehler werden gemeldet.
+- **Feste Sperrliste im Code (2026-12-02):** `v_eject`, `v_emergency_exit`, `v_self_destruct` und alle Namen mit `eject`, `self_destruct`, `emergency_exit` (`input/blocklist.ts`). Nicht per Config, WS oder REST aufhebbar; Prüfung beim Start, für jeden Treiber.
+- **Nur Loopback (2026-12-02):** Die Telemetrie verbindet nur mit 127.0.0.1, ::1 oder localhost. Alles andere wird abgelehnt.
+- **Schema legt der Nutzer ab (2026-12-02):** Keine Community-`.proto` im Repo, das Tool liefert keine mit. Tests nutzen eine eigene Test-Proto. Die Feldzuordnung steht in `data/fieldmap.json` (aus öffentlicher Community-Doku, im PTU nicht geprüft). In den neuesten PTU-Builds ist die Telemetrie zur Zeit abgeschaltet.
+- **Schiffsbilder (2026-12-02):** Zunächst eigene Umrisse je Größenklasse. Bilder aus dem Fan Kit erst nach geklärter Vereinbarung (öffentliches Repo), dann ohne Codeänderung über `data/ships/index.json`.
+- **Merge nach `main` erst nach PTU-Test (2026-12-02):** Entwicklung auf `feature/neu`.
 
 ## Desktop-App (umgesetzt)
 - **Update-Knopf (umgesetzt 2026-11-27, ersetzt "Kein Auto-Update" vom 2026-11-26):** electron-updater über GitHub Releases des öffentlichen Repos. Die installierte App sieht beim Start einmal nach und meldet eine neue Version. Herunterladen und Installieren nur auf Knopfdruck (Status-Seite, Handy oder Tray), danach stiller Neustart. Daten in `%APPDATA%\BlackHalo` bleiben erhalten. Ablauf für Releases: `docs/ENTWICKLUNG.md`.
@@ -40,6 +49,9 @@
   - Weitere OCR-Ideen: Laser-Werte lesen, um das Loadout zu erkennen bzw. zu prüfen; Fracht lesen („passt der Stein noch in den Laderaum?“); eingestellte Leistung und Ladung mitlesen, um das Rechenmodell mit echten Werten zu prüfen.
   - Sicherheit: Markierungen nur zeichnen, wenn die OCR das Scan-Panel an der erwarteten Stelle findet (sonst z. B. Freecam oder Menü). Overlay von Bildschirmaufnahmen ausnehmen, damit die OCR es nicht mitliest.
   - Offen: Vermessung des Energie-Bogens aus Screenshots in Originalauflösung (20 %, 50 %, 100 % Leistung) und Platz der Infobox (Screenshot mit eingebauten Modulen).
+
+## Stand (2026-12-02)
+- Einstellungen und Telemetrie (2026-12-02, Branch `feature/neu`, noch nicht in `main`): Profile LIVE/PTU in den Einstellungen. Controls unter PTU mit Telemetrie (Statuszeile, Instrumente, Zustand am Knopf, Schiffsansicht mit eigenen Umrissen), Quelle gRPC oder Mock, Treiber `game-action` mit fester Sperrliste. Gegen einen lokalen Testserver mit eigener Test-Proto geprüft, noch nicht gegen das echte PTU (Telemetrie dort zur Zeit abgeschaltet). Controls unter LIVE bleibt gesperrt.
 
 ## Stand (2026-11-30)
 - Grundgerüst fertig und getestet: Core, Modul-System, Web-Shell, Module `status`, `pairing` und `controls` (Mock-Treiber)

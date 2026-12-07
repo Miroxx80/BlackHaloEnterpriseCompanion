@@ -1,4 +1,6 @@
 import { el, icon, chip, pageHead, panel, button, fmtDec } from '/ui.js';
+import { createShipView } from './shipView.js';
+import { applyMessage, buttonState, statusLine, instrumentRows } from './telemetryView.js';
 
 const ALERT_MS = 6000;
 const FLASH_MS = 220;
@@ -10,6 +12,7 @@ export async function mount(root, api) {
   const byId = new Map(); // id -> Button-Daten
   const timers = new Set();
   let alertTimer = null;
+  let driverName = '';
 
   // ---- Grundgerüst ----
   const head = pageHead(api, { title: 'Controls' });
@@ -25,11 +28,18 @@ export async function mount(root, api) {
   );
 
   const keys = el('div', { class: 'keys' });
+  let snapshot = null; // Telemetrie-Stand, nur bei telemetry !== 'off'
+  let telemetryOn = false;
+  let renderTelemetry = () => {};
+  const stateEls = new Map(); // id -> .key-state
+  const metaEls = new Map(); // id -> .key-meta
+  const availability = new Map(); // id -> true | false | null
   const logList = el('ul', { class: 'log', hidden: true });
   const logEmpty = el('p', { class: 'panel-body empty' }, 'Noch keine Eingaben.');
   const logPanel = panel({ idx: 'LOG', title: 'Rückmeldung', id: 'h-controls-log' }, logList, logEmpty);
 
-  root.append(head, alertEl, el('div', { class: 'controls-grid' }, keys, logPanel));
+  const grid0 = el('div', { class: 'controls-grid' }, keys, logPanel);
+  root.append(head, alertEl, grid0);
 
   function later(fn, ms) {
     const t = setTimeout(() => {
@@ -84,28 +94,93 @@ export async function mount(root, api) {
   }
 
   // ---- Rückmeldung vom PC ----
+  const logSpec = (b) => (b?.action && driverName === 'game-action' ? b.action : b?.keys);
   api.on('pressed', ({ id, label } = {}) => {
     const b = byId.get(id);
     blink(id, 'flash', FLASH_MS);
-    log(b?.label ?? label ?? id ?? 'Unbekannt', b?.keys, true);
+    log(b?.label ?? label ?? id ?? 'Unbekannt', logSpec(b), true);
   });
   api.on('error', ({ id, message } = {}) => {
     const b = id ? byId.get(id) : undefined;
     showAlert(message ?? 'Unbekannter Fehler', { title: b?.label });
     if (id) blink(id, 'failed', FAILED_MS);
-    log(b?.label ?? 'Eingabe', b?.keys, false);
+    log(b?.label ?? 'Eingabe', logSpec(b), false);
   });
+
+  // ---- Verfügbarkeit (Treiber game-action) ----
+  function refreshAvailability() {
+    for (const [id, key] of els) {
+      const unavailable = availability.get(id) === false;
+      if (unavailable) key.setAttribute('aria-disabled', 'true');
+      else key.removeAttribute('aria-disabled');
+      const m = metaEls.get(id);
+      if (m) m.textContent = unavailable ? 'nicht verfügbar' : (key.dataset.hold ?? '');
+      m?.classList.toggle('na', unavailable);
+    }
+  }
+  api.on('availability', (map) => {
+    for (const [id, v] of Object.entries(map ?? {})) availability.set(id, v ?? null);
+    refreshAvailability();
+  });
+
+  // ---- Telemetrie: Statuszeile, Instrumente, Zustand am Knopf ----
+  async function setupTelemetry(data) {
+    const led = el('i', { class: 'led' });
+    const text = el('span');
+    const statusEl = el('div', { class: 'tm-status', role: 'status' }, led, text);
+    const grid = el('div', { class: 'inst-grid' });
+    const instPanel = panel({ idx: 'TM', title: 'Instrumente', id: 'h-controls-inst' }, el('div', { class: 'panel-body' }, grid));
+    head.after(statusEl);
+    alertEl.after(instPanel);
+    // Schiffsansicht: Knopfleiste zieht in das Panel um
+    const ship = createShipView();
+    ship.keysSlot.append(keys);
+    grid0.prepend(ship.el);
+
+    renderTelemetry = () => {
+      const snap = snapshot ?? { source: data.telemetry, status: 'searching', reason: 'Warte auf Daten', state: {}, hz: 0 };
+      const st = statusLine(snap);
+      statusEl.className = `tm-status is-${st.tone}`;
+      text.textContent = st.text;
+      grid.replaceChildren(
+        ...instrumentRows(snap).map((r) =>
+          el('div', { class: `inst tone-${r.tone}${r.stale ? ' is-stale' : ''}` }, el('span', { class: 'inst-label' }, r.label), el('span', { class: 'inst-value' }, r.value)),
+        ),
+      );
+      ship.update(snap);
+      for (const [id, node] of stateEls) {
+        const s = buttonState(byId.get(id), snap);
+        node.className = `key-state tone-${s?.tone ?? 'unknown'}`;
+        node.textContent = s?.text ?? 'unbekannt';
+      }
+    };
+
+    try {
+      snapshot = applyMessage(null, await api.get('/api/controls/telemetry'));
+    } catch (err) {
+      snapshot = { source: data.telemetry, status: 'error', reason: err.message || String(err), state: {}, hz: 0 };
+    }
+    renderTelemetry();
+    api.on('telemetry', (msg) => {
+      snapshot = applyMessage(snapshot, msg);
+      renderTelemetry();
+    });
+  }
 
   // ---- Buttons laden ----
   try {
     const data = await api.get('/api/controls/buttons');
+    driverName = data.driver;
+    telemetryOn = !!data.telemetry && data.telemetry !== 'off';
     meta.append(
-      data.driver === 'mock' ? chip('Testmodus', 'nur Protokoll') : chip('Ziel', data.target, true),
+      (data.testMode ?? data.driver === 'mock') ? chip('Testmodus', 'nur Protokoll') : chip('Ziel', data.target, true),
       chip('Treiber', data.driver),
     );
     head.querySelector('.page-title').append(meta);
 
     for (const b of data.buttons) {
+      availability.set(b.id, b.available ?? null);
+      const gameAction = data.driver === 'game-action' && b.action;
       const holdText = b.hold ? `Halten · ${fmtDec(b.hold / 1000, 1)} s` : '';
       const key = el(
         'button',
@@ -113,23 +188,31 @@ export async function mount(root, api) {
           type: 'button',
           class: 'key',
           'data-id': b.id,
-          'aria-label': `${b.label}, Taste ${b.keys}${b.hold ? ', wird gehalten' : ''}`,
+          'aria-label': `${b.label}, ${gameAction ? `Aktion ${b.action}` : `Taste ${b.keys}`}${b.hold ? ', wird gehalten' : ''}`,
           onclick: () => {
+            if (availability.get(b.id) === false) {
+              showAlert('Diese Aktion ist im Spiel gerade nicht verfügbar', { title: b.label });
+              blink(b.id, 'failed', FAILED_MS);
+              return;
+            }
             if (!api.send('press', { id: b.id })) {
               showAlert('Keine Verbindung zum PC', { title: b.label });
               blink(b.id, 'failed', FAILED_MS);
-              log(b.label, b.keys, false);
+              log(b.label, logSpec(b), false);
             }
           },
         },
-        el('span', { class: 'key-top' }, icon(b.icon ?? 'key', 'l'), el('span', { class: 'keycap' }, b.keys)),
-        el('span', { class: 'key-label' }, b.label),
-        el('span', { class: `key-meta${b.hold ? ' hold' : ''}` }, holdText),
+        el('span', { class: 'key-top' }, icon(b.icon ?? 'key', 'l'), el('span', { class: gameAction ? 'keycap keycap-action' : 'keycap' }, gameAction ? b.action : b.keys)),
+        el('span', { class: 'key-label' }, b.label, telemetryOn && b.state ? (stateEls.set(b.id, el('span', { class: 'key-state' })), stateEls.get(b.id)) : null),
+        (metaEls.set(b.id, el('span', { class: `key-meta${b.hold ? ' hold' : ''}` }, holdText)), metaEls.get(b.id)),
       );
+      key.dataset.hold = holdText;
       keys.append(key);
       els.set(b.id, key);
       byId.set(b.id, b);
     }
+    if (telemetryOn) await setupTelemetry(data);
+    refreshAvailability();
     if (!data.buttons.length) keys.append(el('p', { class: 'empty' }, 'Keine Buttons konfiguriert.'));
   } catch (err) {
     // Ohne Buttons ist die Seite leer: Meldung stehen lassen statt automatisch auszublenden

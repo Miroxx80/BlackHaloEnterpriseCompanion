@@ -1,10 +1,23 @@
-import type { BhModule, Logger } from '../../core/types.js';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { CONTROLS_TELEMETRY_SERVICE, type BhModule, type ControlsTelemetryService, type Logger } from '../../core/types.js';
+import { createGameClient, type GameClient } from './game/client.js';
+import { createGrpcActionTransport, createMockActionTransport } from './input/actionTransport.js';
+import { isBlockedAction } from './input/blocklist.js';
+import { ActionError, createGameActionDriver } from './input/gameActionDriver.js';
 import type { DriverFactory, DriverOptions, InputDriver } from './input/driver.js';
 import { DEFAULT_FOREGROUND, TargetError } from './input/foreground.js';
 import { parseCombo, type KeyCombo } from './input/keys.js';
 import { createMockDriver } from './input/mockDriver.js';
 import { DEFAULT_TIMING } from './input/sequence.js';
 import { createWindowsDriver } from './input/windowsDriver.js';
+import { parseTelemetryConfig } from './telemetry/config.js';
+import { createGrpcSource } from './telemetry/grpc.js';
+import { createTelemetryHub } from './telemetry/hub.js';
+import { loadShipIndex, resolveShip } from './telemetry/ships.js';
+import { createMockSource } from './telemetry/mock.js';
+import { BUTTON_STATE_FIELDS, parseFieldmap, type FieldMap } from './telemetry/model.js';
+import type { TelemetrySource } from './telemetry/source.js';
 
 interface Button {
   id: string;
@@ -14,6 +27,10 @@ interface Button {
   hold?: number;
   /** Icon-Name aus web/icons.js (z. B. "gear"). Unbekannte Namen zeigt die Oberfläche als neutrales Icon. */
   icon?: string;
+  /** Normfeld aus der Telemetrie, dessen Wert der Button anzeigt (nur Anzeige, löst nie etwas aus). */
+  state?: string;
+  /** Aktionsname des Spiels (Treiber game-action), z. B. "v_lights". */
+  action?: string;
 }
 
 /** Verfügbare Eingabe-Treiber. "auto" wählt unter Windows "windows", sonst "mock". */
@@ -39,7 +56,7 @@ function parseButtons(raw: unknown): Button[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
   return raw.map((b, i) => {
-    const { id, label, key, hold, icon } = (b ?? {}) as Record<string, unknown>;
+    const { id, label, key, hold, icon, state, action } = (b ?? {}) as Record<string, unknown>;
     const where = `Button #${i + 1}${typeof id === 'string' ? ` ("${id}")` : ''}`;
     if (typeof id !== 'string' || typeof label !== 'string' || typeof key !== 'string') {
       throw new Error(`${where}: id, label und key müssen Strings sein`);
@@ -47,10 +64,19 @@ function parseButtons(raw: unknown): Button[] {
     if (icon !== undefined && (typeof icon !== 'string' || !/^[A-Za-z][A-Za-z0-9]{0,31}$/.test(icon))) {
       throw new Error(`${where}: icon muss ein Icon-Name sein (z. B. "gear")`);
     }
+    if (state !== undefined && (typeof state !== 'string' || !(BUTTON_STATE_FIELDS as readonly string[]).includes(state))) {
+      throw new Error(`${where}: state "${String(state)}" ist kein erlaubtes Feld (erlaubt: ${BUTTON_STATE_FIELDS.join(', ')})`);
+    }
+    if (action !== undefined) {
+      if (typeof action !== 'string' || !/^[a-z][a-z0-9_]{1,63}$/.test(action)) {
+        throw new Error(`${where}: action muss ein Aktionsname sein (z. B. "v_lights")`);
+      }
+      if (isBlockedAction(action)) throw new Error(`${where}: Aktion "${action}" ist gesperrt (unwiderruflich)`);
+    }
     if (seen.has(id)) throw new Error(`Button-ID "${id}" kommt doppelt vor`);
     seen.add(id);
     try {
-      return { id, label, combo: parseCombo(key), hold: num(hold, 'hold', 10, 10000), icon: icon as string | undefined };
+      return { id, label, combo: parseCombo(key), hold: num(hold, 'hold', 10, 10000), icon: icon as string | undefined, state: state as string | undefined, action: action as string | undefined };
     } catch (err) {
       throw new Error(`${where}: ${(err as Error).message}`);
     }
@@ -74,15 +100,45 @@ function parseOptions(cfg: Record<string, unknown>): DriverOptions {
   };
 }
 
-async function createDriver(cfg: Record<string, unknown>, log: Logger, options: DriverOptions): Promise<InputDriver> {
+async function createDriver(
+  cfg: Record<string, unknown>,
+  log: Logger,
+  options: DriverOptions,
+  makeGameAction: () => InputDriver,
+): Promise<InputDriver> {
   const wanted = String(cfg.driver ?? 'auto');
-  const name = wanted === 'auto' ? (process.platform === 'win32' ? 'windows' : 'mock') : wanted;
+  // Kein automatisches Ausweichen: game-action bleibt game-action, auch wenn das Spiel nicht erreichbar ist
+  if (wanted === 'game-action') return makeGameAction();
+  const name = wanted === 'auto' || wanted === 'keys' ? (process.platform === 'win32' ? 'windows' : 'mock') : wanted;
   const factory = drivers[name];
   if (!factory) {
-    throw new Error(`Unbekannter Treiber "${wanted}" (verfügbar: auto, ${Object.keys(drivers).join(', ')})`);
+    throw new Error(`Unbekannter Treiber "${wanted}" (verfügbar: auto, keys, game-action, ${Object.keys(drivers).join(', ')})`);
   }
   return factory(log, options);
 }
+
+/** Eigene Fieldmap im Datenordner, falls vorhanden und brauchbar, sonst die mitgelieferte. */
+function loadFieldmap(dataDir: string, bundledDir: string, log: Logger): FieldMap {
+  const read = (file: string): FieldMap => parseFieldmap(JSON.parse(readFileSync(file, 'utf8')), (m) => log.warn(`${file}: ${m}`));
+  const own = join(dataDir, 'fieldmap.json');
+  if (existsSync(own)) {
+    try {
+      const map = read(own);
+      if (Object.keys(map).length > 0) return map;
+      log.warn(`${own} enthält kein gültiges Feld, es gilt die mitgelieferte Fieldmap.`);
+    } catch (err) {
+      log.warn(`${own} ist nicht lesbar (${(err as Error).message}), es gilt die mitgelieferte Fieldmap.`);
+    }
+  }
+  try {
+    return read(join(bundledDir, 'data', 'fieldmap.json'));
+  } catch (err) {
+    log.error('Mitgelieferte Fieldmap nicht lesbar, Telemetrie liefert keine Felder:', err);
+    return {};
+  }
+}
+
+let running: { stop(): Promise<void> } | undefined;
 
 /** Live-Interface mit Buttons (GameGlass-Prinzip). Nur auf dem Companion sinnvoll. */
 const mod: BhModule = {
@@ -99,15 +155,32 @@ const mod: BhModule = {
     // Erst alles prüfen, dann den Treiber laden: Tippfehler in der Config fallen sofort auf
     const buttons = parseButtons(ctx.config.buttons);
     const options = parseOptions(ctx.config);
-    const driver = await createDriver(ctx.config, ctx.log, options);
+    const telemetry = parseTelemetryConfig(ctx.config.telemetry);
+
+    // Ein gRPC-Client für Telemetrie und Befehle (bei source "off" nur für Befehle, falls game-action gewählt ist)
+    let client: GameClient | undefined;
+    const needClient = telemetry.source === 'grpc' || (telemetry.source === 'off' && ctx.config.driver === 'game-action');
+    if (needClient) {
+      client = createGameClient({ protoDir: join(ctx.dataDir, 'proto'), host: telemetry.grpc.host, port: telemetry.grpc.port });
+    }
+    // Spielaktionen gegen den Mock-Transport lösen nichts im Spiel aus: Testmodus, auch wenn der Treiber game-action heißt
+    const actionMock = telemetry.source === 'mock' && String(ctx.config.driver ?? 'auto') === 'game-action';
+    const driver = await createDriver(ctx.config, ctx.log, options, () =>
+      createGameActionDriver({
+        log: ctx.log,
+        transport: telemetry.source === 'mock'
+          ? createMockActionTransport(ctx.log, [...new Set(buttons.flatMap((b) => (b.action ? [b.action] : [])))])
+          : createGrpcActionTransport(client!),
+      }),
+    );
 
     // Warteschlange: Drücke laufen strikt nacheinander, sonst vermischen sich z. B. Alt und N zweier Buttons
     let chain: Promise<unknown> = Promise.resolve();
     let pending = 0;
-    function enqueue(combo: KeyCombo, holdMs?: number): Promise<void> {
+    function enqueue(combo: KeyCombo, holdMs?: number, action?: string): Promise<void> {
       if (pending >= MAX_QUEUE) return Promise.reject(new BusyError('Zu viele Eingaben auf einmal'));
       pending++;
-      const run = chain.then(() => driver.press(combo, holdMs));
+      const run = chain.then(() => driver.press(combo, holdMs, action));
       chain = run.catch(() => {}).finally(() => pending--);
       return run;
     }
@@ -115,8 +188,9 @@ const mod: BhModule = {
     /** Führt einen Button aus. Gibt eine Fehlermeldung für den Nutzer zurück oder null bei Erfolg. */
     async function press(button: Button): Promise<{ status: number; message: string } | null> {
       try {
-        await enqueue(button.combo, button.hold);
+        await enqueue(button.combo, button.hold, button.action);
       } catch (err) {
+        if (err instanceof ActionError) return { status: err.status, message: err.message };
         if (err instanceof TargetError) return { status: 409, message: err.message };
         if (err instanceof BusyError) return { status: 429, message: err.message };
         ctx.log.error(`Button "${button.id}" fehlgeschlagen:`, err);
@@ -126,10 +200,49 @@ const mod: BhModule = {
       return null;
     }
 
+    // Telemetrie: nur anzeigen. Kein Weg führt von hier zu enqueue()/press().
+    let source: TelemetrySource | null = null;
+    if (telemetry.source === 'mock') {
+      source = createMockSource({ speed: telemetry.mock.speed });
+    } else if (telemetry.source === 'grpc') {
+      source = createGrpcSource({ client: client!, log: ctx.log });
+    }
+    const shipIndex = telemetry.source === 'off'
+      ? null
+      : loadShipIndex(join(ctx.dir, 'data', 'ships', 'index.json'), join(ctx.dir, 'ui', 'ships'), (m) => ctx.log.warn(m));
+    const hub = createTelemetryHub({
+      kind: telemetry.source,
+      source,
+      fieldmap: telemetry.source === 'off' ? {} : loadFieldmap(ctx.dataDir, ctx.dir, ctx.log),
+      uiHz: telemetry.uiHz,
+      resolveShip: shipIndex ? (st) => resolveShip(st, shipIndex) : undefined,
+      send: (msg) => ctx.ws.broadcast('telemetry', msg),
+      clientCount: () => ctx.ws.clientCount(),
+      log: ctx.log,
+    });
+    const service: ControlsTelemetryService = { get: () => hub.snapshot(), onChange: (fn) => hub.onChange(fn) };
+    ctx.services.provide(CONTROLS_TELEMETRY_SERVICE, service);
+
+    /** true/false, null = unbekannt (Tasten-Treiber, Knopf ohne Aktion oder Liste noch nicht geladen). */
+    function availableOf(action: string | undefined): boolean | null {
+      const avail = driver.availability?.() ?? null;
+      if (!avail || !action) return null;
+      return avail[action] === true;
+    }
+    const offAvailability = driver.onAvailability?.(() => {
+      const map: Record<string, boolean | null> = {};
+      for (const b of buttons) map[b.id] = availableOf(b.action);
+      ctx.ws.broadcast('availability', map);
+    });
+
+    ctx.http.get('/telemetry', async () => ({ kind: 'full', ...hub.snapshot() }));
+
     ctx.http.get('/buttons', async () => ({
       driver: driver.name,
       target: options.target.process,
-      buttons: buttons.map(({ id, label, combo, hold, icon }) => ({ id, label, keys: combo.spec, hold, icon })),
+      testMode: driver.name === 'mock' || actionMock,
+      telemetry: telemetry.source,
+      buttons: buttons.map(({ id, label, combo, hold, icon, state, action }) => ({ id, label, keys: combo.spec, hold, icon, state, action, available: availableOf(action) })),
     }));
 
     ctx.http.post<{ Params: { id: string } }>('/press/:id', async (req, reply) => {
@@ -148,7 +261,23 @@ const mod: BhModule = {
       if (failed) client.send('error', { id: button.id, message: failed.message });
     });
 
-    ctx.log.info(`${buttons.length} Buttons, Treiber: ${driver.name}`);
+    running = {
+      async stop() {
+        offAvailability?.();
+        await driver.stop?.();
+        await hub.stop();
+        client?.close();
+      },
+    };
+    hub.start();
+
+    ctx.log.info(`${buttons.length} Buttons, Treiber: ${driver.name}, Telemetrie: ${telemetry.source}`);
+  },
+
+  async stop() {
+    const r = running;
+    running = undefined;
+    await r?.stop();
   },
 };
 

@@ -10,6 +10,7 @@ export const ICONS = {
   mining: '<path d="M4 20 16.5 7.5"/><path d="M9.5 3.5Q19 4 20.5 14.5"/>',
   pairing: '<path d="M3 8h9v13H3zM6.5 18h2"/><path d="M15 2.5a6.5 6.5 0 0 1 6.5 6.5M15 6a3 3 0 0 1 3 3"/>',
   status: '<path d="M2 12h4l3-7 6 14 3-7h4"/>',
+  settings: '<path d="M3 7h10M17 7h4M3 17h4M11 17h10"/><path d="M13 4h4v6h-4zM7 14h4v6H7z"/>',
   module: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',
 
   // Allgemein

@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { startApp } from '../dist/core/app.js';
+import { tmpPaths } from './helpers/tmpApp.mjs';
 import { distance, haloRoute, obstructions, suggestDestinations } from '../dist/modules/navigation/route.js';
 
 const near = (actual, expected, eps, what) =>
@@ -329,7 +330,7 @@ test('Cornerstone-Karten: Abweichung mit 4.10.3-Positionen nur bei microTech und
 // ---------- API ----------
 
 test('API: Daten, Halo-Route MIC-L1 -> Hurston, Fehler, Zielvorschläge', async () => {
-  const app = await startApp({ overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' } } } });
+  const app = await startApp({ overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' } } }, ...tmpPaths() });
   const get = (path) => fetch(`http://127.0.0.1:${app.port}/api/navigation${path}`);
   try {
     const data = await (await get('/data')).json();

@@ -117,6 +117,102 @@ export interface DevSettingsService {
   onChange(fn: (s: DevSettings) => void): () => void;
 }
 export const DEV_SETTINGS_SERVICE = 'dev.settings';
+
+// --- Zentrale Einstellungen (Profile live/ptu) ---
+export type ProfileId = 'live' | 'ptu';
+export type LanguagePack = 'standard' | 'starstrings';
+export type ControlsDriver = 'game-action' | 'keys';
+export type TelemetrySourceKind = 'off' | 'grpc' | 'mock';
+export type TelemetryStatus = 'off' | 'searching' | 'connected' | 'idle' | 'error';
+export interface TelemetrySettings {
+  source: TelemetrySourceKind;
+  grpc?: { port: number };
+}
+export type ShipSizeClass = 'snub' | 'small' | 'medium' | 'large' | 'capital';
+/** Erkanntes Schiff samt Bild (eigener Umriss je Größenklasse oder Bild aus data/ships/index.json). */
+export interface ShipInfo { key: string | null; label: string; size: ShipSizeClass | null; image: string; known: boolean; source?: string; license?: string }
+/** Stand der Telemetrie, wie Controls ihn per REST und WS ausgibt. */
+export interface TelemetrySnapshot {
+  source: TelemetrySourceKind;
+  status: TelemetryStatus;
+  reason?: string;
+  /** Normfelder aus controls/telemetry/model.ts, fehlend = unbekannt. */
+  state: Record<string, unknown>;
+  /** Alter des letzten Frames beim Erstellen der Nachricht. */
+  ageMs: number | null;
+  /** Frames in der letzten Sekunde. */
+  hz: number;
+  /** Steigt mit jeder gesendeten Nachricht. */
+  seq: number;
+  /** Erkanntes Schiff, null ohne Schiff. */
+  ship: ShipInfo | null;
+}
+export type TelemetryMessage =
+  | ({ kind: 'full' } & TelemetrySnapshot)
+  | { kind: 'delta'; seq: number; changed: Record<string, unknown>; removed: string[]; ageMs: number | null; ship?: ShipInfo | null };
+/** Service "controls.telemetry": Telemetrie-Stand für andere Module. */
+export interface ControlsTelemetryService {
+  get(): TelemetrySnapshot;
+  onChange(fn: (s: TelemetrySnapshot) => void): () => void;
+}
+export const CONTROLS_TELEMETRY_SERVICE = 'controls.telemetry';
+export interface ControlsProfile {
+  enabled: boolean;
+  driver?: ControlsDriver;
+  telemetry: TelemetrySettings;
+}
+export interface ProfileSettings {
+  languagePack: LanguagePack;
+  modules: { controls: ControlsProfile };
+}
+export interface SettingsFile {
+  version: 1;
+  activeProfile: ProfileId;
+  profiles: Record<ProfileId, ProfileSettings>;
+}
+/** Aufgelöstes Profil, mit dem der Server gerade läuft. */
+export interface ResolvedProfile {
+  profile: ProfileId;
+  label: string;
+  channelFolder: string;
+  dataVersion: string;
+  languagePack: LanguagePack;
+  telemetry: TelemetrySettings;
+}
+export interface ProfileView {
+  id: ProfileId;
+  label: string;
+  channelFolder: string;
+  dataVersion: string;
+  languagePack: LanguagePack;
+  languagePacks: LanguagePack[];
+  drivers: ControlsDriver[];
+  telemetrySources: TelemetrySourceKind[];
+  modules: {
+    controls: { enabled: boolean; enabledSource: 'profile' | 'local'; driver: ControlsDriver; telemetry: TelemetrySettings };
+  };
+}
+export interface SettingsView {
+  /** Eindeutig pro Start der App; die Seite erkennt daran, dass ein Neustart stattgefunden hat. */
+  bootId: string;
+  active: ProfileId;
+  running: ProfileId;
+  restartAvailable: boolean;
+  current: ResolvedProfile;
+  profiles: ProfileView[];
+}
+export interface ProfilePatch {
+  languagePack?: unknown;
+  modules?: { controls?: { enabled?: unknown; driver?: unknown; telemetry?: { source?: unknown; grpc?: { port?: unknown } } } };
+}
+export interface CoreSettingsService {
+  get(): ResolvedProfile;
+  profiles(): SettingsView;
+  update(profileId: string, patch: ProfilePatch): { restart: boolean };
+  switchProfile(id: string): { restart: boolean };
+  onChange(fn: (p: ResolvedProfile) => void): () => void;
+}
+export const CORE_SETTINGS_SERVICE = 'core.settings';
 /** Ein Ordner mit gespeicherten Beispielbildern, den das Dev-Menü anzeigt und leeren kann. */
 export interface SampleStore {
   id: string;
