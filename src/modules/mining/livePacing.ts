@@ -77,3 +77,40 @@ export class FrameRate {
     this.times = [];
   }
 }
+
+// ---------- Takt von "Live lesen" des Scan-Panels ----------
+// Eine Lesung des Scan-Panels kostet viel mehr als ein Radar-Bild: gemessen 0,75–1,0 s CPU mit Panel (Detektion im
+// Suchbereich, jede Zeile lesen, Gegenlesungen), ~0,3 s ohne Panel (zwei Detektionen ohne Treffer). Deshalb kein
+// fester Takt von 1–2 Lesungen/s (das wäre fast ein ganzer CPU-Kern), sondern:
+//   Pause = max(minPause, Ziel - wall, cpu / cpuShare - wall)
+// wie beim Radar, mit eigenem Ziel je Lage: Panel da, Werte noch nicht stabil ("liest"): so schnell es die CPU-Grenze
+// erlaubt (zweite gleiche Lesung kommt dann rasch); Werte übernommen: alle 2 s (Steinwechsel erkennen); kein Panel:
+// alle 2,5 s; pausiert (Spiel nicht vorne, keine Mining-Seite offen): nur nachsehen, nichts lesen.
+
+/** Lage des Live-Lesens für den Takt. */
+export type ScanPhase = 'liest' | 'übernommen' | 'kein Panel' | 'pausiert';
+
+interface ScanPacingOptions {
+  /** Ziel-Abstand zweier Lesungen je Lage (Beginn zu Beginn), ms. */
+  readingMs: number;
+  stableMs: number;
+  idleMs: number;
+  /** Mindestpause nach einer Lesung, ms (Luft für Radar und Anfragen der Geräte). */
+  minPauseMs: number;
+  /** Höchstens dieser Anteil eines CPU-Kerns im Mittel (0..1), zusätzlich zum Radar. */
+  cpuShare: number;
+}
+
+export const DEFAULT_SCAN_PACING: ScanPacingOptions = { readingMs: 1000, stableMs: 2000, idleMs: 2500, minPauseMs: 300, cpuShare: 0.3 };
+
+/**
+ * Pause bis zur nächsten Lesung (ms). screenshot: Bild kam über den alten Screenshot (dessen Kosten im
+ * Electron-Hauptprozess stecken nicht in cpuMs): mindestens 1,5 s. errors: Fehler hintereinander (wie livePause).
+ */
+export function scanPause(phase: ScanPhase, wallMs: number, cpuMs: number, opts: ScanPacingOptions = DEFAULT_SCAN_PACING, screenshot = false, errors = 0): number {
+  const target = phase === 'liest' ? opts.readingMs : phase === 'übernommen' ? opts.stableMs : opts.idleMs;
+  const wall = Math.max(0, wallMs);
+  let minPause = screenshot ? Math.max(opts.minPauseMs, 1500) : opts.minPauseMs;
+  if (errors > 0) minPause = Math.max(minPause, Math.min(ERROR_MAX_PAUSE_MS, SCREENSHOT_MIN_PAUSE_MS * 2 ** Math.min(errors - 1, 10)));
+  return Math.round(Math.max(minPause, target - wall, Math.max(0, cpuMs) / opts.cpuShare - wall));
+}

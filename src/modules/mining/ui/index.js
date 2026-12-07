@@ -62,6 +62,7 @@ const STYLE = `
 .mn-checkbar .grow { flex: 1; min-width: 160px; font-size: 13px; line-height: 1.35; }
 .mn-checkbar .btn { min-height: 34px; padding: 0 12px; }
 .mn-ocr-notes { display: grid; gap: 8px; margin: 0 0 16px; }
+.mn-scanlive { margin: 0 0 12px; font-family: var(--font-mono, monospace); letter-spacing: .02em; }
 .mn-ocr-notes:empty { display: none; }
 .mn-variants { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: var(--fs-s); color: var(--text-dim); }
 .mn-variants b { font-family: var(--font-head); letter-spacing: .06em; text-transform: uppercase; font-weight: 700; }
@@ -156,13 +157,18 @@ const STYLE = `
 @container (max-width: 449px) {
   .mn-scanhead { flex-wrap: wrap; row-gap: 8px; padding-top: 10px; padding-bottom: 10px; }
   .mn-scanhead .mn-head-actions { flex: 1 1 100%; min-width: 0; }
-  .mn-scanhead .mn-head-actions .btn:not(.btn-icon) { flex: 1 1 0; min-width: 0; }
+  /* Breite nach Text (drei Knöpfe verschieden lang), Rest gleichmäßig verteilt */
+  .mn-scanhead .mn-head-actions .btn:not(.btn-icon) { flex: 1 1 auto; min-width: 0; }
   .mn-scanhead .mn-sync { margin-left: auto; }
 }
 /* Sehr schmal (Handy): Knöpfe enger, Beschriftung notfalls gekürzt statt über den Rand */
 @container (max-width: 379px) {
   .mn-head-actions .btn:not(.btn-icon) { gap: 6px; padding: 0 8px; font-size: 13px; letter-spacing: .04em; }
   .mn-head-actions .btn .lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* Scan: drei Knöpfe (Live lesen, Am PC einlesen, Screenshot) nebeneinander lesbar: Breite nach Text, ohne Symbol */
+  .mn-scanhead .mn-head-actions { gap: 4px; }
+  .mn-scanhead .mn-head-actions .btn:not(.btn-icon) { flex: 1 1 auto; padding: 0 6px; }
+  .mn-scanhead .mn-head-actions .btn:not(.btn-icon) .ic { display: none; }
 }
 /* Sehr schmal: lange Erznamen dürfen umbrechen, sonst wird die Erz-Tabelle breiter als die Spalte */
 @container (max-width: 379px) { .mn .ores td:first-child { white-space: normal; } }
@@ -1200,10 +1206,10 @@ export async function mount(root, api) {
         { class: 'panel-head mn-scanhead' },
         el('h2', {}, el('span', { class: 'idx' }, '01'), 'Scan', el('span', { class: 'tag' }, 'auf allen Geräten gleich')),
         syncState,
-        el('div', { class: 'mn-head-actions' }, captureButton, ocrButton, resetButton),
+        el('div', { class: 'mn-head-actions' }, scanLiveButton, captureButton, ocrButton, resetButton),
         fileInput,
       ),
-      el('div', { class: 'panel-body' }, ocrNotes, checkBar, fields),
+      el('div', { class: 'panel-body' }, scanLiveLine, ocrNotes, checkBar, fields),
       el('hr', { class: 'panel-sep' }),
       el('div', { class: 'panel-head mn-comp-head' }, el('h2', {}, el('span', { class: 'idx' }, '02'), 'Zusammensetzung', el('span', { class: 'tag' }, 'optional')), compToggle, addButton),
       el(
@@ -1283,6 +1289,71 @@ export async function mount(root, api) {
   });
   captureButton.title = 'Nimmt den Hauptbildschirm des Spiel-PCs auf und liest den Scan (z. B. vom Handy aus, während du im Spiel bist)';
   captureButton.hidden = true;
+
+  // Live lesen: Der PC liest das Scan-Panel selbst, solange der Schalter an ist (für alle Geräte gleich). Werte kommen erst
+  // nach zwei gleichen Lesungen in die Felder; was du tippst oder bestätigst, bleibt. Nur Anzeige, steuert nichts im Spiel.
+  const scanLiveButton = button('Live lesen', { iconName: 'scan', onclick: () => toggleScanLive() });
+  scanLiveButton.title = 'Der PC liest das Scan-Panel laufend und übernimmt die Werte, sobald sie zweimal gleich gelesen sind';
+  scanLiveButton.hidden = true;
+  const scanLiveLine = el('p', { class: 'mn-dim mn-scanlive', role: 'status', hidden: true });
+  let scanLive = null;
+  /** Kennung des Steins, dessen Hinweise schon angezeigt wurden (Hinweise einmal je Stein, nicht bei jeder Lesung). */
+  let scanLiveNotesFor = '';
+  const clock = (iso) => new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const scanLiveText = (s) => {
+    if (s.status === 'übernommen' && s.appliedAt) return `Live · übernommen ${clock(s.appliedAt)}`;
+    return `Live · ${s.status}`;
+  };
+  const renderScanLive = () => {
+    const s = scanLive;
+    if (!s) return;
+    scanLiveButton.hidden = !s.capture;
+    const text = s.on ? 'Live aus' : 'Live lesen';
+    scanLiveButton.querySelector('.lbl').textContent = text;
+    scanLiveButton.setAttribute('aria-label', text);
+    scanLiveButton.setAttribute('aria-pressed', String(Boolean(s.on)));
+    scanLiveLine.hidden = !s.on;
+    scanLiveLine.textContent = s.on ? scanLiveText(s) : '';
+    scanLiveLine.title = s.on && s.ms ? `Letzte Lesung ${s.ms} ms${s.method ? ` · Aufnahme ${s.method}` : ''}` : '';
+    // Neuer Stein live übernommen: seine Hinweise einmal zeigen (wie nach "Am PC einlesen"), Dev-Hinweise nur mit Dev-Modul
+    if (s.sample && s.sample !== scanLiveNotesFor) {
+      scanLiveNotesFor = s.sample;
+      dropWitnessNotice();
+      ocrNotes.replaceChildren(
+        ...(s.notes ?? []).map((n) => notice('note', n, { iconName: 'info' })),
+        ...(s.diag ?? []).map((n) => notice('note', n, { title: 'Dev:', iconName: 'wrench' })),
+      );
+    }
+  };
+  const toggleScanLive = async () => {
+    scanLiveButton.disabled = true;
+    try {
+      scanLive = await api.post('/api/mining/scan/live', { on: !scanLive?.on });
+      renderScanLive();
+    } catch (err) {
+      ocrNotes.replaceChildren(notice('alert', err.message));
+    } finally {
+      scanLiveButton.disabled = false;
+    }
+  };
+  api.on('scan-live', (s) => {
+    scanLive = s;
+    renderScanLive();
+  });
+  api
+    .get('/api/mining/scan/live')
+    .then((s) => {
+      // Hinweise des Steins, der beim Öffnen schon in den Feldern steht, nicht nochmal zeigen
+      scanLiveNotesFor = s.sample;
+      scanLive = s;
+      renderScanLive();
+    })
+    .catch(() => {});
+  // Seite offen melden: Ohne offene Mining-Seite liest der PC nicht (alle 10 s wiederholt, beim Schließen abgemeldet)
+  const watchScan = () => api.send('scan-watch', { on: true });
+  watchScan();
+  api.onConnect(watchScan);
+  const scanWatchTimer = setInterval(watchScan, 10_000);
   // Texterkennung wählen: Auswahl steht im Seitenkopf (engineSelect, siehe Grundgerüst)
   /** "OCR-Scans als Bild speichern" (Menü Dev) an? Nur dann bittet die Leiste auch ohne gelbe Felder ums Bestätigen. */
   let keepSamples = false;
@@ -2113,6 +2184,8 @@ export async function mount(root, api) {
 
   return () => {
     clearInterval(liveClock);
+    clearInterval(scanWatchTimer);
+    api.send('scan-watch', { on: false });
     clearTimeout(timer);
     clearTimeout(retryTimer);
     // Noch nicht gesendete Eingaben nicht verlieren

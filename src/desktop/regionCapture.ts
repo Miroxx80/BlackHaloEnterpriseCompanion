@@ -13,6 +13,8 @@
 //   das letzte Desktop-Bild statt des Spiels): aussetzen wie bei einem Fehler. Sieht er gleich aus, steht wirklich das
 //   Bild still (Spiel pausiert, Menü): weiter schnell, nächster Vergleich erst nach doppelter Zeit (höchstens
 //   STALE_MAX_MS), damit ein stilles Bild nicht dauernd teure Screenshots auslöst.
+// - Mehrere Ausschnitte (Radar-Band und Scan-Panel bei "Live lesen") teilen sich die Aufnahme; der Vergleich auf
+//   eingefrorene Bilder läuft je Ausschnitt (sonst wäre bei abwechselnden Ausschnitten nie ein Bild "gleich").
 import { frameHash } from '../core/frameHash.js';
 import { isBlack, mapRegion, meanDiff, toRgb, validRegion, type Region } from './regionMath.js';
 import type { NativeScreen } from './nativeCapture.js';
@@ -67,10 +69,8 @@ export class RegionCapture {
   private retryAt = 0;
   private blacks = 0;
   private idleTimer: unknown = null;
-  /** Fingerabdruck des letzten schnellen Bilds, seit wann er gleich ist, und wann wieder verglichen wird. */
-  private lastHash = -1;
-  private sameSince = 0;
-  private staleWait = 0;
+  /** Je Ausschnitt: Fingerabdruck des letzten schnellen Bilds, seit wann er gleich ist, wann wieder verglichen wird. */
+  private stale = new Map<string, { hash: number; since: number; wait: number }>();
   private readonly logged = new Set<string>();
   private readonly now: () => number;
   private readonly timers: NonNullable<RegionCaptureOptions['timers']>;
@@ -108,20 +108,22 @@ export class RegionCapture {
     const now = this.now();
     const h = frameHash(fast.data);
     const base = this.opts.staleMs ?? STALE_MS;
-    if (h !== this.lastHash) {
-      this.lastHash = h;
-      this.sameSince = now;
-      this.staleWait = base;
+    const key = `${region.x},${region.y},${region.width},${region.height}`;
+    const st = this.stale.get(key);
+    if (!st || h !== st.hash) {
+      // Höchstens eine Handvoll Ausschnitte (Radar, Scan-Panel); bei mehr den ältesten Eintrag vergessen
+      if (!st && this.stale.size >= 8) this.stale.delete(this.stale.keys().next().value!);
+      this.stale.set(key, { hash: h, since: now, wait: base });
       return fast;
     }
-    if (now - this.sameSince < this.staleWait) return fast;
+    if (now - st.since < st.wait) return fast;
     let shot: RgbImage;
     try {
       shot = await this.opts.fallback(region);
     } catch (err) {
       // Vergleich nicht möglich: schnelles Bild nehmen, später nochmal
       this.logOnce('WARN', `Schnelle Aufnahme: Vergleich mit Screenshot fehlgeschlagen (${(err as Error).message})`);
-      this.sameSince = now;
+      st.since = now;
       return fast;
     }
     if (meanDiff(fast.data, shot.data) > STALE_DIFF) {
@@ -129,8 +131,8 @@ export class RegionCapture {
       return { ...shot, method: 'Screenshot', note: this.note };
     }
     // Bild steht wirklich still: weiter schnell, seltener vergleichen
-    this.sameSince = now;
-    this.staleWait = Math.min(STALE_MAX_MS, this.staleWait * 2);
+    st.since = now;
+    st.wait = Math.min(STALE_MAX_MS, st.wait * 2);
     return fast;
   }
 
@@ -144,7 +146,7 @@ export class RegionCapture {
   private closeScreen() {
     const s = this.screen;
     this.screen = null;
-    this.lastHash = -1;
+    this.stale.clear();
     try {
       s?.close();
     } catch {
