@@ -2,7 +2,7 @@
 
 Stand: 2026-12-02 · umgesetzt, in `main` seit PR #12 (Version 0.3.3). Die Umsetzungspläne sind erledigt und entfernt (Git-Geschichte).
 
-Nachtrag 2026-12-07 (Version 0.3.4, Aufräumen): Dies ist das Entwurfsdokument, der Code weicht inzwischen ab. Die Telemetrie-Quelle `mock` (Anzeige „Test“) ist aus dem Produkt entfernt, `source` ist nur noch `off` oder `grpc` (der Testflug liegt in `test/helpers/mockFlight.mjs`). `CHANNELS` hat keinen Ordnernamen (`channelFolder`) mehr, `get()` liefert `{ profile, label, dataVersion, languagePack }` ohne `channelFolder` und ohne `telemetry`. Neu je Profil: `modules.dev.enabled` (Schalter „Dev-Modul anzeigen“, Standard aus). Aktueller Stand: `docs/ENTWICKLUNG.md` und `src/core/settings.ts`.
+Nachtrag 2026-12-07 (Version 0.3.4, Aufräumen): Dies ist das Entwurfsdokument, der Code weicht inzwischen ab. Die Telemetrie-Quelle `mock` (Anzeige „Test“) ist aus dem Produkt entfernt, `source` ist nur noch `off` oder `grpc` (der Testflug liegt in `test/helpers/mockFlight.mjs`). `CHANNELS` hat keinen Ordnernamen (`channelFolder`) mehr, `get()` liefert `{ profile, label, dataVersion, languagePack }` ohne `channelFolder` und ohne `telemetry`. Neu als allgemeine Einstellung (nicht je Profil): `general.dev.enabled` in settings.json (Schalter „Dev-Modul anzeigen“ unter „Allgemein“, Standard aus). Aktueller Stand: `docs/ENTWICKLUNG.md` und `src/core/settings.ts`.
 
 ## Warum
 
