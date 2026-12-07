@@ -1,16 +1,11 @@
-// Seite "Einstellungen": Profil (LIVE/PTU) und die Optionen des gewählten Profils.
+// Seite "Einstellungen": Profil (LIVE/PTU), allgemeine Optionen (für alle Profile) und die Optionen je Profil.
 // Erlaubte Werte stehen im Server fest; nicht erlaubte Werte erscheinen gesperrt mit Grund.
-// Aussehen: gemeinsame Bausteine aus shell.css, hier nur wenige Ergänzungen mit Präfix "st-".
+// Aussehen: gemeinsame Bausteine aus shell.css (u. a. Optionsliste opt-), hier nur wenige Ergänzungen mit Präfix "st-".
 import { el, pageHead, panel, notice } from '/ui.js';
 
 const STYLE = `
 .st > .note, .st > .panel, .st > .st-error:not(:empty), .st-body > .panel { margin-bottom: 20px; }
-.st-list { display: grid; margin: 0; padding: 0; list-style: none; }
-.st-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 280px); gap: 8px 20px; align-items: center; padding: 16px 0; border-bottom: var(--bw) solid color-mix(in srgb, var(--line) 60%, transparent); }
-.st-row:first-child { padding-top: 0; }
-.st-row:last-child { border-bottom: 0; padding-bottom: 0; }
-.st-row h3 { margin: 0 0 4px; font-family: var(--font-head); font-stretch: 87.5%; font-size: 17px; font-weight: 700; letter-spacing: .02em; }
-.st-row p { margin: 0; font-size: var(--fs-s); color: var(--text-dim); line-height: 1.5; }
+.st { --opt-col: minmax(200px, 280px); }
 .st-seg { grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr)); }
 .st-seg .seg-btn { --sw: var(--amber); }
 .st-seg .seg-btn[aria-pressed="true"] { color: var(--on-amber); }
@@ -19,8 +14,6 @@ const STYLE = `
 .st-reason { display: block; margin-top: 6px; font-size: var(--fs-xs); color: var(--text-faint); }
 .st-hint { margin: 12px 0 0; font-size: var(--fs-s); color: var(--text-dim); }
 .st-hint.is-warn { color: var(--warn); }
-.st-msg { margin: 12px 0 0; font-size: var(--fs-s); color: var(--text-dim); }
-.st-msg:empty { margin: 0; }
 .st-sum { list-style: none; cursor: pointer; user-select: none; }
 .st-sum::-webkit-details-marker { display: none; }
 .st-sum:hover { background: var(--s2); }
@@ -30,15 +23,12 @@ const STYLE = `
 .st-chev { width: 9px; height: 9px; margin: 0 6px 3px 2px; border-right: 2px solid var(--text-dim); border-bottom: 2px solid var(--text-dim); transform: rotate(45deg); transition: transform .15s; }
 .st-prof[open] > .st-sum .st-chev { transform: rotate(-135deg) translate(-2px, -2px); }
 @media (prefers-reduced-motion: reduce) { .st-chev { transition: none; } }
-@media (max-width: 620px) {
-  .st-row { grid-template-columns: minmax(0, 1fr); }
-}
 `;
 
 const PROFILE_NAMES = { live: 'PU (LIVE)', ptu: 'PTU' };
 const PACK_NAMES = { standard: 'Standard', starstrings: 'StarStrings' };
 const DRIVER_NAMES = { 'game-action': 'Spielaktion', keys: 'Tasten' };
-const SOURCE_NAMES = { off: 'Aus', grpc: 'gRPC', mock: 'Test' };
+const SOURCE_NAMES = { off: 'Aus', grpc: 'gRPC' };
 const PACK_REASONS = { starstrings: 'StarStrings gibt es nur für LIVE' };
 
 const ALL_PACKS = ['standard', 'starstrings'];
@@ -48,11 +38,10 @@ export function mount(root, api) {
 
   let view = null;
   let openState = null; // welche Profil-Kästen aufgeklappt sind; Start: nur das aktive
-  let bootAtAction = null;
   let disposed = false;
   let waiting = false; // Neustart läuft: auf den Server warten
   let pollTimer = null;
-  const msg = el('p', { class: 'st-msg', role: 'status', 'aria-live': 'polite' });
+  const msg = el('p', { class: 'opt-msg', role: 'status', 'aria-live': 'polite' });
   const body = el('div', { class: 'st-body' });
   const pageError = el('div', { class: 'st-error' });
 
@@ -79,7 +68,12 @@ export function mount(root, api) {
   }
 
   function row(title, text, control, reason) {
-    return el('li', { class: 'st-row' }, el('div', {}, el('h3', {}, title), text ? el('p', {}, text) : null), el('div', {}, control, reason ? el('span', { class: 'st-reason' }, reason) : null));
+    return el('li', { class: 'opt-row' }, el('div', {}, el('h3', {}, title), text ? el('p', {}, text) : null), el('div', {}, control, reason ? el('span', { class: 'st-reason' }, reason) : null));
+  }
+
+  /** "LIVE nutzt die Daten 4.10, PTU die Daten 5.0" aus den Werten des Servers. */
+  function dataVersions() {
+    return view.profiles.map((p, i) => `${p.label}${i === 0 ? ' nutzt' : ''} die Daten ${p.dataVersion}`).join(', ');
   }
 
   function profilePanel() {
@@ -101,8 +95,39 @@ export function mount(root, api) {
       el(
         'div',
         { class: 'panel-body' },
-        el('ul', { class: 'st-list' }, row('Spielkanal', 'LIVE nutzt die Daten 4.10, PTU die Daten 5.0. Controls, Sprachpaket und Telemetrie hängen vom Profil ab.', control)),
+        el('ul', { class: 'opt-list' }, row('Spielkanal', `${dataVersions()}. Controls, Sprachpaket und Telemetrie hängen vom Profil ab.`, control)),
         el('p', { class: `st-hint${waiting || view.active !== view.running ? ' is-warn' : ''}`, role: 'status', 'aria-live': 'polite' }, note),
+      ),
+    );
+  }
+
+  /** Allgemeine Optionen: gelten in jedem Profil (LIVE und PTU). */
+  function generalPanel() {
+    const dev = view.general.dev;
+    const devLocal = dev.enabledSource === 'local';
+    return panel(
+      { idx: '02', title: 'Allgemein', id: 'st-h-general', tag: 'alle Profile' },
+      el(
+        'div',
+        { class: 'panel-body' },
+        el(
+          'ul',
+          { class: 'opt-list' },
+          row(
+            'Dev-Modul anzeigen',
+            'Menü „Dev“ mit Entwickler-Einstellungen, z. B. Scans als Trainingsdaten speichern. Für normale Nutzung aus.',
+            seg(
+              'Dev-Modul',
+              [
+                { value: false, label: 'Aus', disabled: devLocal, reason: 'festgelegt in local.json' },
+                { value: true, label: 'An', disabled: devLocal, reason: 'festgelegt in local.json' },
+              ],
+              dev.enabled,
+              (v) => saveGeneral({ dev: { enabled: v } }),
+            ),
+            devLocal ? 'festgelegt in local.json' : null,
+          ),
+        ),
       ),
     );
   }
@@ -213,14 +238,14 @@ export function mount(root, api) {
         el(
           'h2',
           { id: headId },
-          el('span', { class: 'idx' }, p.id === 'live' ? '02' : '03'),
+          el('span', { class: 'idx' }, p.id === 'live' ? '03' : '04'),
           PROFILE_NAMES[p.id],
           el('span', { class: 'tag' }, `Daten ${p.dataVersion}`),
         ),
         p.id === view.active ? el('span', { class: 'chip st-active' }, el('span', { class: 'dot' }), 'aktiv') : null,
         el('span', { class: 'st-chev', 'aria-hidden': 'true' }),
       ),
-      el('div', { class: 'panel-body' }, el('ul', { class: 'st-list' }, rows)),
+      el('div', { class: 'panel-body' }, el('ul', { class: 'opt-list' }, rows)),
     );
     det.addEventListener('toggle', () => {
       openState[p.id] = det.open;
@@ -234,7 +259,7 @@ export function mount(root, api) {
     const active = document.activeElement;
     const keyOf = (n) => n.closest('[aria-label]')?.getAttribute('aria-label') + '|' + n.textContent;
     const focusKey = active && body.contains(active) && active.matches('button.seg-btn') ? keyOf(active) : null;
-    body.replaceChildren(profilePanel(), ...view.profiles.map(profileSection), msg);
+    body.replaceChildren(profilePanel(), generalPanel(), ...view.profiles.map(profileSection), msg);
     if (focusKey) {
       for (const b of body.querySelectorAll('button.seg-btn')) {
         if (keyOf(b) === focusKey) {
@@ -316,6 +341,11 @@ export function mount(root, api) {
     const ok = await run(() => api.patch(`/api/settings/profiles/${profileId}`, patch));
     // Optionen am laufenden Profil wirken erst nach einem Start; ohne automatischen Neustart sagen wir das
     if (ok && !waiting && patch.modules && profileId === view.running && !view.restartAvailable) msg.textContent = 'Gilt nach dem nächsten Start.';
+  };
+  // Allgemeine Optionen gelten im laufenden Profil: wie eine Modul-Option am laufenden Profil
+  const saveGeneral = async (patch) => {
+    const ok = await run(() => api.patch('/api/settings/general', patch));
+    if (ok && !waiting && !view.restartAvailable) msg.textContent = 'Gilt nach dem nächsten Start.';
   };
   const switchProfile = (id) => run(() => api.post('/api/settings/active', { profile: id }));
 

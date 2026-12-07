@@ -142,8 +142,6 @@ export function shipPanel(snapshot) {
     mode: 'ship',
     title: ship.known ? ship.label : `${ship.label} (nicht in der Liste)`,
     image: ship.image,
-    size: ship.size ?? null,
-    known: !!ship.known,
     stale: status !== 'connected',
   };
 }

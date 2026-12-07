@@ -25,7 +25,7 @@ const TIER_SCORE: Record<SignatureTier, number> = { weak: 2, firm: 3, strong: 4 
 // ---------------------------------------------------------------- Verwechslungen
 
 /** Eine Ziffer anders (gleiche Länge) oder eine 1 mehr/weniger. */
-export function confusableSignatures(a: number, b: number): boolean {
+function confusableSignatures(a: number, b: number): boolean {
   if (a === b) return false;
   const s = String(a);
   const t = String(b);
@@ -39,7 +39,7 @@ export function confusableSignatures(a: number, b: number): boolean {
  * Widerspruch: verwechselbar (confusableSignatures) oder eine 1 mehr/weniger und dazu eine Ziffer anders
  * (Doppelfehler: überstrahlte führende 1 und 6 -> 8, 14,160 -> 4180).
  */
-export function conflictingSignatures(a: number, b: number): boolean {
+function conflictingSignatures(a: number, b: number): boolean {
   if (a === b) return false;
   if (confusableSignatures(a, b)) return true;
   const n = String(b).length;
@@ -79,7 +79,8 @@ const STROKE_PAIRS = new Set(['86', '68', '56', '65', '80', '08', '90', '09', '6
 /**
  * Strichpaare, deren Zwillinge auch ungesehen als Alternative gelten (twinsOf): zwischen zwei Erz-Werten alle
  * STROKE_PAIRS (oreStrokeTwins; 3,870 / 3,370, 8,540 / 3,540, 16,960 / 16,900: Bildangriff "nur der Fehler" bestätigte
- * sonst falsch), sonst 8/6 und 5/6, über die Klassengrenze die mit 0 (AUTO_CROSS, bzw. jede Ziffer, crossTwins).
+ * sonst falsch), sonst 8/6 und 5/6, über die Klassengrenze jede Ziffer (AUTO_CROSS, die Paare mit 0, nur noch bei den
+ * Doppelfehlern aus der 1).
  */
 const AUTO_PAIRS = new Set(['86', '68', '56', '65']);
 const AUTO_CROSS = new Set(['80', '08', '90', '09', '60', '06']);
@@ -103,7 +104,7 @@ function digitPair(a: number, b: number, pairs: Set<string>): boolean {
  * nicht: eine 1 mehr/weniger (auch mit einer Ziffer dazu), ein Strichpaar (STROKE_PAIRS) oder über die Klassengrenze
  * (Erz gegen ,000).
  */
-export function systematicPair(a: number, b: number): boolean {
+function systematicPair(a: number, b: number): boolean {
   if (a === b || !conflictingSignatures(a, b)) return false;
   // Doppelfehler (eine 1 und eine Ziffer, 14,160 -> 4180) enthalten immer die 1
   return isKiloValue(a) !== isKiloValue(b) || differByOne1(a, b) || digitPair(a, b, STROKE_PAIRS) || !confusableSignatures(a, b);
@@ -112,7 +113,7 @@ export function systematicPair(a: number, b: number): boolean {
 // ---------------------------------------------------------------- Typen
 
 /** Eine Alternative eines Kontakts: ein Wert oder die Klasse "Bodenvorkommen/Bergung" (alle Werte auf ,000). */
-export interface LiveAlternative {
+interface LiveAlternative {
   /** Wert; null = Klasse (Signatur endet auf ,000, Zahl nicht bestätigt: nie als Zahl anzeigen). */
   value: number | null;
   /** Nur bei der Klasse: die Werte auf ,000, die dort gelesen oder gemeldet wurden (Fehlersuche, nie anzeigen). */
@@ -149,7 +150,7 @@ export interface LiveContact {
   y: number;
 }
 
-export interface TrackerOptions {
+interface TrackerOptions {
   /** Beleg (Blicke, Kandidaten) so lange zur Bestätigung und Reihenfolge heranziehen. */
   windowMs: number;
   /**
@@ -202,16 +203,6 @@ export interface TrackerOptions {
    * Gegenkandidat nur in einem Bild vorkam oder seit ihm minLooks neue Blicke auf den Wert kamen.
    */
   domLooks: number;
-  /**
-   * Zwillinge über die Klassengrenze (twinsOf): 'stroke' nur 8/0, 9/0, 6/0 (ein Strich), 'confusable' jede Ziffer.
-   */
-  crossTwins: 'stroke' | 'confusable';
-  /**
-   * Nur für Messungen: false = ein Erz-Kandidat eines Lesers allein hält die Klasse nur auf, wenn er mit einem Wert auf
-   * ,000 verwechselbar ist (Standard: jeder Erz-Kandidat am Kontakt hält sie auf; an den sechs Sitzungen kostete das
-   * nichts).
-   */
-  classFarOre?: boolean;
   /** Zwillinge zwischen zwei Erz-Werten: alle Strichpaare (STROKE_PAIRS) statt nur 8/6 und 5/6 (twinsOf). */
   oreStrokeTwins: boolean;
   /**
@@ -221,27 +212,12 @@ export interface TrackerOptions {
    */
   kiloStrokeTwins: boolean;
   /**
-   * Reihenfolge der Alternativen: Werte, die ein Leser im Fenster wirklich gelesen oder gemeldet hat, vor ungesehenen
-   * Zwillingen und lockeren Kandidaten (sonst drängen die Zwillinge eines oft gelesenen Fehlers die gemeldete Wahrheit
-   * hinter das "…").
-   */
-  observedFirst: boolean | 'loose';
-  /** Auch zu lockeren Erz-Kandidaten die ungesehenen Zwillinge (nur Anzeige). */
-  looseTwins: boolean;
-  /**
    * Bestätigt, und an diesem Kontakt kommt der bestätigte Wert (die Klasse: kein Wert auf ,000) offMs lang und in
    * mindestens offFrames Bildern mit Beobachtungen nicht mehr vor, nur andere (verwandte) Werte: wieder unsicher. Sonst
    * hielte ein Kandidat eines Lesers allein den Kontakt beliebig lange bestätigt am Leben, auch an einem anderen Schild.
    */
   offFrames: number;
   offMs: number;
-  /**
-   * Lockere Erz-Kandidaten halten die Klasse auf: 'any' jeder (wie gemeldete, classFarOre), true nur, wenn mit einem Wert
-   * auf ,000 am Kontakt verwechselbar, false keiner.
-   */
-  classLooseOre: boolean | 'any';
-  /** Pins (Schilder im Bild) bei Zuordnung und Ersetzen beachten: Ein Kontakt, dessen Schild noch an seiner Stelle steht, wandert nicht zu einem anderen. */
-  pinAware: boolean;
   /** Gleicher Wert: Reichweite der Zuordnung sameReach * trackPx + trackPxPerS * Sekunden (verwandter Wert: 1 * trackPx). */
   sameReach: number;
   /**
@@ -249,10 +225,6 @@ export interface TrackerOptions {
    * Bilder ohne Beobachtung und ohne Pin an ihm vergangen sind oder seit absentMs nichts mehr an ihm war.
    */
   absentMs: number;
-  /** Für welche Kontakte "weg" die Zuordnung einschränkt: alle, nur bestätigte, nur genau bestätigte (nicht die Klasse), keine. */
-  absentScope: 'all' | 'confirmed' | 'exact' | 'none';
-  /** Bestätigte Klasse wieder unsicher bei einem Erz-Wert am Kontakt danach: 'read' gelesen, 'hint' auch gemeldet, 'any' auch locker. */
-  classDemote: 'read' | 'hint' | 'any';
 }
 
 // Zeiten statt Bildzahlen, damit das Verhalten nicht vom Takt abhängt (3–4 Bilder/s live).
@@ -308,6 +280,9 @@ export interface TrackerOptions {
 //   (gegen zwei falsche Glyphen, die beide Leser sicher lesen: 16,960 -> 8,360). Kostete dicht 200 -> 188 Erz- und
 //   57 -> 49 Klassen-Paare und half im Fall selbst nicht (16,960 hat jetzt den Strich-Zwilling 16,900, ist also nie
 //   bestätigt). Dieser Fall bleibt offen (wie vor dem Umbau).
+// (Seit dem Aufräumen 2026-12-07 sind die gewählten Varianten von crossTwins, classFarOre, observedFirst, looseTwins,
+// classLooseOre, pinAware, absentScope und classDemote fest im Code, keine Schalter mehr; die Namen oben sind
+// Messgeschichte.)
 /**
  * Einstellungen des Trackers, die von der Zeilenerkennung abhängen (sonst DEFAULT_TRACKER). confidentLookalikes
  * (BlackHaloOCR): kiloStrokeTwins. Gemessen im Bildangriff Werte auf ,000 mit einer 0/6/8/9 anders (6,000 -> 9,000,
@@ -336,19 +311,12 @@ export const DEFAULT_TRACKER: TrackerOptions = {
   goneFrames: 2,
   goneMs: 1_000,
   domLooks: 4,
-  crossTwins: 'confusable',
   oreStrokeTwins: true,
   kiloStrokeTwins: false,
-  observedFirst: 'loose',
-  looseTwins: true,
   offFrames: 2,
   offMs: 1_000,
-  classLooseOre: 'any',
-  pinAware: true,
   sameReach: 2,
   absentMs: 2_000,
-  absentScope: 'exact',
-  classDemote: 'any',
 };
 
 /**
@@ -525,7 +493,7 @@ export class SignatureTracker {
    * Bekannte Zwillinge von v: Werte, die ein in jedem Bild gleicher Glyphen-Fehler aus v machen würde (oder umgekehrt):
    * eine 1 mehr/weniger; zwischen zwei Erz-Werten jedes Strichpaar an einer Stelle (STROKE_PAIRS, oreStrokeTwins),
    * zwischen zwei Werten auf ,000 8/6 oder 5/6 (mit kiloStrokeTwins jedes Strichpaar); über die Klassengrenze (Erz
-   * gegen ,000) jede Ziffer (crossTwins 'confusable': 4,300 / 4,000, 12,900 / 12,000; mit 'stroke' nur 8/0, 9/0, 6/0);
+   * gegen ,000) jede Ziffer (4,300 / 4,000, 12,900 / 12,000; nur 8/0, 9/0, 6/0 ist verworfen, crossTwins bei DEFAULT_TRACKER);
    * dazu Doppelfehler aus der 1 und 8/6, 5/6 (14,160 -> 4,180) bzw. aus der 1 und einem Strich zu 0 über die
    * Klassengrenze (17,080 / 117,000). Andere Doppelfehler (17,200 / 117,000: 1 und 2 -> 0) nicht; die halten nur auf,
    * wenn sie gelesen oder gemeldet werden. Gemessen an den 322 Werten (noch mit nur 8/6, 5/6, vor oreStrokeTwins): 30
@@ -547,7 +515,7 @@ export class SignatureTracker {
           if (!this.known(w)) continue;
           const pair = s[i] + d;
           const cross = isKiloValue(w) !== isKiloValue(v);
-          if (cross ? this.opts.crossTwins === 'confusable' || AUTO_CROSS.has(pair) : (stroke ? STROKE_PAIRS : AUTO_PAIRS).has(pair)) out.add(w);
+          if (cross || (stroke ? STROKE_PAIRS : AUTO_PAIRS).has(pair)) out.add(w);
         }
       }
       // Doppelfehler aus der 1 und einem Strich (14,160 ohne 1 und 6 -> 8: 4,180), in beide Richtungen
@@ -566,11 +534,6 @@ export class SignatureTracker {
       this.twinCache.set(v, r);
     }
     return r;
-  }
-
-  /** Hat v einen bekannten Zwilling mit einer 1 mehr oder weniger? */
-  hasOneTwin(v: number): boolean {
-    return oneTwinsCached(v).some((w) => this.known(w));
   }
 
   /** isKnown mit Merker (twinsOf fragt je Wert einige hundert Nachbarn; matchSignature ist nicht billig). */
@@ -782,14 +745,14 @@ export class SignatureTracker {
       const obs = [...s.cands.values()].filter((c) => c.twinOf === undefined).map((c) => c.value);
       const same = values.some((v) => obs.includes(v));
       const near = values.some((v) => obs.some((c) => conflictingSignatures(v, c)));
-      const away = (o.absentScope === 'all' || (o.absentScope === 'exact' && s.confirmed?.kind === 'exact') || (o.absentScope === 'confirmed' && !!s.confirmed)) && this.absent(s, now);
+      const away = s.confirmed?.kind === 'exact' && this.absent(s, now);
       let ok = (same && dist <= o.sameReach * o.trackPx + grow) || (near && dist <= o.trackPx + (away ? 0 : grow));
       // die schwache Verwandtschaft (beide auf ,000; ROC-Felder: viele Schilder auf ,000 nebeneinander) nur mit mehr als
       // lockeren Kandidaten, höchstens 2 trackPx weit, nicht für einen weggegangenen Kontakt; einen beendeten Kontakt
       // (Wiederbelebung) holt nur eine starke zurück (gleich oder verwechselbar)
       if (!ok && among === this.slots && !away && dist <= 2 * o.trackPx && firmObs.some((v) => isKiloValue(v) && obs.some((c) => isKiloValue(c)))) ok = true;
       if (!ok) continue;
-      if (o.pinAware && pins.some((p) => Math.hypot(p.x - s.x, p.y - s.y) + PIN_SAME < dist && Math.hypot(p.x - g.x, p.y - g.y) > PIN_SAME)) continue;
+      if (pins.some((p) => Math.hypot(p.x - s.x, p.y - s.y) + PIN_SAME < dist && Math.hypot(p.x - g.x, p.y - g.y) > PIN_SAME)) continue;
       best = s;
       bestDist = dist;
     }
@@ -803,7 +766,7 @@ export class SignatureTracker {
 
   /** Steht in diesem Bild noch ein Pin an der Stelle von u, der nicht der der Gruppe g ist (u ist dann noch da)? */
   private ownPin(u: Slot, g: Group, pins: readonly SignaturePin[]): boolean {
-    return this.opts.pinAware && pins.some((p) => Math.hypot(p.x - u.x, p.y - u.y) <= PIN_SAME && Math.hypot(p.x - g.x, p.y - g.y) > PIN_SAME);
+    return pins.some((p) => Math.hypot(p.x - u.x, p.y - u.y) <= PIN_SAME && Math.hypot(p.x - g.x, p.y - g.y) > PIN_SAME);
   }
 
   /** Enthält die Gruppe den bestätigten Wert (Klasse: einen Wert auf ,000, gelesen oder nicht locker gemeldet)? */
@@ -876,7 +839,7 @@ export class SignatureTracker {
       if (list[list.length - 1] !== now) list.push(now);
       // auch zum Kandidaten eines Lesers allein und zu lockeren die ungesehenen Zwillinge (die Liste soll die Wahrheit
       // enthalten; sie halten nichts auf, nur die Erz-Zwillinge von Werten auf ,000 die Klasse, siehe classCheck)
-      if (!h.loose || isKiloValue(h.value) || this.opts.looseTwins) this.addTwins(s, h.value);
+      this.addTwins(s, h.value);
     }
     return first;
   }
@@ -920,7 +883,7 @@ export class SignatureTracker {
     let clsObs = 2;
     for (const c of s.cands.values()) {
       if (c.twinOf !== undefined) continue;
-      const r = c.looks.length || c.hints.length ? 0 : c.loose.length && this.opts.observedFirst === 'loose' ? 1 : 2;
+      const r = c.looks.length || c.hints.length ? 0 : c.loose.length ? 1 : 2;
       obsRank.set(c.value, r);
       if (isKiloValue(c.value)) clsObs = Math.min(clsObs, r);
     }
@@ -947,12 +910,10 @@ export class SignatureTracker {
       cls.values!.sort((a, b) => a - b);
     }
     for (const a of out) a.score = round1(a.score);
-    // observedFirst: gelesene/gemeldete (Beleg im Fenster) vor ungesehenen Zwillingen und lockeren Kandidaten
-    if (this.opts.observedFirst) {
-      const obsKey = (a: LiveAlternative) => (a.value === null ? clsObs : (obsRank.get(a.value) ?? 2));
-      return out.sort((a, b) => obsKey(a) - obsKey(b) || b.score - a.score || rank[b.seen] - rank[a.seen]);
-    }
-    return out.sort((a, b) => b.score - a.score || rank[b.seen] - rank[a.seen]);
+    // Werte, die ein Leser im Fenster wirklich gelesen oder gemeldet hat, vor locker gemeldeten und ungesehenen Zwillingen
+    // (sonst drängen die Zwillinge eines oft gelesenen Fehlers die gemeldete Wahrheit hinter das "…")
+    const obsKey = (a: LiveAlternative) => (a.value === null ? clsObs : (obsRank.get(a.value) ?? 2));
+    return out.sort((a, b) => obsKey(a) - obsKey(b) || b.score - a.score || rank[b.seen] - rank[a.seen]);
   }
 
   private relatedSlots(a: Slot, b: Slot): boolean {
@@ -1019,11 +980,10 @@ export class SignatureTracker {
       s.why = `demoted:${w.value}`;
       return true;
     }
-    // gegen die Klasse: ein Erz-Wert danach (classDemote: gelesen; 'hint' auch gemeldet; 'any' auch locker gemeldet)
-    const dm = this.opts.classDemote;
+    // gegen die Klasse: ein Erz-Wert danach (gelesen, gemeldet oder auch nur locker gemeldet)
     const ore =
       after.find((c) => !isKiloValue(c.value)) ??
-      (dm === 'read' ? undefined : [...s.cands.values()].find((c) => c.twinOf === undefined && !isKiloValue(c.value) && (c.hints.some((t) => t > cf.at) || (dm === 'any' && c.loose.some((t) => t > cf.at)))));
+      [...s.cands.values()].find((c) => c.twinOf === undefined && !isKiloValue(c.value) && (c.hints.some((t) => t > cf.at) || c.loose.some((t) => t > cf.at)));
     if (ore) {
       s.confirmed = undefined;
       s.why = `demoted:${ore.value}`;
@@ -1090,16 +1050,11 @@ export class SignatureTracker {
     if (cont !== undefined) return `contested:${cont}`;
     // Erz-Werte am Kontakt halten die Klasse auf (gelesen oder Kandidat eines Lesers, auch wenn nicht verwechselbar:
     // Sicherheit der Klasse; Gegenrichtung, ein ferner Wert auf ,000 gegen ein Erz, nicht: siehe exactCheck)
-    const kilos = [...s.cands.values()].filter((c) => isKiloValue(c.value) && c.twinOf === undefined);
-    const ore = live.find((c) => !isKiloValue(c.value) && (this.opts.classFarOre !== false || c.looks.length > 0 || kilos.some((k) => conflictingSignatures(k.value, c.value))));
+    const ore = live.find((c) => !isKiloValue(c.value));
     if (ore) return `cross:${ore.value}`;
-    // lockere Erz-Kandidaten, die mit einem Wert auf ,000 am Kontakt verwechselbar sind (7,080 nur vage gemeldet neben
-    // sicher gelesenen 72,000)
-    if (this.opts.classLooseOre) {
-      const anyLoose = this.opts.classLooseOre === 'any';
-      const lo = [...s.cands.values()].find((c) => c.twinOf === undefined && !isKiloValue(c.value) && c.loose.length > 0 && (anyLoose || kilos.some((k) => conflictingSignatures(k.value, c.value))));
-      if (lo) return `cross:${lo.value}`;
-    }
+    // auch jeder locker gemeldete Erz-Kandidat (7,080 nur vage gemeldet neben sicher gelesenen 72,000)
+    const lo = [...s.cands.values()].find((c) => c.twinOf === undefined && !isKiloValue(c.value) && c.loose.length > 0);
+    if (lo) return `cross:${lo.value}`;
     // Erz-Zwillinge jedes Werts auf ,000 am Kontakt, auch nur gemeldeter oder locker gemeldeter: Für die Klasse ist die
     // Zahl gerade offen, jeder dieser Werte kann der wahre sein (Bild zeigt 12,000 statt 12,900, die Erkennung liest
     // die Klasse als 124,000, die 12,000 nur locker)

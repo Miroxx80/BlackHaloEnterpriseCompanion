@@ -4,7 +4,7 @@
 // Module wählen ihr Navigations-Icon im Manifest (nav.icon) und Controls-Buttons per "icon" in der Config.
 // Unbekannte Namen fallen auf "module" zurück.
 
-export const ICONS = {
+const ICONS = {
   // Navigation
   controls: '<path d="M6 3v6M6 13v8M4 9h4v4H4zM12 3v10M12 17v4M10 13h4v4h-4zM18 3v2M18 9v12M16 5h4v4h-4z"/>',
   mining: '<path d="M4 20 16.5 7.5"/><path d="M9.5 3.5Q19 4 20.5 14.5"/>',
@@ -25,16 +25,13 @@ export const ICONS = {
   bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
   info: '<path d="M3 3h18v18H3z"/><path d="M12 11v6M12 7.5v.2"/>',
   ship: '<path d="M12 2l3 7 6 3-6 3-3 7-3-7-6-3 6-3z"/>',
-  plug: '<path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5"/>',
   unplug: '<path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5"/><path d="M3 3l18 18"/>',
   up: '<path d="M6 15l6-6 6 6"/>',
   swap: '<path d="M3 8h16M15 4l4 4-4 4M21 16H5M9 12l-4 4 4 4"/>',
   shield: '<path d="M12 2.5 20 6v6c0 4.5-3.4 8-8 9.5C7.4 20 4 16.5 4 12V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
-  cpu: '<path d="M6 6h12v12H6zM10 10h4v4h-4zM9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
   save: '<path d="M4 3h13l3 3v15H4z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/>',
   trash: '<path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15"/><path d="M10 10v7M14 10v7"/>',
   copy: '<path d="M8 8h13v13H8z"/><path d="M16 8V3H3v13h5"/>',
-  log: '<path d="M4 3h16v18H4z"/><path d="M8 8h8M8 12h8M8 16h5"/>',
 
   // Controls (Spielfunktionen)
   key: '<path d="M3 6h18v12H3z"/><path d="M7 10h2M11 10h2M15 10h2M8 14h8"/>',

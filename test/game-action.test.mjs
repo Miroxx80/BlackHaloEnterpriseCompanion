@@ -1,7 +1,7 @@
 // Treiber game-action, feste Sperrliste, Button-Feld "action", PTU-Standard.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startApp } from '../dist/core/app.js';
@@ -172,17 +172,6 @@ test('Warteschlange wie heute: 8 gleichzeitig -> 5 durch, 3 abgelehnt', async ()
       assert.match((await busy.json()).error, /Zu viele Eingaben/);
     });
   } finally { await slow.close(); }
-});
-
-test('Mock-Telemetrie + game-action: Testmodus ohne Spiel', async () => {
-  const dataRoot = root();
-  await withApp(opts(dataRoot, {
-    driver: 'game-action', telemetry: { source: 'mock' },
-    buttons: [{ id: 'landing-gear', label: 'Fahrwerk', key: 'n', action: 'v_toggle_landing_system' }],
-  }), async (app) => {
-    assert.equal((await post(app, '/press/landing-gear')).status, 200);
-    await until(async () => (await buttons(app)).buttons[0].available === true);
-  });
 });
 
 test('Treiber direkt: gesperrte Aktion wird nie gesendet', async () => {

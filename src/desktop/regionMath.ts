@@ -18,7 +18,7 @@ export type Region = CaptureRegion;
 const REFERENCE = { width: 1920, height: 1080 } as const;
 
 /** Bereich in echten Bildschirmpixeln: ganzzahlig zu lesen (grab) plus die genaue Lage darin (für die Skalierung). */
-export interface SourceRect {
+interface SourceRect {
   /** Ganzzahliges Rechteck, das gelesen wird (liegt immer ganz auf dem Bildschirm). */
   grab: Region;
   /** Genaue (gebrochene) Lage des Bereichs relativ zu grab.x / grab.y. */
@@ -56,7 +56,7 @@ export function referenceFrame(screenW: number, screenH: number): { width: numbe
 }
 
 /** Ergebnis von mapRegion: was gelesen wird und wie groß das Ergebnis wird. */
-export interface MappedRegion extends SourceRect {
+interface MappedRegion extends SourceRect {
   /**
    * Größe des Ergebnisbilds. Meist die des Bereichs; ragt er über ein niedrigeres Bezugsbild hinaus (Ultrawide, z. B.
    * 5120x1440: nur 540 hoch), wird er unten abgeschnitten wie beim alten Weg (Electrons crop schneidet ebenso ab).

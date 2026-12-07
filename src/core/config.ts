@@ -1,13 +1,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isObject } from './json.js';
 import { isValidToken, TOKEN_RULE } from './token.js';
 import type { AppConfig } from './types.js';
 
 type Json = Record<string, unknown>;
-
-function isObject(v: unknown): v is Json {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
 
 function deepMerge(base: Json, over: Json): Json {
   const out: Json = { ...base };

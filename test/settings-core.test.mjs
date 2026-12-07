@@ -1,9 +1,9 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createCoreSettings, sanitizeSettings, DEFAULT_SETTINGS, SettingsError } from '../dist/core/settings.js';
+import { createCoreSettings, SettingsError } from '../dist/core/settings.js';
 
 const log = { debug() {}, info() {}, warn() {}, error() {} };
 let file;
@@ -18,8 +18,8 @@ const seed = (obj) => {
 
 test('Standard ohne Datei: live wie heute, nichts geschrieben', () => {
   const { service, moduleLayer } = make();
-  assert.deepEqual(service.get(), { profile: 'live', label: 'LIVE', channelFolder: 'LIVE', dataVersion: '4.10', languagePack: 'standard', telemetry: { source: 'off' } });
-  assert.deepEqual(moduleLayer(), { controls: { enabled: false, telemetry: { source: 'off' } } });
+  assert.deepEqual(service.get(), { profile: 'live', label: 'LIVE', dataVersion: '4.10', languagePack: 'standard' });
+  assert.deepEqual(moduleLayer(), { controls: { enabled: false, telemetry: { source: 'off' } }, dev: { enabled: false } });
   assert.equal(existsSync(file), false);
 });
 
@@ -30,21 +30,39 @@ test('kaputte Datei -> Standard, Datei bleibt unverändert', () => {
   assert.equal(readFileSync(file, 'utf8'), '{kaputt');
 });
 
+// Standardwerte von PTU, wie sie bei den Modulen ankommen (Profil-Schicht der Config)
+const PTU_DEFAULT_MODULES = { controls: { enabled: true, driver: 'game-action', telemetry: { source: 'grpc', grpc: { port: 2942 } } }, dev: { enabled: false } };
+
 test('ungültige Werte feldweise auf Standard', () => {
-  const s = sanitizeSettings({
+  seed({
     version: 1,
     activeProfile: 'ptu',
     profiles: {
-      ptu: { languagePack: 'starstrings', modules: { controls: { enabled: 'ja', driver: 'turbo', telemetry: { source: 'grpc', grpc: { port: '2942' } }, extra: 1 } } },
+      ptu: {
+        languagePack: 'starstrings',
+        modules: { controls: { enabled: 'ja', driver: 'turbo', telemetry: { source: 'mock', grpc: { port: '2942' } }, extra: 1 }, dev: { enabled: 'ja' } },
+      },
       live: { languagePack: 'starstrings' },
     },
   });
-  assert.equal(s.activeProfile, 'ptu');
-  assert.deepEqual(s.profiles.ptu, DEFAULT_SETTINGS.profiles.ptu);
-  assert.equal(s.profiles.live.languagePack, 'starstrings');
-  assert.deepEqual(sanitizeSettings({ version: 2, activeProfile: 'ptu' }), DEFAULT_SETTINGS);
-  assert.deepEqual(sanitizeSettings('x'), DEFAULT_SETTINGS);
-  assert.equal(sanitizeSettings({ version: 1, activeProfile: 'PU' }).activeProfile, 'live');
+  const warned = [];
+  const { service, moduleLayer } = make({ log: { ...log, warn: (m) => warned.push(m) } });
+  assert.equal(service.get().profile, 'ptu');
+  assert.deepEqual(moduleLayer(), PTU_DEFAULT_MODULES, 'die frühere Testquelle "mock" gibt es nicht mehr: Standard grpc');
+  assert.ok(warned.some((m) => /mock/.test(m) && /game-action/.test(m)), 'Hinweis im Log: frühere Testquelle, Befehle gehen wieder ans Spiel');
+  const [live, ptu] = service.profiles().profiles;
+  assert.equal(ptu.languagePack, 'standard');
+  assert.equal(live.languagePack, 'starstrings');
+});
+
+test('Datei mit anderer Version, kein Objekt oder unbekanntes Profil -> Standard', () => {
+  for (const raw of [{ version: 2, activeProfile: 'ptu' }, 'x', { version: 1, activeProfile: 'PU' }]) {
+    rmSync(join(file, '..'), { recursive: true, force: true });
+    seed(raw);
+    const { service, moduleLayer } = make();
+    assert.equal(service.get().profile, 'live', JSON.stringify(raw));
+    assert.deepEqual(moduleLayer(), { controls: { enabled: false, telemetry: { source: 'off' } }, dev: { enabled: false } }, JSON.stringify(raw));
+  }
 });
 
 test('update: PTU + StarStrings abgelehnt, nichts gespeichert', () => {
@@ -75,6 +93,10 @@ test('update: Port/Treiber/unbekannte Schlüssel geprüft', () => {
   ]) assert.throws(() => service.update('ptu', patch), SettingsError);
   assert.throws(() => service.update('live', { modules: { controls: { driver: 'game-action' } } }), SettingsError);
   assert.throws(() => service.update('live', { modules: { controls: { telemetry: { source: 'grpc' } } } }), SettingsError);
+  assert.throws(() => service.update('ptu', { modules: { controls: { telemetry: { source: 'mock' } } } }), SettingsError, 'keine Testquelle mehr');
+  // Dev-Schalter ist allgemein, nicht mehr je Profil
+  assert.throws(() => service.update('live', { modules: { dev: { enabled: true } } }), SettingsError);
+  assert.throws(() => service.update('ptu', { modules: { dev: { enabled: false } } }), SettingsError);
   assert.throws(() => service.update('xyz', {}), SettingsError);
   assert.equal(existsSync(file), false);
 });
@@ -130,14 +152,99 @@ test('laufendes Profil aus Datei: ptu', () => {
   seed({ version: 1, activeProfile: 'ptu', profiles: { ptu: { modules: { controls: { telemetry: { grpc: { port: 3000 } } } } } } });
   const { service, moduleLayer } = make();
   assert.equal(service.get().profile, 'ptu');
-  assert.deepEqual(service.get().telemetry, { source: 'grpc', grpc: { port: 3000 } });
-  assert.deepEqual(moduleLayer(), { controls: { enabled: true, driver: 'game-action', telemetry: { source: 'grpc', grpc: { port: 3000 } } } });
+  assert.deepEqual(moduleLayer(), { controls: { enabled: true, driver: 'game-action', telemetry: { source: 'grpc', grpc: { port: 3000 } } }, dev: { enabled: false } });
 });
 
 test('local.json-Schalter: Herkunft local', () => {
   const { service } = make({ localSwitches: { controls: true } });
   assert.deepEqual(service.profiles().profiles[0].modules.controls, { enabled: true, enabledSource: 'local', driver: 'keys', telemetry: { source: 'off' } });
   assert.equal(service.profiles().profiles[1].modules.controls.enabledSource, 'local');
+  assert.deepEqual(service.profiles().general.dev, { enabled: false, enabledSource: 'settings' });
+  const dev = make({ localSwitches: { dev: true } }).service.profiles();
+  assert.deepEqual(dev.general.dev, { enabled: true, enabledSource: 'local' });
+  assert.equal('dev' in dev.profiles[0].modules, false, 'nicht mehr je Profil');
+});
+
+test('Dev-Modul (allgemein): Standard aus, Schalter speichert nur den Nutzerwert, Neustart nur bei Änderung', async () => {
+  let restarts = 0;
+  const { service, moduleLayer } = make({ requestRestart: () => restarts++, restartDelayMs: 0 });
+  const seen = [];
+  service.onChange((p) => seen.push(p.profile));
+  assert.deepEqual(service.profiles().general, { dev: { enabled: false, enabledSource: 'settings' } });
+  assert.deepEqual(moduleLayer().dev, { enabled: false });
+  // gleicher Wert: gespeichert, kein Neustart
+  assert.equal(service.updateGeneral({ dev: { enabled: false } }).restart, false);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { version: 1, activeProfile: 'live', profiles: { live: {}, ptu: {} }, general: { dev: { enabled: false } } });
+  // an: Neustart (die Modul-Schicht der Config liest erst der neue Start)
+  assert.equal(service.updateGeneral({ dev: { enabled: true } }).restart, true);
+  assert.deepEqual(moduleLayer().dev, { enabled: true });
+  assert.deepEqual(service.profiles().general.dev, { enabled: true, enabledSource: 'settings' });
+  assert.deepEqual(seen, ['live', 'live'], 'Listener bekommen den neuen Stand');
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  assert.deepEqual(saved.general, { dev: { enabled: true } });
+  assert.deepEqual(saved.profiles, { live: {}, ptu: {} }, 'nicht je Profil gespeichert');
+  // andere Updates behalten den allgemeinen Wert
+  service.update('ptu', { languagePack: 'standard' });
+  service.switchProfile('ptu');
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).general, { dev: { enabled: true } });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(restarts, 1);
+  // nach dem Neustart (neu eingelesen, jetzt PTU): an, unabhängig vom Profil
+  const again = createCoreSettings({ role: 'companion', file, localSwitches: {}, log });
+  assert.equal(again.service.get().profile, 'ptu');
+  assert.deepEqual(again.moduleLayer().dev, { enabled: true });
+  assert.equal(again.service.profiles().general.dev.enabled, true);
+  // wieder aus
+  assert.equal(again.service.updateGeneral({ dev: { enabled: false } }).restart, false, 'ohne Neustart-Zugang');
+  assert.deepEqual(again.moduleLayer().dev, { enabled: false });
+});
+
+test('Dev-Modul (allgemein): ungültige Patches abgelehnt, nichts gespeichert', () => {
+  const { service } = make({ requestRestart: () => {} });
+  for (const patch of [{ dev: { enabled: 'ja' } }, { dev: { foo: true } }, { dev: true }, { foo: 1 }, { dev: { enabled: true }, modules: {} }, [], 'x', null]) {
+    assert.throws(() => service.updateGeneral(patch), SettingsError, JSON.stringify(patch));
+  }
+  assert.equal(existsSync(file), false);
+  assert.deepEqual(service.updateGeneral({}), { restart: false });
+});
+
+test('Dev-Modul (allgemein): local.json legt fest, Wert wird gespeichert, kein Neustart', () => {
+  let restarts = 0;
+  const { service, moduleLayer } = make({ localSwitches: { dev: true }, requestRestart: () => restarts++, restartDelayMs: 0 });
+  assert.equal(service.updateGeneral({ dev: { enabled: false } }).restart, false);
+  assert.equal(service.updateGeneral({ dev: { enabled: true } }).restart, false);
+  assert.deepEqual(service.profiles().general.dev, { enabled: true, enabledSource: 'local' });
+  assert.deepEqual(moduleLayer().dev, { enabled: true }, 'gespeicherter Wert; local.json liegt in der Config darüber');
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).general, { dev: { enabled: true } });
+});
+
+test('Dev-Modul: Übernahme aus dem früheren Schalter je Profil', () => {
+  const cases = [
+    [{ live: { modules: { dev: { enabled: false } } }, ptu: { modules: { dev: { enabled: true } } } }, undefined, true],
+    [{ live: { modules: { dev: { enabled: false } } }, ptu: { modules: { dev: { enabled: false } } } }, undefined, false],
+    [{ live: { modules: { dev: { enabled: true } } } }, undefined, true],
+    [{ live: { modules: { dev: { enabled: 'ja' } } } }, undefined, false],
+    // vorhandener allgemeiner Wert gewinnt
+    [{ ptu: { modules: { dev: { enabled: true } } } }, { dev: { enabled: false } }, false],
+  ];
+  for (const [profiles, general, want] of cases) {
+    rmSync(join(file, '..'), { recursive: true, force: true });
+    seed({ version: 1, activeProfile: 'live', profiles, ...(general ? { general } : {}) });
+    const { service, moduleLayer } = make();
+    assert.deepEqual(moduleLayer().dev, { enabled: want }, JSON.stringify(profiles));
+    assert.deepEqual(service.profiles().general.dev, { enabled: want, enabledSource: 'settings' });
+  }
+  // beim nächsten Speichern: nur noch "general", kein dev je Profil
+  rmSync(join(file, '..'), { recursive: true, force: true });
+  seed({ version: 1, activeProfile: 'live', profiles: { live: { languagePack: 'starstrings', modules: { dev: { enabled: true }, controls: { enabled: true } } } } });
+  const { service } = make();
+  service.update('live', { languagePack: 'standard' });
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), {
+    version: 1,
+    activeProfile: 'live',
+    profiles: { live: { languagePack: 'standard', modules: { controls: { enabled: true } } }, ptu: {} },
+    general: { dev: { enabled: true } },
+  });
 });
 
 test('Hub: Standard, Änderungen abgelehnt, Datei nicht gelesen', () => {
@@ -147,4 +254,5 @@ test('Hub: Standard, Änderungen abgelehnt, Datei nicht gelesen', () => {
   assert.deepEqual(moduleLayer(), {});
   assert.throws(() => service.update('live', {}), SettingsError);
   assert.throws(() => service.switchProfile('ptu'), SettingsError);
+  assert.throws(() => service.updateGeneral({ dev: { enabled: true } }), SettingsError);
 });

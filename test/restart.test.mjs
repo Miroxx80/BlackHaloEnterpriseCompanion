@@ -48,7 +48,8 @@ test('Profilwechsel startet die App im selben Prozess neu', async () => {
     const now = runner.current();
     const mods = await (await fetch(`http://127.0.0.1:${now.port}/api/modules`)).json();
     assert.equal(mods.profile.profile, 'ptu');
-    assert.ok(mods.modules.every((m) => m.state === 'running'), JSON.stringify(mods.modules));
+    assert.ok(mods.modules.filter((m) => m.id !== 'dev').every((m) => m.state === 'running'), JSON.stringify(mods.modules));
+    assert.equal(mods.modules.find((m) => m.id === 'dev').state, 'disabled', 'Dev-Modul auch unter PTU standardmäßig aus');
 
     // Das Modul "settings" sendet nach dem Neustart wieder (genau einmal, kein altes Abo)
     const ws2 = new WebSocket(`ws://127.0.0.1:${now.port}/ws`);
@@ -69,6 +70,30 @@ test('Profilwechsel startet die App im selben Prozess neu', async () => {
 
     assert.equal(started, 2, 'genau ein Neustart');
 
+  } finally {
+    await runner.stop();
+  }
+});
+
+test('Dev-Schalter (allgemein): Neustart, danach läuft das Dev-Modul', async () => {
+  let started = 0;
+  const runner = newRunner({ onStarted: () => started++ });
+  const first = await runner.start();
+  try {
+    const base = (app) => `http://127.0.0.1:${app.port}`;
+    const devState = async (app) => (await (await fetch(`${base(app)}/api/modules`)).json()).modules.find((m) => m.id === 'dev').state;
+    assert.equal(await devState(first), 'disabled');
+    const res = await fetch(`${base(first)}/api/settings/general`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ dev: { enabled: true } }),
+    });
+    assert.equal((await res.json()).restart, true);
+    await waitFor(() => runner.current() && runner.current() !== first, 10000);
+    const now = runner.current();
+    assert.equal(await devState(now), 'running');
+    assert.equal((await fetch(`${base(now)}/api/dev`)).status, 200);
+    assert.equal(started, 2);
   } finally {
     await runner.stop();
   }

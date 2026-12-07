@@ -13,10 +13,10 @@ import {
   type SampleStore,
   type ScreenCaptureService,
 } from '../../core/types.js';
-import { calculate, DEFAULT_OPTIONS, InputError, POWER_BONUS_RANGE } from './calc.js';
+import { calculate, DEFAULT_OPTIONS, InputError, PCT_SUM_RANGE, POWER_BONUS_RANGE } from './calc.js';
 import { overlayLabel } from './overlayText.js';
 import { kiloClass, knownSignatures, matchSignature, parseSignature, signatureTable, summarizeSignature } from './signature.js';
-import { createScanValidator, emptyDraft, type ScanDraft } from './scanState.js';
+import { createScanValidator, emptyDraft, MAX_PARTS, type ScanDraft } from './scanState.js';
 import { noDetector, noReader, type LineReader, type TextDetector } from './ocr/engine.js';
 import { ScreenError } from './ocr/image.js';
 import { readScan, type OcrResult } from './ocr/pipeline.js';
@@ -189,11 +189,13 @@ const mod: BhModule = {
       gadgets: data.gadgets,
       ores: data.ores,
       defaults: DEFAULT_OPTIONS,
+      /** Grenzen, die die Oberfläche schon beim Tippen prüft (dieselben wie hier im Server). */
+      limits: { powerBonus: POWER_BONUS_RANGE, maxParts: MAX_PARTS, pctSum: PCT_SUM_RANGE },
       signatures: {
         table: signatureTable(data),
         families: data.signatures.families,
         debris: data.signatures.debris,
-        locations: data.signatures.locations.map(({ id, name, system, surface }) => ({ id, name, system, surface })),
+        locations: data.signatures.locations.map(({ id, name, system }) => ({ id, name, system })),
       },
     }));
 
@@ -379,7 +381,7 @@ const mod: BhModule = {
       return lastOcrId;
     }
     /** Panel-Ausschnitt + Ergebnis unter der Kennung der OCR aufheben (verlustfreie Beispiele, um die Erkennung zu verbessern). */
-    function keepSample(id: string, panelPng: Buffer, result: unknown, dir = samplesDir, max = MAX_SAMPLES, nativePng?: Buffer) {
+    function keepSample(id: string, panelPng: Buffer, result: unknown, dir: string, max: number, nativePng?: Buffer) {
       try {
         mkdirSync(dir, { recursive: true });
         writeFileSync(join(dir, `${id}-panel.png`), panelPng);
@@ -391,10 +393,6 @@ const mod: BhModule = {
         ctx.log.warn(`OCR-Beispiel nicht gespeichert: ${(err as Error).message}`);
       }
     }
-    /**
-     * "Alles geprüft" nach einer OCR: Beispiel nach confirmed/ verschieben und den bestätigten Scan als Wahrheit
-     * daneben legen (Trainingsdaten). Bestätigte Beispiele werden nicht mit den übrigen rotiert.
-     */
     /**
      * Zuletzt bestätigtes Beispiel, dessen Wahrheit späteren Korrekturen noch folgt (updateConfirmed). Gemessen an 19
      * am Handy bestätigten Scans: In einem kamen neun Zahlen-Korrekturen in der Wahrheit an, vier Erz-Auswahlen und die
@@ -425,6 +423,10 @@ const mod: BhModule = {
         ctx.log.warn(`OCR-Beispiel nicht aktualisiert: ${(err as Error).message}`);
       }
     }
+    /**
+     * "Alles geprüft" nach einer OCR: Beispiel nach confirmed/ verschieben und den bestätigten Scan als Wahrheit
+     * daneben legen (Trainingsdaten). Bestätigte Beispiele werden nicht mit den übrigen rotiert.
+     */
     function confirmSample(id: string, scan: ScanDraft) {
       try {
         const panel = join(samplesDir, `${id}-panel.png`);
@@ -754,9 +756,8 @@ const mod: BhModule = {
     const summarize = (value: number) => summarizeSignature(value, data, liveLocation);
     /**
      * Kontakt fürs Anzeigen (Liste, Handy; das Overlay macht daraus mit overlayLabel eine Zeile): jede Alternative mit
-     * ihrer Deutung (Wert: summarizeSignature, kurz "2× Beryl"; Klasse: kiloClass je nach Ort, ohne Zahl), dazu label =
-     * die ganze Zeile ("2× Beryl oder 3× Copper", bestätigt: die Deutung). Bestätigt mit genauem Wert: wie früher
-     * exact/candidates/outOfPlace der Deutung obendrauf.
+     * ihrer Deutung (Wert: summarizeSignature, kurz "2× Beryl"; Klasse: kiloClass je nach Ort, ohne Zahl). Bestätigt mit
+     * genauem Wert: candidates/outOfPlace der Deutung obendrauf (Liste und overlayLabel lesen sie).
      */
     const present = (c: LiveContact) => {
       const alternatives = c.alternatives.map((a) => {
@@ -767,9 +768,9 @@ const mod: BhModule = {
         const m = summarize(a.value);
         return { ...a, kind: 'value' as const, label: m.candidates[0]?.short ?? 'unbekannt', ...m };
       });
-      // unsicher: "? " vorn wie in der Liste (wer nur label zeigt, zeigt die Unsicherheit mit; das Overlay nutzt label nicht)
-      const label = (c.state === 'uncertain' ? '? ' : '') + alternatives.map((a) => a.label).join(' oder ') + (c.more ? ' …' : '');
-      return { ...c, alternatives, label, ...(c.state === 'confirmed' && c.value !== null ? summarize(c.value) : {}) };
+      if (c.state !== 'confirmed' || c.value === null) return { ...c, alternatives };
+      const { candidates, outOfPlace } = summarize(c.value);
+      return { ...c, alternatives, candidates, ...(outOfPlace ? { outOfPlace } : {}) };
     };
     /** Kennung für "hat sich die Anzeige geändert?": Zustand und Werte jeder Alternative. */
     const contactKey = (c: LiveContact) => `${c.id}:${c.state}:${c.value ?? ''}:${c.alternatives.map((a) => a.value ?? 'k').join('/')}${c.more ? '+' : ''}`;

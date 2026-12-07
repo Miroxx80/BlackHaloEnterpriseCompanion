@@ -10,7 +10,7 @@ export interface WindowBounds {
 }
 
 /** Einstellungen der Desktop-App selbst (nicht des Servers). Liegt in desktop.json im Nutzerordner. */
-export interface DesktopSettings {
+interface DesktopSettings {
   window?: WindowBounds;
   alwaysOnTop: boolean;
   /** Tastenkürzel für "Scan einlesen" (Electron-Schreibweise, z. B. "Alt+Shift+S"); leer = aus. */

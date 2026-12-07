@@ -12,7 +12,7 @@ export interface GameClient {
 type Svc = grpc.Client & Record<string, any>;
 
 /** grpc-js würde sonst bis 120 s zwischen Verbindungsversuchen warten: Spielstart bliebe lange unbemerkt. */
-export const CHANNEL_OPTIONS = { 'grpc.initial_reconnect_backoff_ms': 1000, 'grpc.max_reconnect_backoff_ms': 5000 };
+const CHANNEL_OPTIONS = { 'grpc.initial_reconnect_backoff_ms': 1000, 'grpc.max_reconnect_backoff_ms': 5000 };
 
 export function createGameClient(opts: { protoDir: string; host: string; port: number }): GameClient {
   let cached: Svc | null = null;

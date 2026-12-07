@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { READ_CHARSETS, renormLogProbs, type LineReader, type ReadKind, type ReadOptions, type TextDetector } from './engine.js';
+import { BRIGHT_FROM, charsetIndices, READ_CHARSETS, renormLogProbs, type LineReader, type ReadKind, type ReadOptions, type TextDetector } from './engine.js';
 import type { Rgb } from './image.js';
 import type { Box } from './layout.js';
 
@@ -20,9 +20,6 @@ const lumAt = (img: Rgb, x: number, y: number) => {
   const o = (y * img.width + x) * 3;
   return 0.299 * img.data[o] + 0.587 * img.data[o + 1] + 0.114 * img.data[o + 2];
 };
-
-/** Ab dieser Helligkeit zählt ein Pixel in der Variante 'bright' als Schrift. */
-const BRIGHT_FROM = 220;
 
 /** Bild (bereits mit etwas Rand ausgeschnitten) -> Eingabetensor (Höhe 48, Werte -1..1). */
 function toTensorData(img: Rgb, variant: ReadOptions['variant'] = 'normal'): { data: Float32Array; width: number } {
@@ -110,9 +107,8 @@ export function createPaddleReader(modelDir: string): LineReader {
       const keys = readFileSync(join(modelDir, 'ppocr_keys_v1.txt'), 'utf8').split(/\r?\n/);
       if (keys[keys.length - 1] === '') keys.pop();
       const chars = ['<blank>', ...keys, ' '];
-      const indices = (set: string) => chars.map((c, i) => (i > 0 && set.includes(c) ? i : -1)).filter((i) => i > 0);
       const lookalike = ['0', '6', '8', '9'].map((c) => chars.indexOf(c));
-      const allow = Object.fromEntries(Object.entries(READ_CHARSETS).map(([k, set]) => [k, indices(set)])) as Record<ReadKind, number[]>;
+      const allow = charsetIndices(chars, READ_CHARSETS);
       return { ort, session, chars, lookalike, allow };
     })());
 

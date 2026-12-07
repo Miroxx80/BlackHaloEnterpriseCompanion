@@ -34,7 +34,8 @@ const mod: BhModule = {
     name: 'Dev',
     version: '0.1.0',
     roles: ['companion', 'hub'],
-    nav: { label: 'Dev', icon: 'wrench', description: 'Entwickler-Einstellungen', order: 100 },
+    // Auf dem Companion standardmäßig aus (Schalter "Dev-Modul anzeigen" in den Einstellungen); aus = nicht in der Navigation
+    nav: { label: 'Dev', icon: 'wrench', description: 'Entwickler-Einstellungen', order: 100, hideWhenDisabled: true },
     ui: true,
   },
 

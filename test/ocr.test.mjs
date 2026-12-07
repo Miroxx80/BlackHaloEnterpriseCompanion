@@ -84,7 +84,7 @@ test('Ablauf: Panel erkennen, Farben übernehmen; ohne Panel nichts übernehmen'
 
 test('API: Screenshot einlesen, in den gemeinsamen Scan übernehmen, Beispiel speichern, Markierungen', async () => {
   const dataRoot = mkdtempSync(join(tmpdir(), 'bh-ocr-api-'));
-  const app = await startApp({ overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' }, dev: { saveOcrSamples: true } } }, dataRoot });
+  const app = await startApp({ overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' }, dev: { enabled: true, saveOcrSamples: true } } }, dataRoot });
   const base = `http://127.0.0.1:${app.port}/api/mining`;
   try {
     // Vorher: Resistenz rot gesetzt
@@ -354,7 +354,7 @@ test('API: "Am PC einlesen" nimmt über die Desktop-App auf, ohne Desktop-App 50
 
 test('API: "Alles geprüft" nach einer OCR speichert den korrigierten Scan als Wahrheit (Trainingsdaten)', async () => {
   const dataRoot = mkdtempSync(join(tmpdir(), 'bh-truth-'));
-  const app = await startApp({ overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' }, dev: { saveOcrSamples: true } } }, dataRoot });
+  const app = await startApp({ overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' }, dev: { enabled: true, saveOcrSamples: true } } }, dataRoot });
   const base = `http://127.0.0.1:${app.port}/api/mining`;
   const post = (ops) => fetch(`${base}/scan`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ origin: 't', ops }) });
   try {
@@ -515,6 +515,11 @@ let tagSamples;
 const loadTags = async () =>
   (tagSamples ??= await Promise.all(tagLabels.map(async (l) => ({ ...l, img: await signatureBand(`tags/${l.file}`) }))));
 const bundledFont = loadTagFont(OCR_DIR);
+/**
+ * Wert der Schild-Schrift ohne Lage-Entscheid (RATIO_TIE): Kommt value aus dem Lage-Entscheid (tie), passten mehrere
+ * Werte, ohne ihn also keiner; sonst derselbe Wert (readTag in tagfont.ts).
+ */
+const withoutTie = (r) => (r?.tie ? null : (r?.value ?? null));
 const tally = (list, read) => {
   const c = { right: 0, wrong: [], none: 0 };
   for (const s of list) {
@@ -680,10 +685,11 @@ test('Radar-Schild: Lage-Entscheid (72,000 oder 122,000) nach der Breite, nur be
   // einer 1 mehr) ist bekannt, passt aber nicht, und der Gewinner ist selbst keine 1 länger als ein bekannter Wert.
   const known = knownSignatures(data);
   const s = (await loadTags()).find((x) => x.file.includes('13-05-07-72000'));
-  assert.equal(readTag(s.img, s.box, bundledFont, known, { ratioTie: 0 })?.value, null);
   const r = readTag(s.img, s.box, bundledFont, known);
   assert.equal(r?.value, 72000);
   assert.equal(r.tie, true);
+  // ohne Lage-Entscheid zwei passende Werte (agreeing), also keiner
+  assert.ok(r.agreeing.includes(72000) && r.agreeing.includes(122000), JSON.stringify(r.agreeing));
   const other = r.check(122000);
   assert.ok(other && other.slotMargin > 0, JSON.stringify(other));
   assert.ok(other.ratio - r.best.ratio >= RATIO_TIE, `${other.ratio} / ${r.best.ratio}`);
@@ -692,8 +698,9 @@ test('Radar-Schild: Lage-Entscheid (72,000 oder 122,000) nach der Breite, nur be
   // An allen markierten Schildern macht der Lage-Entscheid nie aus einer richtigen Lesung oder aus nichts einen anderen
   // Wert als den markierten
   for (const t of await loadTags()) {
-    const a = readTag(t.img, t.box, bundledFont, known, { ratioTie: 0 })?.value ?? null;
-    const b = readTag(t.img, t.box, bundledFont, known)?.value ?? null;
+    const rt = readTag(t.img, t.box, bundledFont, known);
+    const a = withoutTie(rt);
+    const b = rt?.value ?? null;
     if (a !== b) assert.ok(a === null && b === t.value, `${t.file}: ohne ${a}, mit ${b}`);
   }
 });
@@ -715,13 +722,11 @@ test('Radar-Schild: Lage-Entscheid nie bei blasser führender 1 (17,200 ohne obe
   const w = t.check(7200);
   const o = t.check(21200);
   assert.ok(w && o && w.slotMargin > 0 && o.slotMargin > 0 && o.ratio - w.ratio >= RATIO_TIE && w.ratio >= RATIO_TIE, JSON.stringify([w, o]));
-  for (const ratioTie of [undefined, 0]) {
-    const trace = [];
-    const reads = await readSignatures(img, paddle.reader, { name: 'fest', detect: async () => [box] }, isKnown, undefined, undefined, trace, { known, ratioTie });
-    // Höchstens 'weak' (die Probe kippt): nie aus einem Bild bestätigt, und ohne einen Blick 'firm' auch nie über
-    // mehrere (7200 hat dazu den Zwilling 17200: es bräuchte einen Blick 'strong')
-    assert.deepEqual(reads.filter((r) => r.tier !== 'weak').map((r) => `${r.value}/${r.tier}`), [], JSON.stringify(trace[0]));
-  }
+  const trace = [];
+  const reads = await readSignatures(img, paddle.reader, { name: 'fest', detect: async () => [box] }, isKnown, undefined, undefined, trace, { known });
+  // Höchstens 'weak' (die Probe kippt): nie aus einem Bild bestätigt, und ohne einen Blick 'firm' auch nie über
+  // mehrere (7200 hat dazu den Zwilling 17200: es bräuchte einen Blick 'strong')
+  assert.deepEqual(reads.filter((r) => r.tier !== 'weak').map((r) => `${r.value}/${r.tier}`), [], JSON.stringify(trace[0]));
 });
 
 test('Radar-Schild: heller Strich vor der Zahl wird keine führende 1 (42,000 nie 142,000, 2,000 nie 12,000)', async () => {
@@ -746,13 +751,11 @@ test('Radar-Schild: heller Strich vor der Zahl wird keine führende 1 (42,000 ni
     const w = t.check(phantom);
     assert.ok(w && w.slotMargin > 0 && w.ratio < RATIO_TIE, `${file}: ${JSON.stringify(w)}`);
     if (rival) assert.ok(t.check(rival)?.slotMargin > 0, file);
-    for (const ratioTie of [undefined, 0]) {
-      const trace = [];
-      const reads = await readSignatures(img, paddle.reader, { name: 'fest', detect: async () => [box] }, isKnown, undefined, undefined, trace, { known, ratioTie });
-      // keine Zahl; die Klasse (",000" sehen beide) ist richtig, 142,000 und 42,000 sind beide Bodenvorkommen
-      assert.deepEqual(reads.filter((r) => r.exact !== false), [], `${file}: ${JSON.stringify(trace[0])}`);
-      assert.ok(reads.every((r) => r.value % 1000 === 0), file);
-    }
+    const trace = [];
+    const reads = await readSignatures(img, paddle.reader, { name: 'fest', detect: async () => [box] }, isKnown, undefined, undefined, trace, { known });
+    // keine Zahl; die Klasse (",000" sehen beide) ist richtig, 142,000 und 42,000 sind beide Bodenvorkommen
+    assert.deepEqual(reads.filter((r) => r.exact !== false), [], `${file}: ${JSON.stringify(trace[0])}`);
+    assert.ok(reads.every((r) => r.value % 1000 === 0), file);
   }
 });
 
@@ -813,8 +816,9 @@ test('Radar-Schild: Lage-Entscheid entscheidet nie, ob eine 1 da ist (Strich vor
           const c = paint(x, y);
           if (c) img.data.set(c, (y * img.width + x) * 3);
         }
-      const a = readTag(img, t.box, bundledFont, known, { ratioTie: 0 })?.value ?? null;
-      const b = readTag(img, t.box, bundledFont, known)?.value ?? null;
+      const rt = readTag(img, t.box, bundledFont, known);
+      const a = withoutTie(rt);
+      const b = rt?.value ?? null;
       if (a === b) continue;
       changed++;
       assert.ok(!differByOne1(b, t.value), `${t.file} ${name}: Lage-Entscheid ${b}`);
@@ -863,9 +867,9 @@ test('Radar-Signatur: Teilpixel-Probe - verblasste 8 in unbekannter Zahl (25,580
     // Die Probe kippt: nur Stufe 'weak' (zählt im Tracker nie ohne einen Blick 'firm')
     assert.deepEqual(reads.filter((r) => r.tier !== 'weak').map((r) => `${r.value}/${r.tier}`), [], JSON.stringify(trace[0]));
     assert.equal(trace[0].why, 'unstable', JSON.stringify(trace[0]));
-    // Ohne Probe: die Lücke, die sie schließt (beide lesen 25530)
-    const loose = await readSignatures(img, paddle.reader, box, isKnown, undefined, undefined, [], { known, tagFont, shifts: [] });
-    assert.deepEqual(loose.map((r) => r.value), [25530]);
+    // Die Lücke, die sie schließt: in der Hauptlage lesen beide 25530 (die Probe macht daraus 'weak')
+    assert.equal(trace[0].best, 25530, JSON.stringify(trace[0]));
+    assert.equal(trace[0].tag, 25530, JSON.stringify(trace[0]));
   }
   // Die sechs echten 25,980, um Teilpixel verschoben: nie ein Wert
   for (const s of all.filter((x) => x.value === 25980))
@@ -928,11 +932,10 @@ test('Radar-Signatur: Schild-Schrift als zweite Meinung (bestätigt, entscheidet
   // 17200 -> 'tag'
   const s172 = all.find((x) => x.value === 17200);
   const model172 = trainTagFont(all.filter((x) => x.value !== 17200), bundledFont.thresholds);
-  // (ohne Teilpixel-Probe; mit ihr ist die Erkennung einen halben Pixel daneben zu knapp -> unstable, nichts)
-  const r172 = await readSignatures(s172.img, paddle.reader, { name: 'fest', detect: async () => [s172.box] }, isKnown, undefined, undefined, [], { known, tagFont: model172, shifts: [] });
-  assert.deepEqual(r172.map((r) => `${r.value}/${r.source}${r.sure ? '!' : ''}`), ['17200/tag']);
+  // (in der Hauptlage 'tag'; mit der Teilpixel-Probe ist die Erkennung einen halben Pixel daneben zu knapp -> unstable)
   const t172 = [];
   const p172 = await readSignatures(s172.img, paddle.reader, { name: 'fest', detect: async () => [s172.box] }, isKnown, undefined, undefined, t172, { known, tagFont: model172 });
+  assert.deepEqual(p172.map((r) => `${r.value}/${r.source}${r.sure ? '!' : ''}`), ['17200/tag']);
   assert.deepEqual(p172.map((r) => `${r.value}/${r.tier}`), ['17200/weak'], 'mit Probe: kippt -> nur eine Stimme (weak)');
   assert.equal(t172[0].why, 'unstable', JSON.stringify(t172[0]));
   // Ohne Pin keine Lesung, auch nicht über die Schild-Schrift
@@ -951,6 +954,10 @@ test('Radar-Signatur: Schild-Schrift als zweite Meinung (bestätigt, entscheidet
   // Dasselbe an 08-57-30: die Schild-Schrift liest 11565 nur knapp (Abstand ~0,015 < TAG_FIT_MIN) -> nur Stufe 'firm',
   // nie aus einem Bild bestätigt. So knapp lagen alle gemeinsamen Fehllesungen der Angriffe (z. B. 4,370 -> 4300).
   assert.deepEqual(await run(says('11,565'), model), { reads: ['11565/both/firm'], dropped: 'tag-weak' });
+  // TAG_FIT_MIN gilt schon in der Hauptlage (nicht erst in den Teilpixel-Lagen): dort ist die Schild-Schrift zu knapp
+  const t30 = [];
+  await readSignatures(s.img, says('11,565'), box, isKnown, undefined, undefined, t30, { known, tagFont: model });
+  assert.ok(t30[0].tagFit < TAG_FIT_MIN, JSON.stringify(t30[0]));
   // Klar 11,520 (Lexikon sicher), Schild-Schrift liest 11565: Widerspruch -> nichts
   assert.deepEqual(await run(says('11,520'), model), { reads: [], dropped: 'tag-conflict' });
   // ... aber beide Werte sind Widerspruchs-Kandidaten für den Tracker (11520 und 11565 sind keine Nachbarn; hier nur,
@@ -980,25 +987,26 @@ test('Radar-Signatur: Schild-Schrift als zweite Meinung (bestätigt, entscheidet
 test("Radar-Signatur: Stufe 'strong' braucht TAG_FIT_MIN schon in der Hauptlage, 'weak' nie aus dem Lage-Entscheid", async () => {
   const isKnown = (v) => matchSignature(v, data).exact;
   const known = knownSignatures(data);
-  // 3,400 (orange): sonst 'strong'. Ohne Teilpixel-Lagen (shifts []) prüft nur die Hauptlage die Schild-Schrift; mit
-  // unerreichbarer Schwelle bleibt es 'firm' (tag-weak), nie 'strong' und nie sure
+  // 3,400 (orange): 'strong' und sure, die Schild-Schrift erfüllt TAG_FIT_MIN in der Hauptlage. Ist sie dort zu knapp,
+  // bleibt es 'firm' (tag-weak), nie 'strong' und nie sure: siehe 08-57-30 im Test "Schild-Schrift als zweite Meinung".
   const img = await signatureBand('band-3400-orange.png');
-  const base = await readSignatures(img, paddle.reader, paddle.detector, isKnown, undefined, undefined, undefined, { known });
-  assert.deepEqual(base.map((r) => `${r.value}/${r.tier}/${r.sure}`), ['3400/strong/true']);
   const trace = [];
-  const main = await readSignatures(img, paddle.reader, paddle.detector, isKnown, undefined, undefined, trace, { known, tagFitMin: 1e9, shifts: [] });
-  assert.deepEqual(main.map((r) => `${r.value}/${r.tier}/${r.sure}`), ['3400/firm/false']);
-  assert.ok(trace.some((b) => b.tier === 'firm' && b.why === 'tag-weak'));
+  const base = await readSignatures(img, paddle.reader, paddle.detector, isKnown, undefined, undefined, trace, { known });
+  assert.deepEqual(base.map((r) => `${r.value}/${r.tier}/${r.sure}`), ['3400/strong/true']);
+  assert.ok(trace.some((b) => b.tier === 'strong' && b.tagFit >= TAG_FIT_MIN), JSON.stringify(trace.filter((b) => b.tier)));
   // Lage-Entscheid (72,000 oder 122,000 nach der Breite, Satz 4, 13-05-07): auch wenn beide Leser 72000 lesen, keine
   // Lesung, auch nicht 'weak' (der Lage-Entscheid hat schon "verblasste 1 -> 7200" und "Strich -> 142000" gewählt).
-  // Nur zur Messung (weakTie) wird daraus 'weak'.
   const s = (await loadTags()).find((x) => x.file.includes('13-05-07-72000'));
   const det = { name: 'fest', detect: async () => [s.box] };
   // keine Zahl, nur die Klasse (beide sehen ",000"; ob 72,000 oder 122,000, ist für die Klasse egal)
-  const plain = await readSignatures(s.img, paddle.reader, det, isKnown, undefined, undefined, undefined, { known });
+  const t72 = [];
+  const plain = await readSignatures(s.img, paddle.reader, det, isKnown, undefined, undefined, t72, { known });
   assert.deepEqual(plain.map((r) => `${r.exact === false ? 'K' : r.value}/${r.kilo ?? r.tier}`), ['K/weak']);
-  const tie = await readSignatures(s.img, paddle.reader, det, isKnown, undefined, undefined, undefined, { known, weakTie: true });
-  assert.deepEqual(tie.map((r) => `${r.value}/${r.tier}`), ['72000/weak']);
+  // beide lesen 72000, der Wert der Schild-Schrift kommt aber aus dem Lage-Entscheid: zählt nicht als Stufe 'weak'
+  assert.equal(t72[0].best, 72000, JSON.stringify(t72[0]));
+  assert.equal(t72[0].tag, 72000, JSON.stringify(t72[0]));
+  assert.equal(t72[0].tagTie, true, JSON.stringify(t72[0]));
+  assert.equal(t72[0].dropped, 'not-sure', JSON.stringify(t72[0]));
 });
 
 test('Radar-Signatur: Pin farbunabhängig, nicht an Cockpit-Texten', async () => {
@@ -1038,9 +1046,9 @@ test('Radar-Signatur: zwei Schilder dicht beieinander bleiben getrennt (Pin geh�
   const p = findPin(img, [393, 128, 55, 22]);
   assert.ok(p && Math.abs(p.box[1] - 130) <= 2, `eigener Pin des 11520-Kastens: ${JSON.stringify(p)}`);
   const trace = [];
-  // Hier geht es um die Gruppen am Pin, nicht um die Teilpixel-Probe (die 17,200 wäre mit ihr knapp: unstable) und
-  // nicht um TAG_FIT_MIN (ein Modell aus allen sechs Sitzungen las die eingesetzte 17,200 nur knapp, tagFit 0,0002)
-  const reads = await readSignatures(img, paddle.reader, paddle.detector, isKnown, undefined, undefined, trace, { known, shifts: [], tagFitMin: 0 });
+  // Hier geht es um die Gruppen am Pin, nicht um die Stufe (die 17,200 ist mit der Teilpixel-Probe knapp: unstable,
+  // 'weak'; ein Modell aus allen sechs Sitzungen las die eingesetzte 17,200 nur knapp, tagFit 0,0002)
+  const reads = await readSignatures(img, paddle.reader, paddle.detector, isKnown, undefined, undefined, trace, { known });
   assert.ok(reads.every((r) => r.value === 11520 || r.value === 17200), JSON.stringify(reads));
   assert.ok(reads.some((r) => r.value === 17200), JSON.stringify(reads));
   assert.ok(!trace.some((b) => b.dropped === 'same-pin' || b.dropped === 'tag-conflict'), JSON.stringify(trace.filter((b) => b.pin)));
@@ -1628,7 +1636,7 @@ test('API: Live-Lesen über die Desktop-App (Attrappe), an/aus, Kontakte an alle
     return band;
   };
   // Dev-Schalter "Radar: alle Bilder speichern" an: Bild + Kästen werden zur Fehlersuche abgelegt
-  const opts = { overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' }, mining: { signatureIntervalMs: 300 }, dev: { saveSignatureFrames: true } } }, dataRoot: mkdtempSync(join(tmpdir(), 'bh-live-')) };
+  const opts = { overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' }, mining: { signatureIntervalMs: 300 }, dev: { enabled: true, saveSignatureFrames: true } } }, dataRoot: mkdtempSync(join(tmpdir(), 'bh-live-')) };
   const app = await startApp({ ...opts, services: { 'desktop.screen': { capture } } });
   const base = `http://127.0.0.1:${app.port}/api/mining`;
   const post = (on) => fetch(`${base}/signature/live`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on }) });
@@ -1655,7 +1663,6 @@ test('API: Live-Lesen über die Desktop-App (Attrappe), an/aus, Kontakte an alle
     assert.equal(c0.alternatives[0].candidates[0].label, 'Lindinium');
     assert.equal(c0.alternatives[1].label, 'Bodenvorkommen/Bergung');
     assert.equal(c0.alternatives[1].seen, 'twin');
-    assert.equal(c0.label, '? Lindinium oder Bodenvorkommen/Bergung', 'unsicher: "?" auch in der ganzen Zeile');
     assert.equal(c0.kind, 'uncertain');
     assert.equal(c0.why, 'twin:3000');
     // Overlay: je Kontakt nur eine Zeile (wahrscheinlichste Deutung, unsicher schräg), keine Alternativen, keine Zahl
@@ -1706,7 +1713,7 @@ test('API: Live-Lesen über die Desktop-App (Attrappe), an/aus, Kontakte an alle
   mkdirSync(denseDir, { recursive: true });
   for (let i = 0; i < 1210; i++) writeFileSync(join(denseDir, `1999-01-01T00-00-${String(i).padStart(4, '0')}Z-band.png`), '');
   const fast = await startApp({
-    overrides: { ...opts.overrides, modules: { ...opts.overrides.modules, dev: { saveSignatureFramesDense: true } } },
+    overrides: { ...opts.overrides, modules: { ...opts.overrides.modules, dev: { enabled: true, saveSignatureFramesDense: true } } },
     dataRoot: fastRoot,
     services: {
       'desktop.screen': {
@@ -2007,7 +2014,7 @@ test('Auswertung (ocr-eval): Zeilen ohne Rücksicht auf die Reihenfolge zuordnen
 
 test('API: Korrektur nach "Alles geprüft" landet in der Wahrheit; eine neue Lesung beendet das; abgelehnte Eingabe ändert nichts', async () => {
   const dataRoot = mkdtempSync(join(tmpdir(), 'bh-follow-'));
-  const app = await startApp({ overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' }, dev: { saveOcrSamples: true } } }, dataRoot });
+  const app = await startApp({ overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' }, dev: { enabled: true, saveOcrSamples: true } } }, dataRoot });
   const base = `http://127.0.0.1:${app.port}/api/mining`;
   const ocr = async () => (await fetch(`${base}/ocr?apply=1`, { method: 'POST', headers: { 'content-type': 'image/webp' }, body: fixture(HUD[0]) })).json();
   const post = (body) => fetch(`${base}/scan`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });

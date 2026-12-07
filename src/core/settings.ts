@@ -1,34 +1,42 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import type {
-  ControlsDriver,
-  CoreSettingsService,
-  LanguagePack,
-  Logger,
-  ProfileId,
-  ProfilePatch,
-  ProfileSettings,
-  ProfileView,
-  ResolvedProfile,
-  Role,
-  SettingsFile,
-  TelemetrySettings,
-  TelemetrySourceKind,
+import { isObject } from './json.js';
+import {
+  DEFAULT_GRPC_PORT,
+  type ControlsDriver,
+  type CoreSettingsService,
+  type GeneralPatch,
+  type GeneralSettings,
+  type LanguagePack,
+  type Logger,
+  type ProfileId,
+  type ProfilePatch,
+  type ProfileSettings,
+  type ProfileView,
+  type ResolvedProfile,
+  type Role,
+  type SettingsFile,
+  type TelemetrySettings,
+  type TelemetrySourceKind,
 } from './types.js';
 
-export const CHANNELS: Record<
+const CHANNELS: Record<
   ProfileId,
-  { label: string; channelFolder: string; dataVersion: string; languagePacks: LanguagePack[]; drivers: ControlsDriver[]; telemetrySources: TelemetrySourceKind[] }
+  { label: string; dataVersion: string; languagePacks: LanguagePack[]; drivers: ControlsDriver[]; telemetrySources: TelemetrySourceKind[] }
 > = {
-  live: { label: 'LIVE', channelFolder: 'LIVE', dataVersion: '4.10', languagePacks: ['standard', 'starstrings'], drivers: ['keys'], telemetrySources: ['off'] },
-  ptu: { label: 'PTU', channelFolder: 'PTU', dataVersion: '5.0', languagePacks: ['standard'], drivers: ['game-action', 'keys'], telemetrySources: ['off', 'grpc', 'mock'] },
+  live: { label: 'LIVE', dataVersion: '4.10', languagePacks: ['standard', 'starstrings'], drivers: ['keys'], telemetrySources: ['off'] },
+  ptu: { label: 'PTU', dataVersion: '5.0', languagePacks: ['standard'], drivers: ['game-action', 'keys'], telemetrySources: ['off', 'grpc'] },
 };
 
 const PROFILE_IDS = Object.keys(CHANNELS) as ProfileId[];
-const DEFAULT_GRPC_PORT = 2942;
 
-export const DEFAULT_SETTINGS: SettingsFile = {
+/**
+ * Standardwerte je Profil. Auf dem Companion die einzige Quelle für diese Werte: Die Profil-Schicht liegt in
+ * loadConfig über config/default.json, deshalb stehen controls.enabled, telemetry.source und der Port dort nicht.
+ * Allgemein (für alle Profile gleich): Das Dev-Modul ist aus, bis der Nutzer es in den Einstellungen einschaltet.
+ */
+const DEFAULT_SETTINGS: SettingsFile = {
   version: 1,
   activeProfile: 'live',
   profiles: {
@@ -38,9 +46,10 @@ export const DEFAULT_SETTINGS: SettingsFile = {
       modules: { controls: { enabled: true, driver: 'game-action', telemetry: { source: 'grpc', grpc: { port: DEFAULT_GRPC_PORT } } } },
     },
   },
+  general: { dev: { enabled: false } },
 };
 
-export const RESTART_REQUIRED: Record<'languagePack' | 'controls.enabled' | 'controls.driver' | 'controls.telemetry', boolean> = {
+const RESTART_REQUIRED: Record<'languagePack' | 'controls.enabled' | 'controls.driver' | 'controls.telemetry', boolean> = {
   languagePack: false,
   'controls.enabled': true,
   'controls.driver': true,
@@ -59,33 +68,73 @@ interface UserValues {
   port?: number;
 }
 type UserProfiles = Record<ProfileId, UserValues>;
+/** Allgemeine Werte, die der Nutzer selbst gesetzt hat (in der Datei unter "general"). */
+interface UserGeneral {
+  /** general.dev.enabled */
+  devEnabled?: boolean;
+}
+interface State {
+  activeProfile: ProfileId;
+  user: UserProfiles;
+  general: UserGeneral;
+}
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isPort = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 65535;
 const emptyUser = (): UserProfiles => ({ live: {}, ptu: {} });
 
 /** Gültige Felder eines Profils aus unbekannten Rohdaten; alles andere fällt weg. */
 function pickUser(id: ProfileId, raw: unknown): UserValues {
   const out: UserValues = {};
-  if (!isObj(raw)) return out;
+  if (!isObject(raw)) return out;
   const ch = CHANNELS[id];
   if (typeof raw.languagePack === 'string' && (ch.languagePacks as string[]).includes(raw.languagePack)) out.languagePack = raw.languagePack as LanguagePack;
-  const controls = isObj(raw.modules) && isObj(raw.modules.controls) ? raw.modules.controls : {};
+  const modules = isObject(raw.modules) ? raw.modules : {};
+  const controls = isObject(modules.controls) ? modules.controls : {};
   if (typeof controls.enabled === 'boolean') out.enabled = controls.enabled;
   if (typeof controls.driver === 'string' && (ch.drivers as string[]).includes(controls.driver)) out.driver = controls.driver as ControlsDriver;
-  const tel = isObj(controls.telemetry) ? controls.telemetry : {};
+  const tel = isObject(controls.telemetry) ? controls.telemetry : {};
   if (typeof tel.source === 'string' && (ch.telemetrySources as string[]).includes(tel.source)) out.source = tel.source as TelemetrySourceKind;
-  if (DEFAULT_SETTINGS.profiles[id].modules.controls.telemetry.grpc && isObj(tel.grpc) && isPort(tel.grpc.port)) out.port = tel.grpc.port;
+  if (DEFAULT_SETTINGS.profiles[id].modules.controls.telemetry.grpc && isObject(tel.grpc) && isPort(tel.grpc.port)) out.port = tel.grpc.port;
   return out;
 }
 
-function parseFile(raw: unknown): { activeProfile: ProfileId; user: UserProfiles } {
+/** Steht in settings.json noch die entfernte Telemetrie-Quelle "mock" (bis 0.3.3)? */
+function legacyMockSource(raw: unknown): boolean {
+  if (!isObject(raw) || !isObject(raw.profiles)) return false;
+  return Object.values(raw.profiles).some((p) => {
+    const m = isObject(p) && isObject(p.modules) ? p.modules : null;
+    const c = m && isObject(m.controls) ? m.controls : null;
+    const t = c && isObject(c.telemetry) ? c.telemetry : null;
+    return t?.source === 'mock';
+  });
+}
+
+/**
+ * Dev-Schalter aus der Datei. Kurzzeitig stand er je Profil unter profiles.<id>.modules.dev.enabled; fehlt
+ * general.dev.enabled, gilt von dort: an, wenn er in irgendeinem Profil an war. Gespeichert wird nur noch "general".
+ */
+function pickGeneral(raw: Record<string, unknown>, profiles: Record<string, unknown>): { general: UserGeneral; migrated: boolean } {
+  const g = isObject(raw.general) ? raw.general : {};
+  const dev = isObject(g.dev) ? g.dev : {};
+  if (typeof dev.enabled === 'boolean') return { general: { devEnabled: dev.enabled }, migrated: false };
+  const old = PROFILE_IDS.map((id) => {
+    const p = profiles[id];
+    const m = isObject(p) && isObject(p.modules) ? p.modules : null;
+    const d = m && isObject(m.dev) ? m.dev : null;
+    return d?.enabled;
+  }).filter((v): v is boolean => typeof v === 'boolean');
+  if (!old.length) return { general: {}, migrated: false };
+  return { general: { devEnabled: old.includes(true) }, migrated: true };
+}
+
+function parseFile(raw: unknown): State & { migrated: boolean } {
   const user = emptyUser();
-  if (!isObj(raw) || raw.version !== 1) return { activeProfile: 'live', user };
-  const profiles = isObj(raw.profiles) ? raw.profiles : {};
+  if (!isObject(raw) || raw.version !== 1) return { activeProfile: 'live', user, general: {}, migrated: false };
+  const profiles = isObject(raw.profiles) ? raw.profiles : {};
   for (const id of PROFILE_IDS) user[id] = pickUser(id, profiles[id]);
   const active = typeof raw.activeProfile === 'string' && (PROFILE_IDS as string[]).includes(raw.activeProfile) ? (raw.activeProfile as ProfileId) : 'live';
-  return { activeProfile: active, user };
+  const { general, migrated } = pickGeneral(raw, profiles);
+  return { activeProfile: active, user, general, migrated };
 }
 
 /** Standardwerte des Profils mit den Nutzerwerten überlagert. */
@@ -99,13 +148,17 @@ function resolveProfile(id: ProfileId, u: UserValues): ProfileSettings {
   return { languagePack: u.languagePack ?? DEFAULT_SETTINGS.profiles[id].languagePack, modules: { controls } };
 }
 
-function resolveAll(activeProfile: ProfileId, user: UserProfiles): SettingsFile {
-  return { version: 1, activeProfile, profiles: { live: resolveProfile('live', user.live), ptu: resolveProfile('ptu', user.ptu) } };
+function resolveGeneral(g: UserGeneral): GeneralSettings {
+  return { dev: { enabled: g.devEnabled ?? DEFAULT_SETTINGS.general.dev.enabled } };
 }
 
-export function sanitizeSettings(raw: unknown): SettingsFile {
-  const { activeProfile, user } = parseFile(raw);
-  return resolveAll(activeProfile, user);
+function resolveAll(s: State): SettingsFile {
+  return {
+    version: 1,
+    activeProfile: s.activeProfile,
+    profiles: { live: resolveProfile('live', s.user.live), ptu: resolveProfile('ptu', s.user.ptu) },
+    general: resolveGeneral(s.general),
+  };
 }
 
 /** Sparse-Form für die Datei (nur Nutzerwerte, verschachtelt). */
@@ -119,7 +172,9 @@ function toFileProfile(u: UserValues): Record<string, unknown> {
   if (u.source !== undefined) tel.source = u.source;
   if (u.port !== undefined) tel.grpc = { port: u.port };
   if (Object.keys(tel).length) controls.telemetry = tel;
-  if (Object.keys(controls).length) out.modules = { controls };
+  const modules: Record<string, unknown> = {};
+  if (Object.keys(controls).length) modules.controls = controls;
+  if (Object.keys(modules).length) out.modules = modules;
   return out;
 }
 
@@ -131,7 +186,7 @@ function checkKeys(obj: Record<string, unknown>, allowed: string[], where: strin
 /** Prüft einen Patch strikt und liefert die flachen Werte; wirft SettingsError. */
 function validatePatch(id: ProfileId, patch: unknown): UserValues {
   const ch = CHANNELS[id];
-  if (!isObj(patch)) throw new SettingsError('Erwartet ein Objekt mit Einstellungen');
+  if (!isObject(patch)) throw new SettingsError('Erwartet ein Objekt mit Einstellungen');
   checkKeys(patch, ['languagePack', 'modules'], 'Profil');
   const out: UserValues = {};
   if ('languagePack' in patch) {
@@ -141,11 +196,11 @@ function validatePatch(id: ProfileId, patch: unknown): UserValues {
   }
   if ('modules' in patch) {
     const m = patch.modules;
-    if (!isObj(m)) throw new SettingsError('modules muss ein Objekt sein');
+    if (!isObject(m)) throw new SettingsError('modules muss ein Objekt sein');
     checkKeys(m, ['controls'], 'modules');
     if ('controls' in m) {
       const c = m.controls;
-      if (!isObj(c)) throw new SettingsError('modules.controls muss ein Objekt sein');
+      if (!isObject(c)) throw new SettingsError('modules.controls muss ein Objekt sein');
       checkKeys(c, ['enabled', 'driver', 'telemetry'], 'modules.controls');
       if ('enabled' in c) {
         if (typeof c.enabled !== 'boolean') throw new SettingsError('enabled muss true oder false sein');
@@ -157,7 +212,7 @@ function validatePatch(id: ProfileId, patch: unknown): UserValues {
       }
       if ('telemetry' in c) {
         const t = c.telemetry;
-        if (!isObj(t)) throw new SettingsError('telemetry muss ein Objekt sein');
+        if (!isObject(t)) throw new SettingsError('telemetry muss ein Objekt sein');
         checkKeys(t, ['source', 'grpc'], 'telemetry');
         if ('source' in t) {
           if (typeof t.source !== 'string' || !(ch.telemetrySources as string[]).includes(t.source)) throw new SettingsError(`Telemetrie-Quelle "${String(t.source)}" ist unter ${ch.label} nicht erlaubt`);
@@ -165,7 +220,7 @@ function validatePatch(id: ProfileId, patch: unknown): UserValues {
         }
         if ('grpc' in t) {
           const g = t.grpc;
-          if (!isObj(g)) throw new SettingsError('grpc muss ein Objekt sein');
+          if (!isObject(g)) throw new SettingsError('grpc muss ein Objekt sein');
           checkKeys(g, ['port'], 'grpc');
           if ('port' in g) {
             if (!ch.telemetrySources.includes('grpc')) throw new SettingsError(`gRPC-Port gibt es unter ${ch.label} nicht`);
@@ -174,6 +229,23 @@ function validatePatch(id: ProfileId, patch: unknown): UserValues {
           }
         }
       }
+    }
+  }
+  return out;
+}
+
+/** Prüft einen Patch der allgemeinen Einstellungen strikt; wirft SettingsError. */
+function validateGeneralPatch(patch: unknown): UserGeneral {
+  if (!isObject(patch)) throw new SettingsError('Erwartet ein Objekt mit Einstellungen');
+  checkKeys(patch, ['dev'], 'Allgemein');
+  const out: UserGeneral = {};
+  if ('dev' in patch) {
+    const d = patch.dev;
+    if (!isObject(d)) throw new SettingsError('dev muss ein Objekt sein');
+    checkKeys(d, ['enabled'], 'dev');
+    if ('enabled' in d) {
+      if (typeof d.enabled !== 'boolean') throw new SettingsError('enabled muss true oder false sein');
+      out.devEnabled = d.enabled;
     }
   }
   return out;
@@ -200,10 +272,17 @@ export function createCoreSettings(opts: {
 }): { service: CoreSettingsService; moduleLayer(): Record<string, Record<string, unknown>> } {
   const { role, file, localSwitches, requestRestart, log } = opts;
   const companion = role === 'companion';
-  let state = { activeProfile: 'live' as ProfileId, user: emptyUser() };
+  let state: State = { activeProfile: 'live', user: emptyUser(), general: {} };
   if (companion && existsSync(file)) {
     try {
-      state = parseFile(JSON.parse(readFileSync(file, 'utf8')));
+      const raw = JSON.parse(readFileSync(file, 'utf8'));
+      const { migrated, ...parsed } = parseFile(raw);
+      state = parsed;
+      // Kurzzeitig stand der Dev-Schalter je Profil; er gilt jetzt allgemein (beim nächsten Speichern unter "general").
+      if (migrated) log.info(`Dev-Modul: Schalter je Profil übernommen als allgemeine Einstellung (${state.general.devEnabled ? 'an' : 'aus'})`);
+      // Bis 0.3.3 gab es unter PTU die Telemetrie-Quelle "mock" ("Test", Tasten nur im Protokoll). Sie ist entfernt;
+      // gespeichert fällt sie auf den Standard zurück (gRPC, mit Treiber game-action gehen Befehle wieder ans Spiel).
+      if (legacyMockSource(raw)) log.warn('Telemetrie-Quelle "Test" (mock) gibt es nicht mehr: unter PTU gilt wieder der Standard (gRPC); Befehle mit dem Treiber "game-action" gehen ans Spiel.');
     } catch (err) {
       log.warn(`${file} ist kein gültiges JSON, Einstellungen auf Standard: ${(err as Error).message}`);
     }
@@ -221,28 +300,27 @@ export function createCoreSettings(opts: {
     return true;
   };
 
-  const resolved = () => resolveAll(state.activeProfile, state.user);
+  const resolved = () => resolveAll(state);
+  /** Dev-Schalter, wie er gilt: local.json vor settings.json. */
+  const devView = (g: UserGeneral): { enabled: boolean; enabledSource: 'settings' | 'local' } => {
+    const local = localSwitches.dev;
+    return typeof local === 'boolean' ? { enabled: local, enabledSource: 'local' } : { enabled: resolveGeneral(g).dev.enabled, enabledSource: 'settings' };
+  };
 
   function get(): ResolvedProfile {
-    const p = resolveAll(running, state.user).profiles[running];
+    const p = resolveProfile(running, state.user[running]);
     const ch = CHANNELS[running];
-    return structuredClone({
-      profile: running,
-      label: ch.label,
-      channelFolder: ch.channelFolder,
-      dataVersion: ch.dataVersion,
-      languagePack: p.languagePack,
-      telemetry: p.modules.controls.telemetry,
-    });
+    return { profile: running, label: ch.label, dataVersion: ch.dataVersion, languagePack: p.languagePack };
   }
 
   /** Atomar schreiben, erst danach den Zustand übernehmen. */
-  function commit(next: { activeProfile: ProfileId; user: UserProfiles }): void {
-    const data = {
+  function commit(next: State): void {
+    const data: Record<string, unknown> = {
       version: 1,
       activeProfile: next.activeProfile,
       profiles: { live: toFileProfile(next.user.live), ptu: toFileProfile(next.user.ptu) },
     };
+    if (next.general.devEnabled !== undefined) data.general = { dev: { enabled: next.general.devEnabled } };
     mkdirSync(dirname(file), { recursive: true });
     const tmp = `${file}.tmp`;
     writeFileSync(tmp, JSON.stringify(data, null, 2));
@@ -276,7 +354,6 @@ export function createCoreSettings(opts: {
         return {
           id,
           label: ch.label,
-          channelFolder: ch.channelFolder,
           dataVersion: ch.dataVersion,
           languagePack: p.languagePack,
           languagePacks: [...ch.languagePacks],
@@ -292,7 +369,15 @@ export function createCoreSettings(opts: {
           },
         };
       });
-      return { bootId, active: state.activeProfile, running, restartAvailable: !!requestRestart && companion, current: get(), profiles };
+      return {
+        bootId,
+        active: state.activeProfile,
+        running,
+        restartAvailable: !!requestRestart && companion,
+        current: get(),
+        profiles,
+        general: { dev: devView(state.general) },
+      };
     },
     update(profileId, patch: ProfilePatch) {
       requireCompanion();
@@ -302,16 +387,27 @@ export function createCoreSettings(opts: {
       const user: UserProfiles = { live: { ...state.user.live }, ptu: { ...state.user.ptu } };
       user[id] = { ...user[id], ...values };
       const after = resolveProfile(id, user[id]);
-      commit({ activeProfile: state.activeProfile, user });
+      commit({ ...state, user });
       const needed = id === running && changedKeys(before, after).some((k) => RESTART_REQUIRED[k]);
       return { restart: needed && scheduleRestart() };
     },
     switchProfile(idRaw) {
       requireCompanion();
       const id = parseId(idRaw);
-      commit({ activeProfile: id, user: state.user });
+      commit({ ...state, activeProfile: id });
       if (id !== running) scheduleRestart();
       return { restart: restartScheduled };
+    },
+    updateGeneral(patch: GeneralPatch) {
+      requireCompanion();
+      const values = validateGeneralPatch(patch);
+      // Wie bei Controls: Ist der Schalter in local.json festgelegt, wird der Wert trotzdem gespeichert, wirkt aber
+      // erst, wenn local.json ihn nicht mehr festlegt. Neustart nur, wenn sich der geltende Wert ändert.
+      const before = devView(state.general).enabled;
+      const general: UserGeneral = { ...state.general, ...values };
+      commit({ ...state, general });
+      const needed = devView(general).enabled !== before;
+      return { restart: needed && scheduleRestart() };
     },
     onChange(fn) {
       listeners.add(fn);
@@ -321,6 +417,10 @@ export function createCoreSettings(opts: {
 
   return {
     service,
-    moduleLayer: () => (companion ? structuredClone(resolveAll(running, state.user).profiles[running].modules) : {}),
+    // Module des laufenden Profils plus die allgemeinen Modul-Schalter (dev), so wie der Modul-Lader sie erwartet
+    moduleLayer: () =>
+      companion
+        ? { ...structuredClone(resolveProfile(running, state.user[running]).modules), dev: { enabled: resolveGeneral(state.general).dev.enabled } }
+        : {},
   };
 }

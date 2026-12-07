@@ -1,11 +1,9 @@
-import type { Logger } from '../../../core/types.js';
 import type { GameClient } from '../game/client.js';
 
 export interface ActionTransport {
   list(): Promise<{ name: string; holdable: boolean }[]>;
   /** status ohne Präfix, z. B. 'OK'. */
   trigger(name: string, holdMs?: number): Promise<{ status: string; message?: string }>;
-  close(): void;
 }
 
 const STATUS_PREFIX = 'TRIGGER_GAME_ACTION_STATUS_';
@@ -14,7 +12,7 @@ const STATUS_BY_NUMBER: Record<number, string> = {
 };
 
 /** proto3 lässt 0 weg: fehlendes status = UNSPECIFIED. */
-export function normalizeStatus(raw: unknown): string {
+function normalizeStatus(raw: unknown): string {
   if (typeof raw === 'number') return STATUS_BY_NUMBER[raw] ?? `UNBEKANNT_${raw}`;
   if (typeof raw !== 'string' || raw === '') return 'UNSPECIFIED';
   return raw.startsWith(STATUS_PREFIX) ? raw.slice(STATUS_PREFIX.length) : raw;
@@ -39,18 +37,5 @@ export function createGrpcActionTransport(client: GameClient, deadlineMs = 2000)
       const res = await call<{ status?: unknown; message?: string }>('TriggerGameAction', req);
       return { status: normalizeStatus(res.status), message: res.message || undefined };
     },
-    close() {},
-  };
-}
-
-/** Testmodus ohne Spiel: listet die Namen, löst nichts aus außer einem Logeintrag. */
-export function createMockActionTransport(log: Logger, names: string[]): ActionTransport {
-  return {
-    async list() { return names.map((name) => ({ name, holdable: true })); },
-    async trigger(name, holdMs) {
-      log.info(`[mock] Spielaktion: ${name}${holdMs ? ` (${holdMs} ms gehalten)` : ''}`);
-      return { status: 'OK' };
-    },
-    close() {},
   };
 }

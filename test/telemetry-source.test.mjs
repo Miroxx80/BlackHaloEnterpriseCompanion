@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseFieldmap, normalize } from '../dist/modules/controls/telemetry/model.js';
 import { backoffMs, createStatusTracker, IDLE_REASON } from '../dist/modules/controls/telemetry/source.js';
-import { mockFrame, createMockSource } from '../dist/modules/controls/telemetry/mock.js';
+import { mockFrame } from './helpers/mockFlight.mjs';
 
 const mapFile = fileURLToPath(new URL('../dist/modules/controls/data/fieldmap.json', import.meta.url));
 const map = parseFieldmap(JSON.parse(readFileSync(mapFile, 'utf8')));
@@ -33,7 +33,7 @@ test('Status: connected ohne je einen Frame -> idle nach 2 s', () => {
   assert.equal(st.check(2001), true);
   assert.equal(st.current().status, 'idle');
 });
-test('Mock: Ablauf über die Fieldmap', () => {
+test('Testflug: Ablauf über die Fieldmap', () => {
   const n = (t) => normalize(mockFrame(t), map);
   assert.deepEqual(n(1), { 'actor.locomotion': 'onFoot' });
   assert.equal(n(5)['vehicle.gear'], 'deployed');
@@ -50,16 +50,4 @@ test('Mock: Ablauf über die Fieldmap', () => {
   assert.equal(n(58)['vehicle.landed'], true);
   assert.deepEqual(mockFrame(20), mockFrame(80));
   assert.equal(mockFrame(5).vehicle.state.lights_enabled, undefined);
-});
-test('Mock-Quelle: meldet connected, liefert Frames, stop beendet alles', async () => {
-  const src = createMockSource({ hz: 50, speed: 10 });
-  const frames = []; const stats = [];
-  src.start((f) => frames.push(f), (s) => stats.push(s.status));
-  await new Promise((r) => setTimeout(r, 150));
-  await src.stop();
-  const n = frames.length;
-  assert.deepEqual(stats, ['connected']);
-  assert.ok(n >= 3);
-  await new Promise((r) => setTimeout(r, 80));
-  assert.equal(frames.length, n);
 });

@@ -13,12 +13,12 @@ import type {
   ModuleStatus,
 } from './types.js';
 
-export interface LoadedModule {
+interface LoadedModule {
   mod: BhModule;
   dir: string;
 }
 
-export interface LoadResult {
+interface LoadResult {
   statuses: ModuleStatus[];
   running: Map<string, LoadedModule>;
   stopAll(): Promise<void>;

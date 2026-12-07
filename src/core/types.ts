@@ -10,6 +10,8 @@ export interface Logger {
   error(msg: string, ...args: unknown[]): void;
 }
 
+export interface ModuleNav { label: string; icon?: string; description?: string; order?: number; hideWhenDisabled?: boolean }
+
 export interface ModuleManifest {
   /** Eindeutige ID. Muss dem Ordnernamen entsprechen. */
   id: string;
@@ -23,8 +25,9 @@ export interface ModuleManifest {
    * Eintrag in der Navigation. Ohne nav taucht das Modul dort nicht auf.
    * icon: Name aus web/icons.js (z. B. "mining"), description: Unterzeile im Seitenkopf.
    * order: Position in der Navigation (kleiner = weiter oben, Standard 0; gleiche Werte nach ID).
+   * hideWhenDisabled: ausgeschaltet gar nicht zeigen (sonst ausgegraut und gesperrt).
    */
-  nav?: { label: string; icon?: string; description?: string; order?: number };
+  nav?: ModuleNav;
   /** true, wenn das Modul einen Ordner ui/ mit index.js mitbringt. */
   ui?: boolean;
 }
@@ -122,7 +125,9 @@ export const DEV_SETTINGS_SERVICE = 'dev.settings';
 export type ProfileId = 'live' | 'ptu';
 export type LanguagePack = 'standard' | 'starstrings';
 export type ControlsDriver = 'game-action' | 'keys';
-export type TelemetrySourceKind = 'off' | 'grpc' | 'mock';
+export type TelemetrySourceKind = 'off' | 'grpc';
+/** Standard-Port der gRPC-Telemetrie im Spiel (einzige Stelle für diesen Wert). */
+export const DEFAULT_GRPC_PORT = 2942;
 export type TelemetryStatus = 'off' | 'searching' | 'connected' | 'idle' | 'error';
 export interface TelemetrySettings {
   source: TelemetrySourceKind;
@@ -165,24 +170,27 @@ export interface ProfileSettings {
   languagePack: LanguagePack;
   modules: { controls: ControlsProfile };
 }
+/** Allgemeine Einstellungen, unabhängig vom Profil. */
+export interface GeneralSettings {
+  /** Menü "Dev" laden (Standard aus). */
+  dev: { enabled: boolean };
+}
 export interface SettingsFile {
   version: 1;
   activeProfile: ProfileId;
   profiles: Record<ProfileId, ProfileSettings>;
+  general: GeneralSettings;
 }
 /** Aufgelöstes Profil, mit dem der Server gerade läuft. */
 export interface ResolvedProfile {
   profile: ProfileId;
   label: string;
-  channelFolder: string;
   dataVersion: string;
   languagePack: LanguagePack;
-  telemetry: TelemetrySettings;
 }
 export interface ProfileView {
   id: ProfileId;
   label: string;
-  channelFolder: string;
   dataVersion: string;
   languagePack: LanguagePack;
   languagePacks: LanguagePack[];
@@ -200,16 +208,23 @@ export interface SettingsView {
   restartAvailable: boolean;
   current: ResolvedProfile;
   profiles: ProfileView[];
+  /** Allgemeine Einstellungen (für alle Profile gleich). */
+  general: { dev: { enabled: boolean; enabledSource: 'settings' | 'local' } };
 }
 export interface ProfilePatch {
   languagePack?: unknown;
   modules?: { controls?: { enabled?: unknown; driver?: unknown; telemetry?: { source?: unknown; grpc?: { port?: unknown } } } };
+}
+export interface GeneralPatch {
+  dev?: { enabled?: unknown };
 }
 export interface CoreSettingsService {
   get(): ResolvedProfile;
   profiles(): SettingsView;
   update(profileId: string, patch: ProfilePatch): { restart: boolean };
   switchProfile(id: string): { restart: boolean };
+  /** Allgemeine Einstellungen ändern (gelten in jedem Profil). */
+  updateGeneral(patch: GeneralPatch): { restart: boolean };
   onChange(fn: (p: ResolvedProfile) => void): () => void;
 }
 export const CORE_SETTINGS_SERVICE = 'core.settings';
@@ -263,7 +278,7 @@ export interface ModuleStatus {
   name: string;
   version: string;
   state: ModuleState;
-  nav?: { label: string; icon?: string; description?: string; order?: number };
+  nav?: ModuleNav;
   ui: boolean;
   error?: string;
 }

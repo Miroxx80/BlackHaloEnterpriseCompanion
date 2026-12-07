@@ -38,17 +38,8 @@ export interface ScanDraft {
   ocrSample?: string;
 }
 
-type ScanOp =
-  | { op: 'set'; field: 'mass' | 'resistance' | 'instability' | 'scu' | 'gadget' | 'resColor' | 'instColor'; value: string }
-  | { op: 'part'; index: number; field: 'pct' | 'ore' | 'quality'; value: string }
-  | { op: 'addPart' }
-  | { op: 'removePart'; index: number }
-  | { op: 'reset' }
-  /** sample: das OCR-Beispiel, das bestätigt wird (passt es nicht mehr zum Scan, wird nichts getan). */
-  | { op: 'unmark'; sample?: string }
-  | { op: 'replace'; scan: ScanDraft };
-
-const MAX_PARTS = 12;
+/** Höchstens so viele Zeilen in der Zusammensetzung (die Oberfläche bekommt die Grenze über GET /data). */
+export const MAX_PARTS = 12;
 const MAX_TEXT = 32;
 const MAX_OPS = 50;
 const COLORS: ColorChoice[] = ['white', 'green', 'red'];
@@ -158,6 +149,13 @@ export function createScanValidator(data: Dataset) {
   /**
    * Befehle der Reihe nach anwenden. Ungültige Befehle brechen alles ab (nichts wird halb übernommen).
    * onConfirm: wird bei "Alles geprüft" nach einer OCR mit dem Stand genau in diesem Moment aufgerufen.
+   * Befehle (kommen ungeprüft vom Gerät, deshalb wird jedes Feld einzeln geprüft):
+   * - { op: 'set', field: 'mass' | 'resistance' | 'instability' | 'scu' | 'gadget' | 'resColor' | 'instColor', value }
+   * - { op: 'part', index, field: 'pct' | 'ore' | 'quality', value }
+   * - { op: 'addPart' }, { op: 'removePart', index }, { op: 'reset' }
+   * - { op: 'unmark', sample? }: sample = das OCR-Beispiel, das bestätigt wird (passt es nicht mehr zum Scan, wird
+   *   nichts getan)
+   * - { op: 'replace', scan }: ganzer Entwurf
    */
   function apply(current: ScanDraft, rawOps: unknown, onConfirm?: (sample: string, scan: ScanDraft) => void): ScanDraft {
     if (!Array.isArray(rawOps) || rawOps.length === 0) throw new InputError('Keine Änderungen');
