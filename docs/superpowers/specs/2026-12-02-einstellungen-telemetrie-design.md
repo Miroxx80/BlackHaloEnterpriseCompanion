@@ -2,6 +2,8 @@
 
 Stand: 2026-12-02 · umgesetzt, in `main` seit PR #12 (Version 0.3.3). Die Umsetzungspläne sind erledigt und entfernt (Git-Geschichte).
 
+Nachtrag 2026-12-07 (Version 0.3.4, Aufräumen): Dies ist das Entwurfsdokument, der Code weicht inzwischen ab. Die Telemetrie-Quelle `mock` (Anzeige „Test“) ist aus dem Produkt entfernt, `source` ist nur noch `off` oder `grpc` (der Testflug liegt in `test/helpers/mockFlight.mjs`). `CHANNELS` hat keinen Ordnernamen (`channelFolder`) mehr, `get()` liefert `{ profile, label, dataVersion, languagePack }` ohne `channelFolder` und ohne `telemetry`. Neu je Profil: `modules.dev.enabled` (Schalter „Dev-Modul anzeigen“, Standard aus). Aktueller Stand: `docs/ENTWICKLUNG.md` und `src/core/settings.ts`.
+
 ## Warum
 
 Star Citizen 5.0 bringt eine Telemetrie-Schnittstelle, die Schiffs- und Spielerdaten liefert. Black Halo soll sie nutzen, zuerst für die Controls. 5.0 läuft vorerst nur im PTU. Zwischen LIVE (PU) und PTU unterscheidet sich vieles: Installationsordner (Game.log, user.cfg), Spieldaten (4.10 gegen 5.0), Telemetrie und das Sprachpaket. StarStrings von MrKraken gibt es nur für LIVE. Es ändert HUD-Texte und damit, was die Texterkennung lesen muss.
@@ -69,7 +71,7 @@ Für die Telemetrie: **Einbau in Controls** (Entscheidung des Besitzers). Ein ei
 - **Erlaubte Werte stehen fest im Code** (`CHANNELS`): je Profil die Sprachpakete (`live`: standard, starstrings; `ptu`: standard), der Ordnername (`LIVE`/`PTU`) und die Spieldaten-Version. Ungültige Werte werden beim Laden auf den Standard zurückgesetzt, nie übernommen.
 - **Wirkung auf die Module:** Beim Start legt der Kern den Abschnitt `profiles[active].modules` über `config.modules`. Reihenfolge: `default.json` → **Profil** → `local.json` → Umgebungsvariablen → Overrides. Damit gewinnt eine bewusst gesetzte `local.json` weiter, und Tests bleiben steuerbar.
 - **Service** `core.settings` (Typ in `core/types.ts`, wie `DEV_SETTINGS_SERVICE`). Er wird vom Kern bereitgestellt, bevor Module starten:
-  - `get()`: aktives Profil, aufgelöst: `{ profile, channelFolder, dataVersion, languagePack, telemetry }`
+  - `get()`: aktives Profil, aufgelöst: `{ profile, channelFolder, dataVersion, languagePack, telemetry }` (umgesetzt: `{ profile, label, dataVersion, languagePack }`, siehe Nachtrag oben)
   - `profiles()`: alle Profile mit den erlaubten Werten (für die Seite)
   - `update(profileId, patch)`: prüft gegen `CHANNELS` und speichert
   - `switchProfile(id)`: speichert und löst einen Neustart aus
