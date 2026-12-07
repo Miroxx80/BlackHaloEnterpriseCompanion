@@ -167,17 +167,22 @@ export default mod;
 
 Module sollen sich nicht gegenseitig importieren. Für Zusammenarbeit gibt es `ctx.events` (Ereignisse) und `ctx.services` (bereitgestellte Funktionen, z. B. `dev.settings` von `dev`).
 
-## Controls: Buttons-Konfiguration für Entwickler
+## Controls: Layout und Knöpfe
 
 Unter dem Profil LIVE aus, unter PTU an (Standardwerte der Profile in `src/core/settings.ts`, `DEFAULT_SETTINGS`). Reihenfolge: `config/default.json`, dann Profil (Einstellungen), dann `local.json`. Ausgeschaltete Module mit Oberfläche zeigt die Shell ausgegraut und ohne Link, Module mit `nav.hideWhenDisabled` (z. B. Dev) ausgeschaltet gar nicht. Siehe [Anleitung, Tasten anpassen](ANLEITUNG.md#tasten-anpassen). Treiber und Tastennamen: `src/modules/controls/input/`.
+
+**Layout:** Gruppen mit Knöpfen (`Layout { version: 1, groups }`), je Profil eine Datei `<dataRoot>/controls/layout-<profil>.json`. Fehlt sie oder ist sie ungültig (Warnung im Log), gilt die Vorlage `data/layouts/<profil>.json` (`live.json`, `ptu.json`). Steht `buttons` in `local.json` oder in den Einstellungen, ersetzt es die Vorlage als eine Gruppe `main`. „Auf Standard zurücksetzen“ (DELETE) löscht die Datei. `layout.ts` ist die einzige Prüffunktion (`parseLayout`: Tasten, Halten 10–10000 ms, Sperrliste, doppelte IDs); `layoutStore.ts` liest, schreibt atomar und führt die Revision. Ein Knopf ohne Taste sendet nichts (Ausnahme Treiber `game-action`: dort zählt `action`).
+
+REST (`/api/controls`): `GET /layout` (`driver`, `target`, `testMode`, `telemetry`, `templateKeys`, `rev`, `layout`, `available`), `PUT /layout` mit `{ layout, rev }` (400 bei Prüffehler, 409 bei veralteter `rev` mit aktuellem Stand, kein Neustart), `DELETE /layout`. WS `controls:layout` (`{ rev, layout, available }`) geht nach PUT/DELETE an alle; `controls:availability` bleibt. Drücken (`POST /press/:id`, WS `controls:press`) sucht die ID im aktuellen Layout.
 
 ### Aufbau des Moduls (`src/modules/controls`)
 
 - `telemetry/`: lesen. `config.ts` (Config prüfen), `model.ts` (Normfelder, Fieldmap-Auswertung, Diff), `source.ts` (Schnittstelle einer Quelle, Status-Automat), `grpc.ts` (Quelle `grpc`; `off` = keine Quelle), `hub.ts` (Zustand, Status, WS `controls:telemetry`), `throttle.ts`, `ships.ts` (Schiff -> Bild).
 - `game/`: Verbindung zum Spiel. `client.ts` (gRPC-Client), `schema.ts` (sucht `<dataDir>/proto/**/*.proto`), `loopback.ts` (nur lokale Adressen), `backoff.ts`.
 - `input/`: drücken. Treiber `mock`, `windows`, `game-action` (`gameActionDriver.ts`, `actionTransport.ts`), `blocklist.ts` (feste Sperrliste), `sequence.ts`, `keys.ts`.
+- `layout.ts`, `layoutStore.ts`: Layout-Modell, Prüfung, Speicher je Profil.
 - `ui/`: Knöpfe, `telemetryView.js` (Statuszeile, Instrumente), `shipView.js` (Schiffsansicht), `ships/` (Umrisse).
-- `data/`: `fieldmap.json`, `ships/index.json`, `ships/QUELLEN.md`.
+- `data/`: `layouts/` (Vorlagen), `fieldmap.json`, `ships/index.json`, `ships/QUELLEN.md`.
 
 Regel: `input/**` importiert nichts aus `telemetry/**` und umgekehrt (Regeltest). Telemetrie löst nie einen Druck aus. `dataDir` von Controls ist `<dataRoot>/controls`. Eine Änderung an `controls.telemetry` braucht einen Neustart.
 

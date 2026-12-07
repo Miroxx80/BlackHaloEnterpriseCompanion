@@ -132,9 +132,9 @@ test('controls: Warteschlange, Halten, Überlastschutz', async () => {
   const base = `http://127.0.0.1:${app.port}`;
   const press = (id) => fetch(`${base}/api/controls/press/${id}`, { method: 'POST' }).then((r) => r.status);
   try {
-    const list = await (await fetch(`${base}/api/controls/buttons`)).json();
+    const list = await (await fetch(`${base}/api/controls/layout`)).json();
     assert.equal(list.driver, 'mock');
-    assert.deepEqual(list.buttons.map((b) => [b.keys, b.hold]), [['lalt+n', undefined], ['f', 150]]);
+    assert.deepEqual(list.layout.groups.flatMap((g) => g.buttons).map((b) => [b.key, b.hold]), [['lalt+n', undefined], ['f', 150]]);
 
     // Gehaltener Druck dauert so lange wie angegeben
     const t0 = Date.now();

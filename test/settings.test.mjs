@@ -65,7 +65,7 @@ test('Profil ptu: Werte kommen bei Controls an (Treiber keys -> läuft)', async 
     const mods = await modules(app);
     assert.equal(controls(mods).state, 'running');
     assert.equal(mods.profile.profile, 'ptu');
-    const b = await (await fetch(`http://127.0.0.1:${app.port}/api/controls/buttons`)).json();
+    const b = await (await fetch(`http://127.0.0.1:${app.port}/api/controls/layout`)).json();
     assert.equal(b.driver, 'mock');
     assert.equal(b.telemetry, 'off');
   });
@@ -84,7 +84,7 @@ test('Profil ptu mit Standardwerten: Treiber game-action, Controls läuft', asyn
   writeSettings(dataRoot, { version: 1, activeProfile: 'ptu', profiles: { ptu: { modules: { controls: { telemetry: { source: 'off' } } } } } });
   await withApp(opts(dataRoot), async (app) => {
     assert.equal(controls(await modules(app)).state, 'running');
-    const b = await (await fetch(`http://127.0.0.1:${app.port}/api/controls/buttons`)).json();
+    const b = await (await fetch(`http://127.0.0.1:${app.port}/api/controls/layout`)).json();
     assert.equal(b.driver, 'game-action');
   });
 });

@@ -1,8 +1,10 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { startApp } from '../dist/core/app.js';
+import { startFakeGame, copyProto } from './helpers/fakeGame.mjs';
 import { parseLayout, layoutFromButtons, layoutToJson, allButtons, LayoutError } from '../dist/modules/controls/layout.js';
 import { createLayoutStore, loadTemplate, LayoutConflictError } from '../dist/modules/controls/layoutStore.js';
 
@@ -122,3 +124,118 @@ test('loadTemplate: Profil-Vorlage, alte buttons ersetzen sie', () => {
   assert.deepEqual(loadTemplate(dir, 'live', [{ id: 'k', label: 'K', key: 'n' }]).groups.map((g) => g.id), ['main']);
   assert.throws(() => loadTemplate(dir, 'live', [{ id: 'x', label: 'X', key: 'alt+gibtsnicht' }]), /Button #1 \("x"\)/);
 });
+
+// ---- REST/WS ----
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const url = (app, p) => `http://127.0.0.1:${app.port}/api/controls${p}`;
+const getLayout = async (app) => (await fetch(url(app, '/layout'))).json();
+const put = (app, body) => fetch(url(app, '/layout'), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const post = (app, p) => fetch(url(app, p), { method: 'POST' });
+const status = async (app) => (await (await fetch(`http://127.0.0.1:${app.port}/api/modules`)).json()).modules.find((m) => m.id === 'controls');
+function listen(app) {
+  const msgs = [];
+  const ws = new WebSocket(`ws://127.0.0.1:${app.port}/ws`);
+  ws.onmessage = (e) => msgs.push(JSON.parse(e.data));
+  return { msgs, ready: new Promise((r) => { ws.onopen = r; }), close: () => ws.close() };
+}
+async function withApp(controls, fn, { settings, proto } = {}) {
+  const dataRoot = mkdtempSync(join(tmpdir(), 'bh-lay-'));
+  if (proto) copyProto(dataRoot);
+  if (settings) {
+    mkdirSync(join(dataRoot, 'core'), { recursive: true });
+    writeFileSync(join(dataRoot, 'core', 'settings.json'), JSON.stringify(settings));
+  }
+  let restarted = false;
+  const app = await startApp({
+    overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { enabled: true, driver: 'mock', telemetry: { source: 'off' }, ...controls } } },
+    dataRoot,
+    localConfigPath: join(dataRoot, 'local.json'),
+    requestRestart: () => { restarted = true; },
+  });
+  try { await fn(app, dataRoot, () => restarted); } finally { await app.stop(); }
+}
+
+test('REST layout: GET Vorlage LIVE, PUT speichert ohne Neustart, WS an alle, Druck über neue ID', () => withApp({}, async (app, dataRoot, restarted) => {
+  const g = await getLayout(app);
+  assert.equal(g.layout.groups.length, 5);
+  assert.equal(g.templateKeys['flight-ready'], 'ralt+r');
+  assert.equal(g.available['lights'], null);
+  const ws = listen(app); await ws.ready;
+  const next = { version: 1, groups: [{ id: 'neu', label: 'Neu', code: 'NE', buttons: [{ id: 'neu-1', label: 'Neu', key: 'x' }, { id: 'ohne', label: 'Ohne Taste' }] }] };
+  const r = await put(app, { layout: next, rev: g.rev });
+  assert.equal(r.status, 200);
+  const body = await r.json();
+  assert.notEqual(body.rev, g.rev);
+  assert.ok(existsSync(join(dataRoot, 'controls', 'layout-live.json')));
+  assert.equal((await post(app, '/press/neu-1')).status, 200);
+  const none = await post(app, '/press/ohne');
+  assert.equal(none.status, 409);
+  assert.match((await none.json()).error, /keine Taste/);
+  assert.equal((await post(app, '/press/lights')).status, 404);
+  await sleep(100);
+  assert.deepEqual(ws.msgs.filter((m) => m.type === 'controls:layout').map((m) => m.payload.rev), [body.rev]);
+  assert.equal(ws.msgs.filter((m) => m.type === 'controls:pressed').map((m) => m.payload.id).join(), 'neu-1');
+  assert.equal(restarted(), false);
+  assert.equal((await status(app)).state, 'running');
+  ws.close();
+}));
+
+test('REST layout: 400 ohne Speichern (Sperrliste, Taste, kein Objekt), 409 bei veralteter Revision', () => withApp({}, async (app, dataRoot) => {
+  const g = await getLayout(app);
+  for (const layout of [L([{ id: 'x', label: 'X', action: 'v_eject' }]), L([{ id: 'x', label: 'X', key: 'gibtsnicht' }])]) {
+    const r = await put(app, { layout, rev: g.rev });
+    assert.equal(r.status, 400);
+    assert.match((await r.json()).error, /Button #1/);
+  }
+  assert.equal((await fetch(url(app, '/layout'), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '[]' })).status, 400);
+  const ok = await (await put(app, { layout: L([]), rev: g.rev })).json();
+  const stale = await put(app, { layout: L([{ id: 'y', label: 'Y' }]), rev: g.rev });
+  assert.equal(stale.status, 409);
+  const sb = await stale.json();
+  assert.match(sb.error, /anderen Gerät/);
+  assert.equal(sb.rev, ok.rev);
+  assert.deepEqual(JSON.parse(readFileSync(join(dataRoot, 'controls', 'layout-live.json'), 'utf8')), L([]));
+}));
+
+test('REST layout: DELETE -> Vorlage, Datei weg, WS', () => withApp({}, async (app, dataRoot) => {
+  const file = join(dataRoot, 'controls', 'layout-live.json');
+  const g = await getLayout(app);
+  assert.equal((await put(app, { layout: L([]), rev: g.rev })).status, 200);
+  const ws = listen(app); await ws.ready;
+  const r = await fetch(url(app, '/layout'), { method: 'DELETE' });
+  assert.equal(r.status, 200);
+  const body = await r.json();
+  assert.equal(body.layout.groups.length, 5);
+  assert.equal(existsSync(file), false);
+  await sleep(100);
+  assert.deepEqual(ws.msgs.filter((m) => m.type === 'controls:layout').map((m) => m.payload.rev), [body.rev]);
+  assert.equal((await getLayout(app)).rev, body.rev);
+  ws.close();
+}));
+
+test('PTU: eigene Datei layout-ptu.json, Vorlage PTU; game-action: Knopf ohne Taste mit action löst aus', async () => {
+  const game = await startFakeGame({ actions: [{ action_name: 'v_lights', category: 'x', holdable: false }] });
+  try {
+    await withApp({ driver: 'game-action', telemetry: { source: 'off', grpc: { port: game.port } } }, async (app, dataRoot) => {
+      const g = await getLayout(app);
+      assert.equal(g.layout.groups[0].buttons.length, 4);
+      const r = await put(app, { layout: L([{ id: 'licht', label: 'Licht', action: 'v_lights' }]), rev: g.rev });
+      assert.equal(r.status, 200);
+      assert.equal((await post(app, '/press/licht')).status, 200);
+      assert.equal(game.triggers[0].action_name, 'v_lights');
+      assert.ok(existsSync(join(dataRoot, 'controls', 'layout-ptu.json')));
+      assert.equal(existsSync(join(dataRoot, 'controls', 'layout-live.json')), false);
+    }, { settings: { version: 1, activeProfile: 'ptu' }, proto: true });
+  } finally { await game.close(); }
+});
+
+test('alte buttons aus Config: eine Gruppe; Datei gilt; DELETE führt zur buttons-Gruppe zurück', () =>
+  withApp({ buttons: [{ id: 'k', label: 'K', key: 'n' }] }, async (app) => {
+    const g = await getLayout(app);
+    assert.deepEqual(g.layout.groups.map((x) => x.id), ['main']);
+    assert.equal((await put(app, { layout: L([{ id: 'a', label: 'A', key: 'x' }]), rev: g.rev })).status, 200);
+    assert.deepEqual((await getLayout(app)).layout.groups.map((x) => x.id), ['g']);
+    const d = await (await fetch(url(app, '/layout'), { method: 'DELETE' })).json();
+    assert.deepEqual(d.layout.groups.map((x) => x.id), ['main']);
+    assert.equal(d.layout.groups[0].buttons[0].id, 'k');
+  }));

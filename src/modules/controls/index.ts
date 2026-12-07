@@ -1,37 +1,23 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CONTROLS_TELEMETRY_SERVICE, type BhModule, type ControlsTelemetryService, type Logger } from '../../core/types.js';
+import { CONTROLS_TELEMETRY_SERVICE, CORE_SETTINGS_SERVICE, type BhModule, type ControlsTelemetryService, type CoreSettingsService, type Logger } from '../../core/types.js';
 import { createGameClient, type GameClient } from './game/client.js';
 import { createGrpcActionTransport } from './input/actionTransport.js';
-import { isBlockedAction } from './input/blocklist.js';
 import { ActionError, createGameActionDriver } from './input/gameActionDriver.js';
 import type { DriverFactory, DriverOptions, InputDriver } from './input/driver.js';
 import { DEFAULT_FOREGROUND, TargetError } from './input/foreground.js';
-import { parseCombo, type KeyCombo } from './input/keys.js';
+import type { KeyCombo } from './input/keys.js';
 import { createMockDriver } from './input/mockDriver.js';
 import { DEFAULT_TIMING } from './input/sequence.js';
 import { createWindowsDriver } from './input/windowsDriver.js';
-import { num } from './layout.js';
+import { allButtons, LayoutError, layoutToJson, num, type LayoutButton } from './layout.js';
+import { createLayoutStore, LayoutConflictError, loadTemplate } from './layoutStore.js';
 import { parseTelemetryConfig } from './telemetry/config.js';
 import { createGrpcSource } from './telemetry/grpc.js';
 import { createTelemetryHub } from './telemetry/hub.js';
 import { loadShipIndex, resolveShip } from './telemetry/ships.js';
-import { BUTTON_STATE_FIELDS, parseFieldmap, type FieldMap } from './telemetry/model.js';
+import { parseFieldmap, type FieldMap } from './telemetry/model.js';
 import type { TelemetrySource } from './telemetry/source.js';
-
-interface Button {
-  id: string;
-  label: string;
-  combo: KeyCombo;
-  /** Taste so lange halten (ms). Ohne: kurzer Druck. */
-  hold?: number;
-  /** Icon-Name aus web/icons.js (z. B. "gear"). Unbekannte Namen zeigt die Oberfläche als neutrales Icon. */
-  icon?: string;
-  /** Normfeld aus der Telemetrie, dessen Wert der Button anzeigt (nur Anzeige, löst nie etwas aus). */
-  state?: string;
-  /** Aktionsname des Spiels (Treiber game-action), z. B. "v_lights". */
-  action?: string;
-}
 
 /** Verfügbare Eingabe-Treiber. "auto" wählt unter Windows "windows", sonst "mock". */
 const drivers: Record<string, DriverFactory> = {
@@ -43,37 +29,6 @@ const drivers: Record<string, DriverFactory> = {
 const MAX_QUEUE = 5;
 
 class BusyError extends Error {}
-
-function parseButtons(raw: unknown): Button[] {
-  if (!Array.isArray(raw)) return [];
-  const seen = new Set<string>();
-  return raw.map((b, i) => {
-    const { id, label, key, hold, icon, state, action } = (b ?? {}) as Record<string, unknown>;
-    const where = `Button #${i + 1}${typeof id === 'string' ? ` ("${id}")` : ''}`;
-    if (typeof id !== 'string' || typeof label !== 'string' || typeof key !== 'string') {
-      throw new Error(`${where}: id, label und key müssen Strings sein`);
-    }
-    if (icon !== undefined && (typeof icon !== 'string' || !/^[A-Za-z][A-Za-z0-9]{0,31}$/.test(icon))) {
-      throw new Error(`${where}: icon muss ein Icon-Name sein (z. B. "gear")`);
-    }
-    if (state !== undefined && (typeof state !== 'string' || !(BUTTON_STATE_FIELDS as readonly string[]).includes(state))) {
-      throw new Error(`${where}: state "${String(state)}" ist kein erlaubtes Feld (erlaubt: ${BUTTON_STATE_FIELDS.join(', ')})`);
-    }
-    if (action !== undefined) {
-      if (typeof action !== 'string' || !/^[a-z][a-z0-9_]{1,63}$/.test(action)) {
-        throw new Error(`${where}: action muss ein Aktionsname sein (z. B. "v_lights")`);
-      }
-      if (isBlockedAction(action)) throw new Error(`${where}: Aktion "${action}" ist gesperrt (unwiderruflich)`);
-    }
-    if (seen.has(id)) throw new Error(`Button-ID "${id}" kommt doppelt vor`);
-    seen.add(id);
-    try {
-      return { id, label, combo: parseCombo(key), hold: num(hold, 'hold', 10, 10000), icon: icon as string | undefined, state: state as string | undefined, action: action as string | undefined };
-    } catch (err) {
-      throw new Error(`${where}: ${(err as Error).message}`);
-    }
-  });
-}
 
 function parseOptions(cfg: Record<string, unknown>): DriverOptions {
   const target = (cfg.target ?? {}) as Record<string, unknown>;
@@ -145,7 +100,13 @@ const mod: BhModule = {
 
   async setup(ctx) {
     // Erst alles prüfen, dann den Treiber laden: Tippfehler in der Config fallen sofort auf
-    const buttons = parseButtons(ctx.config.buttons);
+    const profile = ctx.services.get<CoreSettingsService>(CORE_SETTINGS_SERVICE)?.get().profile ?? 'live';
+    const store = createLayoutStore({
+      file: join(ctx.dataDir, `layout-${profile}.json`),
+      template: loadTemplate(ctx.dir, profile, ctx.config.buttons),
+      log: ctx.log,
+    });
+    const templateKeys = Object.fromEntries(allButtons(store.template).map((b) => [b.id, b.combo?.spec ?? null]));
     const options = parseOptions(ctx.config);
     const telemetry = parseTelemetryConfig(ctx.config.telemetry);
 
@@ -171,9 +132,13 @@ const mod: BhModule = {
     }
 
     /** Führt einen Button aus. Gibt eine Fehlermeldung für den Nutzer zurück oder null bei Erfolg. */
-    async function press(button: Button): Promise<{ status: number; message: string } | null> {
+    async function press(button: LayoutButton): Promise<{ status: number; message: string } | null> {
+      if (!button.combo && driver.name !== 'game-action') {
+        return { status: 409, message: 'Für diesen Knopf ist keine Taste hinterlegt. Im Bearbeitungsmodus eine Taste festlegen.' };
+      }
       try {
-        await enqueue(button.combo, button.hold, button.action);
+        // ohne Taste nur bei game-action, das die Taste nicht nutzt
+        await enqueue(button.combo!, button.hold, button.action);
       } catch (err) {
         if (err instanceof ActionError) return { status: err.status, message: err.message };
         if (err instanceof TargetError) return { status: 409, message: err.message };
@@ -210,24 +175,53 @@ const mod: BhModule = {
       if (!avail || !action) return null;
       return avail[action] === true;
     }
-    const offAvailability = driver.onAvailability?.(() => {
-      const map: Record<string, boolean | null> = {};
-      for (const b of buttons) map[b.id] = availableOf(b.action);
-      ctx.ws.broadcast('availability', map);
-    });
+    const availableMap = () => Object.fromEntries(allButtons(store.get()).map((b) => [b.id, availableOf(b.action)]));
+    const view = () => ({ rev: store.rev(), layout: layoutToJson(store.get()), available: availableMap() });
+    const publish = () => {
+      const v = view();
+      ctx.ws.broadcast('layout', v);
+      return v;
+    };
+    const find = (id: string) => allButtons(store.get()).find((b) => b.id === id);
+    const offAvailability = driver.onAvailability?.(() => ctx.ws.broadcast('availability', availableMap()));
 
     ctx.http.get('/telemetry', async () => ({ kind: 'full', ...hub.snapshot() }));
 
-    ctx.http.get('/buttons', async () => ({
+    ctx.http.get('/layout', async () => ({
       driver: driver.name,
       target: options.target.process,
       testMode: driver.name === 'mock',
       telemetry: telemetry.source,
-      buttons: buttons.map(({ id, label, combo, hold, icon, state, action }) => ({ id, label, keys: combo.spec, hold, icon, state, action, available: availableOf(action) })),
+      templateKeys,
+      ...view(),
     }));
 
+    ctx.http.put<{ Body: unknown }>('/layout', async (req, reply) => {
+      const body = req.body;
+      if (typeof body !== 'object' || body === null || Array.isArray(body)) return reply.code(400).send({ error: 'Erwartet { layout, rev }' });
+      try {
+        store.save((body as { layout?: unknown }).layout, (body as { rev?: unknown }).rev);
+        return publish();
+      } catch (err) {
+        if (err instanceof LayoutError) return reply.code(400).send({ error: err.message });
+        if (err instanceof LayoutConflictError) return reply.code(409).send({ error: err.message, ...view() });
+        ctx.log.error('Layout nicht gespeichert:', err);
+        return reply.code(500).send({ error: `Layout nicht gespeichert: ${(err as Error).message}` });
+      }
+    });
+
+    ctx.http.delete('/layout', async (_req, reply) => {
+      try {
+        store.reset();
+        return publish();
+      } catch (err) {
+        ctx.log.error('Layout nicht zurückgesetzt:', err);
+        return reply.code(500).send({ error: `Layout nicht zurückgesetzt: ${(err as Error).message}` });
+      }
+    });
+
     ctx.http.post<{ Params: { id: string } }>('/press/:id', async (req, reply) => {
-      const button = buttons.find((b) => b.id === req.params.id);
+      const button = find(req.params.id);
       if (!button) return reply.code(404).send({ error: 'Unbekannter Button' });
       const failed = await press(button);
       if (failed) return reply.code(failed.status).send({ error: failed.message });
@@ -236,7 +230,7 @@ const mod: BhModule = {
 
     ctx.ws.on('press', async (payload, client) => {
       const id = (payload as { id?: unknown } | null)?.id;
-      const button = typeof id === 'string' ? buttons.find((b) => b.id === id) : undefined;
+      const button = typeof id === 'string' ? find(id) : undefined;
       if (!button) return client.send('error', { message: 'Unbekannter Button' });
       const failed = await press(button);
       if (failed) client.send('error', { id: button.id, message: failed.message });
@@ -252,7 +246,7 @@ const mod: BhModule = {
     };
     hub.start();
 
-    ctx.log.info(`${buttons.length} Buttons, Treiber: ${driver.name}, Telemetrie: ${telemetry.source}`);
+    ctx.log.info(`${allButtons(store.get()).length} Knöpfe in ${store.get().groups.length} Gruppen (Layout ${profile}), Treiber: ${driver.name}, Telemetrie: ${telemetry.source}`);
   },
 
   async stop() {

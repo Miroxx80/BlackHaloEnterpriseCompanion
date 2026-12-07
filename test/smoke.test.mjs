@@ -47,8 +47,9 @@ test('echte Module: REST, UI-Dateien und WebSocket', async () => {
     const states = Object.fromEntries(mods.modules.map((m) => [m.id, m.state]));
     assert.deepEqual(states, { controls: 'running', dev: 'running', mining: 'running', navigation: 'running', pairing: 'running', settings: 'running', status: 'running' });
 
-    const buttons = await (await fetch(`${base}/api/controls/buttons`)).json();
-    assert.equal(buttons.buttons.length, 4);
+    const buttons = await (await fetch(`${base}/api/controls/layout`)).json();
+    assert.equal(buttons.layout.groups.length, 5);
+    assert.equal(buttons.layout.groups.flatMap((g) => g.buttons).length, 16);
 
     assert.equal((await fetch(`${base}/api/status`)).status, 200);
     assert.equal((await fetch(`${base}/`)).status, 200);
@@ -97,7 +98,7 @@ test('Standard: Controls gesperrt (keine Tastendrücke, keine Oberfläche), Dev 
     assert.ok(mods.modules.filter((m) => m.id !== 'controls' && m.id !== 'dev').every((m) => m.state === 'running'));
     assert.equal((await fetch(`${base}/api/dev`)).status, 404);
     assert.equal((await fetch(`${base}/modules/dev/index.js`)).status, 404);
-    assert.equal((await fetch(`${base}/api/controls/buttons`)).status, 404);
+    assert.equal((await fetch(`${base}/api/controls/layout`)).status, 404);
     assert.equal((await fetch(`${base}/api/controls/press/landing-gear`, { method: 'POST' })).status, 404);
     assert.equal((await fetch(`${base}/modules/controls/index.js`)).status, 404);
   } finally {
@@ -111,7 +112,7 @@ test('Rolle hub lädt Companion-Module nicht', async () => {
     const mods = await (await fetch(`http://127.0.0.1:${app.port}/api/modules`)).json();
     const states = Object.fromEntries(mods.modules.map((m) => [m.id, m.state]));
     assert.deepEqual(states, { controls: 'skipped', dev: 'running', mining: 'skipped', navigation: 'skipped', pairing: 'skipped', settings: 'skipped', status: 'running' });
-    assert.equal((await fetch(`http://127.0.0.1:${app.port}/api/controls/buttons`)).status, 404);
+    assert.equal((await fetch(`http://127.0.0.1:${app.port}/api/controls/layout`)).status, 404);
   } finally {
     await app.stop();
   }
@@ -125,7 +126,7 @@ test('Token-Schutz für /api und /ws', async () => {
     assert.equal((await fetch(`${base}/api/modules`, { headers: { 'x-bh-token': 'falsch' } })).status, 401);
     assert.equal((await fetch(`${base}/api/modules`, { headers: { 'x-bh-token': 'geheim' } })).status, 200);
     // Kodierte oder umgeschriebene Pfade dürfen den Schutz nicht umgehen
-    for (const p of ['/%61pi/modules', '/%61pi/controls/buttons', '//api/modules', '/./api/modules', '/API/modules']) {
+    for (const p of ['/%61pi/modules', '/%61pi/controls/layout', '//api/modules', '/./api/modules', '/API/modules']) {
       assert.notEqual((await fetch(`${base}${p}`)).status, 200, p);
     }
     assert.equal((await fetch(`${base}/%61pi/controls/press/landing-gear`, { method: 'POST' })).status, 401);

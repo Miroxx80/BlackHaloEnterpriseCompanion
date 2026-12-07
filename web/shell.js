@@ -67,6 +67,7 @@ const get = (path) => request('GET', path);
 const post = (path, body) => request('POST', path, body ?? {});
 const put = (path, body) => request('PUT', path, body ?? {});
 const patch = (path, body) => request('PATCH', path, body ?? {});
+const del = (path) => request('DELETE', path);
 /** Rohe Daten senden (z. B. ein Bild als Blob). */
 const postRaw = (path, body, contentType) => request('POST', path, body, contentType || 'application/octet-stream');
 
@@ -172,6 +173,7 @@ function createApi(moduleId, subs, meta) {
     get,
     post,
     put,
+    del,
     patch,
     postRaw,
     /** Aktives Profil ({ profile, label, dataVersion, ... }) oder null (Hub). */
