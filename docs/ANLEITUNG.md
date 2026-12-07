@@ -53,9 +53,9 @@ Rechner für die Prospector: Steinwerte eingeben (oder einlesen), Loadout wähle
 ### Aufbau der Seite
 
 - **PC (Fenster ab 1500 px breit):** drei Spalten nebeneinander, ohne Scrollen der Seite: links **Radar-Signatur**, in der Mitte **01 Scan** mit **02 Zusammensetzung**, rechts **03 Ergebnis**. Ist eine Spalte länger als das Fenster, scrollt nur sie. Oben eine Zeile mit Spieldaten, Texterkennung, Loadout und „Loadout bearbeiten“; der Loadout-Editor öffnet sich als Schublade von rechts über den Spalten (Esc oder Klick daneben schließt ihn).
-- **Tablet quer (900–1499 px):** links die Reiter **Radar** (mit Anzahl der Live-Kontakte) und **01 Scan**, rechts immer das Ergebnis, darüber kurz „Radar live“ (Tippen öffnet den Reiter Radar).
-- **Handy und Tablet hochkant (unter 900 px):** Reiter **Radar | Scan | Ergebnis**, die beim Scrollen oben stehen bleiben (gelber Punkt am Reiter Scan: Werte bitte prüfen). Unten steht eine **Ergebnis-Leiste** mit Urteil und Kernzahlen; Tippen öffnet den Reiter Ergebnis. Die Zusammensetzung lässt sich im Reiter Scan einklappen.
-- Der zuletzt gewählte Reiter bleibt je Gerät gespeichert. Startet Live-Lesen (hier oder an einem anderen Gerät), springt die Seite auf den Reiter Radar.
+- **Tablet quer (1100–1499 px):** links die Reiter **Radar** (mit Anzahl der Live-Kontakte) und **01 Scan**, rechts immer das Ergebnis, darüber kurz „Radar live“ (Tippen öffnet den Reiter Radar).
+- **Handy, Tablet hochkant und schmale Fenster (unter 1100 px):** Reiter **Radar | Scan | Ergebnis**, die beim Scrollen oben stehen bleiben (gelber Punkt am Reiter Scan: Werte bitte prüfen). Unten steht eine **Ergebnis-Leiste** mit Urteil und Kernzahlen; Tippen öffnet den Reiter Ergebnis. Die Zusammensetzung lässt sich im Reiter Scan einklappen.
+- Der zuletzt gewählte Reiter bleibt je Gerät gespeichert. Startet Live-Lesen (hier oder an einem anderen Gerät), springt die Seite auf den Reiter Radar (nicht, während gerade ein Scan-Feld bearbeitet wird).
 
 ### Scan einlesen (OCR)
 
