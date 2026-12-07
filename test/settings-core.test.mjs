@@ -45,9 +45,11 @@ test('ungültige Werte feldweise auf Standard', () => {
       live: { languagePack: 'starstrings' },
     },
   });
-  const { service, moduleLayer } = make();
+  const warned = [];
+  const { service, moduleLayer } = make({ log: { ...log, warn: (m) => warned.push(m) } });
   assert.equal(service.get().profile, 'ptu');
   assert.deepEqual(moduleLayer(), PTU_DEFAULT_MODULES, 'die frühere Testquelle "mock" gibt es nicht mehr: Standard grpc');
+  assert.ok(warned.some((m) => /mock/.test(m) && /game-action/.test(m)), 'Hinweis im Log: frühere Testquelle, Befehle gehen wieder ans Spiel');
   const [live, ptu] = service.profiles().profiles;
   assert.equal(ptu.languagePack, 'standard');
   assert.equal(live.languagePack, 'starstrings');

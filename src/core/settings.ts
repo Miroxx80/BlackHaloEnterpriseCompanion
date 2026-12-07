@@ -92,6 +92,17 @@ function pickUser(id: ProfileId, raw: unknown): UserValues {
   return out;
 }
 
+/** Steht in settings.json noch die entfernte Telemetrie-Quelle "mock" (bis 0.3.3)? */
+function legacyMockSource(raw: unknown): boolean {
+  if (!isObject(raw) || !isObject(raw.profiles)) return false;
+  return Object.values(raw.profiles).some((p) => {
+    const m = isObject(p) && isObject(p.modules) ? p.modules : null;
+    const c = m && isObject(m.controls) ? m.controls : null;
+    const t = c && isObject(c.telemetry) ? c.telemetry : null;
+    return t?.source === 'mock';
+  });
+}
+
 function parseFile(raw: unknown): { activeProfile: ProfileId; user: UserProfiles } {
   const user = emptyUser();
   if (!isObject(raw) || raw.version !== 1) return { activeProfile: 'live', user };
@@ -226,7 +237,11 @@ export function createCoreSettings(opts: {
   let state = { activeProfile: 'live' as ProfileId, user: emptyUser() };
   if (companion && existsSync(file)) {
     try {
-      state = parseFile(JSON.parse(readFileSync(file, 'utf8')));
+      const raw = JSON.parse(readFileSync(file, 'utf8'));
+      state = parseFile(raw);
+      // Bis 0.3.3 gab es unter PTU die Telemetrie-Quelle "mock" ("Test", Tasten nur im Protokoll). Sie ist entfernt;
+      // gespeichert fällt sie auf den Standard zurück (gRPC, mit Treiber game-action gehen Befehle wieder ans Spiel).
+      if (legacyMockSource(raw)) log.warn('Telemetrie-Quelle "Test" (mock) gibt es nicht mehr: unter PTU gilt wieder der Standard (gRPC); Befehle mit dem Treiber "game-action" gehen ans Spiel.');
     } catch (err) {
       log.warn(`${file} ist kein gültiges JSON, Einstellungen auf Standard: ${(err as Error).message}`);
     }
