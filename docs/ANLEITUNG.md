@@ -48,22 +48,36 @@ Ein Knopfdruck ist genau eine Tastenaktion bzw. ein Befehl, wie bei einem Stream
 
 ### Controls-Seite frei anordnen (je Gerät)
 
-Auf der Seite „Controls“ ist die ganze Fläche rechts der Seitenleiste und unter dem Seitenkopf frei belegbar, ähnlich wie in einem CAD-Programm. Jeder Button, die **Rückmeldung** und unter PTU mit Telemetrie die **Instrumente** (Statuszeile und Anzeigen) und das **Schiff** sind eigene Rechtecke, die sich frei verschieben und in der Größe ändern lassen. Der Inhalt passt sich an die Größe an; ist ein Rechteck zu klein, scrollt sein Inhalt.
+Auf der Seite „Controls“ ist die ganze Fläche unter dem Seitenkopf frei belegbar, ähnlich wie in einem CAD-Programm, am PC, am Tablet und am Handy. Jeder Button, die **Rückmeldung** und unter PTU mit Telemetrie die **Instrumente** (Statuszeile und Anzeigen) und das **Schiff** sind eigene Rechtecke, die sich frei verschieben und in der Größe ändern lassen. Dazu kommen **Überschriften** und **Trennlinien** zum Gliedern. Der Inhalt passt sich an die Größe an; ist ein Rechteck zu klein, scrollt sein Inhalt.
 
-- **Anordnen** (oben rechts) startet den Bearbeiten-Modus. Ein feines Raster (24 px) wird sichtbar, alles rastet darauf ein.
-- **Verschieben:** Element irgendwo anfassen und ziehen. **Größe:** am rechten Rand, am unteren Rand oder an der Ecke unten rechts ziehen. Mit der Tastatur: Element mit Tab wählen, Pfeiltasten verschieben, mit Umschalt ändern sie die Größe.
-- Elemente dürfen sich nicht überlappen und nicht links oder oben aus der Fläche ragen: Die Vorschau wird dann rot, beim Loslassen springt das Element zurück. Nach rechts und unten wächst die Fläche mit, die Seite scrollt dann.
-- Grenzen: Buttons mindestens 4×3 Zellen, Panels mindestens 8×6 Zellen, alles höchstens 80×60 Zellen.
-- **Fertig** speichert, **Abbrechen** verwirft. Im Bearbeiten-Modus wird nichts gesendet, auch nicht per Klick oder Enter.
-- Ohne eigene Anordnung verteilt die Seite die Elemente automatisch auf die Fensterbreite: Buttons oben in Reihen, darunter Instrumente und Schiff (nebeneinander, wenn Platz ist), die Rückmeldung rechts daneben oder darunter.
+Die Anordnung ändert nur Lage und Aussehen. Welche Taste oder Aktion ein Button auslöst, steht weiter nur in der Config (`config/local.json`, siehe oben).
 
-**Je Gerät:** Die Anordnung gilt nur für das Gerät, auf dem sie eingerichtet wurde (PC-Fenster, Tablet, zweiter Bildschirm). Jedes Gerät bekommt beim ersten Öffnen eine zufällige Kennung, die der Browser bzw. das Desktop-Fenster behält. Ein anderes Gerät startet mit der automatischen Anordnung.
+**Anordnen** (oben rechts) startet den Bearbeiten-Modus. Ein feines Raster (24 px) wird sichtbar, alles rastet darauf ein. Im Bearbeiten-Modus wird **nie** etwas gesendet, auch nicht per Klick, Antippen oder Enter. **Fertig** speichert, **Abbrechen** verwirft alles seit dem Start des Bearbeitens.
 
-**Bleibt über Updates erhalten:** Gespeichert wird auf dem PC im Datenordner, nicht im Programmordner: `%APPDATA%\BlackHalo\data\controls\layouts\<Kennung>-live.json` bzw. `-ptu.json` (bei `npm start` unter `data\controls\layouts\`), je Gerät und Profil eine Datei. Der vorherige Stand bleibt jeweils als `.bak` daneben liegen; ist die Datei beschädigt, gilt die Sicherung, sonst die automatische Anordnung. Kommen nach einem Update neue Buttons hinzu, rücken sie auf den ersten freien Platz; Einträge zu entfernten Buttons werden ignoriert. Alte Dateien von Geräten, die es nicht mehr gibt, stören nicht und dürfen gelöscht werden (gespeichert werden höchstens 200 Dateien; ist die Grenze erreicht, kann nur ein neues Gerät nicht mehr speichern). Button-IDs in der Config sind frei wählbar, auch `log` oder `ship`: Die festen Elemente heißen in der Datei `@log`, `@telemetry` und `@ship`.
+- **Verschieben mit der Maus:** Element irgendwo anfassen und ziehen. **Größe:** am rechten Rand, am unteren Rand oder an der Ecke unten rechts ziehen.
+- **Verschieben per Touch (Handy, Tablet):** am Griff oben links (⠿) ziehen oder das Element etwa eine halbe Sekunde gedrückt halten, bis es orange umrandet ist, und dann ziehen. Einfach wischen scrollt die Seite wie gewohnt, auch im Bearbeiten-Modus. Die Griffe für die Größe sind am Finger größer und ragen etwas über den Rand.
+- **Tastatur:** Element mit Tab wählen, Pfeiltasten verschieben, mit Umschalt ändern sie die Größe. Bei Überschrift und Trennlinie löscht Entf, Enter ändert den Text einer Überschrift, R dreht eine Linie.
+- **Am Rand automatisch scrollen:** Zieht man ein Element an den oberen, unteren, linken oder rechten Rand des Fensters, scrollt die Seite mit, je näher am Rand, desto schneller; beim Loslassen hört es auf. Nach rechts und unten wächst die Fläche dabei mit.
+- Elemente dürfen sich nie überlappen (auch Überschriften und Linien nicht) und nicht links oder oben aus der Fläche ragen: Die Vorschau wird dann rot, beim Loslassen springt das Element zurück. So können nie zwei Buttons gleichzeitig getroffen werden.
+- Grenzen: Buttons mindestens 4×3 Zellen, Panels mindestens 8×6, Überschriften 3×1 bis 80×4, alles höchstens 80×60 Zellen.
 
-- Die Kennung geht verloren, wenn im Browser die Website-Daten gelöscht werden oder privat gesurft wird; das Gerät beginnt dann neu mit der automatischen Anordnung. Erlaubt der Browser gar keinen Speicher, sagt der Bearbeiten-Modus das in einem Hinweis.
-- Die Kennung hängt an der Adresse: Wer die Seite einmal über `http://192.168.…:3000` und einmal über einen anderen Namen oder Port öffnet, hat zwei Geräte.
-- **Handy** (schmaler als 520 px): keine freie Fläche, die Elemente stehen als einfache Liste in der Lesereihenfolge der Anordnung. Anordnen ist dort ausgeblendet. Auf Tablets funktioniert Anordnen auch per Touch.
+Werkzeuge in der Zeile unter dem Kopf (am Handy seitlich wischen):
+
+- **Element hinzufügen:** „Überschrift“ (Text eingeben, z. B. „Start & Landung“, höchstens 60 Zeichen) oder „Trennlinie“. Das neue Element erscheint an einer freien Stelle im sichtbaren Bereich. Wählt man eine Überschrift oder Linie an, erscheinen darunter ihre Werkzeuge: **Text ändern** (auch Doppelklick), bei der Linie **Drehen** (waagerecht/senkrecht), und **Löschen**. Löschen lassen sich nur Überschriften und Linien, nie Buttons oder Panels. Eine Linie ändert ihre Länge am Griff an ihrem Ende. Höchstens 100 Überschriften und Linien.
+- **An Breite anpassen:** streckt oder staucht alle Elemente waagerecht auf die Breite dieses Fensters (Höhen bleiben); was danach überlappen würde, rutscht nach unten. Praktisch nach einem Wechsel der Fenstergröße oder nach dem Übernehmen von einem anderen Gerät. Ohne diesen Knopf bleiben gespeicherte Positionen beim Ändern der Fenstergröße, wie sie sind.
+- **Von Gerät übernehmen …:** listet die gespeicherten Anordnungen der anderen Geräte (Name, Zeitpunkt, Anzahl der Elemente) und kopiert die gewählte hierher. Buttons, die es hier nicht gibt, fallen weg; neue bekommen einen freien Platz. Dort lässt sich auch die **gespeicherte Anordnung eines anderen Geräts löschen** (zweimal tippen: „Löschen“, „Wirklich löschen?“), z. B. von einem alten Handy.
+- **Zurücksetzen:** nach einer Rückfrage wieder die automatische Anordnung für dieses Gerät (Überschriften und Linien werden entfernt). Sie richtet sich danach wieder nach der Fensterbreite.
+- **Gerät:** Name dieses Geräts, mit dem Stift änderbar (höchstens 40 Zeichen). Vorgeschlagen wird z. B. „PC (Desktop-App)“, „Android-Handy“, „iPad“. Der Name erscheint in der Liste „Von Gerät übernehmen“.
+
+Alles aus dieser Liste wird erst mit **Fertig** gespeichert.
+
+**Automatische Anordnung:** Ohne eigene Anordnung verteilt die Seite die Elemente nach der Fensterbreite: Buttons oben in Reihen (am Handy zwei nebeneinander), darunter Instrumente und Schiff (nebeneinander, wenn Platz ist), die Rückmeldung rechts daneben oder darunter.
+
+**Je Gerät:** Die Anordnung gilt nur für das Gerät, auf dem sie eingerichtet wurde (PC-Fenster, Tablet, Handy, zweiter Bildschirm), und je Profil (LIVE/PTU). Jedes Gerät hat eine zufällige Kennung: Die Desktop-App merkt sie sich in ihren Einstellungen (`%APPDATA%\BlackHalo\desktop.json`, `deviceId`), deshalb findet das PC-Fenster seine Anordnung auch nach einem Wechsel des Server-Ports wieder. Handy und Browser behalten die Kennung im Browser-Speicher.
+
+- Im Browser geht die Kennung verloren, wenn die Website-Daten gelöscht werden, privat gesurft wird oder die Adresse wechselt (anderer Name, andere IP oder anderer Port, z. B. `http://192.168.…:3000` statt `:3001`). Das Gerät beginnt dann mit der automatischen Anordnung; die alte Anordnung liegt aber noch auf dem PC: **Anordnen**, **Von Gerät übernehmen …**, alten Eintrag wählen, **Fertig**. Danach kann der alte Eintrag gelöscht werden. Erlaubt der Browser gar keinen Speicher, sagt der Bearbeiten-Modus das in einem Hinweis.
+
+**Bleibt über Updates erhalten:** Gespeichert wird auf dem PC im Datenordner, nicht im Programmordner: `%APPDATA%\BlackHalo\data\controls\layouts\<Kennung>-live.json` bzw. `-ptu.json` (bei `npm start` unter `data\controls\layouts\`), je Gerät und Profil eine Datei mit Name, Zeitpunkt, Positionen, Überschriften und Linien. Der vorherige Stand bleibt jeweils als `.bak` daneben liegen; ist die Datei beschädigt, gilt die Sicherung, sonst die automatische Anordnung. Kommen nach einem Update neue Buttons hinzu, rücken sie auf den ersten freien Platz; Einträge zu entfernten Buttons werden ignoriert. Gespeichert werden höchstens 200 Dateien; ist die Grenze erreicht, kann nur ein neues Gerät nicht mehr speichern (alte Geräte unter „Von Gerät übernehmen …“ löschen). Button-IDs in der Config sind frei wählbar, auch `log` oder `ship`: Die festen Elemente heißen in der Datei `@log`, `@telemetry` und `@ship`.
 
 ## Mining Companion
 

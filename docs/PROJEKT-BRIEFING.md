@@ -49,6 +49,9 @@
   - Sicherheit: Markierungen nur zeichnen, wenn die OCR das Scan-Panel an der erwarteten Stelle findet (sonst z. B. Freecam oder Menü). Overlay von Bildschirmaufnahmen ausnehmen, damit die OCR es nicht mitliest.
   - Offen: Vermessung des Energie-Bogens aus Screenshots in Originalauflösung (20 %, 50 %, 100 % Leistung) und Platz der Infobox (Screenshot mit eingebauten Modulen).
 
+## Stand (2026-12-07)
+- Controls frei anordnen (0.3.6, Branch `Grid-Layout-Dev`): ganze Fläche je Gerät und Profil im 24-px-Raster, auch am Handy und per Touch (Griff oder langes Drücken), Überschriften und Trennlinien, Auto-Scroll am Rand, „An Breite anpassen“, „Zurücksetzen“, Gerätenamen, „Von Gerät übernehmen“ und Löschen alter Geräte; Desktop-Fenster mit fester Kennung (übersteht Portwechsel). Überlappung ist in Oberfläche und Server ausgeschlossen, im Bearbeiten-Modus wird nie gesendet, Tasten bleiben in der Config. Gespeichert in `data/controls/layouts/`.
+
 ## Stand (2026-12-02)
 - Einstellungen und Telemetrie (2026-12-02, in `main` seit 0.3.3): Profile LIVE/PTU in den Einstellungen. Controls unter PTU mit Telemetrie (Statuszeile, Instrumente, Zustand am Knopf, Schiffsansicht mit eigenen Umrissen), Quelle gRPC (bis 0.3.3 auch Mock), Treiber `game-action` mit fester Sperrliste. Gegen einen lokalen Testserver mit eigener Test-Proto geprüft, noch nicht gegen das echte PTU (Telemetrie dort zur Zeit abgeschaltet). Controls unter LIVE bleibt gesperrt.
 
