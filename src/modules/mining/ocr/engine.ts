@@ -103,6 +103,18 @@ export interface ReadOptions {
   variant?: 'normal' | 'bright';
 }
 
+/** Ab dieser Helligkeit zählt ein Pixel in der Variante 'bright' als Schrift (PaddleOCR und BlackHaloOCR). */
+export const BRIGHT_FROM = 220;
+
+/**
+ * Erlaubte Klassen je ReadKind: Indizes in chars (Ausgabe des Modells, Index 0 = blank) der Zeichen aus charsets[kind].
+ * Für PaddleOCR (paddle.ts) und BlackHaloOCR (blackhalo.ts).
+ */
+export function charsetIndices(chars: readonly string[], charsets: Readonly<Record<ReadKind, string>>): Record<ReadKind, number[]> {
+  const indices = (set: string) => chars.map((c, i) => (i > 0 && set.includes(c) ? i : -1)).filter((i) => i > 0);
+  return Object.fromEntries(Object.entries(charsets).map(([k, set]) => [k, indices(set)])) as Record<ReadKind, number[]>;
+}
+
 export interface ReadResult {
   text: string;
   confidence: number;

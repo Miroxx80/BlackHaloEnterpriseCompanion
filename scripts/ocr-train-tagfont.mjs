@@ -31,10 +31,8 @@ const sessions = (si > 0 ? process.argv[si + 1] : 'flight1,flight2').split(',');
  * Textkästen der Bänder (Cockpit, Entfernungen, UNKNOWN):
  * - slot 0: Kein falscher Wert hatte jede Ziffer als beste Ziffer (341 richtige freie Lesungen, 0 falsche; vertauschte
  *   Ziffern: 10 bekannte Werte richtig, 79 unbekannte nichts).
- * - veto 0 (reserviert, seit signatures.ts nur noch liest, wenn beide denselben Wert lesen, ungenutzt): PaddleOCR
- *   allein sollte am gefundenen Schild nur zählen, wenn dort auch jede seiner Ziffern die beste ist. Eine
- *   lockerere Schwelle trennt nicht: falsch gelesen wurde 3,840 statt 3,540 mit -0,081, richtige 19,275 lagen bei
- *   Modellen ohne dieses Bild bei -0,061/-0,073. In den echten Bildern kam keine richtige Lesung über diesen Weg.
+ * - Die frühere Schwelle veto (Widerspruch gegen PaddleOCR allein) ist entfallen, seit signatures.ts nur liest, wenn
+ *   beide Leser denselben Wert lesen; ältere Modelle mit veto laden weiter (das Feld wird ignoriert).
  * - pin 0,4: richtige Schilder ab 0,48. Allein nicht trennscharf (Cockpit-Kästen bis ~0,5), entscheidend ist slot.
  *
  * Nachgeprüft 2026-11-28 mit beiden Flügen (85 Ausschnitte, labels.json `session`), Schwellen unverändert. Schild-Schrift
@@ -51,7 +49,7 @@ const sessions = (si > 0 ? process.argv[si + 1] : 'flight1,flight2').split(',');
  * sie gelernt (sigbench/loso6.mjs, Messstand, nicht im Repo): 0 falsch bestätigt; aber der Angriff oben (verblasste 9),
  * deshalb nicht ausgeliefert.
  */
-const THRESHOLDS = { pin: 0.4, slot: 0.0, veto: 0.0 };
+const THRESHOLDS = { pin: 0.4, slot: 0.0 };
 
 /** Bänder der Fixtures mit Kasten der Zahl (relativ zum Band). */
 const BANDS = [

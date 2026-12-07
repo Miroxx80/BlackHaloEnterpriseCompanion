@@ -42,17 +42,16 @@ export interface TagFontModel {
   /**
    * pin: Mindest-Korrelation mit der Pin-Vorlage, damit ein Schild als gefunden gilt.
    * slot: Mindestabstand jeder Ziffer zur zweitbesten Ziffer an ihrer Stelle.
-   * veto: reserviert, zur Zeit ungenutzt (bleibt im Format, damit vorhandene Modelle gültig bleiben). Gedacht als
-   * Widerspruch gegen eine Lesung von PaddleOCR allein; seit signatures.ts nur noch liest, wenn beide denselben Wert
-   * lesen, gibt es diese Lesung nicht mehr. TagReading.check liefert dort nur noch tagFit für den Trace.
+   * Ältere Modelle enthalten noch veto (früher reserviert für einen Widerspruch gegen PaddleOCR allein, nie benutzt);
+   * das Feld wird beim Laden ignoriert.
    */
-  thresholds: { pin: number; slot: number; veto: number };
+  thresholds: { pin: number; slot: number };
   /** Herkunft (Schilder, LOO-Ergebnis), nur zur Information. */
   trainedOn?: string;
 }
 
 /** Lage einer Ziffernzeile mit Komma. */
-export interface TagGeometry {
+interface TagGeometry {
   top: number;
   bottom: number;
   /** Ziffernhöhe in px. */
@@ -232,7 +231,7 @@ export function locateTag(img: Rgb, [bx, by, bw, bh]: Box, pad = 0): TagGeometry
 }
 
 /** Sättigung links der Zahl auf festem Raster (Pin). */
-export function pinFeatures(img: Rgb, g: TagGeometry, [pw, ph]: [number, number]): number[] {
+function pinFeatures(img: Rgb, g: TagGeometry, [pw, ph]: [number, number]): number[] {
   const x0 = g.left - 2.4 * g.h;
   const x1 = g.left - 0.15 * g.h;
   const y0 = g.top - 0.95 * g.h;
@@ -244,7 +243,7 @@ export function pinFeatures(img: Rgb, g: TagGeometry, [pw, ph]: [number, number]
 }
 
 /** Eine Ziffer (Mitte cx, Breite w) als Farbraster gw x gh x 3, je Kanal normiert. */
-export function glyphFeatures(img: Rgb, g: TagGeometry, cx: number, w: number, [gw, gh]: [number, number]): number[] {
+function tagGlyphFeatures(img: Rgb, g: TagGeometry, cx: number, w: number, [gw, gh]: [number, number]): number[] {
   const v: number[] = [];
   const rows = g.bottom - g.top + 1;
   for (const f of CHANNELS)
@@ -253,14 +252,14 @@ export function glyphFeatures(img: Rgb, g: TagGeometry, cx: number, w: number, [
   return channelNorm(v);
 }
 
-export interface Slot {
+interface Slot {
   c: string;
   cx: number;
   w: number;
 }
 
 /** "11,565" -> Ziffern vor und nach dem Komma. */
-export const splitValue = (v: number) => ({ pre: String(Math.floor(v / 1000)), suf: String(v % 1000).padStart(3, '0') });
+const splitValue = (v: number) => ({ pre: String(Math.floor(v / 1000)), suf: String(v % 1000).padStart(3, '0') });
 
 /**
  * Ziffern eines Werts auf die Zeile verteilen (nach Breite, die 1 schmal). ratio: Verhältnis der Ziffernbreiten vor
@@ -333,7 +332,7 @@ function slotScore(img: Rgb, g: TagGeometry, s: Slot, tpl: number[], grid: [numb
   let best = -2;
   let vec: number[] = [];
   for (const dx of JITTER) {
-    const v = glyphFeatures(img, g, s.cx + dx, s.w, grid);
+    const v = tagGlyphFeatures(img, g, s.cx + dx, s.w, grid);
     const sc = dot(v, tpl);
     if (sc > best) {
       best = sc;
@@ -348,7 +347,7 @@ function slotScores(img: Rgb, g: TagGeometry, s: Slot, model: TagFontModel): Rec
   const out: Record<string, number> = {};
   for (const d of Object.keys(model.templates)) out[d] = -Infinity;
   for (const dx of JITTER) {
-    const v = glyphFeatures(img, g, s.cx + dx, s.w, model.glyph);
+    const v = tagGlyphFeatures(img, g, s.cx + dx, s.w, model.glyph);
     for (const d in out) out[d] = Math.max(out[d], dot(v, model.templates[d]));
   }
   return out;
@@ -356,7 +355,7 @@ function slotScores(img: Rgb, g: TagGeometry, s: Slot, model: TagFontModel): Rec
 
 // ---------------------------------------------------------------- Lesen
 
-export interface TagValueCheck {
+interface TagValueCheck {
   value: number;
   /** Verhältnis der Ziffernbreiten vor/nach dem Komma (log, 0 = gleich; layoutValue). */
   ratio: number;
@@ -368,7 +367,7 @@ export interface TagValueCheck {
   free: string;
 }
 
-export interface TagReading {
+interface TagReading {
   /** Bekannte Signatur, die das Schild eindeutig erklärt, sonst null. */
   value: number | null;
   /** Bester Wert, dessen Ziffern alle passen (sonst der mit der höchsten mittleren Korrelation, nur zur Fehlersuche). */
@@ -397,13 +396,13 @@ const oneMore1 = (long: number, short: number): boolean =>
 const preDigits = (v: number) => String(Math.floor(v / 1000)).length;
 
 /** Darf der Lage-Entscheid w gegen die anderen passenden Werte wählen? Bedingungen siehe RATIO_TIE. */
-function layoutTie(w: TagValueCheck, others: readonly TagValueCheck[], lexicon: readonly number[], tieMax: number): boolean {
-  if (w.ratio >= tieMax) return false;
+function layoutTie(w: TagValueCheck, others: readonly TagValueCheck[], lexicon: readonly number[]): boolean {
+  if (w.ratio >= RATIO_TIE) return false;
   // Gewinner = anderer bekannter Wert mit einer 1 mehr: ein Strich vor der Zahl sähe genauso aus
   if (lexicon.some((v) => v >= 1000 && oneMore1(w.value, v))) return false;
   return others.every(
     (o) =>
-      o.ratio - w.ratio >= tieMax &&
+      o.ratio - w.ratio >= RATIO_TIE &&
       o.value % 1000 === w.value % 1000 &&
       preDigits(o.value) !== preDigits(w.value) &&
       !oneMore1(o.value, w.value) &&
@@ -413,15 +412,9 @@ function layoutTie(w: TagValueCheck, others: readonly TagValueCheck[], lexicon: 
 
 /**
  * Schild am Detektor-Kasten lesen. lexicon: alle bekannten Signaturen (aufsteigend). Liefert null, wenn kein Schild
- * mit Pin gefunden wurde. options.ratioTie: nur für Messungen statt RATIO_TIE (0 = ohne Lage-Entscheid).
+ * mit Pin gefunden wurde.
  */
-export function readTag(
-  img: Rgb,
-  box: Box,
-  model: TagFontModel,
-  lexicon: readonly number[],
-  options: { ratioTie?: number } = {},
-): TagReading | null {
+export function readTag(img: Rgb, box: Box, model: TagFontModel, lexicon: readonly number[]): TagReading | null {
   const digits = Object.keys(model.templates);
   const look = (pad: number) =>
     locateTag(img, box, pad)
@@ -492,10 +485,9 @@ export function readTag(
   }
   let unique = agreeing.size === 1;
   let tie = false;
-  const tieMax = options.ratioTie ?? RATIO_TIE;
-  if (agreeing.size > 1 && tieMax > 0) {
+  if (agreeing.size > 1) {
     const [w, ...others] = [...agreeing.values()].sort((a, b) => a.r.ratio - b.r.ratio);
-    if (layoutTie(w.r, others.map((o) => o.r), lexicon, tieMax)) {
+    if (layoutTie(w.r, others.map((o) => o.r), lexicon)) {
       unique = tie = true;
       [best, bestK] = [w.r, w.k];
     }
@@ -575,7 +567,7 @@ export function trainTagFont(samples: TagSample[], thresholds: TagFontModel['thr
       pins.push(pinFeatures(s.img, pick.g, PIN));
       for (const q of pick.slots) {
         const tpl = model?.templates[q.c];
-        (acc[q.c] ??= []).push(tpl ? slotScore(s.img, pick.g, q, tpl, GLYPH).vec : glyphFeatures(s.img, pick.g, q.cx, q.w, GLYPH));
+        (acc[q.c] ??= []).push(tpl ? slotScore(s.img, pick.g, q, tpl, GLYPH).vec : tagGlyphFeatures(s.img, pick.g, q.cx, q.w, GLYPH));
       }
     }
     if (!pins.length) throw new Error('Keine Schilder zum Lernen gefunden');
@@ -612,8 +604,7 @@ function validModel(m: unknown): m is TagFontModel {
     t.pinTemplate.length === t.pin[0] * t.pin[1] &&
     !!t.thresholds &&
     n(t.thresholds.pin) &&
-    n(t.thresholds.slot) &&
-    n(t.thresholds.veto)
+    n(t.thresholds.slot)
   );
 }
 

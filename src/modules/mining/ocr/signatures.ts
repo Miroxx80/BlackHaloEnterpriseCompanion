@@ -27,9 +27,9 @@
  */
 import { fileURLToPath } from 'node:url';
 import type { LineReader, TextDetector } from './engine.js';
-import { crop, cropPadded, type Rgb } from './image.js';
+import { crop, cropPadded, rankFilter, type Rgb } from './image.js';
 import type { Box } from './layout.js';
-import { buildLexicon, differByOne1, freeCovers, isKiloValue, LEXICON_CHARS, type LexiconEntry, type LexiconResult, readLexicon, signatureFormats } from './lexicon.js';
+import { buildLexicon, differByOne1, freeCovers, isKiloValue, kiloDigits, LEXICON_CHARS, type LexiconEntry, type LexiconResult, readLexicon, signatureFormats } from './lexicon.js';
 import { findPin, type PinMatch } from './pin.js';
 import { loadTagFont, readTag, type TagFontModel } from './tagfont.js';
 
@@ -197,7 +197,7 @@ export interface SignatureTrace {
 }
 
 /** Schwellen der Lexikon-Lesung (Abstände in natürlichem Logarithmus, siehe lexicon.ts). */
-export interface LexiconOptions {
+interface LexiconOptions {
   /** Höchstens so viel unwahrscheinlicher als der beste freie Pfad. */
   maxGap: number;
   /** Mindestens so viel wahrscheinlicher als der zweitbeste bekannte Wert. */
@@ -307,10 +307,11 @@ const HINT_LEXICON: LexiconOptions = { maxGap: 3, minMargin: 2, minOpen: 1, maxO
  * (HINT_LEXICON, LOOSE_HINT). Grund (Prüfung 2026-11-30): Beim Minen steht mitten im Bild die Entfernung zum Stein
  * ("320m", "7.1m", "2.4km"). Halten Laserstreifen oder Funken links davon als Pin her, las das Lexikon daraus einen
  * Wert ("320m" -> 3,200, die Buchstaben zählen in r.other kaum) und das Overlay zeigte ihn einige Sekunden als
- * unsicheren Kontakt. BlackHaloOCR v2 macht aus der Einheit gern Ziffern samt Trenner ("7.1m" -> "7.110"); das
- * fängt foreign zum Teil ab. Gemessen an 200 echten Schildern (sigframes1-6, PaddleOCR, v1, v2): angezeigt, Wahrheit
- * unter den Alternativen und richtig bestätigt unverändert, nie falsch bestätigt; an 108 Folgen mit Pin neben der
- * Entfernung PaddleOCR 2 -> 0, v1 8 -> 0, v2 2 (nur unsicher). docs/research/mining-companion.md, "Entfernung zum Stein".
+ * unsicheren Kontakt. BlackHaloOCR machte in der Messung (v2) aus der Einheit gern Ziffern samt Trenner ("7.1m" ->
+ * "7.110"); das fängt foreign zum Teil ab. Messstand 2026-11-30 (PaddleOCR, BlackHaloOCR v1 und v2; ausgeliefert ist
+ * inzwischen v4, BLACKHALO_MODEL in blackhalo.ts): an 200 echten Schildern (sigframes1-6) angezeigt, Wahrheit unter den
+ * Alternativen und richtig bestätigt unverändert, nie falsch bestätigt; an 108 Folgen mit Pin neben der Entfernung
+ * PaddleOCR 2 -> 0, v1 8 -> 0, v2 2 (nur unsicher). docs/research/mining-companion.md, "Entfernung zum Stein".
  */
 export function tagShaped(free: string, located: boolean, foreign = 0): boolean {
   return located || (foreign === 0 && /\d[,.]\d{3}(?!\d)/.test(free));
@@ -330,31 +331,16 @@ const LOOSE_HINT: LexiconOptions = { maxGap: 4, minMargin: 0, minOpen: -Infinity
 const LOOSE_SECOND = 1;
 const LOOSE_TAG_MAX = 3;
 
-export interface ReadSignatureOptions extends Partial<LexiconOptions> {
+interface ReadSignatureOptions {
   /** Bekannte Signaturen (sonst einmalig aus isKnown bestimmt, dauert ~3 s). */
   known?: number[];
   /** Modell der Schild-Schrift; Standard ist das mitgelieferte (data/ocr/tagfont.json), null schaltet sie ab. */
   tagFont?: TagFontModel | null;
-  /** Nur für Messungen: statt TAG_FIT_MIN / STABILITY_SHIFTS ([] = ohne Teilpixel-Probe). */
-  tagFitMin?: number;
-  shifts?: readonly (readonly [number, number])[];
-  /** Nur für Messungen: statt RATIO_TIE der Schild-Schrift (0 = ohne Lage-Entscheid, tagfont.ts). */
-  ratioTie?: number;
   /**
    * Ausgabe: Widerspruchs-Kandidaten dieses Bilds (SignatureHint) werden hier angehängt; für SignatureTracker.add.
    * Ohne hints sieht der Tracker nur die Lesungen selbst als Widerspruch.
    */
   hints?: SignatureHint[];
-  /** Nur für Messungen: nur Lesungen dieser Stufen liefern (z. B. ['strong'] = Stand vor dem Mehrbild-Prinzip). */
-  tiers?: readonly SignatureTier[];
-  /** Nur für Messungen: Stufe 'weak' auch mit einem Wert aus dem Lage-Entscheid der Schild-Schrift. */
-  weakTie?: boolean;
-  /** Nur für Messungen: false = die Teilpixel-Lagen der Probe liefern keine Widerspruchs-Kandidaten. */
-  probeHints?: boolean;
-  /** Nur für Messungen: false = keine Lesung der Klasse "Tausender" (Stand vor KILO_RULES). */
-  kilo?: boolean;
-  /** Nur für Messungen: false = keine lockeren Kandidaten (SignatureHint.loose). */
-  looseHints?: boolean;
   /**
    * Ausgabe: Lage jedes Schilds mit Pin in diesem Bild (Mitte des gelesenen Bereichs, wie x/y der Lesungen), auch wenn
    * nichts gelesen wurde. Für SignatureTracker.add: "das Schild ist noch da" (Regel 2a in tracker.ts).
@@ -395,7 +381,7 @@ export function shiftedCrop(img: Rgb, [bx, by, bw, bh]: Box, dx: number, dy: num
 
 let bundled: TagFontModel | null | undefined;
 /** Mitgeliefertes Modell der Schild-Schrift (dist/modules/mining/data/ocr/tagfont.json), fehlt es: null. */
-export function bundledTagFont(): TagFontModel | null {
+function bundledTagFont(): TagFontModel | null {
   if (bundled === undefined) bundled = loadTagFont(fileURLToPath(new URL('../data/ocr/', import.meta.url)));
   return bundled;
 }
@@ -412,7 +398,6 @@ function tagOpinion(
   model: TagFontModel,
   values: readonly number[],
   lexValue: number,
-  ratioTie?: number,
 ): { value: number | null | 'disagree'; fit: number | null; tie: boolean; kilo: 'kilo' | 'other' | null; kiloFit: number | null; agreeing: number[] } | undefined {
   let located = false;
   let fit: number | null = null;
@@ -423,7 +408,7 @@ function tagOpinion(
   let kiloSure = false;
   let kiloFit: number | null = null;
   for (const b of boxes) {
-    const t = readTag(img, b, model, values, { ratioTie });
+    const t = readTag(img, b, model, values);
     if (!t) continue;
     located = true;
     if (t.value !== null) seen.add(t.value);
@@ -496,24 +481,7 @@ export function signatureLook(img: Rgb, pinBox: Box, region: Box, offset: [numbe
       lum[y * fw + x] = Math.round(0.299 * img.data[o] + 0.587 * img.data[o + 1] + 0.114 * img.data[o + 2]);
     }
   }
-  const pass = (src: Uint8Array, horiz: boolean, max: boolean) => {
-    const out = new Uint8Array(src.length);
-    for (let y = 0; y < fh; y++) {
-      for (let x = 0; x < fw; x++) {
-        let v = max ? 0 : 255;
-        for (let k = -2; k <= 2; k++) {
-          const xx = horiz ? x + k : x;
-          const yy = horiz ? y : y + k;
-          if (xx < 0 || xx >= fw || yy < 0 || yy >= fh) continue;
-          const u = src[yy * fw + xx];
-          v = max ? Math.max(v, u) : Math.min(v, u);
-        }
-        out[y * fw + x] = v;
-      }
-    }
-    return out;
-  };
-  const opened = pass(pass(pass(pass(lum, true, false), false, false), true, true), false, true);
+  const opened = rankFilter(rankFilter(lum, fw, fh, 5, Math.min), fw, fh, 5, Math.max);
   const hud = new Uint8Array(fw * fh);
   for (let k = 0; k < lum.length; k++) if (lum[k] - opened[k] > LOOK_HUD) hud[k] = 1;
   const isHud = (x: number, y: number) => {
@@ -621,7 +589,6 @@ export async function readSignatures(
   trace?: SignatureTrace[],
   options: ReadSignatureOptions = {},
 ): Promise<SignatureReading[]> {
-  const opts = { ...DEFAULT_LEXICON, ...options };
   const tagFont = options.tagFont === undefined ? bundledTagFont() : options.tagFont;
   const boxes = await detector.detect(img, band);
   const out: SignatureReading[] = [];
@@ -655,13 +622,9 @@ export async function readSignatures(
     return out;
   }
   const lexicon = lexiconFor(isKnown, options.known);
-  const fitMin = options.tagFitMin ?? TAG_FIT_MIN;
-  const shifts = options.shifts ?? STABILITY_SHIFTS;
   /** Urteil einer Seite: genauer Wert (exact) oder Klasse "Tausender" (kilo). */
   type Side = { tier: 'firm' | 'weak'; passes: boolean; fit: number | null };
   type Judged = { value: number; r: LexiconResult; exact: Side | null; kilo: Side | null };
-  const useKilo = options.kilo !== false;
-  const loose = options.looseHints !== false;
   /**
    * Ausschnitt für die Erkennung: PaddleOCR liest den Bereich mit 3 px Rand rundum (so gemessen und gelernt, der Rand
    * links enthält ein Stück Pin). BlackHaloOCR (signatureCrop 'right-of-pin') hat nie einen Pin gesehen: Dort beginnt
@@ -695,19 +658,19 @@ export async function readSignatures(
       return null;
     }
     // Zweite Meinung: eigene Lesung der Schild-Schrift an den Kästen dieses Pins
-    const tag = tagFont ? tagOpinion(src, boxes, tagFont, lexicon.values, r.value, options.ratioTie) : undefined;
+    const tag = tagFont ? tagOpinion(src, boxes, tagFont, lexicon.values, r.value) : undefined;
     if (tag) Object.assign(t, { tag: tag.value, tagFit: tag.fit }, tag.tie ? { tagTie: true } : {});
-    const passes = lexiconPasses(r, opts);
+    const passes = lexiconPasses(r, DEFAULT_LEXICON);
     // Was jeder Leser allein gelesen hätte: nur Widerspruchs-Kandidaten für den Tracker
     if (hint) {
       // Kandidaten des Lexikons allein nur an etwas, das nach Schild aussieht (tagShaped), nicht an Entfernungen
       const lex = tagShaped(r.free, tag !== undefined, r.foreign);
       if (lex && (passes || lexiconPasses(r, HINT_LEXICON))) hint(r.value, 'lexicon');
-      else if (lex && loose && lexiconPasses(r, LOOSE_HINT)) hint(r.value, 'lexicon', true);
+      else if (lex && lexiconPasses(r, LOOSE_HINT)) hint(r.value, 'lexicon', true);
       // knapp dahinter der zweitbeste Wert (nur zum Anzeigen)
-      if (lex && loose && r.second !== null && r.second >= MIN_VALUE && r.margin < LOOSE_SECOND && lexiconPasses(r, LOOSE_HINT)) hint(r.second, 'lexicon', true);
+      if (lex && r.second !== null && r.second >= MIN_VALUE && r.margin < LOOSE_SECOND && lexiconPasses(r, LOOSE_HINT)) hint(r.second, 'lexicon', true);
       if (tag && typeof tag.value === 'number' && tag.value >= MIN_VALUE) hint(tag.value, 'tag');
-      else if (loose && tag && tag.agreeing.length > 0 && tag.agreeing.length <= LOOSE_TAG_MAX) for (const v of tag.agreeing) if (v >= MIN_VALUE) hint(v, 'tag', true);
+      else if (tag && tag.agreeing.length > 0 && tag.agreeing.length <= LOOSE_TAG_MAX) for (const v of tag.agreeing) if (v >= MIN_VALUE) hint(v, 'tag', true);
     }
     let exact: Side | null = null;
     if (tag && tag.value !== null && tag.value !== r.value) t.dropped = 'tag-conflict';
@@ -721,22 +684,21 @@ export async function readSignatures(
       // Beide lesen denselben Wert, das Lexikon nur knapp vorn: Stimme für den Tracker, allein nie bestätigt (nur
       // unsicher angezeigt). Ein Wert aus dem Lage-Entscheid zählt hier nicht (er entscheidet nach der Breite der
       // Zeile, nicht nach den Ziffern).
-      else if ((!tag.tie || options.weakTie) && lexiconPasses(r, WEAK_LEXICON)) exact = { tier: 'weak', passes: false, fit: tag.fit };
+      else if (!tag.tie && lexiconPasses(r, WEAK_LEXICON)) exact = { tier: 'weak', passes: false, fit: tag.fit };
       else t.dropped = 'not-sure';
     }
     // Klasse "Tausender" (KILO_RULES): dieselben Schwellen, aber nur gegen Werte außerhalb der Klasse; beide Leser
     // müssen ",000" sehen (die Schild-Schrift: nur Werte auf ,000 passen; die Erkennung: gierig "...000").
     let kilo: Side | null = null;
-    if (useKilo && r.kilo) {
+    if (r.kilo) {
       const k = r.kilo;
       const kr = { gap: r.gap, margin: k.margin, open: k.open, other: r.other };
-      const kPasses = lexiconPasses(kr, opts);
-      const digits = r.free.replace(/[,.]/g, '');
+      const kPasses = lexiconPasses(kr, DEFAULT_LEXICON);
       const kt: NonNullable<SignatureTrace['kilo']> = { margin: k.margin, open: k.open, rival: k.rival, second: k.second, tag: tag ? (tag.kilo ?? 'none') : 'absent' };
       t.kilo = kt;
       if (tag?.kilo === 'other') kt.dropped = 'tag-conflict';
       else if (tag?.kilo !== 'kilo') kt.dropped = 'no-tag';
-      else if (!(digits.length >= 4 && digits.endsWith('000'))) kt.dropped = 'no-000';
+      else if (!kiloDigits(r.free.replace(/[,.]/g, ''))) kt.dropped = 'no-000';
       else if (kPasses) kilo = { tier: 'firm', passes: true, fit: tag.kiloFit };
       else if (lexiconPasses(kr, WEAK_LEXICON)) kilo = { tier: 'weak', passes: false, fit: tag.kiloFit };
       else kt.dropped = 'not-sure';
@@ -783,41 +745,39 @@ export async function readSignatures(
     let probeExact = tier === 'firm';
     let probeKilo = kTier === 'firm';
     if (probeExact || probeKilo) {
-      let weakFit = probeExact && (j.exact!.fit ?? -1) < fitMin;
-      let kWeakFit = probeKilo && (j.kilo!.fit ?? -1) < fitMin;
-      if (shifts.length) {
-        const hMax = Math.max(pin.box[3], ...g.boxes.map((b) => b[3]));
-        const all = [region, ...g.boxes, pin.box];
-        const x0 = Math.max(0, Math.floor(Math.min(...all.map((b) => b[0])) - 6 * hMax));
-        const y0 = Math.max(0, Math.floor(Math.min(...all.map((b) => b[1])) - 2 * hMax));
-        const x1 = Math.min(img.width, Math.ceil(Math.max(...all.map((b) => b[0] + b[2])) + 3 * hMax));
-        const y1 = Math.min(img.height, Math.ceil(Math.max(...all.map((b) => b[1] + b[3])) + 2 * hMax));
-        const patch: Box = [x0, y0, x1 - x0, y1 - y0];
-        const local = (b: Box): Box => [b[0] - x0, b[1] - y0, b[2], b[3]];
-        for (const [dx, dy] of shifts) {
-          if (!probeExact && !probeKilo) break;
-          const tv: SignatureTrace = { box: first.box };
-          const v = await judge(shiftedCrop(img, patch, dx, dy), local(region), g.boxes.map(local), tv, lead, options.probeHints === false ? undefined : hint);
-          if (probeExact) {
-            const ve = v?.exact;
-            if (!v || !ve || ve.tier !== 'firm' || v.value !== j.value || ve.passes !== j.exact!.passes) {
-              why = 'unstable';
-              tier = 'weak';
-              probeExact = false;
-              first.unstable = { dx, dy, best: tv.best, tag: tv.tag, tagFit: tv.tagFit, dropped: tv.dropped ?? (v && ve ? (v.value !== j.value ? 'other' : 'tier') : v ? 'kilo-only' : undefined) };
-              if (v && v.value !== j.value && options.probeHints !== false) hint?.(v.value, 'lexicon');
-            } else if ((ve.fit ?? -1) < fitMin) weakFit = true;
-          }
-          if (probeKilo) {
-            const vk = v?.kilo;
-            if (!v || !vk || vk.tier !== 'firm' || vk.passes !== j.kilo!.passes) {
-              kWhy = 'unstable';
-              kTier = 'weak';
-              probeKilo = false;
-              first.kilo!.unstable = { dx, dy, best: tv.best, dropped: tv.kilo?.dropped ?? (vk ? 'tier' : v ? undefined : tv.dropped) };
-              if (v && !isKiloValue(v.value) && options.probeHints !== false) hint?.(v.value, 'lexicon');
-            } else if ((vk.fit ?? -1) < fitMin) kWeakFit = true;
-          }
+      let weakFit = probeExact && (j.exact!.fit ?? -1) < TAG_FIT_MIN;
+      let kWeakFit = probeKilo && (j.kilo!.fit ?? -1) < TAG_FIT_MIN;
+      const hMax = Math.max(pin.box[3], ...g.boxes.map((b) => b[3]));
+      const all = [region, ...g.boxes, pin.box];
+      const x0 = Math.max(0, Math.floor(Math.min(...all.map((b) => b[0])) - 6 * hMax));
+      const y0 = Math.max(0, Math.floor(Math.min(...all.map((b) => b[1])) - 2 * hMax));
+      const x1 = Math.min(img.width, Math.ceil(Math.max(...all.map((b) => b[0] + b[2])) + 3 * hMax));
+      const y1 = Math.min(img.height, Math.ceil(Math.max(...all.map((b) => b[1] + b[3])) + 2 * hMax));
+      const patch: Box = [x0, y0, x1 - x0, y1 - y0];
+      const local = (b: Box): Box => [b[0] - x0, b[1] - y0, b[2], b[3]];
+      for (const [dx, dy] of STABILITY_SHIFTS) {
+        if (!probeExact && !probeKilo) break;
+        const tv: SignatureTrace = { box: first.box };
+        const v = await judge(shiftedCrop(img, patch, dx, dy), local(region), g.boxes.map(local), tv, lead, hint);
+        if (probeExact) {
+          const ve = v?.exact;
+          if (!v || !ve || ve.tier !== 'firm' || v.value !== j.value || ve.passes !== j.exact!.passes) {
+            why = 'unstable';
+            tier = 'weak';
+            probeExact = false;
+            first.unstable = { dx, dy, best: tv.best, tag: tv.tag, tagFit: tv.tagFit, dropped: tv.dropped ?? (v && ve ? (v.value !== j.value ? 'other' : 'tier') : v ? 'kilo-only' : undefined) };
+            if (v && v.value !== j.value) hint?.(v.value, 'lexicon');
+          } else if ((ve.fit ?? -1) < TAG_FIT_MIN) weakFit = true;
+        }
+        if (probeKilo) {
+          const vk = v?.kilo;
+          if (!v || !vk || vk.tier !== 'firm' || vk.passes !== j.kilo!.passes) {
+            kWhy = 'unstable';
+            kTier = 'weak';
+            probeKilo = false;
+            first.kilo!.unstable = { dx, dy, best: tv.best, dropped: tv.kilo?.dropped ?? (vk ? 'tier' : v ? undefined : tv.dropped) };
+            if (v && !isKiloValue(v.value)) hint?.(v.value, 'lexicon');
+          } else if ((vk.fit ?? -1) < TAG_FIT_MIN) kWeakFit = true;
         }
       }
       if (probeExact) {
@@ -837,8 +797,6 @@ export async function readSignatures(
       first.kilo!.tier = kTier;
       if (kWhy) first.kilo!.why = kWhy;
     }
-    if (options.tiers && tier && !options.tiers.includes(tier)) tier = null;
-    if (options.tiers && kTier && !options.tiers.includes(kTier)) kTier = null;
     if (!tier && !kTier) continue;
     const { r } = j;
     out.push({
@@ -851,7 +809,7 @@ export async function readSignatures(
       ...(tier
         ? { sure: tier === 'strong' && j.exact!.passes, source: j.exact!.tier === 'weak' ? ('agree' as const) : j.exact!.passes ? ('both' as const) : ('tag' as const), tier }
         : { sure: false, exact: false as const }),
-      ...(r.kilo && useKilo ? { kilo: kTier, kiloSure: kTier === 'strong' && j.kilo!.passes } : {}),
+      ...(r.kilo ? { kilo: kTier, kiloSure: kTier === 'strong' && j.kilo!.passes } : {}),
       look: signatureLook(img, pin.box, region, offset),
       x: cx,
       y: cy,

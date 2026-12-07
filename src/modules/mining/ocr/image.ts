@@ -186,9 +186,47 @@ export function findBand(img: Rgb, [wx, wy, ww, wh]: Box): Box | null {
 }
 
 /**
+ * Schwelle für Schrift-Pixel zwischen Hintergrund (30-%-Quantil, lo) und Schrift (98-%-Quantil, hi): lo + 45 % des
+ * Abstands, mindestens 80. sorted: Helligkeiten aufsteigend sortiert (nicht leer). Gemeinsam für blackhalo.ts
+ * (inkBounds), inkGap und pin.ts (Ziffernspur; dort Helligkeit statt größtem Kanal).
+ */
+export function inkThreshold(sorted: ArrayLike<number>): { lo: number; hi: number; th: number } {
+  const q = (p: number) => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
+  const lo = q(0.3);
+  const hi = q(0.98);
+  return { lo, hi, th: Math.max(80, lo + 0.45 * (hi - lo)) };
+}
+
+/**
+ * Kleinster bzw. größter Wert in einem Fenster von n (ungerade) je Achse, erst waagrecht, dann senkrecht; am Rand nur
+ * vorhandene Pixel. rankFilter(rankFilter(g, w, h, n, Math.min), w, h, n, Math.max) ist das Öffnen für den
+ * Zylinderhut-Filter (rows.ts, signatures.ts signatureLook).
+ */
+export function rankFilter(src: Uint8Array, w: number, h: number, n: number, pick: (a: number, b: number) => number): Uint8Array {
+  const r = n >> 1;
+  const tmp = new Uint8Array(w * h);
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let v = src[y * w + x];
+      for (let k = Math.max(0, x - r); k <= Math.min(w - 1, x + r); k++) v = pick(v, src[y * w + k]);
+      tmp[y * w + x] = v;
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let v = tmp[y * w + x];
+      for (let k = Math.max(0, y - r); k <= Math.min(h - 1, y + r); k++) v = pick(v, tmp[k * w + x]);
+      out[y * w + x] = v;
+    }
+  }
+  return out;
+}
+
+/**
  * Lücke zwischen zwei Zeichen nahe Spalte x (px im Ausschnitt), höchstens radius entfernt: Mitte des breitesten Laufs
  * von Spalten ohne Schrift (bei gleicher Breite der nächste an x); gibt es keine leere Spalte, die mit der wenigsten
- * Schrift. Schrift = Helligkeit (größter Kanal) über einer Schwelle zwischen Hintergrund und Schrift wie in
+ * Schrift. Schrift = Helligkeit (größter Kanal) über der Schwelle inkThreshold zwischen Hintergrund und Schrift wie in
  * blackhalo.ts (inkBounds); gezählt wird nur im mittleren Teil der Höhe (oben und unten ragt oft die Nachbarzeile
  * herein). Die Lage eines Zeichens aus der Erkennung ist nur auf einige Pixel genau: Stößt "%" direkt an den Namen,
  * schnitt die Mitte zwischen beiden ein Stück des ersten Buchstabens ab ("68.16%4"). Kein Kontrast: x unverändert.
@@ -198,12 +236,8 @@ export function inkGap(img: Rgb, x: number, radius: number): number {
   if (w < 2 || h < 2) return x;
   const m = new Uint8Array(w * h);
   for (let i = 0, k = 0; k < w * h; i += 3, k++) m[k] = Math.max(data[i], data[i + 1], data[i + 2]);
-  const sorted = Uint8Array.from(m).sort();
-  const q = (p: number) => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
-  const lo = q(0.3);
-  const hi = q(0.98);
+  const { lo, hi, th } = inkThreshold(Uint8Array.from(m).sort());
   if (hi - lo < 40) return x;
-  const th = Math.max(80, lo + 0.45 * (hi - lo));
   const y0 = Math.floor(h * 0.2);
   const y1 = Math.max(y0 + 1, Math.ceil(h * 0.8));
   const from = Math.max(0, Math.round(x - radius));
