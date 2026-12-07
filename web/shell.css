@@ -367,14 +367,29 @@ body.offline .live i { background: var(--text-faint); animation: none; }
   min-height: 140px; padding: 16px 16px 18px;
   border: 0; background: var(--edge); color: var(--fg); text-align: left; cursor: pointer;
   touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none;
-  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%);
+  clip-path: var(--clip, polygon(0 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%));
   transition: background .1s;
 }
 .key::before { content: ""; position: absolute; inset: 1px; z-index: -1; background: var(--face); transition: background .1s;
-  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 17.6px), calc(100% - 17.6px) 100%, 0 100%); }
+  clip-path: var(--clip-in, polygon(0 0, 100% 0, 100% calc(100% - 17.6px), calc(100% - 17.6px) 100%, 0 100%)); }
 .key:hover { --edge: var(--text-faint); --face: var(--s2); }
 .key:focus-visible { outline: none; --edge: var(--focus); }
-.key:focus-visible::before { inset: 3px; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 16.8px), calc(100% - 16.8px) 100%, 0 100%); }
+.key:focus-visible::before { inset: 3px; clip-path: var(--clip-focus, polygon(0 0, 100% 0, 100% calc(100% - 16.8px), calc(100% - 16.8px) 100%, 0 100%)); }
+/* Formen (Button-Dialog „Form“). clip-path schneidet auch die Klickfläche zu: Ecken außerhalb der Form lösen nichts
+   aus. Platz und Überlappung rechnet die Anordnung weiter mit dem Rechteck. */
+.key[data-shape="schraeg"] {
+  --slant: 18px; padding-left: calc(var(--slant) + 8px) !important; padding-right: calc(var(--slant) + 4px) !important;
+  --clip: polygon(var(--slant) 0, 100% 0, calc(100% - var(--slant)) 100%, 0 100%);
+  --clip-in: var(--clip); --clip-focus: var(--clip);
+}
+.key[data-shape="rund"] {
+  --clip: inset(0 round 9999px); --clip-in: inset(0 round 9999px); --clip-focus: inset(0 round 9999px);
+  justify-items: center; align-content: center; grid-template-rows: auto auto auto; text-align: center;
+  padding-left: calc(14px + 9%) !important; padding-right: calc(14px + 9%) !important;
+}
+.key[data-shape="rund"] .key-top { justify-content: center; }
+.key[data-shape="rund"] .key-label { align-self: center; }
+.key[data-shape="abgerundet"] { --clip: inset(0 round 16px); --clip-in: inset(0 round 15px); --clip-focus: inset(0 round 13px); }
 .key-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .key .ic-l { color: var(--amber); stroke-width: 2; }
 .keycap { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; height: 30px; padding: 0 8px; font-family: var(--font-mono); font-size: 13px; font-weight: 600; color: var(--cap); border: var(--bw) solid currentColor; border-bottom-width: 3px; border-radius: var(--r-1); text-transform: lowercase; }
@@ -462,6 +477,56 @@ body.offline .key { opacity: .55; }
 .cv-dev-text small { color: var(--text-faint); font-size: 12px; }
 .cv-dev-actions { display: flex; gap: 6px; }
 .cv-dev-actions .btn { min-height: 36px; padding: 0 12px; font-size: 13px; }
+.cv-small { font-size: 12px; }
+/* Button-Dialog: Taste (Eingabe + Erfassen), Auswahl von Symbol und Form, zwei Spalten ab Tablet */
+.cv-dlg-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.cv-key-row { display: flex; gap: 8px; }
+.cv-key-row .input { flex: 1 1 auto; min-width: 0; }
+.cv-capture { flex: none; min-height: 40px; }
+.cv-capture.is-capturing { border-color: var(--amber); color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, var(--s2)); }
+.cv-key-out { margin: 0; font-size: 13px; color: var(--text-dim); overflow-wrap: anywhere; }
+.cv-key-out.is-bad { color: var(--bad); }
+.cv-key-out kbd { font-family: var(--font-mono); font-size: 13px; font-weight: 600; color: var(--amber); }
+.cv-pick { display: flex; flex-wrap: wrap; gap: 6px; }
+.cv-pick-opt {
+  position: relative; display: grid; place-items: center; width: 44px; height: 44px; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  color: var(--text-dim); background: var(--bg); border: var(--bw) solid var(--line); border-radius: var(--r-1);
+}
+.cv-pick-opt input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.cv-pick-opt:hover { border-color: var(--text-faint); color: var(--text); }
+.cv-pick-opt:has(input:checked) { border-color: var(--amber); color: var(--amber); background: color-mix(in srgb, var(--amber) 12%, var(--bg)); }
+.cv-pick-opt:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.cv-shape-opt { display: flex; gap: 10px; width: auto; padding: 0 12px; font-size: 13px; }
+.cv-shape-swatch { width: 40px; height: 26px; background: currentColor; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%); }
+.cv-shape-swatch[data-shape="schraeg"] { clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
+.cv-shape-swatch[data-shape="rund"] { clip-path: inset(0 round 9999px); }
+.cv-shape-swatch[data-shape="abgerundet"] { clip-path: inset(0 round 7px); }
+/* Löschen: zwei Wege; Vorlagen: Auswahl als Liste */
+.cv-choices { display: grid; gap: 8px; }
+.cv-choice {
+  display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; text-align: left; cursor: pointer; color: var(--text); -webkit-tap-highlight-color: transparent;
+  background: var(--bg); border: var(--bw) solid var(--line-strong); border-radius: var(--r-1);
+}
+.cv-choice .ic { flex: none; margin-top: 2px; color: var(--amber); }
+.cv-choice span { display: grid; gap: 3px; }
+.cv-choice b { font-family: var(--font-head); font-stretch: 87.5%; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.cv-choice small { color: var(--text-faint); font-size: 12px; }
+.cv-choice:hover { background: var(--s2); border-color: var(--text-faint); }
+.cv-choice.is-danger .ic { color: var(--bad); }
+.cv-choice.is-danger:hover { border-color: var(--bad); }
+.cv-presets { display: grid; gap: 6px; }
+.cv-preset { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; cursor: pointer; -webkit-tap-highlight-color: transparent; background: var(--bg); border: var(--bw) solid var(--line); border-radius: var(--r-1); }
+.cv-preset:has(input:checked) { border-color: var(--amber); background: color-mix(in srgb, var(--amber) 8%, var(--bg)); }
+.cv-preset input { margin: 3px 0 0; accent-color: var(--amber); }
+.cv-preset-text { display: grid; gap: 2px; min-width: 0; }
+.cv-preset-text b { font-family: var(--font-head); font-stretch: 87.5%; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.cv-preset-text small { color: var(--text-faint); font-size: 12px; }
+.cv-preset-actions { justify-content: flex-start; margin-top: 0; }
+@media (max-width: 520px) {
+  .cv-dlg-cols { grid-template-columns: minmax(0, 1fr); }
+  .cv-key-row { flex-wrap: wrap; }
+  .cv-capture { flex: 1 1 100%; }
+}
 
 /* Eigener seitlicher Scrollbereich: Eine breite Anordnung macht nie die Seite breiter (Handy: kein Herauszoomen) */
 .cv-wrap { display: flex; flex-direction: column; flex: 1 0 auto; min-width: 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
@@ -480,7 +545,7 @@ body.offline .key { opacity: .55; }
 }
 .cv-item > .key, .cv-item > .panel { position: absolute; inset: 0; margin: 0 !important; }
 .cv-item > .key { min-height: 0; padding: 12px 14px 14px; gap: 6px; overflow: hidden; }
-.cv-item .key-label { font-size: 17px; overflow-wrap: anywhere; }
+.cv-item .key-label { font-size: 17px; overflow-wrap: anywhere; hyphens: auto; }
 @container (max-height: 120px) { .key-meta:empty { display: none; } .cv-item > .key { padding: 10px 12px 12px; } }
 @container (max-height: 96px) { .cv-item .key-meta { display: none; } .cv-item .ic-l { width: 24px; height: 24px; } .cv-item .key-label { font-size: 14px; } }
 @container (max-width: 150px) { .cv-item .keycap { display: none; } .cv-item .key-label { font-size: 15px; } }
@@ -544,12 +609,12 @@ body.offline .key { opacity: .55; }
 .cv.is-editing .cv-line .cv-grip { width: var(--cell); height: var(--cell); }
 .cv.is-editing .cv-line.is-vertical .cv-grip { border-right: 0; }
 /* Werkzeuge an Überschrift und Linie: unter dem gewählten Element */
-.cv.is-editing .cv-deco:is(:hover, :focus, :focus-within) .cv-deco-tools { display: flex; }
+.cv.is-editing :is(.cv-deco, .cv-button):is(:hover, :focus, :focus-within) .cv-deco-tools { display: flex; }
 .cv-deco-tools { position: absolute; top: calc(100% + 4px); right: 0; z-index: 6; gap: 4px; padding: 3px; background: var(--s2); border: var(--bw) solid var(--line-strong); border-radius: var(--r-1); }
 .cv-deco-tools::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 6px; } /* Brücke für den Mauszeiger */
 .cv-tool { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; background: transparent; border: var(--bw) solid transparent; border-radius: var(--r-1); color: var(--text-dim); cursor: pointer; }
 .cv-tool:hover { background: var(--s3); border-color: var(--line-strong); color: var(--text); }
-.cv-tool[data-act="delete"]:hover { color: var(--bad); border-color: var(--bad); }
+.cv-tool:is([data-act="delete"], [data-act="delete-button"]):hover { color: var(--bad); border-color: var(--bad); }
 .cv.is-editing .cv-heading-text { padding-left: 28px; }
 .cv.is-moving, .cv.is-moving * { cursor: grabbing; }
 .cv.is-moving .cv-deco-tools { display: none !important; }

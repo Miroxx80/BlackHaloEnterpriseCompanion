@@ -12,7 +12,7 @@ Einstellungen, Zugangsschlüssel und Loadouts liegen unter `%APPDATA%\BlackHalo`
 
 Controls ist im Standard **aus** (nicht im Menü, das Tool sendet keine Tasten). Einschalten unter **Einstellungen**, Abschnitt **Allgemein** (gilt für LIVE und PTU gleich); ein Eintrag in der lokalen Config (`"modules": { "controls": { "enabled": … } }`) überstimmt den Schalter. Tasten gehen immer nur an **StarCitizen.exe**; das Ziel ist fest und nicht einstellbar.
 
-Die Buttons stehen unter `modules.controls` in der Config. Eigene Buttons gehören in die lokale Config (`%APPDATA%\BlackHalo\config\local.json`). Dort ersetzt die Liste `buttons` die Standardliste komplett.
+Buttons legt man am einfachsten direkt auf der Controls-Seite an, ändert und löscht sie dort (siehe [Buttons anlegen, ändern, löschen](#buttons-anlegen-ändern-löschen-je-profil)), auch vom Handy aus. Die Liste `buttons` unter `modules.controls` in der Config ist nur noch die **Vorgabe**: Sie gilt, bis auf der Seite zum ersten Mal ein Button angelegt, geändert, gelöscht oder eine Vorlage geladen wird. Ab dann gilt je Profil die Datei `buttons-live.json` bzw. `buttons-ptu.json` im Datenordner, und eine Änderung der Config-Liste wirkt nicht mehr. In der lokalen Config (`%APPDATA%\BlackHalo\config\local.json`) ersetzt `buttons` die Standardliste komplett:
 
 ```json
 {
@@ -35,7 +35,7 @@ Die Buttons stehen unter `modules.controls` in der Config. Eigene Buttons gehör
 - **`action`:** Aktionsname des Spiels (z. B. `v_lights`) für den Treiber `game-action`. Ein Knopf kann `key` und `action` zugleich haben. Der Name besteht aus Kleinbuchstaben, Ziffern und `_`.
 - **`state`:** Zeigt am Knopf einen Telemetrie-Wert an (nur Anzeige, löst nie etwas aus). Erlaubt sind die Felder aus `BUTTON_STATE_FIELDS` (`src/modules/controls/telemetry/model.ts`).
 - **`driver`:** `game-action` (Standard unter PTU: Befehle gehen über die Schnittstelle des Spiels, keine Tasten), `keys`/`auto` (unter Windows echte Tasten, sonst `mock`), `windows` oder `mock` (nur protokollieren). Es gibt **kein Ausweichen**: Ist das Spiel mit `game-action` nicht erreichbar, kommt eine Meldung, es werden nie ersatzweise Tasten gesendet. Ein Knopf ohne `action` lässt sich mit `game-action` nicht drücken.
-- **Gesperrte Aktionen:** `v_eject`, `v_emergency_exit`, `v_self_destruct` und jeder Name, der `eject`, `self_destruct` oder `emergency_exit` enthält, lassen sich nicht eintragen. Das Modul startet dann nicht. Die Sperre ist fest im Programm und gilt für jeden Treiber.
+- **Gesperrte Aktionen:** `v_eject`, `v_emergency_exit`, `v_self_destruct` und jeder Name, der `eject`, `self_destruct` oder `emergency_exit` enthält, lassen sich nicht eintragen. Steht so eine Aktion in der Config, startet das Modul nicht; im Button-Dialog lehnt der Server sie ab. Die Sperre ist fest im Programm und gilt für jeden Treiber.
 - **„nicht verfügbar“ am Knopf:** Das Spiel bietet die Aktion nicht an (Spielversion geändert oder Name falsch).
 - Feintuning, nur falls nötig: `tapMs` (Dauer eines kurzen Drucks), `comboGapMs` (Pause zwischen den Tasten einer Kombination), `focusSettleMs` (Wartezeit nach dem Wechsel ins Spiel).
 
@@ -45,30 +45,63 @@ Die Buttons stehen unter `modules.controls` in der Config. Eigene Buttons gehör
 
 Ein Knopfdruck ist genau eine Tastenaktion bzw. ein Befehl, wie bei einem Stream Deck. Keine Automatik, keine Wiederholungen, keine Verbindung zwischen Texterkennung und Tastendrücken. Das Tool liest keinen Spielspeicher, schleust nichts ins Spiel ein und ändert keine Spieldateien. Tasten gehen über die normale Windows-Schnittstelle (`SendInput`).
 
+### Buttons anlegen, ändern, löschen (je Profil)
+
+Buttons gelten je Profil (LIVE/PTU) für **alle Geräte** gleich: Ein Button, den man am Handy anlegt, erscheint auch am PC und am Tablet (an einem freien Platz). Wo er liegt und wie groß er ist, bleibt je Gerät (siehe unten). Alles geht nur im Bearbeiten-Modus (**Anordnen**); dabei wird **nie** etwas ans Spiel gesendet, auch nicht beim Erfassen einer Taste.
+
+- **Neu:** **Element hinzufügen** → **Button**. Im Dialog:
+  - **Beschriftung:** 1 bis 40 Zeichen, reiner Text (keine Steuer- oder unsichtbaren Zeichen).
+  - **Taste:** Namen eintippen (z. B. `n`, `lalt+n`, `f1`, `np_1`; Kurzformen wie `alt+n` oder `Strg+Entf` werden umgerechnet) oder **Taste drücken** antippen und die Taste bzw. Kombination auf der Tastatur drücken (am Handy mit Bluetooth-Tastatur). Unter dem Feld steht, was gesendet wird, z. B. „Gesendet wird `lalt+z` (gedrückt: Alt + Y)“: Es zählt die Position der Taste wie im Spiel (US-Layout), deshalb ist die deutsche „Y“-Taste `z`. **Esc** bricht die Erfassung ab (der Dialog bleibt offen); Tab, Alt und Entf lassen sich erfassen. Nicht sendbare Tasten (z. B. Windows-Taste) meldet das Feld. Ein Modifikator allein (z. B. nur `lalt`) geht auch: drücken und loslassen.
+  - **Halten (ms):** optional, 10 bis 10000; leer = kurzer Druck. Nötig für Aktionen, die im Spiel „lang drücken“ verlangen (z. B. Autolandung, NAV/SCM-Wechsel: 500 ms).
+  - **Zustand anzeigen:** optional, nur Anzeige aus der Telemetrie (z. B. Fahrwerk ausgefahren).
+  - **Spiel-Aktion:** optional, nur für den Treiber `game-action` (PTU), z. B. `v_lights`.
+  - **Symbol** und **Form** (siehe unten).
+- **Ändern:** Button anwählen, im Werkzeug darunter den **Stift**, oder Doppelklick, oder mit der Tastatur Enter bzw. F2. Änderungen gelten sofort für alle Geräte.
+- **Löschen:** Button anwählen und im Werkzeug den **Papierkorb** (oder Entf bzw. Rücktaste). Zwei Wege:
+  - **Nur auf diesem Gerät ausblenden:** Der Button verschwindet nur hier (z. B. am Handy, wenn der Platz knapp ist); andere Geräte behalten ihn. Gespeichert mit **Fertig**, **Abbrechen** holt ihn zurück. Wieder zeigen: **Element hinzufügen** → **Ausgeblendete Buttons** → **Einblenden**.
+  - **Überall löschen …:** löscht den Button im Profil für alle Geräte, nach einer Rückfrage. Das gilt sofort; **Abbrechen** holt ihn nicht zurück.
+- **Formen:** **Eckig** (Standard, abgeschrägte Ecke), **Schräg** (Parallelogramm), **Rund** (Kreis bei quadratischer Größe, sonst Pille) und **Abgerundet**. Geklickt wird nur innerhalb der sichtbaren Form; außerhalb (z. B. in den Ecken eines runden Buttons) passiert nichts. Platz und Überlappung rechnet die Anordnung weiter mit dem Rechteck um die Form, deshalb können sich zwei Buttons auch mit Formen nie überlagern. Einen Kreis bekommt man, indem man den Button quadratisch zieht (z. B. 6×6 Zellen).
+- **Höchstens 64 Buttons** je Profil.
+
+**Vorlagen** (**Vorlage laden …** in der Werkzeugzeile): fertige Sätze mit der **Standardbelegung** von Star Citizen (Tastatur):
+
+| Vorlage | Buttons |
+|---|---|
+| Flug & Landung | Fahrwerk `n`, Landeerlaubnis `lalt+n`, Autolandung `n` (500 ms halten), VTOL `k`, Lichter `l`, Flugbereit `ralt+r`, Energie an/aus `u`, Entkoppelt `c`, NAV/SCM `b` (500 ms halten), Sternenkarte `f2` |
+| Kampf | Gimbal-Modus `g`, Zielart wechseln `ralt+g`, Täuschkörper `h`, Störsender `j`, Raketen +1 `g` (im Raketenmodus), Raketen zurück `lalt+g`, Ziel lösen `lalt+t`, Schilde an/aus `o`, Waffen an/aus `p`, Energie Waffen + `f5`, Energie Schilde + `f7`, Energie zurück `f8` |
+| Mining | Mining-Modus `m`, Scan-Modus `v`, Radar-Ping `tab`, Modul 1–3 `lalt+1`–`lalt+3`, Fracht abwerfen `lalt+j`, Lichter `l` |
+| Salvage & Fracht | Salvage-Modus `m`, Scan-Modus `v`, Gimbal-Modus `g`, Gimbal zurück `lalt+g`, Alle Köpfe `lalt+s`, Kopf links/rechts `lalt+a`/`lalt+d`, Strahl links/rechts `ralt+a`/`ralt+d`, Zerbrechen `ralt+w`, Zersetzen `ralt+s`, Halterungen `ralt+k` |
+
+- **Hinzufügen** ergänzt nur, was fehlt: Ein Button mit derselben Spiel-Aktion (oder derselben Taste, wenn einer keine Aktion hat) wird übersprungen.
+- **Ersetzen …** löscht nach einer Rückfrage alle Buttons des Profils (auf allen Geräten) und legt die der Vorlage an.
+- Neue Buttons bekommen auf diesem Gerät freie Plätze ohne Überlappung (die Lücken gelöschter Buttons werden zuerst gefüllt); die Anordnung wird wie immer mit **Fertig** gespeichert. Andere Geräte setzen neue Buttons an den ersten freien Platz.
+- Quelle der Belegung: die Standard-Belegungsdatei des Spiels (`defaultProfile.xml`) aus Star Citizen 4.10.2, gegengeprüft mit 4.7; Details in `src/modules/controls/data/presets.json`. **Nicht** in den Vorlagen, weil standardmäßig auf der Maus oder nicht eindeutig: Quantum-Sprung (linke Maustaste lang), Mining-Laser und Laserart (Maus), Raketen abfeuern (Maus), Andocken (`ralt+n` ist zugleich „Ladezone anfragen“), Ziele durchschalten (gleiche Taste für Weiter und Zurücksetzen), Türen (standardmäßig ohne Taste). Wer die Belegung im Spiel geändert hat, passt die Tasten danach im Button-Dialog an.
+
 ### Controls-Seite frei anordnen (je Gerät)
 
 Auf der Seite „Controls“ ist die ganze Fläche unter dem Seitenkopf frei belegbar, ähnlich wie in einem CAD-Programm, am PC, am Tablet und am Handy. Jeder Button, die **Rückmeldung** und unter PTU mit Telemetrie die **Instrumente** (Statuszeile und Anzeigen) und das **Schiff** sind eigene Rechtecke, die sich frei verschieben und in der Größe ändern lassen. Dazu kommen **Überschriften** und **Trennlinien** zum Gliedern. Der Inhalt passt sich an die Größe an; ist ein Rechteck zu klein, scrollt sein Inhalt.
 
-Die Anordnung ändert nur Lage und Aussehen. Welche Taste oder Aktion ein Button auslöst, steht weiter nur in der Config (`config/local.json`, siehe oben).
+Die Anordnung ändert nur Lage und Aussehen. Welche Taste oder Aktion ein Button auslöst, steht in der Button-Liste des Profils (siehe oben, gilt für alle Geräte); ausgeblendete Buttons gehören zur Anordnung des Geräts.
 
 **Anordnen** (oben rechts) startet den Bearbeiten-Modus. Ein feines Raster (24 px) wird sichtbar, alles rastet darauf ein. Im Bearbeiten-Modus wird **nie** etwas gesendet, auch nicht per Klick, Antippen oder Enter. **Fertig** speichert, **Abbrechen** verwirft alles seit dem Start des Bearbeitens.
 
 - **Verschieben mit der Maus:** Element irgendwo anfassen und ziehen. **Größe:** am rechten Rand, am unteren Rand oder an der Ecke unten rechts ziehen.
 - **Verschieben per Touch (Handy, Tablet):** am Griff oben links (⠿) ziehen oder das Element etwa eine halbe Sekunde gedrückt halten, bis es orange umrandet ist, und dann ziehen. Einfach wischen scrollt die Seite wie gewohnt, auch im Bearbeiten-Modus. **Größe per Touch:** Element antippen (es wird orange umrandet), dann erscheinen am rechten Rand, am unteren Rand und an der Ecke große Griffe, die etwas über den Rand ragen. Sie erscheinen nur am gewählten Element, damit sie keine Nachbarn verdecken. Am Handy und Tablet bleibt beim Ziehen alles innerhalb der Bildschirmbreite.
-- **Tastatur:** Element mit Tab wählen, Pfeiltasten verschieben (die Seite scrollt mit), mit Umschalt ändern sie die Größe. Bei Überschrift und Trennlinie löscht Entf, Enter ändert den Text einer Überschrift, R dreht eine Linie.
+- **Tastatur:** Element mit Tab wählen, Pfeiltasten verschieben (die Seite scrollt mit), mit Umschalt ändern sie die Größe. Entf löscht (bei Buttons mit der Frage „ausblenden oder überall löschen“), Enter oder F2 bearbeitet einen Button bzw. den Text einer Überschrift, R dreht eine Linie.
 - **Am Rand automatisch scrollen:** Zieht man ein Element an den oberen, unteren, linken oder rechten Rand des Fensters, scrollt es mit, je näher am Rand, desto schneller; beim Loslassen hört es auf. Nach rechts und unten wächst die Fläche dabei mit. Ein Element, das schon nahe am Rand liegt, nur anzufassen, scrollt noch nicht: Erst wenn man es ein Stück auf den Rand zu bewegt.
 - Elemente dürfen sich nie überlappen (auch Überschriften und Linien nicht) und nicht links oder oben aus der Fläche ragen: Die Vorschau wird dann rot, beim Loslassen springt das Element zurück. So können nie zwei Buttons gleichzeitig getroffen werden.
 - Grenzen: Buttons mindestens 4×3 Zellen, Panels mindestens 8×6, Überschriften 3×1 bis 80×4, alles höchstens 80×60 Zellen.
 
 Werkzeuge in der Zeile unter dem Kopf (am Handy seitlich wischen):
 
-- **Element hinzufügen:** „Überschrift“ (Text eingeben, z. B. „Start & Landung“, höchstens 60 Zeichen) oder „Trennlinie“. Das neue Element erscheint an einer freien Stelle im sichtbaren Bereich. Wählt man eine Überschrift oder Linie an, erscheinen darunter ihre Werkzeuge: **Text ändern** (auch Doppelklick), bei der Linie **Drehen** (waagerecht/senkrecht), und **Löschen**. Löschen lassen sich nur Überschriften und Linien, nie Buttons oder Panels. Eine Linie ändert ihre Länge am Griff an ihrem Ende. Höchstens 100 Überschriften und Linien.
+- **Element hinzufügen:** „Button“ (siehe oben), „Überschrift“ (Text eingeben, z. B. „Start & Landung“, höchstens 60 Zeichen), „Trennlinie“ oder „Ausgeblendete Buttons“. Das neue Element erscheint an einer freien Stelle im sichtbaren Bereich. Wählt man eine Überschrift oder Linie an, erscheinen darunter ihre Werkzeuge: **Text ändern** (auch Doppelklick), bei der Linie **Drehen** (waagerecht/senkrecht), und **Löschen**; an einem Button **Bearbeiten** und **Löschen**. Panels (Rückmeldung, Instrumente, Schiff) lassen sich nicht löschen. Eine Linie ändert ihre Länge am Griff an ihrem Ende. Höchstens 100 Überschriften und Linien.
+- **Vorlage laden …:** Buttons mit der Standardbelegung des Spiels (siehe oben).
 - **An Breite anpassen:** streckt oder staucht alle Elemente waagerecht auf die Breite dieses Fensters (Höhen bleiben, Abstände zwischen Buttons auch); was danach überlappen würde, rutscht mit Abstand nach unten. Ist das Fenster viel schmaler (z. B. eine PC-Anordnung auf dem Handy), wird stattdessen neu angeordnet: in der bisherigen Reihenfolge, zwei Buttons je Reihe, Überschriften und Linien über die ganze Breite, Panels in ihrer normalen Größe darunter. Praktisch nach einem Wechsel der Fenstergröße oder nach dem Übernehmen von einem anderen Gerät. Ohne diesen Knopf bleiben gespeicherte Positionen beim Ändern der Fenstergröße, wie sie sind; ist die Anordnung breiter als das Fenster, lässt sich die Fläche seitlich scrollen (die Seite selbst bleibt so breit wie das Fenster), und **Fertig** fragt vor dem Speichern nach.
 - **Von Gerät übernehmen …:** listet die gespeicherten Anordnungen der anderen Geräte (Name, Zeitpunkt, Anzahl der Elemente) und kopiert die gewählte hierher. Buttons, die es hier nicht gibt, fallen weg; neue bekommen einen freien Platz. Dort lässt sich auch die **gespeicherte Anordnung eines anderen Geräts löschen** (zweimal tippen: „Löschen“, „Wirklich löschen?“), z. B. von einem alten Handy.
-- **Zurücksetzen:** nach einer Rückfrage wieder die automatische Anordnung für dieses Gerät (Überschriften und Linien werden entfernt). Sie richtet sich danach wieder nach der Fensterbreite.
+- **Zurücksetzen:** nach einer Rückfrage wieder die automatische Anordnung für dieses Gerät (Überschriften und Linien werden entfernt, ausgeblendete Buttons wieder gezeigt). Sie richtet sich danach wieder nach der Fensterbreite.
 - **Gerät:** Name dieses Geräts, mit dem Stift änderbar (höchstens 40 Zeichen). Vorgeschlagen wird z. B. „PC (Desktop-App)“, „Android-Handy“, „iPad“. Der Name erscheint in der Liste „Von Gerät übernehmen“.
 
-Alles aus dieser Liste wird erst mit **Fertig** gespeichert.
+Alles aus dieser Liste wird erst mit **Fertig** gespeichert. Ausnahme: Anlegen, Ändern und „Überall löschen“ von Buttons sowie Vorlagen gelten sofort für das ganze Profil (nur ihre Plätze auf diesem Gerät kommen mit **Fertig**).
 
 **Automatische Anordnung:** Ohne eigene Anordnung verteilt die Seite die Elemente nach der Fensterbreite: Buttons oben in Reihen (am Handy zwei nebeneinander), darunter Instrumente und Schiff (nebeneinander, wenn Platz ist), die Rückmeldung rechts daneben oder darunter.
 
@@ -76,7 +109,7 @@ Alles aus dieser Liste wird erst mit **Fertig** gespeichert.
 
 - Im Browser geht die Kennung verloren, wenn die Website-Daten gelöscht werden, privat gesurft wird oder die Adresse wechselt (anderer Name, andere IP oder anderer Port, z. B. `http://192.168.…:3000` statt `:3001`). Das Gerät beginnt dann mit der automatischen Anordnung; die alte Anordnung liegt aber noch auf dem PC: **Anordnen**, **Von Gerät übernehmen …**, alten Eintrag wählen, **Fertig**. Danach kann der alte Eintrag gelöscht werden. Erlaubt der Browser gar keinen Speicher, sagt der Bearbeiten-Modus das in einem Hinweis.
 
-**Bleibt über Updates erhalten:** Gespeichert wird auf dem PC im Datenordner, nicht im Programmordner: `%APPDATA%\BlackHalo\data\controls\layouts\<Kennung>-live.json` bzw. `-ptu.json` (bei `npm start` unter `data\controls\layouts\`), je Gerät und Profil eine Datei mit Name, Zeitpunkt, Positionen, Überschriften und Linien. Der vorherige Stand bleibt jeweils als `.bak` daneben liegen; ist die Datei beschädigt, gilt die Sicherung, sonst die automatische Anordnung. Kommen nach einem Update neue Buttons hinzu, rücken sie auf den ersten freien Platz; Einträge zu entfernten Buttons werden ignoriert. Gespeichert werden höchstens 200 Dateien; ist die Grenze erreicht, kann nur ein neues Gerät nicht mehr speichern (alte Geräte unter „Von Gerät übernehmen …“ löschen). Button-IDs in der Config sind frei wählbar, auch `log` oder `ship`: Die festen Elemente heißen in der Datei `@log`, `@telemetry` und `@ship`.
+**Bleibt über Updates erhalten:** Gespeichert wird auf dem PC im Datenordner, nicht im Programmordner: `%APPDATA%\BlackHalo\data\controls\layouts\<Kennung>-live.json` bzw. `-ptu.json` (bei `npm start` unter `data\controls\layouts\`), je Gerät und Profil eine Datei mit Name, Zeitpunkt, Positionen, Überschriften, Linien und ausgeblendeten Buttons. Die Buttons selbst liegen je Profil in `%APPDATA%\BlackHalo\data\controls\buttons-live.json` bzw. `buttons-ptu.json` (ebenfalls mit `.bak`). Der vorherige Stand bleibt jeweils als `.bak` daneben liegen; ist die Datei beschädigt, gilt die Sicherung, sonst die automatische Anordnung. Kommen neue Buttons hinzu (auf einem anderen Gerät angelegt), rücken sie auf den ersten freien Platz; Einträge zu gelöschten Buttons werden ignoriert. Gespeichert werden höchstens 200 Dateien; ist die Grenze erreicht, kann nur ein neues Gerät nicht mehr speichern (alte Geräte unter „Von Gerät übernehmen …“ löschen). Button-IDs in der Config sind frei wählbar, auch `log` oder `ship`: Die festen Elemente heißen in der Datei `@log`, `@telemetry` und `@ship`.
 
 ## Mining Companion
 

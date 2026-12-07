@@ -66,6 +66,11 @@ const ALIASES: Record<string, string> = {
   backtick: 'grave',
 };
 
+/** Alle Tastennamen, die der Treiber kennt (für Auswahllisten und die Prüfung in der Oberfläche). */
+export const KEY_NAMES: readonly string[] = Object.freeze(Object.keys(TABLE));
+/** Kurzformen und deutsche Namen -> Tastenname. */
+export const KEY_ALIASES: Readonly<Record<string, string>> = Object.freeze({ ...ALIASES });
+
 function lookupKey(raw: string): Key {
   const lower = raw.trim().toLowerCase();
   const name = ALIASES[lower] ?? lower;

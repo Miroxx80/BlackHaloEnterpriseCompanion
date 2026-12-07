@@ -43,7 +43,7 @@ const getCanvas = async (base, device) => (await fetch(`${base}/canvas${q(device
 const del = (base, device) => fetch(`${base}/canvas${q(device)}`, { method: 'DELETE' });
 const devices = async (base) => (await (await fetch(`${base}/canvas/devices`)).json()).devices;
 const layoutsDir = (dataRoot) => join(dataRoot, 'controls', 'layouts');
-const EMPTY = { version: 1, cell: 24, name: '', updatedAt: null, items: {}, decor: {} };
+const EMPTY = { version: 1, cell: 24, name: '', updatedAt: null, items: {}, decor: {}, hidden: [] };
 const isIso = (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === v;
 
 test('Canvas: ohne Datei leer, gültiges PUT wird je Gerät gespeichert und überlebt den Neustart', async () => {
@@ -56,7 +56,7 @@ test('Canvas: ohne Datei leer, gültiges PUT wird je Gerät gespeichert und übe
     assert.equal(r.status, 200);
     const stored = await r.json();
     assert.ok(isIso(stored.updatedAt), 'Zeitpunkt vom Server');
-    assert.deepEqual(stored, { ...a, cell: 24, name: '', decor: {}, updatedAt: stored.updatedAt });
+    assert.deepEqual(stored, { ...a, cell: 24, name: '', decor: {}, hidden: [], updatedAt: stored.updatedAt });
     r = await put(base, DEV_B, b);
     assert.equal(r.status, 200);
     assert.deepEqual((await getCanvas(base, DEV_A)).items, a.items);
