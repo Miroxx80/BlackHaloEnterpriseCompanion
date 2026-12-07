@@ -403,9 +403,11 @@ body.offline .key { opacity: .55; }
 .key-meta.na { color: var(--warn); }
 
 /* Freie Anordnung: die ganze Fläche rechts der Seitenleiste unter dem Seitenkopf, Raster 24 px (wie CELL in canvasLayout.js) */
+.view.is-canvas { max-width: none; display: flex; flex-direction: column; }
+.cv-top { position: relative; } /* Bezug für das Menü „Element hinzufügen“; ab 521 px und am Handy beim Anordnen: sticky */
 @media (min-width: 521px) {
   main:has(> #view > .view.is-canvas) { padding-right: 0; padding-bottom: 0; }
-  .view.is-canvas { max-width: none; display: flex; flex-direction: column; min-height: calc(100vh - 28px); min-height: calc(100dvh - 28px); }
+  .view.is-canvas { min-height: calc(100vh - 28px); min-height: calc(100dvh - 28px); }
   /* Kopfleiste bleibt oben stehen, auch wenn die Fläche größer als das Fenster ist */
   .cv-top { position: sticky; top: 0; left: 0; z-index: 10; margin-top: -28px; padding: 28px 32px 0 0; background: var(--bg); }
 }
@@ -423,8 +425,49 @@ body.offline .key { opacity: .55; }
 .cv-top > .empty { margin: 0 0 16px; }
 .cv-warn { color: var(--warn); }
 .cv-hint { color: var(--amber-hi); font-weight: 600; }
+/* Werkzeugzeile im Bearbeiten-Modus */
+.cv-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -4px 0 16px; }
+.cv-tools .btn { min-height: 36px; padding: 0 12px; font-size: 13px; }
+.cv-tools .btn .ic { width: 16px; height: 16px; }
+.cv-device { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin-left: auto; padding-left: 12px; border-left: var(--bw) solid var(--line); font-size: 13px; color: var(--text-dim); white-space: nowrap; }
+.cv-device-label { font-family: var(--font-head); font-stretch: 87.5%; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
+.cv-device-name { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; max-width: 24ch; }
+.cv-device .btn-icon { width: 36px; }
+.cv-menu {
+  position: absolute; z-index: 12; display: grid; min-width: 240px; padding: 4px;
+  background: var(--s2); border: var(--bw) solid var(--line-strong); border-radius: var(--r-1); box-shadow: 0 12px 32px rgb(0 0 0 / .5);
+}
+.cv-menu-item {
+  display: grid; gap: 2px; padding: 10px 12px; text-align: left; background: transparent; border: 0; border-radius: var(--r-1); cursor: pointer; color: var(--text);
+}
+.cv-menu-item b { font-family: var(--font-head); font-stretch: 87.5%; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.cv-menu-item small { color: var(--text-faint); font-size: 12px; }
+.cv-menu-item:hover, .cv-menu-item:focus-visible { background: var(--s3); outline-offset: -2px; }
+/* Dialog (Text, Bestätigen, Geräteliste) */
+.cv-dialog {
+  width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 0; overflow: auto;
+  background: var(--s1); color: var(--text); border: var(--bw) solid var(--line-strong); border-radius: var(--r-1);
+}
+.cv-dialog::backdrop { background: rgb(5 6 8 / .72); }
+.cv-dlg { display: grid; gap: 14px; padding: 20px; }
+.cv-dlg h2 { margin: 0; padding-left: 12px; border-left: 3px solid var(--amber); font-family: var(--font-head); font-stretch: 87.5%; font-weight: 700; font-size: 19px; letter-spacing: .1em; text-transform: uppercase; }
+.cv-dlg-text { margin: 0; color: var(--text-dim); }
+.cv-dlg-error { margin: 0; color: var(--bad); font-weight: 600; }
+.cv-dlg-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.btn-danger { background: color-mix(in srgb, var(--bad) 18%, var(--s2)); border-color: var(--bad); color: var(--text); }
+.btn-danger:hover { background: color-mix(in srgb, var(--bad) 30%, var(--s2)); border-color: var(--bad); }
+.btn.is-danger { color: var(--bad); border-color: var(--bad); }
+.cv-devlist { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.cv-devlist li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; background: var(--bg); border: var(--bw) solid var(--line); border-radius: var(--r-1); }
+.cv-dev-text { display: grid; flex: 1 1 200px; min-width: 0; }
+.cv-dev-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-dev-text small { color: var(--text-faint); font-size: 12px; }
+.cv-dev-actions { display: flex; gap: 6px; }
+.cv-dev-actions .btn { min-height: 36px; padding: 0 12px; font-size: 13px; }
+
 .cv { --cell: 24px; position: relative; flex: 1 0 auto; min-width: var(--cv-w, 0px); min-height: var(--cv-h, 0px); }
 .cv.is-editing {
+  overflow-x: clip; /* Touch-Griffe ragen etwas über den Rand, die Seite soll deshalb nicht seitlich scrollen */
   background-image:
     linear-gradient(to right, color-mix(in srgb, var(--line) 55%, transparent) 1px, transparent 1px),
     linear-gradient(to bottom, color-mix(in srgb, var(--line) 55%, transparent) 1px, transparent 1px);
@@ -451,9 +494,24 @@ body.offline .key { opacity: .55; }
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px;
   border: var(--bw) dashed var(--line); color: var(--text-faint); font-size: var(--fs-s); text-align: center;
 }
-.cv-size, .cv-h { display: none; }
-/* Bearbeiten: Inhalt gesperrt (Schutzschicht), Griffe rechts, unten und an der Ecke */
-.cv.is-editing .cv-item { cursor: grab; touch-action: none; user-select: none; outline: 1px dashed var(--line-strong); outline-offset: -1px; }
+/* Überschrift: Schrift wächst mit der Höhe des Elements; Trennlinie: 2 px in der Mitte der Zelle */
+.cv-heading-text {
+  position: absolute; inset: 0; display: flex; align-items: center; gap: .5em; min-width: 0; margin: 0;
+  font-family: var(--font-head); font-stretch: 87.5%; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
+  font-size: clamp(12px, 58cqh, 44px); line-height: 1.1; color: var(--text);
+}
+.cv-heading-text::before { content: ""; flex: none; align-self: stretch; width: 3px; margin: 18% 0; background: var(--amber); }
+.cv-heading-text::after { content: ""; flex: 1 1 0; min-width: 0; height: var(--bw); background: var(--line); }
+.cv-heading-label { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cv-line-bar {
+  position: absolute; left: 0; right: 0; top: 50%; height: 2px; transform: translateY(-50%);
+  background: linear-gradient(to right, var(--amber) 0 14px, var(--line-strong) 14px);
+}
+.cv-line.is-vertical .cv-line-bar { left: 50%; right: auto; top: 0; bottom: 0; width: 2px; height: auto; transform: translateX(-50%); background: linear-gradient(to bottom, var(--amber) 0 14px, var(--line-strong) 14px); }
+.cv-size, .cv-h, .cv-grip, .cv-deco-tools { display: none; }
+/* Bearbeiten: Inhalt gesperrt (Schutzschicht), Griff oben links, Größen-Griffe rechts, unten und an der Ecke.
+   touch-action nur an den Griffen: Auf der Fläche eines Elements scrollt der Finger weiter die Seite. */
+.cv.is-editing .cv-item { cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; outline: 1px dashed var(--line-strong); outline-offset: -1px; }
 .cv.is-editing .cv-item::after { content: ""; position: absolute; inset: 0; z-index: 2; }
 .cv.is-editing .cv-item > .key, .cv.is-editing .cv-item > .panel { pointer-events: none; }
 .cv.is-editing .cv-item:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -461,23 +519,63 @@ body.offline .key { opacity: .55; }
   display: block; position: absolute; bottom: 4px; right: 20px; z-index: 3; padding: 1px 6px; pointer-events: none;
   background: var(--bg-deep); border: var(--bw) solid var(--line-strong); font-family: var(--font-mono); font-size: 11px; color: var(--text-dim);
 }
-.cv.is-editing .cv-h { display: block; position: absolute; z-index: 3; }
+@container (max-height: 56px) { .cv.is-editing .cv-size { display: none; } }
+@container (max-width: 80px) { .cv.is-editing .cv-size { display: none; } }
+.cv.is-editing .cv-grip {
+  display: grid; place-items: center; position: absolute; top: 0; left: 0; z-index: 3; width: 24px; height: 24px; touch-action: none; cursor: grab;
+  color: var(--text-faint); background: color-mix(in srgb, var(--bg-deep) 80%, transparent); border-right: var(--bw) solid var(--line); border-bottom: var(--bw) solid var(--line);
+}
+.cv-grip .ic { stroke-width: 3.5; }
+.cv.is-editing .cv-item:hover .cv-grip, .cv-item.is-dragging .cv-grip { color: var(--amber); }
+.cv.is-editing .cv-h { display: block; position: absolute; z-index: 3; touch-action: none; }
 .cv-h-e { top: 0; bottom: 16px; right: 0; width: 8px; cursor: ew-resize; }
 .cv-h-s { left: 0; right: 16px; bottom: 0; height: 8px; cursor: ns-resize; }
 .cv-h-se { right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; }
-.cv-h-se::before { content: ""; position: absolute; inset: 5px 1px 1px 5px; background: var(--line-strong); }
+.cv-h-se::before { content: ""; position: absolute; right: 1px; bottom: 1px; width: 10px; height: 10px; background: var(--line-strong); }
 .cv-h-e::before, .cv-h-s::before { content: ""; position: absolute; background: transparent; }
 .cv-h-e::before { top: 0; bottom: 0; right: 1px; width: 2px; }
 .cv-h-s::before { left: 0; right: 0; bottom: 1px; height: 2px; }
 .cv.is-editing .cv-item:hover .cv-h-se::before, .cv-item.is-dragging .cv-h-se::before { background: var(--amber); }
 .cv-h-e:hover::before, .cv-h-s:hover::before { background: var(--amber); }
+/* Trennlinie: nur der Griff an ihrem Ende (Länge), Drehen über das Werkzeug */
+.cv.is-editing .cv-line .cv-h-s, .cv.is-editing .cv-line .cv-h-se, .cv.is-editing .cv-line.is-vertical .cv-h-e { display: none; }
+.cv.is-editing .cv-line.is-vertical .cv-h-s { display: block; right: 0; }
+.cv.is-editing .cv-line .cv-h-e { bottom: 0; }
+.cv.is-editing .cv-line .cv-grip { width: var(--cell); height: var(--cell); }
+.cv.is-editing .cv-line.is-vertical .cv-grip { border-right: 0; }
+/* Werkzeuge an Überschrift und Linie: unter dem gewählten Element */
+.cv.is-editing .cv-deco:is(:hover, :focus, :focus-within) .cv-deco-tools { display: flex; }
+.cv-deco-tools { position: absolute; top: calc(100% + 4px); right: 0; z-index: 6; gap: 4px; padding: 3px; background: var(--s2); border: var(--bw) solid var(--line-strong); border-radius: var(--r-1); }
+.cv-deco-tools::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 6px; } /* Brücke für den Mauszeiger */
+.cv-tool { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; background: transparent; border: var(--bw) solid transparent; border-radius: var(--r-1); color: var(--text-dim); cursor: pointer; }
+.cv-tool:hover { background: var(--s3); border-color: var(--line-strong); color: var(--text); }
+.cv-tool[data-act="delete"]:hover { color: var(--bad); border-color: var(--bad); }
+.cv.is-editing .cv-heading-text { padding-left: 28px; }
 .cv.is-moving, .cv.is-moving * { cursor: grabbing; }
+.cv.is-moving .cv-deco-tools { display: none !important; }
+.cv-item.is-pressing { outline: 2px solid color-mix(in srgb, var(--amber) 60%, transparent) !important; }
 .cv-item.is-dragging { z-index: 5; outline: 2px solid var(--amber) !important; outline-offset: 0; }
 .cv-item.is-dragging::after { background: color-mix(in srgb, var(--amber) 12%, transparent); }
 .cv-item.is-dragging .cv-size { border-color: var(--amber); color: var(--amber); }
 .cv-item.is-invalid { outline-color: var(--bad) !important; }
 .cv-item.is-invalid::after { background: color-mix(in srgb, var(--bad) 22%, transparent); }
 .cv-item.is-invalid .cv-size { border-color: var(--bad); color: var(--bad); }
+/* Finger: Griffe mindestens 32 px, ragen dafür etwas über den Rand des Elements */
+@media (pointer: coarse) {
+  .cv.is-editing .cv-grip { width: 32px; height: 32px; }
+  .cv-h-e { top: 8px; bottom: 24px; right: -14px; width: 32px; }
+  .cv-h-s { left: 36px; right: 24px; bottom: -14px; height: 32px; }
+  .cv-h-se { right: -16px; bottom: -16px; width: 40px; height: 40px; }
+  .cv-h-se::before { right: 15px; bottom: 15px; width: 12px; height: 12px; }
+  .cv-h-e::before { right: 14px; width: 3px; }
+  .cv-h-s::before { bottom: 14px; height: 3px; }
+  .cv-h-e::before, .cv-h-s::before { background: var(--line-strong); }
+  .cv.is-editing .cv-line .cv-h-e { top: -4px; bottom: -4px; }
+  .cv.is-editing .cv-line.is-vertical .cv-h-s { left: -4px; right: -4px; }
+  .cv.is-editing .cv-line .cv-grip { width: 32px; height: 32px; top: -4px; left: -4px; }
+  .cv.is-editing .cv-size { right: 30px; font-size: 10px; }
+  .cv.is-editing .cv-heading-text { padding-left: 36px; }
+}
 .tm-status { display: flex; align-items: center; gap: 10px; margin: 0 0 16px; padding: 8px 14px; background: var(--s1); border: var(--bw) solid var(--line); font-family: var(--font-head); font-stretch: 87.5%; font-weight: 700; font-size: 14px; letter-spacing: .1em; text-transform: uppercase; color: var(--text-dim); }
 .tm-status .led { background: var(--text-faint); box-shadow: none; }
 .tm-status.is-ok { color: var(--ok); }
@@ -633,17 +731,19 @@ body.offline .key { opacity: .55; }
   .verdict { padding-left: 30px; gap: 12px; }
   .verdict .ic { width: 28px; height: 28px; }
 
-  /* Handy: keine freie Fläche, einfache Liste in Lesereihenfolge der Anordnung (Buttons zweispaltig, Panels volle Breite) */
-  .cv-arrange { display: none; }
-  .view.is-canvas { min-height: 0; }
+  /* Handy: dieselbe freie Fläche (zwei Buttons je Reihe, siehe tileFor); Kopfleiste nur beim Anordnen fest */
   .cv-top { margin-top: 0; padding: 0; }
-  .cv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-width: 0; min-height: 0; }
-  .cv-item { position: static; container-type: normal; width: auto; height: auto; }
-  .cv-panel { grid-column: 1 / -1; }
-  .cv-item > .key, .cv-item > .panel { position: relative; inset: auto; }
-  .cv-item > .key { min-height: 124px; width: 100%; padding: 14px 12px 16px; }
-  .cv-item:has(> .panel[hidden]) { display: none; }
-  .cv-item .cv-scroll, .cv-item .ship-body { overflow: visible; }
+  .cv-top.is-editing { position: sticky; top: var(--cv-stick, 0px); z-index: 10; margin: -8px -16px 0; padding: 8px 16px 0; background: var(--bg); border-bottom: var(--bw) solid var(--line); }
+  .cv-top.is-editing .eyebrow, .cv-top.is-editing h1 { display: none; }
+  .cv-top.is-editing .page-head { margin-bottom: 10px; padding-bottom: 10px; }
+  .cv-top.is-editing .cv-metarow { margin-top: 0; }
+  .cv-top .page-actions .btn { flex: 1 1 0; width: auto; padding: 0 12px; }
+  .cv-top .page-actions .btn .lbl { display: inline; }
+  .cv-tools { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px 10px; padding: 0 16px 4px; scrollbar-width: thin; }
+  .cv-tools > * { flex: none; }
+  .cv-device { margin-left: 0; }
+  .cv-device-name { max-width: 16ch; }
+  .cv.is-editing { margin-top: 10px; }
   .key { min-height: 124px; padding: 14px 12px 16px; }
   .key-label { font-size: 17px; }
   .key .ic-l { width: 28px; height: 28px; }

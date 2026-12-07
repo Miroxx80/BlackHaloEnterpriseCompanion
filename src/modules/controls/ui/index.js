@@ -2,7 +2,9 @@ import { el, icon, chip, pageHead, panel, button, fmtDec } from '/ui.js';
 import { createShipView } from './shipView.js';
 import { applyMessage, buttonState, statusLine, instrumentRows } from './telemetryView.js';
 import {
-  CELL, PANEL_IDS, buttonKey, canPlace, clampSize, completeLayout, extent, isDeviceId, moveRect, newDeviceId, readingOrder, resizeRect,
+  CELL, CANVAS_MAX, DECOR_TEXT_MAX, GAP, MAX_DECOR, NAME_MAX, PANEL_IDS, autoLayout, buttonKey, canPlace, cleanText, completeLayout,
+  decorKind, defaultDeviceName, defaultSize, extent, findFree, fitWidth, isDeviceId, moveRect, newDecorId, newDeviceId, readingOrder, resizeBy,
+  resizeRect, rotateLine,
 } from './canvasLayout.js';
 
 const ALERT_MS = 6000;
@@ -10,18 +12,26 @@ const FLASH_MS = 220;
 const FAILED_MS = 700;
 const LOG_MAX = 12;
 const HINT_MS = 4000;
-/** Unterhalb dieser Breite: einfache Liste statt freier Fläche (wie in shell.css). */
-const PHONE_MQ = '(max-width: 520px)';
 /** Freie Zellen unten, damit man im Bearbeiten-Modus nach unten über den Rand hinaus ziehen kann. */
 const EDIT_ROOM = 8;
 const DEVICE_KEY = 'bh-device-id';
+/** Touch: so lange auf einem Element liegen bleiben, bis es mitgeht; vorher scrollt der Finger die Seite. */
+const LONG_PRESS_MS = 400;
+/** Bewegt sich der Finger vorher weiter als so viele Pixel, ist es Scrollen. */
+const LONG_PRESS_SLOP = 10;
+/** Beim Ziehen nahe am Fensterrand automatisch scrollen: Breite der Randzone und Höchsttempo (px je Bild). */
+const SCROLL_ZONE = 56;
+const SCROLL_MAX = 18;
+const CANVAS_API = '/api/controls/canvas';
 
 let sessionDeviceId = null;
 /**
- * Geräte-ID für die Anordnung: einmal je Browser bzw. Desktop-Fenster erzeugt und im localStorage behalten
- * (übersteht Updates). Ohne nutzbaren Speicher gilt eine ID nur für diese Sitzung.
+ * Geräte-ID für die Anordnung. Das Desktop-Fenster bringt eine feste mit (fixed, übersteht Portwechsel); sonst
+ * einmal je Browser erzeugt und im localStorage behalten (übersteht Updates). Ohne nutzbaren Speicher gilt eine
+ * ID nur für diese Sitzung.
  */
-function deviceIdentity() {
+function deviceIdentity(fixed) {
+  if (isDeviceId(fixed)) return { id: fixed, persistent: true };
   try {
     let id = localStorage.getItem(DEVICE_KEY);
     if (!isDeviceId(id)) {
@@ -36,23 +46,53 @@ function deviceIdentity() {
   }
 }
 
+const deviceQuery = (id) => `${CANVAS_API}?device=${encodeURIComponent(id)}`;
+const fmtWhen = (iso) => {
+  const d = iso ? new Date(iso) : null;
+  if (!d || Number.isNaN(d.getTime())) return 'Zeitpunkt unbekannt';
+  return d.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+};
+
 export async function mount(root, api) {
-  const els = new Map(); // id -> Knopf
-  const byId = new Map(); // id -> Button-Daten
+  const els = new Map(); // Button-ID -> Knopf
+  const byId = new Map(); // Button-ID -> Button-Daten
   const timers = new Set();
   let alertTimer = null;
   let driverName = '';
-  const device = deviceIdentity();
-  const phone = window.matchMedia(PHONE_MQ);
+  const device = deviceIdentity(api.deviceId);
+  const defaultName = defaultDeviceName(navigator.userAgent, navigator.maxTouchPoints);
 
   // ---- Grundgerüst: feste Kopfleiste oben, darunter die freie Fläche ----
   const arrangeBtn = button('Anordnen', { iconName: 'swap', onclick: () => setEditing(true) });
   const doneBtn = button('Fertig', { variant: 'primary', iconName: 'check', onclick: saveLayout });
   const cancelBtn = button('Abbrechen', { variant: 'ghost', iconName: 'x', onclick: () => setEditing(false) });
-  arrangeBtn.classList.add('cv-arrange'); // am Handy ausgeblendet (dort einfache Liste)
   arrangeBtn.hidden = doneBtn.hidden = cancelBtn.hidden = true;
   const head = pageHead(api, { title: 'Controls', actions: [arrangeBtn, cancelBtn, doneBtn] });
   const meta = el('div', { class: 'page-meta' });
+
+  // Werkzeuge im Bearbeiten-Modus (eigene Zeile unter dem Kopf)
+  const addBtn = button('Element hinzufügen', { iconName: 'plus', onclick: () => toggleMenu() });
+  addBtn.setAttribute('aria-haspopup', 'menu');
+  addBtn.setAttribute('aria-expanded', 'false');
+  const menuItem = (kind, label, hint) =>
+    el('button', { type: 'button', role: 'menuitem', class: 'cv-menu-item', onclick: () => addDecor(kind) }, el('b', {}, label), el('small', {}, hint));
+  const addMenu = el(
+    'div',
+    { class: 'cv-menu', role: 'menu', 'aria-label': 'Element hinzufügen', hidden: true },
+    menuItem('heading', 'Überschrift', 'Text, z. B. „Start & Landung“'),
+    menuItem('line', 'Trennlinie', 'waagerecht oder senkrecht'),
+  );
+  const nameText = el('b', { class: 'cv-device-name' });
+  const tools = el(
+    'div',
+    { class: 'cv-tools', role: 'toolbar', 'aria-label': 'Anordnen', hidden: true },
+    addBtn,
+    button('An Breite anpassen', { iconName: 'width', onclick: fitToWidth }),
+    button('Von Gerät übernehmen …', { iconName: 'copy', onclick: openDevices }),
+    button('Zurücksetzen', { iconName: 'reset', onclick: resetLayout }),
+    el('span', { class: 'cv-device' }, el('span', { class: 'cv-device-label' }, 'Gerät'), nameText,
+      button('Gerät umbenennen', { variant: 'ghost', iconName: 'pen', iconOnly: true, onclick: renameDevice })),
+  );
 
   const alertText = el('p');
   const alertEl = el(
@@ -65,7 +105,10 @@ export async function mount(root, api) {
 
   // Hinweiszeile im Bearbeiten-Modus: liegt an der Stelle der Chips (gleiche Höhe), damit die Fläche nicht springt
   const barHint = el('span', { class: 'cv-hint', role: 'status' });
-  const helpText = 'Ziehen: verschieben · Rand oder Ecke: Größe · Pfeiltasten, mit Umschalt Größe · Drücken gesperrt · gilt nur für dieses Gerät';
+  const coarse = window.matchMedia('(pointer: coarse)').matches;
+  const helpText = coarse
+    ? 'Am Griff oben links ziehen oder lange drücken und ziehen · Ecke/Rand: Größe · Drücken gesperrt · gilt nur für dieses Gerät'
+    : 'Ziehen: verschieben · Rand oder Ecke: Größe · Pfeiltasten, mit Umschalt Größe · Drücken gesperrt · gilt nur für dieses Gerät';
   const storageWarn = 'Dieses Gerät erlaubt keinen dauerhaften Browser-Speicher: Die Anordnung geht beim nächsten Öffnen verloren.';
   const help = el(
     'span',
@@ -78,7 +121,7 @@ export async function mount(root, api) {
   const editLine = el('p', { class: 'cv-editline', title: `${device.persistent ? '' : `${storageWarn} `}${helpText}` }, help, barHint);
   const metaRow = el('div', { class: 'cv-metarow' }, meta, editLine);
   head.querySelector('.page-title').append(metaRow);
-  const top = el('div', { class: 'cv-top' }, head, alertEl);
+  const top = el('div', { class: 'cv-top' }, head, tools, addMenu, alertEl);
   const canvas = el('div', { class: 'cv' });
   root.classList.add('is-canvas');
   root.append(top, canvas);
@@ -119,6 +162,76 @@ export async function mount(root, api) {
     blinkTimers.set(k, later(() => b.classList.remove(cls), ms));
   }
 
+  // ---- Dialog (Text eingeben, bestätigen, Geräteliste) ----
+  let closeDialog = null;
+  /**
+   * Zeigt den Dialog. body: Knoten; okLabel: Text des Bestätigen-Knopfs (ohne: nur „Schließen“);
+   * validate(): Ergebnis oder null (Dialog bleibt offen). Gibt das Ergebnis zurück, null bei Abbruch.
+   */
+  function openDialog(title, body, { okLabel, danger = false, validate = () => true } = {}) {
+    closeDialog?.(null);
+    return new Promise((resolve) => {
+      let result = null;
+      const opener = document.activeElement;
+      // Je Aufruf ein eigener Dialog: Das close-Ereignis eines alten kann so keinen neuen treffen
+      const dlg = el('dialog', { class: 'cv-dialog', 'aria-labelledby': 'cv-dlg-title' });
+      const form = el('form', { method: 'dialog', class: 'cv-dlg', novalidate: true });
+      const ok = okLabel
+        ? el('button', { type: 'submit', class: `btn ${danger ? 'btn-danger' : 'btn-primary'}` }, el('span', { class: 'lbl' }, okLabel))
+        : null;
+      const cancel = el('button', { type: 'button', class: 'btn btn-ghost', onclick: () => dlg.close() }, el('span', { class: 'lbl' }, okLabel ? 'Abbrechen' : 'Schließen'));
+      form.append(el('h2', { id: 'cv-dlg-title' }, title), ...body, el('div', { class: 'cv-dlg-actions' }, cancel, ok));
+      form.addEventListener('submit', (e) => {
+        const v = validate();
+        if (v === null || v === undefined) {
+          e.preventDefault();
+          return;
+        }
+        result = v;
+      });
+      dlg.append(form);
+      const close = (v) => {
+        result = v;
+        if (dlg.open) dlg.close();
+      };
+      dlg.addEventListener(
+        'close',
+        () => {
+          if (closeDialog === close) closeDialog = null;
+          dlg.remove();
+          if (opener?.isConnected && !document.querySelector('dialog[open]')) opener.focus({ preventScroll: true });
+          resolve(result);
+        },
+        { once: true },
+      );
+      closeDialog = close;
+      root.append(dlg);
+      dlg.showModal();
+    });
+  }
+
+  /** Kurzen Text abfragen (Überschrift, Gerätename). null bei Abbruch. */
+  function askText(title, label, value, max) {
+    // maxlength großzügig (zählt UTF-16-Einheiten, Emoji zählen doppelt); genau prüft cleanText
+    const input = el('input', { class: 'input', id: 'cv-dlg-input', type: 'text', value, maxlength: max * 2, autocomplete: 'off', spellcheck: 'false', autofocus: true });
+    const error = el('p', { class: 'cv-dlg-error', role: 'alert', hidden: true });
+    const fieldLabel = el('label', { class: 'field-label', for: 'cv-dlg-input' }, label, el('small', {}, `höchstens ${max} Zeichen`));
+    return openDialog(title, [el('div', { class: 'field' }, fieldLabel, input), error], {
+      okLabel: 'Übernehmen',
+      validate: () => {
+        const v = cleanText(input.value, max);
+        if (typeof v === 'string') return v;
+        error.textContent = v.error;
+        error.hidden = false;
+        input.setAttribute('aria-invalid', 'true');
+        input.focus();
+        return null;
+      },
+    });
+  }
+
+  const confirmDialog = (title, text, okLabel) => openDialog(title, [el('p', { class: 'cv-dlg-text' }, text)], { okLabel, danger: true });
+
   // ---- Rückmeldung (Log) ----
   const logList = el('ul', { class: 'log', hidden: true });
   const logEmpty = el('p', { class: 'panel-body empty' }, 'Noch keine Eingaben.');
@@ -141,15 +254,21 @@ export async function mount(root, api) {
   }
 
   // ---- Freie Fläche ----
-  const elements = []; // [{ id, kind }] in fester Reihenfolge (Config, dann Panels)
-  const nodes = new Map(); // id -> .cv-item
+  const elements = []; // [{ id, kind }] in fester Reihenfolge (Config, dann Panels); ohne Gestaltungselemente
+  const nodes = new Map(); // id -> .cv-item (auch Überschriften und Trennlinien)
   const sizeEls = new Map(); // id -> Größenanzeige im Bearbeiten-Modus
-  let saved = {}; // gespeicherte Positionen dieses Geräts
+  let saved = { items: {}, decor: {}, name: '' }; // gespeicherter Stand dieses Geräts
   let shown = new Map(); // zuletzt gezeigtes Layout
-  let work = null; // Layout im Bearbeiten-Modus
+  let shownTexts = new Map(); // Texte der gezeigten Überschriften
+  let work = null; // Layout im Bearbeiten-Modus (Elemente und Gestaltungselemente)
+  let workTexts = null; // Texte der Überschriften im Bearbeiten-Modus
+  let workName = '';
+  /** true: beim Speichern keine Positionen schicken, die Seite ordnet weiter automatisch nach der Fensterbreite an. */
+  let autoMode = false;
   let editing = false;
   let saving = false;
   let drag = null;
+  let press = null; // Touch: wartet auf langes Drücken
   let hintTimer = null;
 
   function hint(text, { sticky = false } = {}) {
@@ -159,77 +278,163 @@ export async function mount(root, api) {
     hintTimer = sticky || !text ? null : setTimeout(() => hint(''), HINT_MS);
   }
 
-  /** Element auf die Fläche legen. content: der bisherige Block (Knopf oder Panel). */
-  function addElement(id, kind, content, label, extra = []) {
-    const handles = ['e', 's', 'se'].map((edge) => el('span', { class: `cv-h cv-h-${edge}`, 'data-edge': edge, 'aria-hidden': 'true' }));
-    const size = el('span', { class: 'cv-size', 'aria-hidden': 'true' });
-    const node = el(
-      'div',
-      { class: `cv-item cv-${kind === 'button' ? 'button' : 'panel'}`, 'data-id': id, 'data-kind': kind, 'data-label': label },
-      content,
-      extra,
-      size,
-      handles,
-    );
-    elements.push({ id, kind });
-    nodes.set(id, node);
-    sizeEls.set(id, size);
-    canvas.append(node);
+  /**
+   * Bearbeiten-Modus: jedes Element ist selbst fokussierbar (Pfeiltasten), sonst nur sein Inhalt. Der Inhalt
+   * (Knopf, Panel) ist dann inert: weder per Tab noch per Klick erreichbar.
+   */
+  function editAttrs(node, on) {
+    const content = node.querySelector(':scope > .key, :scope > .panel');
+    if (content) content.inert = on;
+    if (on) {
+      node.setAttribute('tabindex', '0');
+      node.setAttribute('role', 'group');
+      node.setAttribute('aria-label', `${node.dataset.label} verschieben`);
+    } else {
+      for (const a of ['tabindex', 'role', 'aria-label']) node.removeAttribute(a);
+    }
   }
 
-  const cols = () => Math.max(1, Math.floor(canvas.clientWidth / CELL));
-  const kindOf = (id) => nodes.get(id)?.dataset.kind ?? 'button';
+  /** Rahmen eines Elements: Inhalt, Griff zum Ziehen, Größenanzeige, Griffe für die Größe. */
+  function makeNode(id, kind, content, label, extra = []) {
+    const handles = ['e', 's', 'se'].map((edge) => el('span', { class: `cv-h cv-h-${edge}`, 'data-edge': edge, 'aria-hidden': 'true' }));
+    const grip = el('span', { class: 'cv-grip', 'aria-hidden': 'true', title: 'Ziehen zum Verschieben' }, icon('grip', 's'));
+    const size = el('span', { class: 'cv-size', 'aria-hidden': 'true' });
+    const cls = kind === 'button' ? 'button' : kind === 'heading' || kind === 'line' ? `deco cv-${kind}` : 'panel';
+    const node = el('div', { class: `cv-item cv-${cls}`, 'data-id': id, 'data-kind': kind, 'data-label': label }, content, extra, grip, size, handles);
+    nodes.set(id, node);
+    sizeEls.set(id, size);
+    return node;
+  }
+
+  /** Button oder Panel auf die Fläche legen. content: der Knopf bzw. das Panel. */
+  function addElement(id, kind, content, label, extra = []) {
+    elements.push({ id, kind });
+    canvas.append(makeNode(id, kind, content, label, extra));
+  }
+
+  const decorTool = (act, label, iconName) =>
+    el('button', { type: 'button', class: 'cv-tool', 'data-act': act, 'aria-label': label, title: label, tabindex: '-1' }, icon(iconName, 's'));
+
+  function makeDecorNode(id, kind) {
+    const content = kind === 'heading'
+      ? el('div', { class: 'cv-heading-text', role: 'heading', 'aria-level': '2' }, el('span', { class: 'cv-heading-label' }))
+      : el('div', { class: 'cv-line-bar', role: 'separator' });
+    const toolsEl = el(
+      'span',
+      { class: 'cv-deco-tools' },
+      kind === 'heading' ? decorTool('edit', 'Text ändern', 'pen') : decorTool('rotate', 'Drehen (waagerecht/senkrecht)', 'rotate'),
+      decorTool('delete', 'Löschen', 'trash'),
+    );
+    const node = makeNode(id, kind, content, kind === 'heading' ? 'Überschrift' : 'Trennlinie', toolsEl);
+    if (editing) editAttrs(node, true);
+    return node;
+  }
+
+  /** Knoten der Überschriften und Trennlinien an layout/texts angleichen (anlegen, Text setzen, entfernen). */
+  function syncDecor(layout, texts) {
+    for (const [id, node] of nodes) {
+      if (!decorKind(id) || layout.has(id)) continue;
+      node.remove();
+      nodes.delete(id);
+      sizeEls.delete(id);
+    }
+    for (const id of layout.keys()) {
+      const kind = decorKind(id);
+      if (!kind) continue;
+      let node = nodes.get(id);
+      if (!node) canvas.append((node = makeDecorNode(id, kind)));
+      if (kind === 'heading') {
+        const text = texts.get(id) ?? '';
+        const t = node.querySelector('.cv-heading-label');
+        if (t.textContent !== text) t.textContent = text;
+        node.dataset.label = `Überschrift „${text}“`;
+        if (editing) node.setAttribute('aria-label', `${node.dataset.label} verschieben`);
+      }
+    }
+  }
+
+  /** Verfügbare Breite in Zellen (ohne die Vergrößerung der Fläche beim Bearbeiten). */
+  const cols = () => Math.max(1, Math.floor(root.clientWidth / CELL));
+  const kindOf = (id) => decorKind(id) ?? nodes.get(id)?.dataset.kind ?? 'button';
 
   function place(id, p) {
     const node = nodes.get(id);
+    if (!node) return;
     node.style.setProperty('--x', p.x);
     node.style.setProperty('--y', p.y);
     node.style.setProperty('--w', p.w);
     node.style.setProperty('--h', p.h);
     sizeEls.get(id).textContent = `${p.w}×${p.h}`;
+    if (node.dataset.kind === 'line') {
+      const vertical = p.w === 1 && p.h > 1;
+      node.classList.toggle('is-vertical', vertical);
+      node.firstElementChild.setAttribute('aria-orientation', vertical ? 'vertical' : 'horizontal');
+    }
   }
 
   /** Fläche mindestens so groß wie die Anordnung (plus Spielraum beim Bearbeiten); sonst füllt sie das Fenster. */
   function sizeCanvas(layout, room = editing ? EDIT_ROOM : 0) {
     const ext = extent(layout);
     // Nach rechts nur so breit wie nötig (sonst scrollt die Seite seitlich), nach unten beim Bearbeiten etwas Platz
-    canvas.style.setProperty('--cv-w', `${(ext.w + (drag ? 2 : 0)) * CELL}px`);
-    canvas.style.setProperty('--cv-h', `${(ext.h + room) * CELL}px`);
+    canvas.style.setProperty('--cv-w', `${(Math.min(CANVAS_MAX, ext.w) + (drag ? 2 : 0)) * CELL}px`);
+    canvas.style.setProperty('--cv-h', `${(Math.min(CANVAS_MAX, ext.h) + room) * CELL}px`);
   }
 
   function render() {
     if (!elements.length) return;
-    const layout = editing ? work : completeLayout(elements, saved, cols());
+    let layout = work;
+    let texts = workTexts;
+    if (!editing) ({ layout, texts } = completeLayout(elements, saved.items, cols(), saved.decor));
     shown = layout;
+    shownTexts = texts;
+    syncDecor(layout, texts);
     for (const [id, p] of layout) place(id, p);
-    // DOM in Lesereihenfolge: Tab-Reihenfolge und Handy-Liste passen zum Bild
+    // DOM in Lesereihenfolge: Tab-Reihenfolge und Vorlesen passen zum Bild
     const ids = readingOrder(layout);
     const current = [...canvas.children].map((n) => n.dataset.id);
     if (ids.join('\n') !== current.join('\n')) for (const id of ids) canvas.append(nodes.get(id));
     sizeCanvas(layout);
   }
 
+  /** Etwas an der Anordnung wurde geändert: ab jetzt werden die Positionen gespeichert. */
+  function changed() {
+    autoMode = false;
+  }
+
+  /** Am Handy steht die Kopfleiste im Bearbeiten-Modus unter der festen Titelleiste der Shell. */
+  function stickTop() {
+    const bar = document.querySelector('.topbar');
+    const h = bar && getComputedStyle(bar).position !== 'static' && bar.offsetHeight ? bar.offsetHeight : 0;
+    top.style.setProperty('--cv-stick', `${h}px`);
+  }
+
   function setEditing(on) {
-    if (on && (!elements.length || phone.matches)) return;
+    if (on && !elements.length) return;
+    stickTop();
     cancelDrag();
+    closeMenu();
+    closeDialog?.(null);
     editing = on;
-    work = on ? new Map([...shown].map(([id, p]) => [id, { ...p }])) : null;
-    canvas.classList.toggle('is-editing', on);
-    for (const node of nodes.values()) {
-      // Im Bearbeiten-Modus ist jedes Element selbst fokussierbar (Pfeiltasten), sonst nur sein Inhalt
-      if (on) {
-        node.setAttribute('tabindex', '0');
-        node.setAttribute('role', 'group');
-        node.setAttribute('aria-label', `${node.dataset.label} verschieben`);
-      } else {
-        for (const a of ['tabindex', 'role', 'aria-label']) node.removeAttribute(a);
-      }
+    if (on) {
+      work = new Map([...shown].map(([id, p]) => [id, { ...p }]));
+      workTexts = new Map(shownTexts);
+      workName = saved.name || defaultName;
+      nameText.textContent = workName;
+      // Ohne gespeicherte Positionen bleibt die Anordnung automatisch, solange nichts verschoben wird
+      autoMode = !Object.keys(saved.items).length && !Object.keys(saved.decor).length;
+    } else {
+      work = workTexts = null;
     }
-    arrangeBtn.hidden = on || phone.matches;
+    canvas.classList.toggle('is-editing', on);
+    top.classList.toggle('is-editing', on);
+    for (const node of nodes.values()) editAttrs(node, on);
+    arrangeBtn.hidden = on || !elements.length;
     doneBtn.hidden = cancelBtn.hidden = !on;
+    tools.hidden = !on;
     metaRow.classList.toggle('is-editing', on);
     hint('');
     render();
+    if (on && extent(work).w > cols()) hint('Die Anordnung ist breiter als dieses Fenster: „An Breite anpassen“ holt alles herein.', { sticky: true });
   }
 
   async function saveLayout() {
@@ -238,8 +443,18 @@ export async function mount(root, api) {
     saving = true;
     doneBtn.disabled = cancelBtn.disabled = true;
     try {
-      const res = await api.put(`/api/controls/canvas?device=${encodeURIComponent(device.id)}`, { version: 1, items: Object.fromEntries(work) });
-      saved = res.items ?? {};
+      const items = {};
+      const decor = {};
+      if (!autoMode) {
+        for (const [id, p] of work) {
+          const kind = decorKind(id);
+          if (kind === 'heading') decor[id] = { ...p, text: workTexts.get(id) ?? '' };
+          else if (kind) decor[id] = { ...p };
+          else items[id] = p;
+        }
+      }
+      const res = await api.put(deviceQuery(device.id), { version: 1, name: workName, items, decor });
+      saved = { items: res.items ?? {}, decor: res.decor ?? {}, name: res.name ?? '' };
       setEditing(false);
     } catch (err) {
       showAlert(err.message || String(err), { title: 'Anordnung', autoHide: false });
@@ -249,7 +464,232 @@ export async function mount(root, api) {
     }
   }
 
-  // Ziehen und Größe ändern mit Pointer-Events (Maus, Stift, Touch am Tablet)
+  // ---- Werkzeuge ----
+  function closeMenu() {
+    addMenu.hidden = true;
+    addBtn.setAttribute('aria-expanded', 'false');
+  }
+  function toggleMenu() {
+    if (!editing) return;
+    const open = addMenu.hidden;
+    addMenu.hidden = !open;
+    addBtn.setAttribute('aria-expanded', String(open));
+    if (!open) return;
+    // Das Menü hängt an der Kopfleiste (die Werkzeugzeile scrollt am Handy seitlich und würde es abschneiden)
+    const b = addBtn.getBoundingClientRect();
+    const t = top.getBoundingClientRect();
+    addMenu.style.left = `${Math.max(0, Math.min(b.left - t.left, t.width - addMenu.offsetWidth))}px`;
+    addMenu.style.top = `${b.bottom - t.top + 4}px`;
+    addMenu.querySelector('button').focus();
+  }
+  const onDocPointer = (e) => {
+    if (!addMenu.hidden && !addMenu.contains(e.target) && !addBtn.contains(e.target)) closeMenu();
+  };
+  document.addEventListener('pointerdown', onDocPointer);
+  addMenu.addEventListener('keydown', (e) => {
+    const items = [...addMenu.querySelectorAll('button')];
+    const i = items.indexOf(document.activeElement);
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeMenu();
+      addBtn.focus();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+    }
+  });
+
+  /** Sichtbarer Bereich des Fensters unter der festen Kopfleiste (und über der Tab-Leiste am Handy). */
+  function viewBounds() {
+    let topEdge = Math.max(0, top.getBoundingClientRect().bottom);
+    const bar = document.querySelector('.topbar');
+    if (bar && getComputedStyle(bar).position !== 'static') topEdge = Math.max(topEdge, bar.getBoundingClientRect().bottom);
+    let bottom = window.innerHeight;
+    const rail = document.querySelector('.rail');
+    if (rail && getComputedStyle(rail).position === 'fixed') bottom = Math.min(bottom, rail.getBoundingClientRect().top);
+    return { top: topEdge, bottom, left: Math.max(0, canvas.getBoundingClientRect().left), right: document.documentElement.clientWidth };
+  }
+
+  /** Element in den sichtbaren Bereich scrollen (nicht unter die Kopfleiste). */
+  function reveal(node) {
+    const b = viewBounds();
+    const r = node.getBoundingClientRect();
+    const below = node.classList.contains('cv-deco') ? 2 * CELL : 0; // Werkzeuge stehen unter Überschrift und Linie
+    if (r.top < b.top) window.scrollBy(0, r.top - b.top - CELL);
+    else if (r.bottom + below > b.bottom) window.scrollBy(0, Math.min(r.bottom + below - b.bottom + CELL, r.top - b.top - CELL));
+  }
+
+  async function addDecor(kind) {
+    closeMenu();
+    if (!editing) return;
+    const count = [...work.keys()].filter((id) => decorKind(id)).length;
+    if (count >= MAX_DECOR) return hint(`Höchstens ${MAX_DECOR} Überschriften und Trennlinien.`);
+    let text = '';
+    if (kind === 'heading') {
+      text = await askText('Überschrift hinzufügen', 'Text der Überschrift', '', DECOR_TEXT_MAX);
+      if (text === null || !editing) return;
+    }
+    const size = defaultSize(kind, cols());
+    // Erster freier Platz ab dem oberen Rand des sichtbaren Bereichs, sonst irgendwo
+    const fromY = Math.max(0, Math.floor((viewBounds().top - canvas.getBoundingClientRect().top) / CELL));
+    const spot = findFree(work, size.w, size.h, Math.max(cols(), size.w), fromY, GAP)
+      ?? findFree(work, size.w, size.h, Math.max(cols(), size.w), fromY)
+      ?? findFree(work, size.w, size.h, CANVAS_MAX);
+    if (!spot) return hint('Kein freier Platz mehr auf der Fläche.');
+    let id;
+    do id = newDecorId(kind);
+    while (work.has(id));
+    work.set(id, spot);
+    if (kind === 'heading') workTexts.set(id, text);
+    changed();
+    render();
+    const node = nodes.get(id);
+    reveal(node);
+    node.focus({ preventScroll: true });
+    hint(kind === 'heading' ? 'Überschrift hinzugefügt: an die gewünschte Stelle ziehen.' : 'Trennlinie hinzugefügt: ziehen; Länge am Rand, höher als breit = senkrecht.');
+  }
+
+  async function editHeading(id) {
+    const text = await askText('Überschrift ändern', 'Text der Überschrift', workTexts.get(id) ?? '', DECOR_TEXT_MAX);
+    if (text === null || !editing || !work.has(id)) return;
+    workTexts.set(id, text);
+    changed();
+    render();
+  }
+
+  function removeDecor(id) {
+    if (!editing || !decorKind(id) || !work.has(id)) return;
+    const order = readingOrder(work);
+    const next = order[order.indexOf(id) + 1] ?? order[order.indexOf(id) - 1];
+    work.delete(id);
+    workTexts.delete(id);
+    changed();
+    render();
+    nodes.get(next)?.focus({ preventScroll: true });
+    hint('Gelöscht. „Abbrechen“ holt es zurück.');
+  }
+
+  function rotate(id) {
+    if (!editing || decorKind(id) !== 'line' || !work.has(id)) return;
+    const next = rotateLine(work.get(id));
+    if (!canPlace(work, id, next)) return hint('Drehen geht hier nicht: Die Linie würde etwas überdecken oder über den Rand ragen.');
+    work.set(id, next);
+    changed();
+    render();
+    nodes.get(id)?.focus({ preventScroll: true });
+  }
+
+  function fitToWidth() {
+    if (!editing) return;
+    const c = cols();
+    const next = fitWidth(work, kindOf, c);
+    const same = [...next].every(([id, p]) => {
+      const o = work.get(id);
+      return o && o.x === p.x && o.y === p.y && o.w === p.w && o.h === p.h;
+    });
+    if (same) return hint('Passt schon zur Breite dieses Fensters.');
+    work = next;
+    changed();
+    render();
+    hint(`An die Breite angepasst (${c} Spalten). Mit „Fertig“ speichern.`);
+  }
+
+  async function resetLayout() {
+    if (!editing) return;
+    const ok = await confirmDialog(
+      'Anordnung zurücksetzen?',
+      'Dieses Gerät bekommt wieder die automatische Anordnung, die sich nach der Fensterbreite richtet. Überschriften und Trennlinien werden entfernt. Gespeichert wird erst mit „Fertig“; „Abbrechen“ behält die bisherige Anordnung.',
+      'Zurücksetzen',
+    );
+    if (!ok || !editing) return;
+    work = autoLayout(elements, cols());
+    workTexts = new Map();
+    autoMode = true;
+    render();
+    hint('Automatische Anordnung. Mit „Fertig“ speichern.', { sticky: true });
+  }
+
+  async function renameDevice() {
+    if (!editing) return;
+    const name = await askText('Gerät umbenennen', 'Name dieses Geräts', workName, NAME_MAX);
+    if (name === null || !editing) return;
+    workName = name;
+    nameText.textContent = name;
+    hint('Neuer Name wird mit „Fertig“ gespeichert.');
+  }
+
+  async function openDevices() {
+    if (!editing) return;
+    let list;
+    try {
+      list = (await api.get(`${CANVAS_API}/devices`)).devices ?? [];
+    } catch (err) {
+      return showAlert(err.message || String(err), { title: 'Geräte' });
+    }
+    if (!editing) return;
+    const others = list.filter((d) => d.device !== device.id);
+    const error = el('p', { class: 'cv-dlg-error', role: 'alert', hidden: true });
+    const none = el('p', { class: 'cv-dlg-text empty' }, 'Im laufenden Profil ist keine Anordnung eines anderen Geräts gespeichert.');
+    const ul = el('ul', { class: 'cv-devlist' });
+    for (const d of others) {
+      const name = d.name || 'Unbenanntes Gerät';
+      const delBtn = el('button', { type: 'button', class: 'btn btn-ghost', 'aria-label': `Gespeicherte Anordnung von ${name} löschen` }, icon('trash', 's'), el('span', { class: 'lbl' }, 'Löschen'));
+      const li = el(
+        'li',
+        {},
+        el('div', { class: 'cv-dev-text' }, el('b', {}, name), el('small', {}, `${fmtWhen(d.updatedAt)} · ${d.items} Elemente · Kennung ${d.device.slice(0, 8)}`)),
+        el('div', { class: 'cv-dev-actions' },
+          el('button', { type: 'button', class: 'btn', onclick: () => closeDialog?.({ take: d }) }, icon('copy', 's'), el('span', { class: 'lbl' }, 'Übernehmen')),
+          delBtn),
+      );
+      // Löschen in zwei Schritten (der Dialog ist schon offen, kein zweiter Dialog darüber)
+      delBtn.addEventListener('click', async () => {
+        if (!delBtn.dataset.armed) {
+          delBtn.dataset.armed = '1';
+          delBtn.classList.add('is-danger');
+          delBtn.querySelector('.lbl').textContent = 'Wirklich löschen?';
+          return;
+        }
+        delBtn.disabled = true;
+        try {
+          await api.del(deviceQuery(d.device));
+          li.remove();
+          if (!ul.children.length) ul.replaceWith(none);
+          error.hidden = true;
+        } catch (err) {
+          error.textContent = err.message || String(err);
+          error.hidden = false;
+          delBtn.disabled = false;
+        }
+      });
+      ul.append(li);
+    }
+    const res = await openDialog('Von Gerät übernehmen', [
+      el('p', { class: 'cv-dlg-text' }, 'Kopiert die Anordnung eines anderen Geräts hierher (z. B. nach einem Wechsel von Adresse oder Port). Gespeichert wird erst mit „Fertig“. Fehlende Elemente bekommen einen freien Platz, unbekannte fallen weg.'),
+      others.length ? ul : none,
+      error,
+    ]);
+    if (res?.take && editing) await takeOver(res.take);
+  }
+
+  async function takeOver(d) {
+    let other;
+    try {
+      other = await api.get(deviceQuery(d.device));
+    } catch (err) {
+      return showAlert(err.message || String(err), { title: 'Übernehmen' });
+    }
+    if (!editing) return;
+    const { layout, texts } = completeLayout(elements, other.items, cols(), other.decor);
+    work = layout;
+    workTexts = texts;
+    autoMode = !Object.keys(other.items ?? {}).length && !Object.keys(other.decor ?? {}).length;
+    render();
+    const wide = extent(work).w > cols() ? ' Breiter als dieses Fenster: „An Breite anpassen“ holt alles herein.' : '';
+    hint(`Anordnung von „${d.name || 'Unbenanntes Gerät'}“ übernommen, mit „Fertig“ speichern.${wide}`, { sticky: true });
+  }
+
+  // ---- Ziehen und Größe ändern (Maus, Stift, Touch) ----
   function preview(rect) {
     const ok = canPlace(work, drag.id, rect);
     drag.rect = rect;
@@ -260,63 +700,178 @@ export async function mount(root, api) {
     sizeCanvas(new Map(work).set(drag.id, rect));
   }
 
+  /** Vorschau aus der letzten Zeigerposition (auch nach automatischem Scrollen). */
+  function follow() {
+    const dx = drag.cx + window.scrollX - drag.x0;
+    const dy = drag.cy + window.scrollY - drag.y0;
+    preview(drag.edge ? resizeRect(drag.orig, drag.kind, drag.edge, dx, dy) : moveRect(drag.orig, dx, dy));
+  }
+
+  let scrollFrame = 0;
+  /** Nahe am Rand des sichtbaren Bereichs scrollt die Seite mit, je näher, desto schneller; endet beim Loslassen. */
+  function autoScroll() {
+    scrollFrame = 0;
+    if (!drag) return;
+    const b = viewBounds();
+    const speed = (d) => (d < SCROLL_ZONE ? Math.ceil(((SCROLL_ZONE - Math.max(0, d)) / SCROLL_ZONE) * SCROLL_MAX) : 0);
+    const up = speed(drag.cy - b.top);
+    const down = speed(b.bottom - drag.cy);
+    const left = speed(drag.cx - b.left);
+    const right = speed(b.right - drag.cx);
+    const sx = left ? -left : right;
+    const sy = up ? -up : down;
+    if (sx || sy) {
+      const x = window.scrollX;
+      const y = window.scrollY;
+      window.scrollBy(sx, sy);
+      if (window.scrollX !== x || window.scrollY !== y) follow();
+    }
+    scrollFrame = requestAnimationFrame(autoScroll);
+  }
+
+  function startDrag(node, edge, pointerId, clientX, clientY) {
+    const id = node.dataset.id;
+    drag = {
+      id, node, edge, kind: kindOf(id), pointerId,
+      x0: clientX + window.scrollX, y0: clientY + window.scrollY, cx: clientX, cy: clientY,
+      orig: { ...work.get(id) }, rect: work.get(id), ok: true,
+    };
+    try {
+      node.setPointerCapture(pointerId);
+    } catch { /* Zeiger schon weg */ }
+    node.classList.add('is-dragging');
+    canvas.classList.add('is-moving');
+    node.focus({ preventScroll: true });
+    cancelAnimationFrame(scrollFrame);
+    scrollFrame = requestAnimationFrame(autoScroll);
+  }
+
+  function cancelPress() {
+    if (!press) return;
+    clearTimeout(press.timer);
+    press.node.classList.remove('is-pressing');
+    press = null;
+  }
+
   function endDrag(commit) {
+    cancelPress();
     if (!drag) return;
     const d = drag;
     drag = null;
+    cancelAnimationFrame(scrollFrame);
+    scrollFrame = 0;
     d.node.classList.remove('is-dragging', 'is-invalid');
     canvas.classList.remove('is-moving');
     // drag ist schon null: das folgende lostpointercapture-Ereignis tut nichts mehr
     if (d.node.hasPointerCapture?.(d.pointerId)) d.node.releasePointerCapture(d.pointerId);
-    if (commit && d.ok) work.set(d.id, d.rect);
-    else if (commit) hint(d.edge ? 'Größe nicht übernommen: Das Element würde ein anderes überdecken.' : 'Nicht verschoben: Dort liegt schon etwas oder es ragt über den Rand.');
+    if (commit && d.ok) {
+      const o = d.orig;
+      const r = d.rect;
+      if (o.x !== r.x || o.y !== r.y || o.w !== r.w || o.h !== r.h) changed();
+      work.set(d.id, r);
+    } else if (commit) {
+      hint(d.edge ? 'Größe nicht übernommen: Das Element würde ein anderes überdecken.' : 'Nicht verschoben: Dort liegt schon etwas oder es ragt über den Rand.');
+    }
     render();
   }
   const cancelDrag = () => endDrag(false);
 
   canvas.addEventListener('pointerdown', (e) => {
-    if (!editing || drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (!editing || drag || press || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (e.target.closest?.('.cv-tool')) return; // Stift/Papierkorb an Überschrift und Linie: eigener Klick
     const node = e.target.closest?.('.cv-item');
     if (!node || !canvas.contains(node)) return;
-    e.preventDefault();
-    const id = node.dataset.id;
+    closeMenu();
     const edge = e.target.closest('.cv-h')?.dataset.edge ?? null;
-    drag = { id, node, edge, kind: kindOf(id), pointerId: e.pointerId, x0: e.pageX, y0: e.pageY, orig: { ...work.get(id) }, rect: work.get(id), ok: true };
-    node.setPointerCapture?.(e.pointerId);
-    node.classList.add('is-dragging');
-    canvas.classList.add('is-moving');
-    node.focus({ preventScroll: true });
+    if (e.pointerType === 'touch' && !edge && !e.target.closest('.cv-grip')) {
+      // Touch auf der Fläche des Elements: erst nach langem Drücken ziehen, sonst scrollt die Seite wie gewohnt
+      node.classList.add('is-pressing');
+      press = {
+        pointerId: e.pointerId, node, x: e.clientX, y: e.clientY,
+        timer: setTimeout(() => {
+          const p = press;
+          press = null;
+          p.node.classList.remove('is-pressing');
+          if (!editing) return;
+          try {
+            navigator.vibrate?.(15);
+          } catch { /* ohne Vibration */ }
+          startDrag(p.node, null, p.pointerId, p.x, p.y);
+        }, LONG_PRESS_MS),
+      };
+      return;
+    }
+    e.preventDefault();
+    startDrag(node, edge, e.pointerId, e.clientX, e.clientY);
   });
   canvas.addEventListener('pointermove', (e) => {
+    if (press && e.pointerId === press.pointerId) {
+      if (Math.hypot(e.clientX - press.x, e.clientY - press.y) > LONG_PRESS_SLOP) cancelPress();
+      return;
+    }
     if (!drag || e.pointerId !== drag.pointerId) return;
-    const dx = e.pageX - drag.x0;
-    const dy = e.pageY - drag.y0;
-    preview(drag.edge ? resizeRect(drag.orig, drag.kind, drag.edge, dx, dy) : moveRect(drag.orig, dx, dy));
+    drag.cx = e.clientX;
+    drag.cy = e.clientY;
+    follow();
   });
   canvas.addEventListener('pointerup', (e) => {
+    if (press && e.pointerId === press.pointerId) cancelPress();
     if (drag && e.pointerId === drag.pointerId) endDrag(true);
   });
   canvas.addEventListener('pointercancel', (e) => {
+    if (press && e.pointerId === press.pointerId) cancelPress();
     if (drag && e.pointerId === drag.pointerId) cancelDrag();
   });
   // Zeiger verloren (z. B. Fensterwechsel mitten im Ziehen): abbrechen statt bis zum nächsten Loslassen weiterzuziehen
   canvas.addEventListener('lostpointercapture', (e) => {
     if (drag && e.pointerId === drag.pointerId) cancelDrag();
   });
+  // Während des Ziehens per Touch scrollt nicht der Finger die Seite (das macht autoScroll am Rand)
+  canvas.addEventListener('touchmove', (e) => {
+    if (drag) e.preventDefault();
+  }, { passive: false });
+  // Langes Drücken öffnet sonst das Kontextmenü bzw. markiert Text
+  canvas.addEventListener('contextmenu', (e) => {
+    if (editing) e.preventDefault();
+  });
+  canvas.addEventListener('click', (e) => {
+    const tool = e.target.closest?.('.cv-tool');
+    if (!tool || !editing) return;
+    const id = tool.closest('.cv-item')?.dataset.id;
+    if (tool.dataset.act === 'edit') void editHeading(id);
+    else if (tool.dataset.act === 'rotate') rotate(id);
+    else if (tool.dataset.act === 'delete') removeDecor(id);
+  });
+  canvas.addEventListener('dblclick', (e) => {
+    const node = e.target.closest?.('.cv-heading');
+    if (editing && node) void editHeading(node.dataset.id);
+  });
   canvas.addEventListener('keydown', (e) => {
     if (!editing) return;
     if (e.key === 'Escape' && drag) return cancelDrag();
     const node = e.target.closest?.('.cv-item');
-    const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-    if (!node || !step || drag) return;
-    e.preventDefault();
+    if (!node || drag || e.target !== node) return;
     const id = node.dataset.id;
+    if ((e.key === 'Delete' || e.key === 'Backspace') && decorKind(id)) {
+      e.preventDefault();
+      return removeDecor(id);
+    }
+    if ((e.key === 'Enter' || e.key === 'F2') && decorKind(id) === 'heading') {
+      e.preventDefault();
+      return void editHeading(id);
+    }
+    if ((e.key === 'r' || e.key === 'R') && decorKind(id) === 'line') {
+      e.preventDefault();
+      return rotate(id);
+    }
+    const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!step) return;
+    e.preventDefault();
     const p = work.get(id);
-    const next = e.shiftKey
-      ? { x: p.x, y: p.y, ...clampSize(kindOf(id), p.w + step[0], p.h + step[1]) }
-      : { x: p.x + step[0], y: p.y + step[1], w: p.w, h: p.h };
+    const next = e.shiftKey ? resizeBy(p, kindOf(id), step[0], step[1]) : { x: p.x + step[0], y: p.y + step[1], w: p.w, h: p.h };
     if (!canPlace(work, id, next)) return hint('Geht nicht: Dort liegt schon etwas oder es ragt über den Rand.');
     work.set(id, next);
+    changed();
     render();
     node.focus();
   });
@@ -326,15 +881,12 @@ export async function mount(root, api) {
   const onResize = () => {
     cancelAnimationFrame(resizeFrame);
     resizeFrame = requestAnimationFrame(() => {
+      stickTop();
+      closeMenu();
       if (!editing) render();
     });
   };
   window.addEventListener('resize', onResize);
-  const onPhone = () => {
-    if (phone.matches && editing) setEditing(false);
-    arrangeBtn.hidden = editing || phone.matches || !elements.length;
-  };
-  phone.addEventListener('change', onPhone);
 
   // ---- Rückmeldung vom PC ----
   const logSpec = (b) => (b?.action && driverName === 'game-action' ? b.action : b?.keys);
@@ -349,6 +901,24 @@ export async function mount(root, api) {
     if (id) blink(id, 'failed', FAILED_MS);
     log(b?.label ?? 'Eingabe', logSpec(b), false);
   });
+
+  /**
+   * Einziger Weg zu einem Tastendruck. Im Anordnen-Modus (und solange gespeichert wird) wird nie gesendet,
+   * egal wie der Klick zustande kommt (nicht nur per CSS gesperrt).
+   */
+  function pressButton(b) {
+    if (editing || saving || drag || press) return;
+    if (availability.get(b.id) === false) {
+      showAlert('Diese Aktion ist im Spiel gerade nicht verfügbar', { title: b.label });
+      blink(b.id, 'failed', FAILED_MS);
+      return;
+    }
+    if (!api.send('press', { id: b.id })) {
+      showAlert('Keine Verbindung zum PC', { title: b.label });
+      blink(b.id, 'failed', FAILED_MS);
+      log(b.label, logSpec(b), false);
+    }
+  }
 
   // ---- Verfügbarkeit (Treiber game-action) ----
   const stateEls = new Map(); // id -> .key-state
@@ -437,20 +1007,7 @@ export async function mount(root, api) {
           class: 'key',
           'data-id': b.id,
           'aria-label': `${b.label}, ${gameAction ? `Aktion ${b.action}` : `Taste ${b.keys}`}${b.hold ? ', wird gehalten' : ''}`,
-          onclick: () => {
-            // Im Anordnen-Modus wird nie gesendet (nicht nur per CSS gesperrt)
-            if (editing) return;
-            if (availability.get(b.id) === false) {
-              showAlert('Diese Aktion ist im Spiel gerade nicht verfügbar', { title: b.label });
-              blink(b.id, 'failed', FAILED_MS);
-              return;
-            }
-            if (!api.send('press', { id: b.id })) {
-              showAlert('Keine Verbindung zum PC', { title: b.label });
-              blink(b.id, 'failed', FAILED_MS);
-              log(b.label, logSpec(b), false);
-            }
-          },
+          onclick: () => pressButton(b),
         },
         el('span', { class: 'key-top' }, icon(b.icon ?? 'key', 'l'), el('span', { class: gameAction ? 'keycap keycap-action' : 'keycap' }, gameAction ? b.action : b.keys)),
         el('span', { class: 'key-label' }, b.label, telemetryOn && b.state ? (stateEls.set(b.id, el('span', { class: 'key-state' })), stateEls.get(b.id)) : null),
@@ -466,13 +1023,13 @@ export async function mount(root, api) {
     if (telemetryOn) buildTelemetry(data);
 
     try {
-      const res = await api.get(`/api/controls/canvas?device=${encodeURIComponent(device.id)}`);
-      saved = res.items ?? {};
+      const res = await api.get(deviceQuery(device.id));
+      saved = { items: res.items ?? {}, decor: res.decor ?? {}, name: res.name ?? '' };
     } catch (err) {
       showAlert(`Anordnung nicht geladen, Elemente stehen in der Standard-Anordnung (${err.message || err})`, { title: 'Anordnung' });
     }
     render();
-    onPhone();
+    arrangeBtn.hidden = !elements.length;
     refreshAvailability();
     if (telemetryOn) await startTelemetry(data);
   } catch (err) {
@@ -482,9 +1039,11 @@ export async function mount(root, api) {
 
   return () => {
     cancelDrag();
+    closeDialog?.(null);
     window.removeEventListener('resize', onResize);
-    phone.removeEventListener('change', onPhone);
+    document.removeEventListener('pointerdown', onDocPointer);
     cancelAnimationFrame(resizeFrame);
+    cancelAnimationFrame(scrollFrame);
     clearTimeout(alertTimer);
     clearTimeout(hintTimer);
     for (const t of timers) clearTimeout(t);

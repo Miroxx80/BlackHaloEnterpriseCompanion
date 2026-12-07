@@ -1,14 +1,17 @@
-// Freie Anordnung der Controls-Seite: GET/PUT /api/controls/canvas je Gerät und Profil, strenge Prüfung,
-// Sicherung (.bak), Schutz vor Pfad-Tricks; dazu die reinen Rechenfunktionen der Oberfläche.
+// Freie Anordnung der Controls-Seite: GET/PUT/DELETE /api/controls/canvas je Gerät und Profil, Geräteliste,
+// Überschriften und Trennlinien, strenge Prüfung, Sicherung (.bak), Schutz vor Pfad-Tricks; feste Geräte-Kennung
+// der Desktop-App; dazu die reinen Rechenfunktionen der Oberfläche.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startApp } from '../dist/core/app.js';
-import { MAX_LAYOUT_FILES } from '../dist/modules/controls/canvas.js';
+import { MAX_DECOR, MAX_LAYOUT_FILES } from '../dist/modules/controls/canvas.js';
+import { createSettingsStore, shellUrl } from '../dist/desktop/settings.js';
 import {
-  CELL, PANEL_IDS, autoLayout, buttonKey, canPlace, collisions, completeLayout, findFree, isDeviceId, moveRect, newDeviceId, overlaps, readingOrder, resizeRect, snap,
+  CELL, PANEL_IDS, autoLayout, buttonKey, canPlace, clampSize, cleanText, collisions, completeLayout, decorKind, defaultDeviceName, extent, findFree,
+  fitWidth, isDeviceId, moveRect, newDecorId, newDeviceId, overlaps, pushDown, readingOrder, resizeBy, resizeRect, rotateLine, snap, tileFor,
 } from '../dist/modules/controls/ui/canvasLayout.js';
 
 const roots = [];
@@ -37,8 +40,11 @@ const q = (device) => (device === undefined ? '' : `?device=${encodeURIComponent
 const put = (base, device, body, raw) =>
   fetch(`${base}/canvas${q(device)}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: raw ?? JSON.stringify(body) });
 const getCanvas = async (base, device) => (await fetch(`${base}/canvas${q(device)}`)).json();
+const del = (base, device) => fetch(`${base}/canvas${q(device)}`, { method: 'DELETE' });
+const devices = async (base) => (await (await fetch(`${base}/canvas/devices`)).json()).devices;
 const layoutsDir = (dataRoot) => join(dataRoot, 'controls', 'layouts');
-const EMPTY = { version: 1, cell: 24, items: {} };
+const EMPTY = { version: 1, cell: 24, name: '', updatedAt: null, items: {}, decor: {} };
+const isIso = (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === v;
 
 test('Canvas: ohne Datei leer, gültiges PUT wird je Gerät gespeichert und überlebt den Neustart', async () => {
   const dataRoot = newRoot();
@@ -48,7 +54,9 @@ test('Canvas: ohne Datei leer, gültiges PUT wird je Gerät gespeichert und übe
     assert.deepEqual(await getCanvas(base, DEV_A), EMPTY);
     let r = await put(base, DEV_A, a);
     assert.equal(r.status, 200);
-    assert.deepEqual(await r.json(), { ...a, cell: 24 });
+    const stored = await r.json();
+    assert.ok(isIso(stored.updatedAt), 'Zeitpunkt vom Server');
+    assert.deepEqual(stored, { ...a, cell: 24, name: '', decor: {}, updatedAt: stored.updatedAt });
     r = await put(base, DEV_B, b);
     assert.equal(r.status, 200);
     assert.deepEqual((await getCanvas(base, DEV_A)).items, a.items);
@@ -184,6 +192,7 @@ test('Canvas: ungültige Daten -> 400 mit deutscher Meldung, nichts gespeichert'
       ['items als Array', { version: 1, items: [] }, /items/],
       ['Eintrag kein Objekt', v({ lights: [0, 0, 8, 6] }), /Objekt/],
       ['Array statt Objekt', [], /Objekt/],
+      ['updatedAt kommt nur vom Server', v({}, { updatedAt: new Date().toISOString() }), /Unbekannte Felder: updatedAt/],
       // lehnt schon der JSON-Parser von Fastify ab, Meldung trotzdem deutsch
       ['__proto__', null, /kein gültiges JSON/, '{"version":1,"items":{"__proto__":{"x":0,"y":0,"w":8,"h":6}}}'],
       ['kaputtes JSON', null, /kein gültiges JSON/, '{"version":1,'],
@@ -334,7 +343,7 @@ test('UI: automatische Anordnung füllt die Breite, Rückmeldung rechts oder dar
 test('UI: gespeicherte Anordnung + fehlende Elemente auf freie Plätze', () => {
   const elements = els(3);
   // nichts gespeichert -> automatische Anordnung
-  assert.deepEqual(completeLayout(elements, {}, 68), autoLayout(elements, 68));
+  assert.deepEqual(completeLayout(elements, {}, 68).layout, autoLayout(elements, 68));
   // b1 gespeichert, b0 fehlt (neu nach Update), veraltete/ungültige Einträge ignoriert
   const saved = {
     b1: { x: 0, y: 0, w: 8, h: 6 },
@@ -343,7 +352,7 @@ test('UI: gespeicherte Anordnung + fehlende Elemente auf freie Plätze', () => {
     alt: { x: 9, y: 0, w: 8, h: 6 },
     b2: { x: 0, y: 0, w: 8, h: 6 }, // überlappt b1
   };
-  const l = completeLayout(elements, saved, 68);
+  const l = completeLayout(elements, saved, 68).layout;
   assert.ok(noOverlap(l));
   assert.deepEqual(l.get('b1'), saved.b1);
   assert.deepEqual(l.get('@log'), saved['@log']);
@@ -352,7 +361,7 @@ test('UI: gespeicherte Anordnung + fehlende Elemente auf freie Plätze', () => {
   assert.deepEqual(l.get('b0'), { x: 8, y: 0, w: 8, h: 6 }, 'erster freier Platz oben links');
   assert.deepEqual(l.get('b2'), { x: 16, y: 0, w: 8, h: 6 });
   // Einträge mit falscher Größe gelten als fehlend
-  const l2 = completeLayout(elements, { b0: { x: 0, y: 0, w: 2, h: 2 }, b1: { x: 0, y: 0, w: 8, h: 6 } }, 68);
+  const l2 = completeLayout(elements, { b0: { x: 0, y: 0, w: 2, h: 2 }, b1: { x: 0, y: 0, w: 8, h: 6 } }, 68).layout;
   assert.deepEqual(l2.get('b0'), { x: 8, y: 0, w: 8, h: 6 });
   // findFree: Lücke zwischen zwei Elementen nutzen, sonst darunter
   const m = new Map([['a', { x: 0, y: 0, w: 8, h: 6 }], ['b', { x: 16, y: 0, w: 8, h: 6 }]]);
@@ -370,9 +379,359 @@ test('UI: Geräte-ID ist eine UUID, auch ohne crypto.randomUUID (http im Heimnet
   assert.ok(isDeviceId(fallback), fallback);
   assert.equal(fallback[14], '4', 'Version 4');
   assert.notEqual(newDeviceId(), newDeviceId());
-  // Button-Schlüssel: nie gleich einem festen Element
+  // Button-Schlüssel: nie gleich einem festen Element oder einem Gestaltungselement
   assert.equal(buttonKey('log'), 'log');
   assert.equal(buttonKey('@log'), '@@log');
-  for (const b of ['log', '@log', '@@log', 'ship', '@ship']) assert.ok(!Object.values(PANEL_IDS).includes(buttonKey(b)), b);
+  assert.equal(buttonKey('#h-abcdefgh'), '@#h-abcdefgh');
+  for (const b of ['log', '@log', '@@log', 'ship', '@ship', '#h-abcdefgh', '#l-00000000']) {
+    assert.ok(!Object.values(PANEL_IDS).includes(buttonKey(b)), b);
+    assert.equal(decorKind(buttonKey(b)), null, b);
+  }
   for (const bad of ['', '../x', id.toUpperCase(), `${id}x`, null, 5]) assert.equal(isDeviceId(bad), false);
+});
+
+// ---- Überschriften, Trennlinien, Gerätename ----
+const H1 = '#h-start123';
+const H2 = '#h-zz9zz9zz';
+const L1 = '#l-line0001';
+const L2 = '#l-line0002';
+
+test('Canvas: Überschriften, Trennlinien und Name werden gespeichert und geprüft', async () => {
+  const dataRoot = newRoot();
+  const body = {
+    version: 1,
+    name: '  Tablet links  ',
+    items: { lights: { x: 0, y: 2, w: 8, h: 6 } },
+    decor: {
+      [H1]: { x: 0, y: 0, w: 12, h: 2, text: '  Start & Landung  ' },
+      [L1]: { x: 0, y: 9, w: 20, h: 1 },
+      [L2]: { x: 21, y: 0, w: 1, h: 10 },
+    },
+  };
+  await withApp(dataRoot, async (base) => {
+    const r = await put(base, DEV_A, body);
+    assert.equal(r.status, 200);
+    const stored = await r.json();
+    assert.equal(stored.name, 'Tablet links', 'Name getrimmt');
+    assert.deepEqual(stored.decor, { ...body.decor, [H1]: { x: 0, y: 0, w: 12, h: 2, text: 'Start & Landung' } });
+    const back = await getCanvas(base, DEV_A);
+    assert.deepEqual(back.decor, stored.decor);
+    assert.equal(back.name, 'Tablet links');
+    assert.equal(back.updatedAt, stored.updatedAt);
+    // Nur Gestaltungselemente, keine Buttons: erlaubt (die Oberfläche ordnet die Buttons dann automatisch an)
+    assert.equal((await put(base, DEV_B, { version: 1, items: {}, decor: { [L1]: { x: 0, y: 0, w: 2, h: 1 } } })).status, 200);
+    // Text ist reiner Text: HTML bleibt Text (die Oberfläche setzt ihn nie als HTML)
+    const html = await put(base, DEV_B, { version: 1, items: {}, decor: { [H1]: { x: 0, y: 0, w: 4, h: 1, text: '<img src=x onerror=alert(1)>' } } });
+    assert.equal(html.status, 200);
+    assert.equal((await html.json()).decor[H1].text, '<img src=x onerror=alert(1)>');
+  });
+  const onDisk = JSON.parse(readFileSync(join(layoutsDir(dataRoot), `${DEV_A}-live.json`), 'utf8'));
+  assert.equal(onDisk.name, 'Tablet links');
+  assert.ok(isIso(onDisk.updatedAt));
+  assert.equal(onDisk.decor[H1].text, 'Start & Landung');
+});
+
+test('Canvas: ungültige Überschriften, Trennlinien und Namen -> 400 mit deutscher Meldung', async () => {
+  const dataRoot = newRoot();
+  await withApp(dataRoot, async (base) => {
+    const btn = { lights: { x: 0, y: 0, w: 8, h: 6 } };
+    const v = (decor, extra = {}) => ({ version: 1, items: btn, decor, ...extra });
+    const h = (text, rect = { x: 0, y: 10, w: 10, h: 2 }) => ({ [H1]: { ...rect, text } });
+    const bad = [
+      ['Text zu lang', v(h('x'.repeat(61))), /höchstens 60 Zeichen/],
+      ['Text leer', v(h('   ')), /darf nicht leer sein/],
+      ['Text fehlt', v({ [H1]: { x: 0, y: 10, w: 10, h: 2 } }), /Text muss Text sein/],
+      ['Text Zahl', v(h(5)), /Text muss Text sein/],
+      ['Zeilenumbruch', v(h('Start\nLandung')), /Steuerzeichen/],
+      ['Steuerzeichen', v(h('Start\u0007')), /Steuerzeichen/],
+      ['Schreibrichtung', v(h('‮Landung')), /Steuerzeichen/],
+      ['Überschrift zu hoch', v(h('A', { x: 0, y: 10, w: 10, h: 5 })), /höchstens 80×4/],
+      ['Überschrift zu schmal', v(h('A', { x: 0, y: 10, w: 2, h: 1 })), /mindestens 3×1/],
+      ['Linie 2 dick', v({ [L1]: { x: 0, y: 10, w: 10, h: 2 } }), /1 Zelle dick/],
+      ['Linie zu kurz', v({ [L1]: { x: 0, y: 10, w: 1, h: 1 } }), /mindestens 2 Zellen lang/],
+      ['Linie mit Text', v({ [L1]: { x: 0, y: 10, w: 10, h: 1, text: 'x' } }), /unbekannte Felder text/],
+      ['Extra-Feld', v({ [H1]: { x: 0, y: 10, w: 10, h: 2, text: 'A', color: 'red' } }), /unbekannte Felder color/],
+      ['überlappt Button', v(h('A', { x: 4, y: 4, w: 10, h: 2 })), /Überschrift "#h-start123": überlappt/],
+      ['überlappt Überschrift', v({ ...h('A'), [L1]: { x: 2, y: 11, w: 10, h: 1 } }), /Trennlinie "#l-line0001": überlappt/],
+      ['falsches Präfix', v({ '#x-abcdefgh': { x: 0, y: 10, w: 4, h: 1 } }), /Ungültige ID/],
+      ['Großbuchstaben', v({ '#h-ABCDEFGH': { x: 0, y: 10, w: 4, h: 1, text: 'A' } }), /Ungültige ID/],
+      ['zu kurz', v({ '#h-abc': { x: 0, y: 10, w: 4, h: 1, text: 'A' } }), /Ungültige ID/],
+      ['Button-ID in decor', v({ lights: { x: 0, y: 10, w: 4, h: 1 } }), /Ungültige ID/],
+      ['Überschrift in items', { version: 1, items: { [H1]: { x: 0, y: 10, w: 4, h: 1 } } }, /Unbekanntes Element "#h-start123"/],
+      ['decor als Array', v([]), /decor muss ein Objekt sein/],
+      ['rechts raus', v({ [L1]: { x: 390, y: 10, w: 20, h: 1 } }), /ragt über/],
+      ['Name zu lang', v({}, { name: 'n'.repeat(41) }), /Gerätename höchstens 40 Zeichen/],
+      ['Name mit Umbruch', v({}, { name: 'PC\nlinks' }), /Gerätename darf keine Steuerzeichen/],
+      ['Name Zahl', v({}, { name: 7 }), /Gerätename muss Text sein/],
+    ];
+    for (const [name, body, re] of bad) {
+      const r = await put(base, DEV_A, body);
+      assert.equal(r.status, 400, name);
+      assert.match((await r.json()).error, re, name);
+    }
+    // Höchstzahl
+    const many = Object.fromEntries(Array.from({ length: MAX_DECOR + 1 }, (_, i) => [`#l-${String(i).padStart(8, '0')}`, { x: 0, y: 10 + i, w: 2, h: 1 }]));
+    const r = await put(base, DEV_A, v(many));
+    assert.equal(r.status, 400);
+    assert.match((await r.json()).error, new RegExp(`Höchstens ${MAX_DECOR} Überschriften`));
+    delete many[`#l-${String(MAX_DECOR).padStart(8, '0')}`];
+    assert.equal((await put(base, DEV_A, v(many))).status, 200, `genau ${MAX_DECOR} erlaubt`);
+    // Leerer Name ist erlaubt (unbenannt)
+    assert.equal((await put(base, DEV_A, v({}, { name: '' }))).status, 200);
+  });
+});
+
+test('Canvas: beim Laden fallen ungültige Gestaltungselemente still weg', async () => {
+  const dataRoot = newRoot();
+  mkdirSync(layoutsDir(dataRoot), { recursive: true });
+  const decor = {
+    [H1]: { x: 0, y: 7, w: 10, h: 2, text: 'Gut' },
+    [H2]: { x: 0, y: 12, w: 10, h: 2, text: 'x'.repeat(80) }, // zu lang
+    [L1]: { x: 0, y: 0, w: 10, h: 1 }, // überlappt den Button
+    [L2]: { x: 0, y: 15, w: 3, h: 3 }, // zu dick
+    '#q-12345678': { x: 0, y: 20, w: 4, h: 1 },
+  };
+  writeFileSync(
+    join(layoutsDir(dataRoot), `${DEV_A}-live.json`),
+    JSON.stringify({ version: 1, cell: 24, name: 'PC\u0000', updatedAt: 'gestern', items: { lights: { x: 0, y: 0, w: 8, h: 6 } }, decor }),
+  );
+  await withApp(dataRoot, async (base) => {
+    const got = await getCanvas(base, DEV_A);
+    assert.deepEqual(got.decor, { [H1]: decor[H1] });
+    assert.equal(got.name, '', 'kaputter Name -> unbenannt');
+    assert.equal(got.updatedAt, null, 'kaputter Zeitpunkt -> unbekannt');
+  });
+});
+
+test('Canvas: Geräteliste des laufenden Profils (nur Name, Zeit, Anzahl), Löschen', async () => {
+  const dataRoot = newRoot();
+  const dir = layoutsDir(dataRoot);
+  const DEV_C = '11111111-2222-4333-8444-555555555555';
+  await withApp(dataRoot, async (base) => {
+    assert.deepEqual(await devices(base), [], 'ohne Ordner leer');
+    assert.equal((await put(base, DEV_A, { version: 1, name: 'PC (Desktop-App)', items: { lights: { x: 0, y: 0, w: 8, h: 6 } }, decor: { [H1]: { x: 0, y: 7, w: 5, h: 1, text: 'A' } } })).status, 200);
+    await new Promise((r) => setTimeout(r, 15)); // anderer Zeitpunkt
+    assert.equal((await put(base, DEV_B, { version: 1, name: 'Android-Handy', items: {} })).status, 200);
+    // Fremde Dateien im Ordner stören nicht
+    writeFileSync(join(dir, 'notizen.json'), '{}');
+    writeFileSync(join(dir, `${DEV_C}-ptu.json`), JSON.stringify({ version: 1, items: {} }));
+    writeFileSync(join(dir, `${DEV_C}-live.json.tmp`), JSON.stringify({ version: 1, items: {} }));
+    writeFileSync(join(dir, `x${DEV_C}-live.json`), JSON.stringify({ version: 1, items: {} }));
+    let list = await devices(base);
+    assert.deepEqual(list.map((d) => Object.keys(d).sort()), [['device', 'items', 'name', 'updatedAt'], ['device', 'items', 'name', 'updatedAt']]);
+    assert.deepEqual(list.map((d) => [d.device, d.name, d.items]), [[DEV_B, 'Android-Handy', 0], [DEV_A, 'PC (Desktop-App)', 2]], 'neueste zuerst, nur LIVE');
+    assert.ok(list.every((d) => isIso(d.updatedAt)));
+    // Kaputte Datei: Sicherung gilt auch in der Liste
+    const fileA = join(dir, `${DEV_A}-live.json`);
+    assert.equal((await put(base, DEV_A, { version: 1, name: 'PC neu', items: {} })).status, 200);
+    writeFileSync(fileA, '{kaputt');
+    list = await devices(base);
+    assert.equal(list.find((d) => d.device === DEV_A).name, 'PC (Desktop-App)');
+
+    // Löschen: Datei und Sicherung weg, nur im laufenden Profil
+    let r = await del(base, DEV_A);
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { ok: true });
+    assert.equal(existsSync(fileA), false);
+    assert.equal(existsSync(`${fileA}.bak`), false);
+    assert.deepEqual((await devices(base)).map((d) => d.device), [DEV_B]);
+    assert.deepEqual(await getCanvas(base, DEV_A), EMPTY);
+    r = await del(base, DEV_A);
+    assert.equal(r.status, 404);
+    assert.match((await r.json()).error, /keine Anordnung gespeichert/);
+    assert.equal((await del(base, DEV_C)).status, 404, 'PTU-Datei gehört nicht zum laufenden Profil');
+    assert.ok(existsSync(join(dir, `${DEV_C}-ptu.json`)));
+    for (const bad of [undefined, '', '../notizen', `${DEV_B}/../x`, DEV_B.toUpperCase()]) {
+      r = await del(base, bad);
+      assert.equal(r.status, 400, String(bad));
+      assert.match((await r.json()).error, /Geräte-ID/);
+    }
+    assert.ok(existsSync(join(dir, 'notizen.json')));
+    assert.ok(existsSync(join(dir, `${DEV_B}-live.json`)));
+  });
+});
+
+test('Canvas: Übernehmen = Anordnung eines anderen Geräts lesen; Ergebnis passt zu den eigenen Elementen', async () => {
+  const dataRoot = newRoot();
+  const other = {
+    version: 1,
+    items: { lights: { x: 30, y: 0, w: 8, h: 6 }, '@log': { x: 40, y: 0, w: 13, h: 20 } },
+    decor: { [H1]: { x: 0, y: 0, w: 20, h: 2, text: 'Lichter' }, [L1]: { x: 30, y: 7, w: 8, h: 1 } },
+  };
+  await withApp(dataRoot, async (base) => {
+    assert.equal((await put(base, DEV_A, other)).status, 200);
+    const got = await getCanvas(base, DEV_A);
+    // Dieses Gerät kennt einen Button mehr und "lights" nicht mehr: unbekannte fallen weg, fehlende rücken nach
+    const elements = [{ id: 'quantum', kind: 'button' }, { id: 'gear', kind: 'button' }, { id: '@log', kind: 'log' }];
+    const { layout, texts } = completeLayout(elements, got.items, 40, got.decor);
+    assert.ok(noOverlap(layout));
+    assert.equal(layout.has('lights'), false);
+    assert.deepEqual(layout.get('@log'), other.items['@log']);
+    assert.deepEqual(layout.get(H1), { x: 0, y: 0, w: 20, h: 2 });
+    assert.deepEqual(layout.get(L1), { x: 30, y: 7, w: 8, h: 1 });
+    assert.equal(texts.get(H1), 'Lichter');
+    assert.ok(layout.has('quantum') && layout.has('gear'));
+    // Das Ergebnis lässt sich für das eigene Gerät speichern (wie "Fertig")
+    const items = {};
+    const decor = {};
+    for (const [id, p] of layout) {
+      if (decorKind(id) === 'heading') decor[id] = { ...p, text: texts.get(id) };
+      else if (decorKind(id)) decor[id] = p;
+      else if (id !== 'quantum' && id !== 'gear') items[id] = p; // diese Buttons gibt es auf dem Server nicht
+    }
+    assert.equal((await put(base, DEV_B, { version: 1, items, decor })).status, 200);
+  });
+});
+
+// ---- Desktop-App: feste Geräte-Kennung ----
+test('Desktop: feste Geräte-Kennung in desktop.json, übersteht Neustart, kaputte wird ersetzt; Adresse mit device', () => {
+  const dir = newRoot();
+  const file = join(dir, 'desktop.json');
+  const first = createSettingsStore(file);
+  const id = first.get().deviceId;
+  assert.ok(isDeviceId(id), id);
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).deviceId, id, 'sofort gespeichert');
+  first.update({ alwaysOnTop: true });
+  const again = createSettingsStore(file);
+  assert.equal(again.get().deviceId, id, 'gleiche Kennung nach Neustart');
+  assert.equal(again.get().alwaysOnTop, true);
+  // Kennung in einer alten oder kaputten Datei: neu erzeugt, Rest bleibt
+  writeFileSync(file, JSON.stringify({ overlay: true, deviceId: '../../etc' }));
+  const fixed = createSettingsStore(file);
+  assert.ok(isDeviceId(fixed.get().deviceId));
+  assert.notEqual(fixed.get().deviceId, '../../etc');
+  assert.equal(fixed.get().overlay, true);
+  // Adresse des Fensters
+  assert.equal(shellUrl(3000, 'abc', id), `http://127.0.0.1:3000/?token=abc&device=${id}`);
+  assert.equal(shellUrl(3001, '', id), `http://127.0.0.1:3001/?device=${id}`);
+  assert.equal(shellUrl(3002, 'a b&c', 'kaputt'), 'http://127.0.0.1:3002/?token=a+b%26c', 'ungültige Kennung fällt weg');
+  assert.equal(shellUrl(3003, '', ''), 'http://127.0.0.1:3003/');
+});
+
+// ---- Reine Rechenfunktionen: Handy, Gestaltungselemente, An Breite anpassen ----
+test('UI: Handy-Anordnung mit zwei Buttons je Reihe, Panels über die volle Breite', () => {
+  assert.deepEqual(tileFor(68), { w: 8, h: 6 });
+  assert.deepEqual(tileFor(17), { w: 8, h: 6 });
+  assert.deepEqual(tileFor(14), { w: 6, h: 5 }, '390er Handy: 14 Zellen');
+  assert.deepEqual(tileFor(13), { w: 6, h: 5 }, '360er Handy: 13 Zellen');
+  for (const c of [13, 14, 15, 16]) {
+    const l = autoLayout(els(5, ['log', 'telemetry', 'ship']), c);
+    assert.ok(noOverlap(l), `${c}`);
+    assert.deepEqual([l.get('b0').y, l.get('b1').y, l.get('b2').y], [0, 0, 6], `${c}: zwei je Reihe`);
+    assert.ok(l.get('b1').x + l.get('b1').w <= c);
+    for (const p of l.values()) assert.ok(p.x + p.w <= c, `${c}: nichts ragt rechts heraus`);
+    assert.equal(l.get('@telemetry').w, c);
+    assert.equal(l.get('@ship').w, c);
+    assert.ok(l.get('@log').w >= 8);
+  }
+  // sehr schmal: ein Button je Reihe, Mindestgröße
+  const tiny = autoLayout(els(3), 8);
+  assert.ok(noOverlap(tiny));
+  assert.deepEqual(tiny.get('b0'), { x: 0, y: 0, w: 4, h: 5 });
+});
+
+test('UI: Gestaltungselemente (IDs, Texte, Linie drehen und verlängern)', () => {
+  const fakeCrypto = { getRandomValues: (a) => a.fill(250) };
+  assert.equal(newDecorId('heading', fakeCrypto), '#h-' + 'abcdefghijklmnopqrstuvwxyz0123456789'[250 % 36].repeat(8));
+  for (let i = 0; i < 50; i++) {
+    assert.equal(decorKind(newDecorId('heading')), 'heading');
+    assert.equal(decorKind(newDecorId('line')), 'line');
+  }
+  for (const bad of ['#h-abc', '#H-abcdefgh', '#x-abcdefgh', 'h-abcdefgh', '#h-abcdefghi', '@log']) assert.equal(decorKind(bad), null, bad);
+  assert.equal(cleanText('  Start & Landung ', 60), 'Start & Landung');
+  assert.equal(cleanText('Zeile\neins', 60), 'Zeile eins', 'Umbrüche aus dem Einfügen werden Leerzeichen');
+  assert.deepEqual(cleanText('', 60), { error: 'Bitte einen Text eingeben.' });
+  assert.deepEqual(cleanText('x'.repeat(61), 60), { error: 'Höchstens 60 Zeichen.' });
+  assert.deepEqual(cleanText('a‮b', 60), { error: 'Steuerzeichen sind nicht erlaubt.' });
+  assert.equal(cleanText('😀'.repeat(60), 60), '😀'.repeat(60), 'Zeichen, nicht UTF-16-Einheiten');
+  // Linie: Richtung bleibt beim Verlängern, Drehen tauscht
+  const hl = { x: 2, y: 3, w: 10, h: 1 };
+  assert.deepEqual(resizeRect(hl, 'line', 'e', 24 * 4, 24 * 9), { x: 2, y: 3, w: 14, h: 1 });
+  assert.deepEqual(resizeRect(hl, 'line', 'e', -24 * 20, 0), { x: 2, y: 3, w: 2, h: 1 }, 'mindestens 2 lang');
+  assert.deepEqual(resizeBy(hl, 'line', 0, 3), hl, 'Umschalt+Pfeil nach unten macht eine waagerechte Linie nicht dicker');
+  const vl = rotateLine(hl);
+  assert.deepEqual(vl, { x: 2, y: 3, w: 1, h: 10 });
+  assert.deepEqual(resizeRect(vl, 'line', 's', 0, -24 * 20), { x: 2, y: 3, w: 1, h: 2 }, 'senkrecht bleibt senkrecht');
+  assert.deepEqual(rotateLine({ x: 0, y: 0, w: 80, h: 1 }), { x: 0, y: 0, w: 1, h: 60 }, 'Grenzen beim Drehen');
+  assert.deepEqual(clampSize('line', 1, 1), { w: 2, h: 1 });
+  assert.deepEqual(clampSize('heading', 1, 9), { w: 3, h: 4 });
+  // completeLayout: Gestaltungselemente, die etwas überdecken, fallen weg; Buttons bekommen dann freie Plätze
+  const elements = els(2);
+  const { layout, texts } = completeLayout(elements, { b0: { x: 0, y: 2, w: 8, h: 6 } }, 40, {
+    [H1]: { x: 0, y: 0, w: 12, h: 2, text: 'Oben' },
+    [H2]: { x: 2, y: 3, w: 4, h: 1, text: 'Überdeckt b0' },
+    [L1]: { x: 0, y: 8, w: 0, h: 1 },
+  });
+  assert.ok(noOverlap(layout));
+  assert.deepEqual([...texts], [[H1, 'Oben']]);
+  assert.equal(layout.has(H2), false);
+  assert.equal(layout.has(L1), false);
+  assert.ok(layout.has('b1') && layout.has('@log'));
+  // nur Gestaltungselemente gespeichert: automatische Anordnung, Überdecktes fällt weg
+  const auto = completeLayout(elements, {}, 40, { [H1]: { x: 0, y: 0, w: 4, h: 1, text: 'A' }, [L1]: { x: 0, y: 30, w: 4, h: 1 } }).layout;
+  assert.ok(noOverlap(auto));
+  assert.equal(auto.has(H1), false, 'liegt auf b0');
+  assert.ok(auto.has(L1));
+});
+
+test('UI: An Breite anpassen und Überlappungen nach unten auflösen', () => {
+  const kinds = { '@log': 'log', [L1]: 'line', [L2]: 'line', [H1]: 'heading' };
+  const kindOf = (id) => kinds[id] ?? 'button';
+  // 1920er Anordnung (68 Zellen) auf ein 1600er Fenster (55 Zellen)
+  const wide = autoLayout(els(6), 68);
+  wide.set(H1, { x: 0, y: 30, w: 30, h: 2 });
+  wide.set(L1, { x: 0, y: 33, w: 68, h: 1 });
+  wide.set(L2, { x: 40, y: 20, w: 1, h: 9 });
+  const fit = fitWidth(wide, kindOf, 55);
+  assert.ok(noOverlap(fit));
+  assert.equal(extent(fit).w, 55, 'bündig am rechten Rand');
+  assert.deepEqual(fit.get('@log'), { x: 44, y: 0, w: 11, h: 16 }, 'mitgestaucht');
+  assert.deepEqual(fit.get(L1), { x: 0, y: 33, w: 55, h: 1 }, 'Linie über die volle Breite');
+  assert.equal(fit.get(L2).w, 1, 'senkrechte Linie bleibt 1 breit');
+  assert.equal(fit.get(L2).h, 9);
+  for (const [id, p] of fit) assert.equal(p.h, wide.get(id).h, `${id}: Höhe bleibt`);
+  // Strecken (Handy-Anordnung auf ein breites Fenster)
+  const phone = autoLayout(els(4), 14);
+  const grown = fitWidth(phone, kindOf, 42);
+  assert.ok(noOverlap(grown));
+  assert.equal(extent(grown).w, 42);
+  assert.equal(grown.get('b1').x, 21);
+  // Stark stauchen: Mindestgrößen führen zu Überlappung -> nach unten geschoben, nichts ragt heraus
+  const squeezed = fitWidth(autoLayout(els(6), 68), kindOf, 14);
+  assert.ok(noOverlap(squeezed));
+  for (const p of squeezed.values()) assert.ok(p.x + p.w <= 14 && p.w >= 4);
+  // pushDown: jedes Element bleibt, wenn dort frei ist, sonst direkt unter das störende
+  const crowded = new Map([['a', { x: 0, y: 0, w: 8, h: 6 }], ['b', { x: 4, y: 2, w: 8, h: 6 }], ['c', { x: 4, y: 3, w: 4, h: 3 }], ['d', { x: 20, y: 0, w: 4, h: 3 }]]);
+  const pushed = pushDown(crowded);
+  assert.ok(noOverlap(pushed));
+  assert.deepEqual(pushed.get('a'), { x: 0, y: 0, w: 8, h: 6 });
+  assert.deepEqual(pushed.get('b'), { x: 4, y: 6, w: 8, h: 6 });
+  assert.deepEqual(pushed.get('c'), { x: 4, y: 12, w: 4, h: 3 });
+  assert.deepEqual(pushed.get('d'), { x: 20, y: 0, w: 4, h: 3 });
+  // ganz unten kein Platz mehr: erster freier Platz
+  const bottom = pushDown(new Map([['a', { x: 0, y: 340, w: 8, h: 60 }], ['b', { x: 0, y: 341, w: 8, h: 60 }]]), 40);
+  assert.ok(noOverlap(bottom));
+  assert.ok([...bottom.values()].every((p) => p.y + p.h <= 400));
+  // leere Anordnung
+  assert.deepEqual(fitWidth(new Map(), kindOf, 40), new Map());
+});
+
+test('UI: Gerätename aus dem User-Agent', () => {
+  const ua = {
+    electron: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) black-halo-tool/0.3.6 Chrome/140.0 Electron/38.0.0 Safari/537.36',
+    android: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36',
+    androidTab: 'Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+    iphone: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+    ipad: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15',
+    win: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+  };
+  assert.equal(defaultDeviceName(ua.electron), 'PC (Desktop-App)');
+  assert.equal(defaultDeviceName(ua.android), 'Android-Handy');
+  assert.equal(defaultDeviceName(ua.androidTab), 'Android-Tablet');
+  assert.equal(defaultDeviceName(ua.iphone), 'iPhone');
+  assert.equal(defaultDeviceName(ua.ipad, 5), 'iPad', 'iPadOS meldet sich als Mac, hat aber Touch');
+  assert.equal(defaultDeviceName(ua.ipad, 0), 'Mac (Browser)');
+  assert.equal(defaultDeviceName(ua.win), 'PC (Browser)');
+  assert.equal(defaultDeviceName(''), 'Gerät');
+  for (const n of Object.values(ua).map((u) => defaultDeviceName(u))) assert.equal(typeof cleanText(n, 40), 'string', n);
 });
