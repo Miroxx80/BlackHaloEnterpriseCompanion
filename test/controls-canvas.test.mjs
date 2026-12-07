@@ -6,8 +6,9 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startApp } from '../dist/core/app.js';
+import { MAX_LAYOUT_FILES } from '../dist/modules/controls/canvas.js';
 import {
-  CELL, autoLayout, canPlace, collisions, completeLayout, findFree, isDeviceId, moveRect, newDeviceId, overlaps, readingOrder, resizeRect, snap,
+  CELL, PANEL_IDS, autoLayout, buttonKey, canPlace, collisions, completeLayout, findFree, isDeviceId, moveRect, newDeviceId, overlaps, readingOrder, resizeRect, snap,
 } from '../dist/modules/controls/ui/canvasLayout.js';
 
 const roots = [];
@@ -41,7 +42,7 @@ const EMPTY = { version: 1, cell: 24, items: {} };
 
 test('Canvas: ohne Datei leer, gültiges PUT wird je Gerät gespeichert und überlebt den Neustart', async () => {
   const dataRoot = newRoot();
-  const a = { version: 1, items: { 'landing-gear': { x: 10, y: 2, w: 8, h: 6 }, lights: { x: 0, y: 0, w: 4, h: 3 }, log: { x: 30, y: 0, w: 13, h: 20 } } };
+  const a = { version: 1, items: { 'landing-gear': { x: 10, y: 2, w: 8, h: 6 }, lights: { x: 0, y: 0, w: 4, h: 3 }, '@log': { x: 30, y: 0, w: 13, h: 20 } } };
   const b = { version: 1, items: { lights: { x: 50, y: 40, w: 20, h: 10 } } };
   await withApp(dataRoot, async (base) => {
     assert.deepEqual(await getCanvas(base, DEV_A), EMPTY);
@@ -68,15 +69,15 @@ test('Canvas: je Profil eigene Datei; Telemetrie-Panels nur, wenn es sie im Prof
   const live = { version: 1, items: { lights: { x: 1, y: 1, w: 8, h: 6 } } };
   await withApp(dataRoot, async (base) => {
     assert.equal((await put(base, DEV_A, live)).status, 200);
-    // LIVE: Telemetrie aus, also gibt es "ship" nicht
-    const r = await put(base, DEV_A, { version: 1, items: { ship: { x: 0, y: 0, w: 20, h: 10 } } });
+    // LIVE: Telemetrie aus, also gibt es "@ship" nicht
+    const r = await put(base, DEV_A, { version: 1, items: { '@ship': { x: 0, y: 0, w: 20, h: 10 } } });
     assert.equal(r.status, 400);
-    assert.match((await r.json()).error, /Unbekanntes Element "ship"/);
+    assert.match((await r.json()).error, /Unbekanntes Element "@ship"/);
   });
   // PTU (Telemetrie grpc): eigene Datei, Telemetrie und Schiff erlaubt
   mkdirSync(join(dataRoot, 'core'), { recursive: true });
   writeFileSync(join(dataRoot, 'core', 'settings.json'), JSON.stringify({ version: 1, activeProfile: 'ptu' }));
-  const ptu = { version: 1, items: { lights: { x: 0, y: 0, w: 8, h: 6 }, telemetry: { x: 9, y: 0, w: 30, h: 9 }, ship: { x: 9, y: 10, w: 30, h: 16 } } };
+  const ptu = { version: 1, items: { lights: { x: 0, y: 0, w: 8, h: 6 }, '@telemetry': { x: 9, y: 0, w: 30, h: 9 }, '@ship': { x: 9, y: 10, w: 30, h: 16 } } };
   await withApp(dataRoot, async (base) => {
     assert.deepEqual(await getCanvas(base, DEV_A), EMPTY, 'PTU startet leer');
     assert.equal((await put(base, DEV_A, ptu)).status, 200);
@@ -157,15 +158,16 @@ test('Canvas: ungültige Daten -> 400 mit deutscher Meldung, nichts gespeichert'
     const bad = [
       ['unbekannte ID', v({ 'gibts-nicht': btn }), /Unbekanntes Element/],
       ['Überlappung', v({ lights: { x: 0, y: 0, w: 8, h: 6 }, 'landing-gear': { x: 7, y: 5, w: 8, h: 6 } }), /überlappt/],
-      ['Überlappung mit Panel', v({ lights: btn, log: { x: 4, y: 0, w: 13, h: 10 } }), /überlappt/],
+      ['Überlappung mit Panel', v({ lights: btn, '@log': { x: 4, y: 0, w: 13, h: 10 } }), /überlappt/],
+      ['alte Panel-ID ohne @', v({ log: { x: 20, y: 0, w: 13, h: 10 } }), /Unbekanntes Element "log"/],
       ['links raus', v({ lights: { x: -1, y: 0, w: 8, h: 6 } }), /links oder oberhalb/],
       ['oben raus', v({ lights: { x: 0, y: -3, w: 8, h: 6 } }), /links oder oberhalb/],
       ['rechts zu weit', v({ lights: { x: 393, y: 0, w: 8, h: 6 } }), /ragt über/],
       ['unten zu weit', v({ lights: { x: 0, y: 395, w: 8, h: 6 } }), /ragt über/],
       ['Button zu klein', v({ lights: { x: 0, y: 0, w: 3, h: 3 } }), /mindestens 4×3/],
       ['Button zu niedrig', v({ lights: { x: 0, y: 0, w: 4, h: 2 } }), /mindestens 4×3/],
-      ['Panel zu klein', v({ log: { x: 0, y: 0, w: 7, h: 6 } }), /mindestens 8×6/],
-      ['zu groß', v({ log: { x: 0, y: 0, w: 81, h: 6 } }), /höchstens 80×60/],
+      ['Panel zu klein', v({ '@log': { x: 0, y: 0, w: 7, h: 6 } }), /mindestens 8×6/],
+      ['zu groß', v({ '@log': { x: 0, y: 0, w: 81, h: 6 } }), /höchstens 80×60/],
       ['zu hoch', v({ lights: { x: 0, y: 0, w: 8, h: 61 } }), /höchstens 80×60/],
       ['Größe 0', v({ lights: { x: 0, y: 0, w: 0, h: 0 } }), /mindestens/],
       ['Kommazahl', v({ lights: { x: 0.5, y: 0, w: 8, h: 6 } }), /ganze Zahlen/],
@@ -182,8 +184,9 @@ test('Canvas: ungültige Daten -> 400 mit deutscher Meldung, nichts gespeichert'
       ['items als Array', { version: 1, items: [] }, /items/],
       ['Eintrag kein Objekt', v({ lights: [0, 0, 8, 6] }), /Objekt/],
       ['Array statt Objekt', [], /Objekt/],
-      // lehnt schon der JSON-Parser von Fastify ab
-      ['__proto__', null, /./, '{"version":1,"items":{"__proto__":{"x":0,"y":0,"w":8,"h":6}}}'],
+      // lehnt schon der JSON-Parser von Fastify ab, Meldung trotzdem deutsch
+      ['__proto__', null, /kein gültiges JSON/, '{"version":1,"items":{"__proto__":{"x":0,"y":0,"w":8,"h":6}}}'],
+      ['kaputtes JSON', null, /kein gültiges JSON/, '{"version":1,'],
     ];
     for (const [name, body, re, raw] of bad) {
       const r = await put(base, DEV_A, body, raw);
@@ -196,26 +199,54 @@ test('Canvas: ungültige Daten -> 400 mit deutscher Meldung, nichts gespeichert'
     // Zu großer Body
     const huge = await put(base, DEV_A, null, JSON.stringify({ version: 1, items: {}, pad: 'x'.repeat(70 * 1024) }));
     assert.equal(huge.status, 413);
+    assert.match((await huge.json()).error, /zu groß/);
     assert.deepEqual(await getCanvas(base, DEV_A), EMPTY);
   });
   assert.equal(existsSync(join(layoutsDir(dataRoot), `${DEV_A}-live.json`)), false);
 });
 
-test('Canvas: Button-ID, die einem festen Element entspricht, wird in der Config abgelehnt', async () => {
+test('Canvas: Button-IDs wie log, ship oder @log sind erlaubt und kollidieren nicht mit den festen Elementen', async () => {
   const dataRoot = newRoot();
-  const app = await startApp(opts(dataRoot, { driver: 'mock', enabled: true, buttons: [{ id: 'log', label: 'Log', key: 'l' }] }));
-  try {
+  const buttons = [
+    { id: 'log', label: 'Log', key: 'l' },
+    { id: 'ship', label: 'Schiff', key: 's' },
+    { id: '@log', label: 'At-Log', key: 'a' },
+  ];
+  await withApp(dataRoot, async (base, app) => {
     const mods = await (await fetch(`http://127.0.0.1:${app.port}/api/modules`)).json();
-    const c = mods.modules.find((m) => m.id === 'controls');
-    assert.equal(c.state, 'failed');
-    assert.match(c.error, /reserviert/);
-  } finally {
-    await app.stop();
-  }
+    assert.equal(mods.modules.find((m) => m.id === 'controls').state, 'running');
+    const items = {
+      log: { x: 0, y: 0, w: 8, h: 6 },
+      ship: { x: 9, y: 0, w: 8, h: 6 },
+      '@@log': { x: 18, y: 0, w: 8, h: 6 },
+      '@log': { x: 27, y: 0, w: 13, h: 16 },
+    };
+    const r = await put(base, DEV_A, { version: 1, items });
+    assert.equal(r.status, 200);
+    assert.deepEqual((await getCanvas(base, DEV_A)).items, items);
+    // "@ship" ist das Schiff-Panel (gibt es in LIVE nicht), nicht der Button "ship"
+    assert.equal((await put(base, DEV_A, { version: 1, items: { '@ship': { x: 50, y: 0, w: 8, h: 6 } } })).status, 400);
+  }, { driver: 'mock', enabled: true, buttons });
+});
+
+test('Canvas: höchstens MAX_LAYOUT_FILES Dateien, vorhandene Geräte dürfen weiter speichern', async () => {
+  const dataRoot = newRoot();
+  const dir = layoutsDir(dataRoot);
+  mkdirSync(dir, { recursive: true });
+  const lay = { version: 1, items: { lights: { x: 0, y: 0, w: 8, h: 6 } } };
+  writeFileSync(join(dir, `${DEV_A}-live.json`), JSON.stringify(lay));
+  for (let i = 1; i < MAX_LAYOUT_FILES; i++) writeFileSync(join(dir, `00000000-0000-4000-8000-${String(i).padStart(12, '0')}-live.json`), '{}');
+  await withApp(dataRoot, async (base) => {
+    const r = await put(base, DEV_B, lay);
+    assert.equal(r.status, 400);
+    assert.match((await r.json()).error, /Zu viele gespeicherte Anordnungen/);
+    assert.equal(existsSync(join(dir, `${DEV_B}-live.json`)), false);
+    assert.equal((await put(base, DEV_A, lay)).status, 200, 'vorhandenes Gerät');
+  });
 });
 
 // ---- Reine Rechenfunktionen der Oberfläche ----
-const els = (n, extra = ['log']) => [...Array.from({ length: n }, (_, i) => ({ id: `b${i}`, kind: 'button' })), ...extra.map((k) => ({ id: k, kind: k }))];
+const els = (n, extra = ['log']) => [...Array.from({ length: n }, (_, i) => ({ id: `b${i}`, kind: 'button' })), ...extra.map((k) => ({ id: PANEL_IDS[k], kind: k }))];
 const noOverlap = (layout) => {
   const list = [...layout.values()];
   for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) if (overlaps(list[i], list[j])) return false;
@@ -261,22 +292,38 @@ test('UI: automatische Anordnung füllt die Breite, Rückmeldung rechts oder dar
   assert.deepEqual(l.get('b0'), { x: 0, y: 0, w: 8, h: 6 });
   assert.deepEqual(l.get('b1'), { x: 9, y: 0, w: 8, h: 6 }, '1 Zelle Abstand');
   assert.deepEqual(l.get('b5'), { x: 45, y: 0, w: 8, h: 6 }, 'alle sechs in einer Reihe');
-  assert.deepEqual(l.get('log'), { x: 55, y: 0, w: 13, h: 16 }, 'Rückmeldung rechts, bündig');
+  assert.deepEqual(l.get('@log'), { x: 55, y: 0, w: 13, h: 16 }, 'Rückmeldung rechts, bündig');
   for (const p of l.values()) assert.ok(p.x + p.w <= 68);
   // schmal (Tablet hochkant): zwei Buttons je Reihe, Rückmeldung darunter
   l = autoLayout(els(5), 25);
   assert.ok(noOverlap(l));
   assert.deepEqual([l.get('b0').y, l.get('b1').y, l.get('b2').y], [0, 0, 7]);
-  assert.equal(l.get('log').x, 0);
-  assert.equal(l.get('log').y, 21);
+  assert.equal(l.get('@log').x, 0);
+  assert.equal(l.get('@log').y, 21);
   for (const p of l.values()) assert.ok(p.x + p.w <= 25);
-  // mit Telemetrie: Instrumente, Schiff, dann Buttons, Rückmeldung rechts
+  // mit Telemetrie (1920er Fenster): Buttons oben (ohne Scrollen sichtbar), darunter Instrumente und Schiff
+  // nebeneinander, Rückmeldung rechts über die ganze Höhe
   l = autoLayout(els(4, ['log', 'telemetry', 'ship']), 68);
   assert.ok(noOverlap(l));
-  assert.deepEqual(l.get('telemetry'), { x: 0, y: 0, w: 54, h: 14 });
-  assert.deepEqual(l.get('ship'), { x: 0, y: 15, w: 54, h: 16 });
-  assert.equal(l.get('b0').y, 32);
-  assert.equal(l.get('log').x, 55);
+  assert.deepEqual(l.get('b0'), { x: 0, y: 0, w: 8, h: 6 });
+  assert.deepEqual(l.get('@telemetry'), { x: 0, y: 7, w: 27, h: 20 });
+  assert.deepEqual(l.get('@ship'), { x: 28, y: 7, w: 26, h: 20 });
+  assert.deepEqual(l.get('@log'), { x: 55, y: 0, w: 13, h: 27 });
+  // 1600er Fenster (55 Zellen): Buttons oben, Instrumente und Schiff noch nebeneinander
+  l = autoLayout(els(4, ['log', 'telemetry', 'ship']), 55);
+  assert.ok(noOverlap(l));
+  assert.equal(l.get('b0').y, 0);
+  assert.deepEqual(l.get('@telemetry'), { x: 0, y: 7, w: 20, h: 20 });
+  assert.deepEqual(l.get('@ship'), { x: 21, y: 7, w: 20, h: 20 });
+  for (const p of l.values()) assert.ok(p.x + p.w <= 55);
+  // schmal: Buttons oben, Instrumente und Schiff untereinander
+  l = autoLayout(els(4, ['log', 'telemetry', 'ship']), 40);
+  assert.ok(noOverlap(l));
+  assert.equal(l.get('b0').y, 0);
+  assert.equal(l.get('@telemetry').x, 0);
+  assert.equal(l.get('@ship').x, 0);
+  assert.ok(l.get('@ship').y > l.get('@telemetry').y);
+  for (const p of l.values()) assert.ok(p.x + p.w <= 40);
   // sehr viele Buttons: alles liegt in der Fläche, ohne Überlappung
   l = autoLayout(els(300), 68);
   assert.equal(l.size, 301);
@@ -291,15 +338,17 @@ test('UI: gespeicherte Anordnung + fehlende Elemente auf freie Plätze', () => {
   // b1 gespeichert, b0 fehlt (neu nach Update), veraltete/ungültige Einträge ignoriert
   const saved = {
     b1: { x: 0, y: 0, w: 8, h: 6 },
-    log: { x: 30, y: 0, w: 13, h: 20 },
+    '@log': { x: 30, y: 0, w: 13, h: 20 },
+    log: { x: 50, y: 0, w: 13, h: 20 }, // alte ID ohne @ (Testversion): unbekannt
     alt: { x: 9, y: 0, w: 8, h: 6 },
     b2: { x: 0, y: 0, w: 8, h: 6 }, // überlappt b1
   };
   const l = completeLayout(elements, saved, 68);
   assert.ok(noOverlap(l));
   assert.deepEqual(l.get('b1'), saved.b1);
-  assert.deepEqual(l.get('log'), saved.log);
+  assert.deepEqual(l.get('@log'), saved['@log']);
   assert.equal(l.has('alt'), false);
+  assert.equal(l.has('log'), false);
   assert.deepEqual(l.get('b0'), { x: 8, y: 0, w: 8, h: 6 }, 'erster freier Platz oben links');
   assert.deepEqual(l.get('b2'), { x: 16, y: 0, w: 8, h: 6 });
   // Einträge mit falscher Größe gelten als fehlend
@@ -321,5 +370,9 @@ test('UI: Geräte-ID ist eine UUID, auch ohne crypto.randomUUID (http im Heimnet
   assert.ok(isDeviceId(fallback), fallback);
   assert.equal(fallback[14], '4', 'Version 4');
   assert.notEqual(newDeviceId(), newDeviceId());
+  // Button-Schlüssel: nie gleich einem festen Element
+  assert.equal(buttonKey('log'), 'log');
+  assert.equal(buttonKey('@log'), '@@log');
+  for (const b of ['log', '@log', '@@log', 'ship', '@ship']) assert.ok(!Object.values(PANEL_IDS).includes(buttonKey(b)), b);
   for (const bad of ['', '../x', id.toUpperCase(), `${id}x`, null, 5]) assert.equal(isDeviceId(bad), false);
 });

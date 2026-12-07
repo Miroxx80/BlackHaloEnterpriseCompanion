@@ -2,7 +2,7 @@ import { el, icon, chip, pageHead, panel, button, fmtDec } from '/ui.js';
 import { createShipView } from './shipView.js';
 import { applyMessage, buttonState, statusLine, instrumentRows } from './telemetryView.js';
 import {
-  CELL, canPlace, clampSize, completeLayout, extent, isDeviceId, moveRect, newDeviceId, readingOrder, resizeRect,
+  CELL, PANEL_IDS, buttonKey, canPlace, clampSize, completeLayout, extent, isDeviceId, moveRect, newDeviceId, readingOrder, resizeRect,
 } from './canvasLayout.js';
 
 const ALERT_MS = 6000;
@@ -63,24 +63,22 @@ export async function mount(root, api) {
     button('Meldung schließen', { variant: 'ghost', iconName: 'x', iconOnly: true, onclick: hideAlert }),
   );
 
+  // Hinweiszeile im Bearbeiten-Modus: liegt an der Stelle der Chips (gleiche Höhe), damit die Fläche nicht springt
   const barHint = el('span', { class: 'cv-hint', role: 'status' });
-  const editBar = el(
-    'div',
-    { class: 'note cv-bar', hidden: true },
-    icon('info'),
-    el(
-      'p',
-      {},
-      el('b', {}, 'Anordnen'),
-      ' Element ziehen zum Verschieben, rechten oder unteren Rand bzw. die Ecke ziehen für die Größe. ',
-      'Tastatur: Pfeiltasten verschieben, mit Umschalt Größe ändern. Drücken ist gesperrt. ',
-      device.persistent
-        ? 'Die Anordnung gilt nur für dieses Gerät. '
-        : el('span', { class: 'cv-warn' }, 'Dieses Gerät erlaubt keinen dauerhaften Browser-Speicher: Die Anordnung geht beim nächsten Öffnen verloren. '),
-      barHint,
-    ),
+  const helpText = 'Ziehen: verschieben · Rand oder Ecke: Größe · Pfeiltasten, mit Umschalt Größe · Drücken gesperrt · gilt nur für dieses Gerät';
+  const storageWarn = 'Dieses Gerät erlaubt keinen dauerhaften Browser-Speicher: Die Anordnung geht beim nächsten Öffnen verloren.';
+  const help = el(
+    'span',
+    {},
+    device.persistent ? null : el('span', { class: 'cv-warn' }, storageWarn, ' '),
+    el('b', {}, 'Anordnen'),
+    ' ',
+    helpText,
   );
-  const top = el('div', { class: 'cv-top' }, head, alertEl, editBar);
+  const editLine = el('p', { class: 'cv-editline', title: `${device.persistent ? '' : `${storageWarn} `}${helpText}` }, help, barHint);
+  const metaRow = el('div', { class: 'cv-metarow' }, meta, editLine);
+  head.querySelector('.page-title').append(metaRow);
+  const top = el('div', { class: 'cv-top' }, head, alertEl);
   const canvas = el('div', { class: 'cv' });
   root.classList.add('is-canvas');
   root.append(top, canvas);
@@ -157,7 +155,8 @@ export async function mount(root, api) {
   function hint(text, { sticky = false } = {}) {
     clearTimeout(hintTimer);
     barHint.textContent = text;
-    hintTimer = sticky || !text ? null : setTimeout(() => (barHint.textContent = ''), HINT_MS);
+    help.hidden = !!text;
+    hintTimer = sticky || !text ? null : setTimeout(() => hint(''), HINT_MS);
   }
 
   /** Element auf die Fläche legen. content: der bisherige Block (Knopf oder Panel). */
@@ -228,7 +227,7 @@ export async function mount(root, api) {
     }
     arrangeBtn.hidden = on || phone.matches;
     doneBtn.hidden = cancelBtn.hidden = !on;
-    editBar.hidden = !on;
+    metaRow.classList.toggle('is-editing', on);
     hint('');
     render();
   }
@@ -267,6 +266,7 @@ export async function mount(root, api) {
     drag = null;
     d.node.classList.remove('is-dragging', 'is-invalid');
     canvas.classList.remove('is-moving');
+    // drag ist schon null: das folgende lostpointercapture-Ereignis tut nichts mehr
     if (d.node.hasPointerCapture?.(d.pointerId)) d.node.releasePointerCapture(d.pointerId);
     if (commit && d.ok) work.set(d.id, d.rect);
     else if (commit) hint(d.edge ? 'Größe nicht übernommen: Das Element würde ein anderes überdecken.' : 'Nicht verschoben: Dort liegt schon etwas oder es ragt über den Rand.');
@@ -297,6 +297,10 @@ export async function mount(root, api) {
     if (drag && e.pointerId === drag.pointerId) endDrag(true);
   });
   canvas.addEventListener('pointercancel', (e) => {
+    if (drag && e.pointerId === drag.pointerId) cancelDrag();
+  });
+  // Zeiger verloren (z. B. Fensterwechsel mitten im Ziehen): abbrechen statt bis zum nächsten Loslassen weiterzuziehen
+  canvas.addEventListener('lostpointercapture', (e) => {
     if (drag && e.pointerId === drag.pointerId) cancelDrag();
   });
   canvas.addEventListener('keydown', (e) => {
@@ -375,9 +379,9 @@ export async function mount(root, api) {
     const statusEl = el('div', { class: 'tm-status', role: 'status' }, led, text);
     const grid = el('div', { class: 'inst-grid' });
     const instPanel = panel({ idx: 'TM', title: 'Instrumente', id: 'h-controls-inst' }, el('div', { class: 'panel-body cv-scroll' }, statusEl, grid));
-    addElement('telemetry', 'telemetry', instPanel, 'Telemetrie');
+    addElement(PANEL_IDS.telemetry, 'telemetry', instPanel, 'Telemetrie');
     const ship = createShipView();
-    addElement('ship', 'ship', ship.el, 'Schiff', el('div', { class: 'cv-placeholder' }, icon('info', 's'), 'Schiff erscheint, sobald die Telemetrie eines meldet.'));
+    addElement(PANEL_IDS.ship, 'ship', ship.el, 'Schiff', el('div', { class: 'cv-placeholder' }, icon('info', 's'), 'Schiff erscheint, sobald die Telemetrie eines meldet.'));
 
     renderTelemetry = () => {
       const snap = snapshot ?? { source: data.telemetry, status: 'searching', reason: 'Warte auf Daten', state: {}, hz: 0 };
@@ -421,7 +425,6 @@ export async function mount(root, api) {
       data.testMode ? chip('Testmodus', 'nur Protokoll') : chip('Ziel', data.target, true),
       chip('Treiber', data.driver),
     );
-    head.querySelector('.page-title').append(meta);
 
     for (const b of data.buttons) {
       availability.set(b.id, b.available ?? null);
@@ -454,12 +457,12 @@ export async function mount(root, api) {
         (metaEls.set(b.id, el('span', { class: `key-meta${b.hold ? ' hold' : ''}` }, holdText)), metaEls.get(b.id)),
       );
       key.dataset.hold = holdText;
-      addElement(b.id, 'button', key, b.label);
+      addElement(buttonKey(b.id), 'button', key, b.label);
       els.set(b.id, key);
       byId.set(b.id, b);
     }
     if (!data.buttons.length) top.append(el('p', { class: 'empty' }, 'Keine Buttons konfiguriert.'));
-    addElement('log', 'log', logPanel, 'Rückmeldung');
+    addElement(PANEL_IDS.log, 'log', logPanel, 'Rückmeldung');
     if (telemetryOn) buildTelemetry(data);
 
     try {

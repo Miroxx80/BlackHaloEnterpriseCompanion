@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isObject } from '../../core/json.js';
 import type { ProfileId } from '../../core/types.js';
@@ -18,8 +18,21 @@ export const LAYOUT_VERSION = 1;
 export const CANVAS_CELL = 24;
 /** Größte Ausdehnung der Fläche in Zellen (x + w und y + h). */
 export const CANVAS_MAX = 400;
-/** Feste Elemente neben den Buttons. */
-export const PANEL_IDS = ['log', 'telemetry', 'ship'] as const;
+/**
+ * Feste Elemente neben den Buttons. Ihre IDs beginnen mit "@"; Buttons behalten ihre ID aus der Config
+ * (siehe buttonKey), deshalb kann keine Button-ID mit einem Panel zusammenfallen.
+ */
+export const PANEL_IDS = { log: '@log', telemetry: '@telemetry', ship: '@ship' } as const;
+
+/**
+ * Schlüssel eines Buttons in der Anordnung: seine ID; beginnt sie selbst mit "@", wird ein weiteres "@"
+ * vorangestellt. So bleiben Button-IDs frei wählbar und überschneiden sich nie mit PANEL_IDS.
+ * Muss zu buttonKey in ui/canvasLayout.js passen.
+ */
+export const buttonKey = (id: string): string => (id.startsWith('@') ? `@${id}` : id);
+
+/** Höchstzahl gespeicherter Anordnungen (Geräte × Profile); schützt den Datenordner vor beliebig vielen Dateien. */
+export const MAX_LAYOUT_FILES = 200;
 
 export type ElementType = 'button' | 'panel';
 /** Kleinste und größte Größe je Elementart in Zellen. */
@@ -154,6 +167,9 @@ export function createCanvasStore(opts: {
       const file = fileOf(device);
       const layout = parseCanvas(raw, opts.known);
       mkdirSync(dir, { recursive: true });
+      if (!existsSync(file) && readdirSync(dir).filter((n) => n.endsWith('.json')).length >= MAX_LAYOUT_FILES) {
+        throw new CanvasError(`Zu viele gespeicherte Anordnungen (höchstens ${MAX_LAYOUT_FILES}); alte Dateien in ${dir} löschen`);
+      }
       // Vorherigen Stand als Sicherung behalten, aber nur wenn er lesbar ist (eine kaputte Datei würde die gute Sicherung ersetzen)
       if (existsSync(file)) {
         let usable = false;

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CONTROLS_TELEMETRY_SERVICE, CORE_SETTINGS_SERVICE, type BhModule, type ControlsTelemetryService, type CoreSettingsService, type Logger } from '../../core/types.js';
-import { CanvasError, createCanvasStore, PANEL_IDS, type ElementType } from './canvas.js';
+import { buttonKey, CanvasError, createCanvasStore, PANEL_IDS, type ElementType } from './canvas.js';
 import { createGameClient, type GameClient } from './game/client.js';
 import { createGrpcActionTransport } from './input/actionTransport.js';
 import { isBlockedAction } from './input/blocklist.js';
@@ -74,7 +74,6 @@ function parseButtons(raw: unknown): Button[] {
       if (isBlockedAction(action)) throw new Error(`${where}: Aktion "${action}" ist gesperrt (unwiderruflich)`);
     }
     if (seen.has(id)) throw new Error(`Button-ID "${id}" kommt doppelt vor`);
-    if ((PANEL_IDS as readonly string[]).includes(id)) throw new Error(`${where}: Die ID "${id}" ist für die Anordnung reserviert, bitte anders benennen`);
     seen.add(id);
     try {
       return { id, label, combo: parseCombo(key), hold: num(hold, 'hold', 10, 10000), icon: icon as string | undefined, state: state as string | undefined, action: action as string | undefined };
@@ -237,11 +236,11 @@ const mod: BhModule = {
 
     // Freie Anordnung je Gerät: Positionen getrennt von den Button-Definitionen, Profil nur vom Server
     const settings = ctx.services.get<CoreSettingsService>(CORE_SETTINGS_SERVICE);
-    const known = new Map<string, ElementType>(buttons.map((b) => [b.id, 'button']));
-    known.set('log', 'panel');
+    const known = new Map<string, ElementType>(buttons.map((b) => [buttonKey(b.id), 'button']));
+    known.set(PANEL_IDS.log, 'panel');
     if (telemetry.source !== 'off') {
-      known.set('telemetry', 'panel');
-      known.set('ship', 'panel');
+      known.set(PANEL_IDS.telemetry, 'panel');
+      known.set(PANEL_IDS.ship, 'panel');
     }
     const canvas = createCanvasStore({
       dataDir: ctx.dataDir,
@@ -258,7 +257,16 @@ const mod: BhModule = {
         throw err;
       }
     });
-    ctx.http.put('/canvas', { bodyLimit: 64 * 1024 }, async (req, reply) => {
+    // Fehler beim Einlesen des Körpers (kein JSON, __proto__, zu groß) mit deutscher Meldung statt der von Fastify
+    const bodyError = (err: { statusCode?: number; message: string }, _req: unknown, reply: { code(n: number): { send(b: unknown): unknown } }) => {
+      const status = err.statusCode ?? 500;
+      if (status === 413) return reply.code(413).send({ error: 'Anordnung ist zu groß (höchstens 64 KB)' });
+      if (status === 415) return reply.code(415).send({ error: 'Anordnung muss als JSON gesendet werden' });
+      if (status === 400) return reply.code(400).send({ error: 'Anordnung ist kein gültiges JSON' });
+      ctx.log.error('Anordnung nicht gespeichert:', err);
+      return reply.code(status >= 400 && status < 600 ? status : 500).send({ error: `Anordnung nicht gespeichert: ${err.message}` });
+    };
+    ctx.http.put('/canvas', { bodyLimit: 64 * 1024, errorHandler: bodyError }, async (req, reply) => {
       try {
         return canvas.put(deviceOf(req), req.body);
       } catch (err) {

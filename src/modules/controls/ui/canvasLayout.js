@@ -1,7 +1,12 @@
 // Freie Anordnung der Controls-Seite: reine Rechenfunktionen ohne DOM (in Node testbar).
 // Ein Layout ist eine Map id -> { x, y, w, h } in Rasterzellen (0-basiert, Zelle = CELL Pixel im Quadrat).
-// Elemente: [{ id, kind }] mit kind 'button' | 'log' | 'telemetry' | 'ship'.
+// Elemente: [{ id, kind }] mit kind 'button' | 'log' | 'telemetry' | 'ship'. IDs: buttonKey(Button-ID) bzw. PANEL_IDS.
 // Die Grenzen müssen zu src/modules/controls/canvas.ts passen (der Server prüft genauso).
+
+/** IDs der festen Elemente; beginnen mit "@", damit keine Button-ID mit ihnen zusammenfällt (wie im Server). */
+export const PANEL_IDS = { log: '@log', telemetry: '@telemetry', ship: '@ship' };
+/** Schlüssel eines Buttons in der Anordnung: seine ID, mit zusätzlichem "@" falls sie selbst mit "@" beginnt. */
+export const buttonKey = (id) => (id.startsWith('@') ? `@${id}` : id);
 
 /** Kantenlänge einer Zelle in Pixeln. */
 export const CELL = 24;
@@ -107,40 +112,58 @@ export function defaultSize(kind, cols) {
   return clampSize(kind, wide, 16); // ship
 }
 
+/** Instrumente und Schiff nebeneinander, wenn jedes mindestens so viele Zellen breit wird. */
+export const SIDE_BY_SIDE_W = 20;
+
 /**
- * Automatische Anordnung für eine Fläche mit cols Spalten: oben links beginnend Telemetrie und Schiff,
- * darunter die Buttons in Reihen (TILE, 1 Zelle Abstand), die Rückmeldung rechts daneben
- * (bei zu wenig Breite darunter).
+ * Automatische Anordnung für eine Fläche mit cols Spalten: oben links die Buttons in Reihen (TILE, 1 Zelle
+ * Abstand), damit sie ohne Scrollen sichtbar sind; darunter Instrumente und Schiff (nebeneinander, wenn
+ * Platz ist, sonst untereinander); die Rückmeldung rechts daneben über die ganze Höhe (bei zu wenig
+ * Breite ganz unten).
  */
 export function autoLayout(elements, cols) {
   cols = Math.max(TILE.w, Math.min(CANVAS_MAX, Math.floor(cols) || 0));
   const layout = new Map();
   const buttons = elements.filter((e) => e.kind === 'button');
-  const has = (kind) => elements.some((e) => e.kind === kind);
-  const sideLog = has('log') && cols >= 2 * (TILE.w + GAP) + LOG_W;
+  const idOf = (kind) => elements.find((e) => e.kind === kind)?.id;
+  const logId = idOf('log');
+  const telId = idOf('telemetry');
+  const shipId = idOf('ship');
+  const sideLog = !!logId && cols >= 2 * (TILE.w + GAP) + LOG_W;
   const left = sideLog ? cols - LOG_W - GAP : cols;
   const panelW = Math.max(LIMITS.panel.minW, Math.min(LIMITS.panel.maxW, left));
+  // Statuszeile und eine Reihe Instrumente; ist es schmal, brechen die Instrumente in mehrere Reihen um
+  const telH = (w) => (w >= 40 ? 14 : 20);
   let y = 0;
-  if (has('telemetry')) {
-    // Statuszeile und eine Reihe Instrumente; ist es schmal, brechen die Instrumente in mehrere Reihen um
-    const h = panelW >= 40 ? 14 : 20;
-    layout.set('telemetry', { x: 0, y, w: panelW, h });
-    y += h + GAP;
-  }
-  if (has('ship')) {
-    layout.set('ship', { x: 0, y, w: panelW, h: 16 });
-    y += 16 + GAP;
-  }
+
   const perRow = Math.max(1, Math.floor((left + GAP) / (TILE.w + GAP)));
   buttons.forEach((b, i) => {
     const col = i % perRow;
     const row = Math.floor(i / perRow);
-    layout.set(b.id, { x: col * (TILE.w + GAP), y: y + row * (TILE.h + GAP), w: TILE.w, h: TILE.h });
+    layout.set(b.id, { x: col * (TILE.w + GAP), y: row * (TILE.h + GAP), w: TILE.w, h: TILE.h });
   });
   if (buttons.length) y += Math.ceil(buttons.length / perRow) * (TILE.h + GAP);
-  if (has('log')) {
-    if (sideLog) layout.set('log', { x: left + GAP, y: 0, w: LOG_W, h: Math.max(16, Math.min(LIMITS.panel.maxH, y - GAP)) });
-    else layout.set('log', { x: 0, y, w: Math.max(LIMITS.panel.minW, Math.min(left, 32)), h: 10 });
+
+  if (telId && shipId && left - GAP >= 2 * SIDE_BY_SIDE_W) {
+    const tw = Math.min(LIMITS.panel.maxW, Math.ceil((left - GAP) / 2));
+    const sw = Math.min(LIMITS.panel.maxW, left - GAP - tw);
+    const h = Math.max(telH(tw), 16);
+    layout.set(telId, { x: 0, y, w: tw, h });
+    layout.set(shipId, { x: tw + GAP, y, w: sw, h });
+    y += h + GAP;
+  } else {
+    if (telId) {
+      layout.set(telId, { x: 0, y, w: panelW, h: telH(panelW) });
+      y += telH(panelW) + GAP;
+    }
+    if (shipId) {
+      layout.set(shipId, { x: 0, y, w: panelW, h: 16 });
+      y += 16 + GAP;
+    }
+  }
+  if (logId) {
+    if (sideLog) layout.set(logId, { x: left + GAP, y: 0, w: LOG_W, h: Math.max(16, Math.min(LIMITS.panel.maxH, y - GAP)) });
+    else layout.set(logId, { x: 0, y, w: Math.max(LIMITS.panel.minW, Math.min(left, 32)), h: 10 });
   }
   // Was nicht in die Fläche passt (sehr viele Buttons), bekommt einen freien Platz
   for (const e of elements) {
