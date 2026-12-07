@@ -1,6 +1,6 @@
 # Design: Zentrale Einstellungen (Profile LIVE/PTU) und Telemetrie für SC 5.0
 
-Stand: 2026-12-02 · Branch `feature/neu`
+Stand: 2026-12-02 · umgesetzt, in `main` seit PR #12 (Version 0.3.3). Die Umsetzungspläne sind erledigt und entfernt (Git-Geschichte).
 
 ## Warum
 
@@ -102,7 +102,7 @@ Alles bleibt im Modul Controls, intern sauber getrennt:
 - `input/` (nur Drücken, wie heute): bekommt nie Telemetriedaten.
 - `data/fieldmap.json`: Normfeld → Liste möglicher Rohpfade. Neue Builds brauchen meist nur eine neue Map.
 - **Config** `modules.controls.telemetry`: `source` (`off` | `grpc` | `mock`), `grpc.host` (nur Loopback: `127.0.0.1`, `::1`, `localhost`, auch nach Auflösung), `grpc.port`, `uiHz`. Kommt aus dem Profil.
-- **Schema:** gesucht in `<dataDir>/proto/*.proto`. Fehlt es oder passt es nicht, gilt Status `error` mit Anleitung im Klartext. Kein Absturz. (Herkunft des Schemas: offene Frage an den Besitzer.)
+- **Schema:** gesucht in `<dataDir>/proto/*.proto`. Fehlt es oder passt es nicht, gilt Status `error` mit Anleitung im Klartext. Kein Absturz. Das Schema legt der Nutzer ab (entschieden 2026-12-02, siehe `docs/PROJEKT-BRIEFING.md`).
 - **Status:**
   - `off`
   - `searching`: Backoff 1 → 30 s
@@ -138,7 +138,6 @@ Alles bleibt im Modul Controls, intern sauber getrennt:
 
 ### 5. Zurücknehmen
 
-- Alles entsteht auf `feature/neu` und kommt per Pull Request nach `main`. Bis zum Merge ist `main` unberührt.
 - Nach dem Merge: Der Pull Request lässt sich auf GitHub mit „Revert“ vollständig zurücknehmen.
 - Daten bleiben verträglich: Ältere Versionen ignorieren `data/core/settings.json`. Ohne Datei verhält sich die neue Version wie heute (LIVE, Controls aus).
 
@@ -195,9 +194,7 @@ Genaue Dateiaufteilung innerhalb der Module, CSS-Details nach dem bestehenden St
 - **Kein eigenes Modul „Telemetrie“:** Die Telemetrie wird vollständig in Controls umgesetzt.
 - **Knöpfe senden unter PTU Befehle direkt über die Schnittstelle (`TriggerGameAction`)**, Tastendrücke bleiben als umschaltbarer zweiter Weg (Einstellung je Profil). Kein automatisches Ausweichen auf die Taste (Gefahr doppelter Auslösung).
 - **LIVE wird nicht angefasst.** Kein Test über LIVE.
-- **Merge nach `main` erst nach einem Test im PTU.** Bis dahin bleibt alles auf `feature/neu`.
 - **Schiffsansicht** im Control Panel unter PTU: automatisch erkanntes Schiff als Bild, Gestaltung passend zum bestehenden Projekt. Endgültige Bilder aus dem offiziellen Fan Kit (Vereinbarung und Inhalt liefert der Besitzer nach). Bis dahin Platzhalter.
-- Arbeit auf `feature/neu`, rücknehmbar über GitHub.
 
 ## Annahmen des Teamleiters (bitte prüfen)
 
