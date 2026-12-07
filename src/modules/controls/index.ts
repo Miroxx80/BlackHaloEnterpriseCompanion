@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CONTROLS_TELEMETRY_SERVICE, CORE_SETTINGS_SERVICE, type BhModule, type ControlsTelemetryService, type CoreSettingsService, type Logger } from '../../core/types.js';
-import { createGridStore, GridError } from './grid.js';
+import { CanvasError, createCanvasStore, PANEL_IDS, type ElementType } from './canvas.js';
 import { createGameClient, type GameClient } from './game/client.js';
 import { createGrpcActionTransport } from './input/actionTransport.js';
 import { isBlockedAction } from './input/blocklist.js';
@@ -74,6 +74,7 @@ function parseButtons(raw: unknown): Button[] {
       if (isBlockedAction(action)) throw new Error(`${where}: Aktion "${action}" ist gesperrt (unwiderruflich)`);
     }
     if (seen.has(id)) throw new Error(`Button-ID "${id}" kommt doppelt vor`);
+    if ((PANEL_IDS as readonly string[]).includes(id)) throw new Error(`${where}: Die ID "${id}" ist für die Anordnung reserviert, bitte anders benennen`);
     seen.add(id);
     try {
       return { id, label, combo: parseCombo(key), hold: num(hold, 'hold', 10, 10000), icon: icon as string | undefined, state: state as string | undefined, action: action as string | undefined };
@@ -234,26 +235,37 @@ const mod: BhModule = {
       buttons: buttons.map(({ id, label, combo, hold, icon, state, action }) => ({ id, label, keys: combo.spec, hold, icon, state, action, available: availableOf(action) })),
     }));
 
-    // Freie Anordnung (Testversion): Positionen je Profil, getrennt von den Button-Definitionen
+    // Freie Anordnung je Gerät: Positionen getrennt von den Button-Definitionen, Profil nur vom Server
     const settings = ctx.services.get<CoreSettingsService>(CORE_SETTINGS_SERVICE);
-    const grid = createGridStore({
+    const known = new Map<string, ElementType>(buttons.map((b) => [b.id, 'button']));
+    known.set('log', 'panel');
+    if (telemetry.source !== 'off') {
+      known.set('telemetry', 'panel');
+      known.set('ship', 'panel');
+    }
+    const canvas = createCanvasStore({
       dataDir: ctx.dataDir,
       profile: () => settings?.get().profile ?? 'live',
-      knownIds: new Set(buttons.map((b) => b.id)),
+      known,
       warn: (m) => ctx.log.warn(m),
     });
-    ctx.http.get('/grid', async () => grid.get());
-    ctx.http.put('/grid', { bodyLimit: 64 * 1024 }, async (req, reply) => {
-      let layout;
+    const deviceOf = (req: { query: unknown }) => (req.query as { device?: unknown } | undefined)?.device;
+    ctx.http.get('/canvas', async (req, reply) => {
       try {
-        layout = grid.put(req.body);
+        return canvas.get(deviceOf(req));
       } catch (err) {
-        if (err instanceof GridError) return reply.code(400).send({ error: err.message });
+        if (err instanceof CanvasError) return reply.code(400).send({ error: err.message });
+        throw err;
+      }
+    });
+    ctx.http.put('/canvas', { bodyLimit: 64 * 1024 }, async (req, reply) => {
+      try {
+        return canvas.put(deviceOf(req), req.body);
+      } catch (err) {
+        if (err instanceof CanvasError) return reply.code(400).send({ error: err.message });
         ctx.log.error('Anordnung nicht gespeichert:', err);
         return reply.code(500).send({ error: `Anordnung nicht gespeichert: ${(err as Error).message}` });
       }
-      ctx.ws.broadcast('grid', layout);
-      return layout;
     });
 
     ctx.http.post<{ Params: { id: string } }>('/press/:id', async (req, reply) => {

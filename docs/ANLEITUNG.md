@@ -46,13 +46,24 @@ Die Buttons stehen unter `modules.controls` in der Config. Eigene Buttons gehör
 
 Ein Knopfdruck ist genau eine Tastenaktion bzw. ein Befehl, wie bei einem Stream Deck. Keine Automatik, keine Wiederholungen, keine Verbindung zwischen Texterkennung und Tastendrücken. Das Tool liest keinen Spielspeicher, schleust nichts ins Spiel ein und ändert keine Spieldateien. Tasten gehen über die normale Windows-Schnittstelle (`SendInput`).
 
-### Buttons anordnen (Testversion)
+### Controls-Seite frei anordnen (je Gerät)
 
-Auf der Seite „Controls“ öffnet **Anordnen** (oben rechts) den Bearbeiten-Modus. Die Buttons liegen in einem Raster mit 6 Spalten; freie Felder sind gestrichelt. Einen Button mit der Maus auf ein Feld ziehen; landet er auf einem anderen Button, tauschen beide die Plätze (wenn die Größen passen, sonst kommt ein kurzer Hinweis). Der kleine Knopf oben rechts am Button schaltet die Größe um: 1×1 → 2×1 → 2×2 → 1×1 (Größen ohne Platz werden übersprungen). **Fertig** speichert, **Abbrechen** verwirft. Im Bearbeiten-Modus wird nichts gesendet.
+Auf der Seite „Controls“ ist die ganze Fläche rechts der Seitenleiste und unter dem Seitenkopf frei belegbar, ähnlich wie in einem CAD-Programm. Jeder Button, die **Rückmeldung** und unter PTU mit Telemetrie die **Instrumente** (Statuszeile und Anzeigen) und das **Schiff** sind eigene Rechtecke, die sich frei verschieben und in der Größe ändern lassen. Der Inhalt passt sich an die Größe an; ist ein Rechteck zu klein, scrollt sein Inhalt.
 
-- Gespeichert wird je Profil in `%APPDATA%\BlackHalo\data\controls\grid-live.json` bzw. `grid-ptu.json` (bei `npm start` unter `data\controls\`), getrennt von der Button-Liste in der Config. Buttons ohne gespeicherten Platz (z. B. neu in der Config) rücken automatisch in die ersten freien Felder; Einträge zu gelöschten Buttons werden ignoriert.
-- Ändert ein anderes Gerät die Anordnung, übernehmen alle offenen Seiten sie sofort (während des Bearbeitens nur mit Hinweis).
-- **Testversion:** nur mit der Maus am PC. Auf dem Handy erscheinen die Buttons weiter als einfache Liste (in Lesereihenfolge der Anordnung), Anordnen per Touch geht noch nicht.
+- **Anordnen** (oben rechts) startet den Bearbeiten-Modus. Ein feines Raster (24 px) wird sichtbar, alles rastet darauf ein.
+- **Verschieben:** Element irgendwo anfassen und ziehen. **Größe:** am rechten Rand, am unteren Rand oder an der Ecke unten rechts ziehen. Mit der Tastatur: Element mit Tab wählen, Pfeiltasten verschieben, mit Umschalt ändern sie die Größe.
+- Elemente dürfen sich nicht überlappen und nicht links oder oben aus der Fläche ragen: Die Vorschau wird dann rot, beim Loslassen springt das Element zurück. Nach rechts und unten wächst die Fläche mit, die Seite scrollt dann.
+- Grenzen: Buttons mindestens 4×3 Zellen, Panels mindestens 8×6 Zellen, alles höchstens 80×60 Zellen.
+- **Fertig** speichert, **Abbrechen** verwirft. Im Bearbeiten-Modus wird nichts gesendet, auch nicht per Klick oder Enter.
+- Ohne eigene Anordnung verteilt die Seite die Elemente automatisch auf die Fensterbreite (Buttons in Reihen, Rückmeldung rechts daneben oder darunter, Telemetrie oben).
+
+**Je Gerät:** Die Anordnung gilt nur für das Gerät, auf dem sie eingerichtet wurde (PC-Fenster, Tablet, zweiter Bildschirm). Jedes Gerät bekommt beim ersten Öffnen eine zufällige Kennung, die der Browser bzw. das Desktop-Fenster behält. Ein anderes Gerät startet mit der automatischen Anordnung.
+
+**Bleibt über Updates erhalten:** Gespeichert wird auf dem PC im Datenordner, nicht im Programmordner: `%APPDATA%\BlackHalo\data\controls\layouts\<Kennung>-live.json` bzw. `-ptu.json` (bei `npm start` unter `data\controls\layouts\`), je Gerät und Profil eine Datei. Der vorherige Stand bleibt jeweils als `.bak` daneben liegen; ist die Datei beschädigt, gilt die Sicherung, sonst die automatische Anordnung. Kommen nach einem Update neue Buttons hinzu, rücken sie auf den ersten freien Platz; Einträge zu entfernten Buttons werden ignoriert. Alte Dateien von Geräten, die es nicht mehr gibt, stören nicht und dürfen gelöscht werden.
+
+- Die Kennung geht verloren, wenn im Browser die Website-Daten gelöscht werden oder privat gesurft wird; das Gerät beginnt dann neu mit der automatischen Anordnung. Erlaubt der Browser gar keinen Speicher, sagt der Bearbeiten-Modus das in einem Hinweis.
+- Die Kennung hängt an der Adresse: Wer die Seite einmal über `http://192.168.…:3000` und einmal über einen anderen Namen oder Port öffnet, hat zwei Geräte.
+- **Handy** (schmaler als 520 px): keine freie Fläche, die Elemente stehen als einfache Liste in der Lesereihenfolge der Anordnung. Anordnen ist dort ausgeblendet. Auf Tablets funktioniert Anordnen auch per Touch.
 
 ## Mining Companion
 

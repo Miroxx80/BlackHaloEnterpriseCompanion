@@ -1,13 +1,40 @@
 import { el, icon, chip, pageHead, panel, button, fmtDec } from '/ui.js';
 import { createShipView } from './shipView.js';
 import { applyMessage, buttonState, statusLine, instrumentRows } from './telemetryView.js';
-import { completeLayout, moveItem, nextSize, usedRows } from './gridLayout.js';
+import {
+  CELL, canPlace, clampSize, completeLayout, extent, isDeviceId, moveRect, newDeviceId, readingOrder, resizeRect,
+} from './canvasLayout.js';
 
 const ALERT_MS = 6000;
 const FLASH_MS = 220;
 const FAILED_MS = 700;
 const LOG_MAX = 12;
 const HINT_MS = 4000;
+/** Unterhalb dieser Breite: einfache Liste statt freier Fläche (wie in shell.css). */
+const PHONE_MQ = '(max-width: 520px)';
+/** Freie Zellen unten, damit man im Bearbeiten-Modus nach unten über den Rand hinaus ziehen kann. */
+const EDIT_ROOM = 8;
+const DEVICE_KEY = 'bh-device-id';
+
+let sessionDeviceId = null;
+/**
+ * Geräte-ID für die Anordnung: einmal je Browser bzw. Desktop-Fenster erzeugt und im localStorage behalten
+ * (übersteht Updates). Ohne nutzbaren Speicher gilt eine ID nur für diese Sitzung.
+ */
+function deviceIdentity() {
+  try {
+    let id = localStorage.getItem(DEVICE_KEY);
+    if (!isDeviceId(id)) {
+      id = newDeviceId();
+      localStorage.setItem(DEVICE_KEY, id);
+      if (localStorage.getItem(DEVICE_KEY) !== id) throw new Error('Speicher behält nichts');
+    }
+    return { id, persistent: true };
+  } catch {
+    sessionDeviceId ??= newDeviceId();
+    return { id: sessionDeviceId, persistent: false };
+  }
+}
 
 export async function mount(root, api) {
   const els = new Map(); // id -> Knopf
@@ -15,13 +42,14 @@ export async function mount(root, api) {
   const timers = new Set();
   let alertTimer = null;
   let driverName = '';
+  const device = deviceIdentity();
+  const phone = window.matchMedia(PHONE_MQ);
 
-  // ---- Grundgerüst ----
-  // Anordnen (Testversion): Bearbeiten-Modus für das Raster
+  // ---- Grundgerüst: feste Kopfleiste oben, darunter die freie Fläche ----
   const arrangeBtn = button('Anordnen', { iconName: 'swap', onclick: () => setEditing(true) });
-  const doneBtn = button('Fertig', { variant: 'primary', iconName: 'check', onclick: saveGrid });
+  const doneBtn = button('Fertig', { variant: 'primary', iconName: 'check', onclick: saveLayout });
   const cancelBtn = button('Abbrechen', { variant: 'ghost', iconName: 'x', onclick: () => setEditing(false) });
-  arrangeBtn.classList.add('grid-arrange'); // am Handy ausgeblendet (Raster dort noch nicht unterstützt)
+  arrangeBtn.classList.add('cv-arrange'); // am Handy ausgeblendet (dort einfache Liste)
   arrangeBtn.hidden = doneBtn.hidden = cancelBtn.hidden = true;
   const head = pageHead(api, { title: 'Controls', actions: [arrangeBtn, cancelBtn, doneBtn] });
   const meta = el('div', { class: 'page-meta' });
@@ -35,26 +63,27 @@ export async function mount(root, api) {
     button('Meldung schließen', { variant: 'ghost', iconName: 'x', iconOnly: true, onclick: hideAlert }),
   );
 
-  const keys = el('div', { class: 'keys' });
-  let snapshot = null; // Telemetrie-Stand, nur bei telemetry !== 'off'
-  let telemetryOn = false;
-  let renderTelemetry = () => {};
-  const stateEls = new Map(); // id -> .key-state
-  const metaEls = new Map(); // id -> .key-meta
-  const availability = new Map(); // id -> true | false | null
-  const logList = el('ul', { class: 'log', hidden: true });
-  const logEmpty = el('p', { class: 'panel-body empty' }, 'Noch keine Eingaben.');
-  const logPanel = panel({ idx: 'LOG', title: 'Rückmeldung', id: 'h-controls-log' }, logList, logEmpty);
-
-  const grid0 = el('div', { class: 'controls-grid' }, keys, logPanel);
-  const barHint = el('span', { class: 'grid-hint' });
+  const barHint = el('span', { class: 'cv-hint', role: 'status' });
   const editBar = el(
     'div',
-    { class: 'note grid-bar', hidden: true },
+    { class: 'note cv-bar', hidden: true },
     icon('info'),
-    el('p', {}, el('b', {}, 'Anordnen'), ' Buttons mit der Maus auf ein Feld ziehen, Größe mit dem Knopf oben rechts. Drücken ist gesperrt. ', barHint),
+    el(
+      'p',
+      {},
+      el('b', {}, 'Anordnen'),
+      ' Element ziehen zum Verschieben, rechten oder unteren Rand bzw. die Ecke ziehen für die Größe. ',
+      'Tastatur: Pfeiltasten verschieben, mit Umschalt Größe ändern. Drücken ist gesperrt. ',
+      device.persistent
+        ? 'Die Anordnung gilt nur für dieses Gerät. '
+        : el('span', { class: 'cv-warn' }, 'Dieses Gerät erlaubt keinen dauerhaften Browser-Speicher: Die Anordnung geht beim nächsten Öffnen verloren. '),
+      barHint,
+    ),
   );
-  root.append(head, alertEl, editBar, grid0);
+  const top = el('div', { class: 'cv-top' }, head, alertEl, editBar);
+  const canvas = el('div', { class: 'cv' });
+  root.classList.add('is-canvas');
+  root.append(top, canvas);
 
   function later(fn, ms) {
     const t = setTimeout(() => {
@@ -92,6 +121,11 @@ export async function mount(root, api) {
     blinkTimers.set(k, later(() => b.classList.remove(cls), ms));
   }
 
+  // ---- Rückmeldung (Log) ----
+  const logList = el('ul', { class: 'log', hidden: true });
+  const logEmpty = el('p', { class: 'panel-body empty' }, 'Noch keine Eingaben.');
+  const logPanel = panel({ idx: 'LOG', title: 'Rückmeldung', id: 'h-controls-log' }, el('div', { class: 'cv-scroll' }, logList, logEmpty));
+
   function log(label, keySpec, ok) {
     const time = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     logList.prepend(
@@ -108,16 +142,16 @@ export async function mount(root, api) {
     logEmpty.hidden = true;
   }
 
-  // ---- Raster (Testversion) ----
-  const order = []; // Button-IDs in Config-Reihenfolge
-  const items = new Map(); // id -> .grid-item
-  const sizeEls = new Map(); // id -> Größen-Knopf
-  let cols = 6;
-  let saved = {}; // gespeicherte Positionen vom Server
+  // ---- Freie Fläche ----
+  const elements = []; // [{ id, kind }] in fester Reihenfolge (Config, dann Panels)
+  const nodes = new Map(); // id -> .cv-item
+  const sizeEls = new Map(); // id -> Größenanzeige im Bearbeiten-Modus
+  let saved = {}; // gespeicherte Positionen dieses Geräts
+  let shown = new Map(); // zuletzt gezeigtes Layout
   let work = null; // Layout im Bearbeiten-Modus
   let editing = false;
   let saving = false;
-  let dragId = null;
+  let drag = null;
   let hintTimer = null;
 
   function hint(text, { sticky = false } = {}) {
@@ -126,51 +160,86 @@ export async function mount(root, api) {
     hintTimer = sticky || !text ? null : setTimeout(() => (barHint.textContent = ''), HINT_MS);
   }
 
-  function renderGrid() {
-    if (!order.length) return;
-    const layout = editing ? work : completeLayout(order, saved, cols);
-    keys.style.setProperty('--cols', cols);
-    keys.querySelectorAll('.grid-cell').forEach((c) => c.remove());
-    // DOM in Lesereihenfolge, damit die Tab-Reihenfolge zum Bild passt
-    const sorted = [...layout].sort(([, a], [, b]) => a.y - b.y || a.x - b.x);
-    for (const [id, p] of sorted) {
-      const node = items.get(id);
-      node.style.gridColumn = `${p.x + 1} / span ${p.w}`;
-      node.style.gridRow = `${p.y + 1} / span ${p.h}`;
-      node.draggable = editing;
-      sizeEls.get(id).textContent = `${p.w}×${p.h}`;
-      keys.append(node);
-    }
-    if (!editing) return;
-    const rows = usedRows(layout) + 2;
-    const taken = new Set();
-    for (const p of layout.values()) for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) taken.add(`${x},${y}`);
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < cols; x++) {
-        if (taken.has(`${x},${y}`)) continue;
-        keys.append(el('div', { class: 'grid-cell', 'data-x': x, 'data-y': y, style: { gridColumn: `${x + 1}`, gridRow: `${y + 1}` } }));
-      }
-    }
+  /** Element auf die Fläche legen. content: der bisherige Block (Knopf oder Panel). */
+  function addElement(id, kind, content, label, extra = []) {
+    const handles = ['e', 's', 'se'].map((edge) => el('span', { class: `cv-h cv-h-${edge}`, 'data-edge': edge, 'aria-hidden': 'true' }));
+    const size = el('span', { class: 'cv-size', 'aria-hidden': 'true' });
+    const node = el(
+      'div',
+      { class: `cv-item cv-${kind === 'button' ? 'button' : 'panel'}`, 'data-id': id, 'data-kind': kind, 'data-label': label },
+      content,
+      extra,
+      size,
+      handles,
+    );
+    elements.push({ id, kind });
+    nodes.set(id, node);
+    sizeEls.set(id, size);
+    canvas.append(node);
+  }
+
+  const cols = () => Math.max(1, Math.floor(canvas.clientWidth / CELL));
+  const kindOf = (id) => nodes.get(id)?.dataset.kind ?? 'button';
+
+  function place(id, p) {
+    const node = nodes.get(id);
+    node.style.setProperty('--x', p.x);
+    node.style.setProperty('--y', p.y);
+    node.style.setProperty('--w', p.w);
+    node.style.setProperty('--h', p.h);
+    sizeEls.get(id).textContent = `${p.w}×${p.h}`;
+  }
+
+  /** Fläche mindestens so groß wie die Anordnung (plus Spielraum beim Bearbeiten); sonst füllt sie das Fenster. */
+  function sizeCanvas(layout, room = editing ? EDIT_ROOM : 0) {
+    const ext = extent(layout);
+    // Nach rechts nur so breit wie nötig (sonst scrollt die Seite seitlich), nach unten beim Bearbeiten etwas Platz
+    canvas.style.setProperty('--cv-w', `${(ext.w + (drag ? 2 : 0)) * CELL}px`);
+    canvas.style.setProperty('--cv-h', `${(ext.h + room) * CELL}px`);
+  }
+
+  function render() {
+    if (!elements.length) return;
+    const layout = editing ? work : completeLayout(elements, saved, cols());
+    shown = layout;
+    for (const [id, p] of layout) place(id, p);
+    // DOM in Lesereihenfolge: Tab-Reihenfolge und Handy-Liste passen zum Bild
+    const ids = readingOrder(layout);
+    const current = [...canvas.children].map((n) => n.dataset.id);
+    if (ids.join('\n') !== current.join('\n')) for (const id of ids) canvas.append(nodes.get(id));
+    sizeCanvas(layout);
   }
 
   function setEditing(on) {
-    if (on && !order.length) return;
+    if (on && (!elements.length || phone.matches)) return;
+    cancelDrag();
     editing = on;
-    work = on ? completeLayout(order, saved, cols) : null;
-    keys.classList.toggle('is-editing', on);
-    arrangeBtn.hidden = on;
+    work = on ? new Map([...shown].map(([id, p]) => [id, { ...p }])) : null;
+    canvas.classList.toggle('is-editing', on);
+    for (const node of nodes.values()) {
+      // Im Bearbeiten-Modus ist jedes Element selbst fokussierbar (Pfeiltasten), sonst nur sein Inhalt
+      if (on) {
+        node.setAttribute('tabindex', '0');
+        node.setAttribute('role', 'group');
+        node.setAttribute('aria-label', `${node.dataset.label} verschieben`);
+      } else {
+        for (const a of ['tabindex', 'role', 'aria-label']) node.removeAttribute(a);
+      }
+    }
+    arrangeBtn.hidden = on || phone.matches;
     doneBtn.hidden = cancelBtn.hidden = !on;
     editBar.hidden = !on;
     hint('');
-    renderGrid();
+    render();
   }
 
-  async function saveGrid() {
+  async function saveLayout() {
     if (!editing || saving) return;
+    cancelDrag();
     saving = true;
     doneBtn.disabled = cancelBtn.disabled = true;
     try {
-      const res = await api.put('/api/controls/grid', { cols, items: Object.fromEntries(work) });
+      const res = await api.put(`/api/controls/canvas?device=${encodeURIComponent(device.id)}`, { version: 1, items: Object.fromEntries(work) });
       saved = res.items ?? {};
       setEditing(false);
     } catch (err) {
@@ -181,60 +250,87 @@ export async function mount(root, api) {
     }
   }
 
-  function dropTarget(e) {
-    const t = e.target.closest?.('.grid-cell, .grid-item');
-    return t && keys.contains(t) ? t : null;
+  // Ziehen und Größe ändern mit Pointer-Events (Maus, Stift, Touch am Tablet)
+  function preview(rect) {
+    const ok = canPlace(work, drag.id, rect);
+    drag.rect = rect;
+    drag.ok = ok;
+    place(drag.id, rect);
+    drag.node.classList.toggle('is-invalid', !ok);
+    // Fläche wächst mit, wenn über den rechten oder unteren Rand hinaus gezogen wird
+    sizeCanvas(new Map(work).set(drag.id, rect));
   }
-  keys.addEventListener('dragstart', (e) => {
-    const node = e.target.closest?.('.grid-item');
-    if (!editing || !node) return e.preventDefault();
-    dragId = node.dataset.id;
-    e.dataTransfer.setData('text/plain', dragId);
-    e.dataTransfer.effectAllowed = 'move';
-    node.classList.add('dragging');
-  });
-  keys.addEventListener('dragend', () => {
-    dragId = null;
-    keys.querySelectorAll('.dragging, .over').forEach((n) => n.classList.remove('dragging', 'over'));
-  });
-  keys.addEventListener('dragover', (e) => {
-    if (!editing || !dragId || !dropTarget(e)) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    keys.querySelectorAll('.over').forEach((n) => n.classList.remove('over'));
-    dropTarget(e).classList.add('over');
-  });
-  keys.addEventListener('drop', (e) => {
-    const t = dropTarget(e);
-    if (!editing || !dragId || !t) return;
-    e.preventDefault();
-    const p = t.classList.contains('grid-cell') ? { x: Number(t.dataset.x), y: Number(t.dataset.y) } : work.get(t.dataset.id);
-    const id = dragId;
-    dragId = null;
-    if (!p || t.dataset.id === id) return renderGrid();
-    const r = moveItem(work, id, p.x, p.y, cols);
-    if (r.error) hint(r.error);
-    else work = r.layout;
-    renderGrid();
-  });
 
-  function cycleSize(id) {
+  function endDrag(commit) {
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    d.node.classList.remove('is-dragging', 'is-invalid');
+    canvas.classList.remove('is-moving');
+    if (d.node.hasPointerCapture?.(d.pointerId)) d.node.releasePointerCapture(d.pointerId);
+    if (commit && d.ok) work.set(d.id, d.rect);
+    else if (commit) hint(d.edge ? 'Größe nicht übernommen: Das Element würde ein anderes überdecken.' : 'Nicht verschoben: Dort liegt schon etwas oder es ragt über den Rand.');
+    render();
+  }
+  const cancelDrag = () => endDrag(false);
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!editing || drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const node = e.target.closest?.('.cv-item');
+    if (!node || !canvas.contains(node)) return;
+    e.preventDefault();
+    const id = node.dataset.id;
+    const edge = e.target.closest('.cv-h')?.dataset.edge ?? null;
+    drag = { id, node, edge, kind: kindOf(id), pointerId: e.pointerId, x0: e.pageX, y0: e.pageY, orig: { ...work.get(id) }, rect: work.get(id), ok: true };
+    node.setPointerCapture?.(e.pointerId);
+    node.classList.add('is-dragging');
+    canvas.classList.add('is-moving');
+    node.focus({ preventScroll: true });
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    const dx = e.pageX - drag.x0;
+    const dy = e.pageY - drag.y0;
+    preview(drag.edge ? resizeRect(drag.orig, drag.kind, drag.edge, dx, dy) : moveRect(drag.orig, dx, dy));
+  });
+  canvas.addEventListener('pointerup', (e) => {
+    if (drag && e.pointerId === drag.pointerId) endDrag(true);
+  });
+  canvas.addEventListener('pointercancel', (e) => {
+    if (drag && e.pointerId === drag.pointerId) cancelDrag();
+  });
+  canvas.addEventListener('keydown', (e) => {
     if (!editing) return;
-    const r = nextSize(work, id, cols);
-    if (r.error) hint(r.error);
-    else work = r.layout;
-    renderGrid();
-  }
-
-  api.on('grid', (g) => {
-    if (!g || typeof g.items !== 'object') return;
-    // Eigenes Speichern kommt als Echo zurück: gleiche Anordnung -> nicht neu zeichnen (Fokus bleibt)
-    const same = JSON.stringify(g.items) === JSON.stringify(saved);
-    saved = g.items;
-    if (saving || (same && !editing)) return;
-    if (editing) return hint('Ein anderes Gerät hat die Anordnung geändert. „Abbrechen“ übernimmt sie, „Fertig“ überschreibt sie.', { sticky: true });
-    renderGrid();
+    if (e.key === 'Escape' && drag) return cancelDrag();
+    const node = e.target.closest?.('.cv-item');
+    const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!node || !step || drag) return;
+    e.preventDefault();
+    const id = node.dataset.id;
+    const p = work.get(id);
+    const next = e.shiftKey
+      ? { x: p.x, y: p.y, ...clampSize(kindOf(id), p.w + step[0], p.h + step[1]) }
+      : { x: p.x + step[0], y: p.y + step[1], w: p.w, h: p.h };
+    if (!canPlace(work, id, next)) return hint('Geht nicht: Dort liegt schon etwas oder es ragt über den Rand.');
+    work.set(id, next);
+    render();
+    node.focus();
   });
+
+  // Fenstergröße: automatische Anordnung passt sich der Breite an (gespeicherte bleibt, wie sie ist)
+  let resizeFrame = 0;
+  const onResize = () => {
+    cancelAnimationFrame(resizeFrame);
+    resizeFrame = requestAnimationFrame(() => {
+      if (!editing) render();
+    });
+  };
+  window.addEventListener('resize', onResize);
+  const onPhone = () => {
+    if (phone.matches && editing) setEditing(false);
+    arrangeBtn.hidden = editing || phone.matches || !elements.length;
+  };
+  phone.addEventListener('change', onPhone);
 
   // ---- Rückmeldung vom PC ----
   const logSpec = (b) => (b?.action && driverName === 'game-action' ? b.action : b?.keys);
@@ -251,6 +347,9 @@ export async function mount(root, api) {
   });
 
   // ---- Verfügbarkeit (Treiber game-action) ----
+  const stateEls = new Map(); // id -> .key-state
+  const metaEls = new Map(); // id -> .key-meta
+  const availability = new Map(); // id -> true | false | null
   function refreshAvailability() {
     for (const [id, key] of els) {
       const unavailable = availability.get(id) === false;
@@ -266,19 +365,19 @@ export async function mount(root, api) {
     refreshAvailability();
   });
 
-  // ---- Telemetrie: Statuszeile, Instrumente, Zustand am Knopf ----
-  async function setupTelemetry(data) {
+  // ---- Telemetrie: Statuszeile und Instrumente (ein Element), Schiffsansicht (eigenes Element) ----
+  let snapshot = null;
+  let renderTelemetry = () => {};
+
+  function buildTelemetry(data) {
     const led = el('i', { class: 'led' });
     const text = el('span');
     const statusEl = el('div', { class: 'tm-status', role: 'status' }, led, text);
     const grid = el('div', { class: 'inst-grid' });
-    const instPanel = panel({ idx: 'TM', title: 'Instrumente', id: 'h-controls-inst' }, el('div', { class: 'panel-body' }, grid));
-    head.after(statusEl);
-    alertEl.after(instPanel);
-    // Schiffsansicht: Knopfleiste zieht in das Panel um
+    const instPanel = panel({ idx: 'TM', title: 'Instrumente', id: 'h-controls-inst' }, el('div', { class: 'panel-body cv-scroll' }, statusEl, grid));
+    addElement('telemetry', 'telemetry', instPanel, 'Telemetrie');
     const ship = createShipView();
-    ship.keysSlot.append(keys);
-    grid0.prepend(ship.el);
+    addElement('ship', 'ship', ship.el, 'Schiff', el('div', { class: 'cv-placeholder' }, icon('info', 's'), 'Schiff erscheint, sobald die Telemetrie eines meldet.'));
 
     renderTelemetry = () => {
       const snap = snapshot ?? { source: data.telemetry, status: 'searching', reason: 'Warte auf Daten', state: {}, hz: 0 };
@@ -297,7 +396,10 @@ export async function mount(root, api) {
         node.textContent = s?.text ?? 'unbekannt';
       }
     };
+    renderTelemetry();
+  }
 
+  async function startTelemetry(data) {
     try {
       snapshot = applyMessage(null, await api.get('/api/controls/telemetry'));
     } catch (err) {
@@ -314,7 +416,7 @@ export async function mount(root, api) {
   try {
     const data = await api.get('/api/controls/buttons');
     driverName = data.driver;
-    telemetryOn = !!data.telemetry && data.telemetry !== 'off';
+    const telemetryOn = !!data.telemetry && data.telemetry !== 'off';
     meta.append(
       data.testMode ? chip('Testmodus', 'nur Protokoll') : chip('Ziel', data.target, true),
       chip('Treiber', data.driver),
@@ -352,36 +454,34 @@ export async function mount(root, api) {
         (metaEls.set(b.id, el('span', { class: `key-meta${b.hold ? ' hold' : ''}` }, holdText)), metaEls.get(b.id)),
       );
       key.dataset.hold = holdText;
-      const size = el('button', { type: 'button', class: 'grid-size', title: 'Größe ändern', 'aria-label': `Größe von ${b.label} ändern`, onclick: () => cycleSize(b.id) });
-      const item = el('div', { class: 'grid-item', 'data-id': b.id }, key, size);
-      keys.append(item);
-      items.set(b.id, item);
-      sizeEls.set(b.id, size);
-      order.push(b.id);
+      addElement(b.id, 'button', key, b.label);
       els.set(b.id, key);
       byId.set(b.id, b);
     }
-    if (order.length) {
-      try {
-        const g = await api.get('/api/controls/grid');
-        cols = g.cols ?? cols;
-        saved = g.items ?? {};
-      } catch (err) {
-        showAlert(`Anordnung nicht geladen, Buttons stehen in Standard-Reihenfolge (${err.message || err})`, { title: 'Anordnung' });
-      }
-      keys.classList.add('is-grid');
-      arrangeBtn.hidden = false;
-      renderGrid();
+    if (!data.buttons.length) top.append(el('p', { class: 'empty' }, 'Keine Buttons konfiguriert.'));
+    addElement('log', 'log', logPanel, 'Rückmeldung');
+    if (telemetryOn) buildTelemetry(data);
+
+    try {
+      const res = await api.get(`/api/controls/canvas?device=${encodeURIComponent(device.id)}`);
+      saved = res.items ?? {};
+    } catch (err) {
+      showAlert(`Anordnung nicht geladen, Elemente stehen in der Standard-Anordnung (${err.message || err})`, { title: 'Anordnung' });
     }
-    if (telemetryOn) await setupTelemetry(data);
+    render();
+    onPhone();
     refreshAvailability();
-    if (!data.buttons.length) keys.append(el('p', { class: 'empty' }, 'Keine Buttons konfiguriert.'));
+    if (telemetryOn) await startTelemetry(data);
   } catch (err) {
     // Ohne Buttons ist die Seite leer: Meldung stehen lassen statt automatisch auszublenden
     showAlert(err.message || String(err), { title: 'Fehler', autoHide: false });
   }
 
   return () => {
+    cancelDrag();
+    window.removeEventListener('resize', onResize);
+    phone.removeEventListener('change', onPhone);
+    cancelAnimationFrame(resizeFrame);
     clearTimeout(alertTimer);
     clearTimeout(hintTimer);
     for (const t of timers) clearTimeout(t);
