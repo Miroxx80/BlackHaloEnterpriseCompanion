@@ -50,6 +50,8 @@ test('Prüffunktion: Fehler mit Ort', () => {
     [L([{ id: 'x', label: 'X', icon: 'kein icon' }]), /icon muss ein Icon-Name sein/],
     [L([{ id: 'x', label: 'X', state: 'vehicle.gears' }]), /state "vehicle\.gears"/],
     [L([{ id: 'x', label: 'X', action: 'v_self_destruct' }]), /gesperrt/],
+    [L([{ id: 'x', label: 'X', key: 'alt+f4' }]), /Taste "lalt\+f4" ist gesperrt/],
+    [L([{ id: 'x', label: 'X', key: 'ralt+f4' }]), /Taste "ralt\+f4" ist gesperrt/],
     [L([{ id: 'x', label: 'X' }, { id: 'x', label: 'Y' }]), /Button-ID "x" kommt doppelt vor/],
     [{ version: 1, groups: [{ id: 'a', label: 'A', code: 'AA', buttons: [{ id: 'x', label: 'X' }] }, { id: 'b', label: 'B', code: 'BB', buttons: [{ id: 'x', label: 'X' }] }] }, /Button-ID "x" kommt doppelt vor/],
     [{ version: 1, groups: [{ id: 'a', label: 'A', code: 'AA', buttons: [] }, { id: 'a', label: 'B', code: 'BB', buttons: [] }] }, /Gruppen-ID "a" kommt doppelt vor/],
@@ -71,12 +73,11 @@ test('layoutToJson: Rundweg, Tastennamen normalisiert', () => {
 });
 
 const quiet = { debug() {}, info() {}, warn() {}, error() {} };
-const log = quiet;
 let file;
 beforeEach(() => { file = join(mkdtempSync(join(tmpdir(), 'bh-layout-')), 'layout-live.json'); });
 
 test('Store: ohne Datei Vorlage; save schreibt atomar, neue Revision; reset löscht Datei', () => {
-  const s = createLayoutStore({ file, template: parseLayout(live), log });
+  const s = createLayoutStore({ file, template: parseLayout(live), log: quiet });
   assert.equal(s.get().groups.length, 5);
   const r0 = s.rev();
   const saved = s.save(L([{ id: 'a', label: 'A', key: 'x' }]), r0);
@@ -85,7 +86,7 @@ test('Store: ohne Datei Vorlage; save schreibt atomar, neue Revision; reset lös
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), L([{ id: 'a', label: 'A', key: 'x' }]));
   assert.equal(existsSync(`${file}.tmp`), false);
   // Neu erzeugt (wie nach Neustart): Datei gilt
-  assert.equal(createLayoutStore({ file, template: parseLayout(live), log }).get().groups[0].id, 'g');
+  assert.equal(createLayoutStore({ file, template: parseLayout(live), log: quiet }).get().groups[0].id, 'g');
   const r1 = s.rev();
   assert.equal(s.reset().groups.length, 5);
   assert.equal(existsSync(file), false);
@@ -93,7 +94,7 @@ test('Store: ohne Datei Vorlage; save schreibt atomar, neue Revision; reset lös
 });
 
 test('Store: ungültiges Speichern und veraltete Revision ändern nichts', () => {
-  const s = createLayoutStore({ file, template: parseLayout(live), log });
+  const s = createLayoutStore({ file, template: parseLayout(live), log: quiet });
   const r = s.rev();
   assert.throws(() => s.save(L([{ id: 'x', label: 'X', action: 'v_eject' }]), r), LayoutError);
   assert.throws(() => s.save(L([]), 'alt'), LayoutConflictError);

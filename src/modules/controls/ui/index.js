@@ -1,7 +1,7 @@
 import { el, icon, chip, pageHead, panel, button, fmtDec } from '/ui.js';
 import { createShipView } from './shipView.js';
 import { applyMessage, buttonState, statusLine, instrumentRows } from './telemetryView.js';
-import { findButton, moveButton, upsertButton, removeButton, moveGroup, upsertGroup, removeGroup, uniqueId } from './layoutOps.js';
+import { findButton, placeButton, removeButton, moveGroup, upsertGroup, removeGroup, uniqueId } from './layoutOps.js';
 import { buttonDialog, groupDialog, confirmDialog, closeDialog } from './dialogs.js';
 import { attachDrag } from './drag.js';
 
@@ -21,8 +21,7 @@ export async function mount(root, api) {
   const editBtn = button('Bearbeiten', { iconName: 'wrench', onclick: startEdit });
   editBtn.hidden = true;
   const head = pageHead(api, { title: 'Controls', actions: [editBtn] });
-  const editChip = el('span', { class: 'chip is-warn', hidden: true }, 'Bearbeiten');
-  const meta = el('div', { class: 'page-meta' }, editChip);
+  const meta = el('div', { class: 'page-meta' });
 
   // Bearbeitungsleiste mit Konflikt-Hinweis
   const editInfo = el('p', {}, el('b', {}, 'Bearbeitungsmodus.'), ' Knöpfe ziehen zum Verschieben, auch in andere Gruppen. Tippen zum Ändern.');
@@ -68,7 +67,6 @@ export async function mount(root, api) {
   let telemetryOn = false;
   let renderTelemetry = () => {};
   const stateEls = new Map(); // id -> .key-state
-  const metaEls = new Map(); // id -> .key-meta
   const availability = new Map(); // id -> true | false | null
   const logList = el('ul', { class: 'log', hidden: true });
   const logEmpty = el('p', { class: 'panel-body empty' }, 'Noch keine Eingaben.');
@@ -152,9 +150,9 @@ export async function mount(root, api) {
       const unavailable = availability.get(id) === false;
       if (unavailable) key.setAttribute('aria-disabled', 'true');
       else key.removeAttribute('aria-disabled');
-      const m = metaEls.get(id);
-      if (m) m.textContent = unavailable ? 'nicht verfügbar' : (key.dataset.meta ?? '');
-      m?.classList.toggle('na', unavailable);
+      const m = key.querySelector('.key-meta');
+      m.textContent = unavailable ? 'nicht verfügbar' : keyMeta(byId.get(id));
+      m.classList.toggle('na', unavailable);
     }
   }
   api.on('availability', (map) => {
@@ -219,38 +217,42 @@ export async function mount(root, api) {
     }
   }
 
+  const keyMeta = (b) => (b.hold ? `Halten · ${fmtDec(b.hold / 1000, 1)} s` : (b.note ?? ''));
+
   function keyEl(b) {
-    const gameAction = driverName === 'game-action' && b.action;
-    const keyText = gameAction ? `Aktion ${b.action}` : b.key ? `Taste ${b.key}` : 'Taste fehlt';
-    const metaText = b.hold ? `Halten · ${fmtDec(b.hold / 1000, 1)} s` : (b.note ?? '');
+    const action = driverName === 'game-action' && b.action;
+    const cap = action || b.key || 'Taste fehlt';
     const state = telemetryOn && b.state ? el('span', { class: 'key-state' }) : null;
-    const metaEl = el('span', { class: `key-meta${b.hold ? ' hold' : ''}` }, metaText);
-    const cap = gameAction
-      ? el('span', { class: 'keycap keycap-action' }, b.action)
-      : el('span', { class: `keycap${b.key ? '' : ' missing'}` }, b.key ?? 'Taste fehlt');
     const key = el(
       'button',
       {
         type: 'button',
         class: 'key',
         'data-id': b.id,
-        'aria-label': `${b.label}, ${keyText}${b.hold ? ', wird gehalten' : ''}`,
+        'aria-label': editing ? `${b.label} ändern` : `${b.label}, ${action ? `Aktion ${action}` : b.key ? `Taste ${b.key}` : 'Taste fehlt'}${b.hold ? ', wird gehalten' : ''}`,
         'data-f': `k:${b.id}`,
         onclick: () => (editing ? editButton(b.id) : press(b)),
       },
       editing ? el('span', { class: 'grip', 'aria-hidden': 'true' }) : null,
-      el('span', { class: 'key-top' }, icon(b.icon ?? 'key', 'l'), cap),
+      el('span', { class: 'key-top' }, icon(b.icon ?? 'key', 'l'), el('span', { class: action ? 'keycap keycap-action' : `keycap${b.key ? '' : ' missing'}` }, cap)),
       el('span', { class: 'key-label' }, b.label, state),
-      metaEl,
+      el('span', { class: `key-meta${b.hold ? ' hold' : ''}` }, keyMeta(b)),
     );
-    key.dataset.meta = metaText;
     els.set(b.id, key);
-    metaEls.set(b.id, metaEl);
     if (state) stateEls.set(b.id, state);
     const node = editing
-      ? el('div', { class: 'k-edit' }, key, el('span', { class: 'k-tools' }, tool('wrench', `${b.label} ändern`, () => editButton(b.id), `e:${b.id}`), tool('trash', `${b.label} löschen`, () => change(removeButton(draft, b.id)))))
+      ? el('div', { class: 'k-edit' }, key, el('span', { class: 'k-tools' }, tool('wrench', `${b.label} ändern`, () => editButton(b.id), `e:${b.id}`), tool('trash', `${b.label} löschen`, () => deleteButton(b.id))))
       : key;
     return b.guarded ? el('div', { class: 'key-guard' }, node) : node;
+  }
+
+  /** Löschen: Fokus geht an den Nachbarknopf, sonst an „+ Knopf“ der Gruppe. */
+  function deleteButton(id) {
+    const { group, index } = findButton(draft, id);
+    const next = group.buttons[index + 1] ?? group.buttons[index - 1];
+    document.activeElement?.blur();
+    change(removeButton(draft, id));
+    (groupsEl.querySelector(`[data-f="${CSS.escape(next ? `k:${next.id}` : `a:${group.id}`)}"]`))?.focus();
   }
 
   function tool(name, label, onclick, f) {
@@ -276,7 +278,7 @@ export async function mount(root, api) {
   function render() {
     const shown = editing ? draft : layout;
     const focused = document.activeElement?.dataset?.f; // Fokus über das Neuzeichnen retten (Tastaturbedienung)
-    for (const m of [els, byId, stateEls, metaEls]) m.clear();
+    for (const m of [els, byId, stateEls]) m.clear();
     for (const g of shown.groups) for (const b of g.buttons) byId.set(b.id, b);
     const [first, ...rest] = shown.groups.map(groupEl);
     groupsEl.replaceChildren(
@@ -286,7 +288,7 @@ export async function mount(root, api) {
     );
     if (focused) groupsEl.querySelector(`[data-f="${CSS.escape(focused)}"]`)?.focus();
     grid0.classList.toggle('editing', editing);
-    editbar.hidden = editChip.hidden = !editing;
+    editbar.hidden = !editing;
     editBtn.hidden = editing;
     renderTelemetry();
     refreshAvailability();
@@ -309,7 +311,7 @@ export async function mount(root, api) {
     draft = structuredClone(layout);
     baseRev = rev;
     showConflict(null);
-    detachDrag = attachDrag(groupsEl, (id, groupId, index) => change(moveButton(draft, id, groupId, index)));
+    detachDrag = attachDrag(groupsEl, (id, groupId, index) => change(placeButton(draft, findButton(draft, id).button, groupId, index)));
     render();
     editbar.focus(); // „Bearbeiten“ verschwindet: Fokus nicht verlieren
   }
@@ -345,11 +347,11 @@ export async function mount(root, api) {
       groups: draft.groups,
       groupId: group.id,
       index: found ? found.index : group.buttons.length,
-      templateKey: b.id in templateKeys ? templateKeys[b.id] : undefined,
+      templateKey: Object.hasOwn(templateKeys, b.id) ? templateKeys[b.id] : undefined,
       isNew: !found,
     });
     if (!r || !editing) return;
-    change(r.remove ? removeButton(draft, b.id) : moveButton(upsertButton(draft, r.groupId, r.button), b.id, r.groupId, r.index));
+    change(r.remove ? removeButton(draft, b.id) : placeButton(draft, r.button, r.groupId, r.index));
   }
 
   async function editGroup(g) {
@@ -367,14 +369,14 @@ export async function mount(root, api) {
 
   async function save() {
     if (saving) return;
-    saving = doneBtn.disabled = groupsEl.inert = true; // während des Speichern keine weiteren Änderungen
+    saving = doneBtn.disabled = groupsEl.inert = editbar.inert = true; // während des Speichern keine weiteren Änderungen
     try {
       stopEdit(await api.put('/api/controls/layout', { layout: draft, rev: baseRev }));
     } catch (err) {
       if (err.status === 409 && err.body?.layout) showConflict(err.body);
       else showError(err, 'Nicht gespeichert');
     } finally {
-      saving = doneBtn.disabled = groupsEl.inert = false;
+      saving = doneBtn.disabled = groupsEl.inert = editbar.inert = false;
     }
   }
 

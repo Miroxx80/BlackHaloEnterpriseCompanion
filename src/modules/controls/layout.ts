@@ -13,7 +13,7 @@ export interface LayoutButton {
   hold?: number;
   /** Icon-Name aus web/icons.js (z. B. "gear"). Unbekannte Namen zeigt die Oberfläche als neutrales Icon. */
   icon?: string;
-  /** Knopf braucht eine Bestätigung vor dem Senden. */
+  /** Hervorgehoben (Warnrahmen, größer), keine Abfrage. */
   guarded?: boolean;
   note?: string;
   /** Aktionsname des Spiels (Treiber game-action), z. B. "v_lights". */
@@ -36,6 +36,7 @@ export interface Layout {
 
 const MAX_GROUPS = 12;
 const MAX_BUTTONS = 24;
+const BLOCKED_COMBOS = ['lalt+f4', 'ralt+f4'];
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
 
 export function num(raw: unknown, name: string, min: number, max: number, fallback?: number): number | undefined {
@@ -87,10 +88,12 @@ function parseButton(raw: unknown): LayoutButton {
   }
   if (guarded !== undefined && typeof guarded !== 'boolean') throw new Error('guarded muss true oder false sein');
   if (key !== undefined && typeof key !== 'string') throw new Error('key muss ein Text sein');
+  const combo = key === undefined ? undefined : parseCombo(key);
+  if (combo && BLOCKED_COMBOS.includes(combo.spec)) throw new Error(`Taste "${combo.spec}" ist gesperrt (schließt das Spiel)`);
   return {
     id: bid,
     label: text(label, 'label', 40),
-    combo: key === undefined ? undefined : parseCombo(key),
+    combo,
     hold: num(hold, 'hold', 10, 10000),
     icon,
     guarded,

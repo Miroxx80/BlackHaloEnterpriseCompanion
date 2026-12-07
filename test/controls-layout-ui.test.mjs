@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findButton, moveButton, upsertButton, removeButton, moveGroup, upsertGroup, removeGroup, uniqueId, groupCode } from '../dist/modules/controls/ui/layoutOps.js';
+import { findButton, placeButton, removeButton, moveGroup, upsertGroup, removeGroup, uniqueId, groupCode } from '../dist/modules/controls/ui/layoutOps.js';
 import { keyName, isModifierCode, comboFromCodes } from '../dist/modules/controls/ui/keyCapture.js';
 
 const lay = () => ({ version: 1, groups: [
@@ -8,17 +8,19 @@ const lay = () => ({ version: 1, groups: [
   { id: 'b', label: 'B', code: 'BB', buttons: [] }] });
 const ids = (l) => l.groups.map((g) => `${g.id}:${g.buttons.map((b) => b.id).join('')}`).join(' ');
 
-test('moveButton: innerhalb, zwischen Gruppen, begrenzt, Eingabe unverändert', () => {
+test('placeButton: gleicher Index, Ende, andere Gruppe, leere Gruppe, neu, Eingabe unverändert', () => {
   const l = lay();
-  assert.equal(ids(moveButton(l, 'x', 'a', 2)), 'a:yzx b:');
-  assert.equal(ids(moveButton(l, 'z', 'a', 0)), 'a:zxy b:');
-  assert.equal(ids(moveButton(l, 'y', 'b', 0)), 'a:xz b:y');
-  assert.equal(ids(moveButton(l, 'x', 'b', 99)), 'a:yz b:x');
+  const b = (id) => findButton(l, id).button;
+  assert.equal(ids(placeButton(l, b('x'), 'a', 0)), 'a:xyz b:');
+  assert.equal(ids(placeButton(l, b('x'), 'a', 2)), 'a:yzx b:');
+  assert.equal(ids(placeButton(l, b('z'), 'a', 0)), 'a:zxy b:');
+  assert.equal(ids(placeButton(l, b('y'), 'b', 0)), 'a:xz b:y');
+  assert.equal(ids(placeButton(l, b('x'), 'b', 99)), 'a:yz b:x');
+  assert.equal(ids(placeButton(l, { id: 'n', label: 'N' }, 'b', 0)), 'a:xyz b:n');
+  assert.equal(placeButton(l, { id: 'y', label: 'Neu' }, 'a', 1).groups[0].buttons[1].label, 'Neu');
   assert.equal(ids(l), 'a:xyz b:');
 });
 test('upsert/remove Knopf und Gruppe, moveGroup', () => {
-  assert.equal(upsertButton(lay(), 'a', { id: 'y', label: 'Neu' }).groups[0].buttons[1].label, 'Neu');
-  assert.equal(ids(upsertButton(lay(), 'b', { id: 'n', label: 'N' })), 'a:xyz b:n');
   assert.equal(ids(removeButton(lay(), 'y')), 'a:xz b:');
   assert.equal(ids(moveGroup(lay(), 'b', -1)), 'b: a:xyz');
   assert.equal(ids(moveGroup(lay(), 'a', -1)), 'a:xyz b:');

@@ -17,21 +17,12 @@ export function removeButton(layout, id) {
   return next;
 }
 
-/** In derselben Gruppe zählt der Index nach dem Herausnehmen. */
-export function moveButton(layout, id, groupId, index) {
-  const found = findButton(layout, id);
-  const next = removeButton(layout, id);
+/** Knopf (neu oder vorhanden, gleiche id) in die Gruppe setzen; in derselben Gruppe zählt der Index nach dem Herausnehmen. */
+export function placeButton(layout, button, groupId, index) {
+  const next = removeButton(layout, button.id);
   const target = next.groups.find((g) => g.id === groupId);
-  if (!found || !target) return structuredClone(layout);
-  target.buttons.splice(clamp(index, 0, target.buttons.length), 0, structuredClone(found.button));
-  return next;
-}
-
-export function upsertButton(layout, groupId, button) {
-  const next = structuredClone(layout);
-  const found = findButton(next, button.id);
-  if (found) found.group.buttons[found.index] = structuredClone(button);
-  else next.groups.find((g) => g.id === groupId)?.buttons.push(structuredClone(button));
+  if (!target) return structuredClone(layout);
+  target.buttons.splice(clamp(index, 0, target.buttons.length), 0, structuredClone(button));
   return next;
 }
 

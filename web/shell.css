@@ -369,9 +369,7 @@ body.offline .live i { background: var(--text-faint); animation: none; }
 .ctl-groups { display: grid; gap: 20px; }
 .ctl-rest { columns: 2; column-gap: 20px; }
 .ctl-rest > .panel { break-inside: avoid; margin-bottom: 20px; }
-.ctl-groups .keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; padding: 16px 18px 18px; }
-.ctl-groups .key { min-height: 128px; padding: 14px 14px 16px; }
-.ctl-groups .key-label { font-size: 18px; }
+.keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; padding: 16px 18px 18px; }
 .key-guard { grid-column: span 2; grid-row: span 2; padding: 10px; background: var(--hazard); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 22px), calc(100% - 22px) 100%, 0 100%); }
 .key-guard .key { width: 100%; height: 100%; min-height: 0; --face: var(--bg-deep); --edge: var(--amber); }
 .key-guard .key-label { font-size: 26px; }
@@ -380,7 +378,7 @@ body.offline .live i { background: var(--text-faint); animation: none; }
   --edge: var(--line-strong); --face: var(--s1); --fg: var(--text); --cap: var(--text-dim);
   position: relative; isolation: isolate;
   display: grid; grid-template-rows: auto 1fr auto; gap: 10px;
-  min-height: 140px; padding: 16px 16px 18px;
+  min-height: 128px; padding: 14px 14px 16px;
   border: 0; background: var(--edge); color: var(--fg); text-align: left; cursor: pointer;
   touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none;
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%);
@@ -395,7 +393,7 @@ body.offline .live i { background: var(--text-faint); animation: none; }
 .key .ic-l { color: var(--amber); stroke-width: 2; }
 .keycap.missing { color: var(--warn); }
 .keycap { white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; min-width: 34px; height: 30px; padding: 0 8px; font-family: var(--font-mono); font-size: 13px; font-weight: 600; color: var(--cap); border: var(--bw) solid currentColor; border-bottom-width: 3px; border-radius: var(--r-1); text-transform: lowercase; }
-.key-label { align-self: end; font-family: var(--font-head); font-stretch: 87.5%; font-weight: 800; font-size: 20px; line-height: 1.1; letter-spacing: .06em; text-transform: uppercase; }
+.key-label { align-self: end; font-family: var(--font-head); font-stretch: 87.5%; font-weight: 800; font-size: 18px; line-height: 1.1; letter-spacing: .06em; text-transform: uppercase; }
 .key-meta { font-size: var(--fs-xs); color: var(--text-faint); font-family: var(--font-head); letter-spacing: .14em; text-transform: uppercase; font-weight: 600; min-height: 16px; }
 .key-meta.hold { color: var(--warn); }
 .key:active, .key.flash { --edge: var(--amber); --face: var(--amber); --fg: var(--on-amber); --cap: var(--on-amber); }
@@ -428,7 +426,8 @@ body.offline .key { opacity: .55; }
 .k-tools, .g-tools { display: flex; gap: 4px; }
 .k-tools { position: absolute; top: 12px; right: 12px; }
 .g-tools { margin-left: auto; }
-.k-tool { width: 30px; height: 30px; display: grid; place-items: center; padding: 0; border: var(--bw) solid var(--line-strong); background: var(--bg); color: var(--text-dim); cursor: pointer; }
+.k-tool, .icon-pick { display: grid; place-items: center; padding: 0; border: var(--bw) solid var(--line-strong); background: var(--bg); color: var(--text-dim); cursor: pointer; }
+.k-tool { width: 30px; height: 30px; }
 .k-tool:hover { color: var(--text); border-color: var(--text-faint); }
 .k-tool.del { color: var(--bad); }
 /* Griff: großes Touch-Ziel, gezeichnet wird nur der Streifen in der Mitte */
@@ -453,7 +452,7 @@ dialog.dlg::backdrop { background: rgba(5, 6, 8, .72); }
 .dlg .seg-btn { --sw: var(--amber); }
 .dlg .opt-msg { margin: 0; color: var(--warn); }
 .icon-picks { display: flex; flex-wrap: wrap; gap: 6px; }
-.icon-pick { width: 38px; height: 38px; display: grid; place-items: center; padding: 0; border: var(--bw) solid var(--line-strong); background: var(--bg); color: var(--text-dim); cursor: pointer; }
+.icon-pick { width: 38px; height: 38px; }
 .icon-pick[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
 .input.rec, .input.rec::placeholder { border-color: var(--amber); box-shadow: 0 0 0 1px var(--amber); color: var(--amber); }
 .tm-status { display: flex; align-items: center; gap: 10px; margin: 0 0 16px; padding: 8px 14px; background: var(--s1); border: var(--bw) solid var(--line); font-family: var(--font-head); font-stretch: 87.5%; font-weight: 700; font-size: 14px; letter-spacing: .1em; text-transform: uppercase; color: var(--text-dim); }
@@ -616,10 +615,10 @@ dialog.dlg::backdrop { background: rgba(5, 6, 8, .72); }
   .verdict .ic { width: 28px; height: 28px; }
 
   .ctl-rest { columns: 1; }
-  .ctl-groups .keys { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px; }
-  .ctl-groups .key { min-height: 124px; padding: 14px 12px 16px; }
-  .ctl-groups .key-label { font-size: 17px; }
-  .ctl-groups .key .ic-l { width: 28px; height: 28px; }
+  .keys { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px; }
+  .key { min-height: 124px; padding: 14px 12px 16px; }
+  .key-label { font-size: 17px; }
+  .key .ic-l { width: 28px; height: 28px; }
   .key-guard .key-label { font-size: 22px; }
   .inst-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .ship-main { grid-template-columns: repeat(2, minmax(0, 1fr)); }

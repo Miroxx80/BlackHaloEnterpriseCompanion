@@ -3,11 +3,16 @@
 
 const START_PX = 6;
 
-/** onDrop(id, groupId, index): index wie moveButton (gezählt ohne den gezogenen Knopf). Liefert eine Abmelde-Funktion. */
+/** onDrop(id, groupId, index): index wie placeButton (gezählt ohne den gezogenen Knopf). Liefert eine Abmelde-Funktion. */
 export function attachDrag(container, onDrop) {
   let s = null; // { id, key, x, y, active, cancelled, drop }
 
-  const unmark = () => s?.drop?.mark?.classList.remove('drop-before', 'drop-after');
+  const unmark = () => s.drop?.mark?.classList.remove('drop-before', 'drop-after');
+  /** Abbruch und Ende: Markierung und Ziehzustand zurücknehmen. */
+  const clean = () => {
+    unmark();
+    s.key.classList.remove('dragging');
+  };
 
   /** Ziel unter dem Zeiger: vor/hinter einem Knopf (nach Mittelpunkt in x) oder ans Ende einer Gruppe. */
   function dropAt(x, y) {
@@ -46,9 +51,8 @@ export function attachDrag(container, onDrop) {
 
   function end(e) {
     if (!s) return;
-    const { id, active, drop, key } = s;
-    unmark();
-    key.classList.remove('dragging');
+    const { id, active, drop } = s;
+    clean();
     s = null;
     if (!active) return;
     // Der Klick nach dem Ziehen soll keinen Dialog öffnen
@@ -61,8 +65,7 @@ export function attachDrag(container, onDrop) {
   /** Escape bricht ab; das Loslassen beendet das Ziehen dann ohne Ablegen. */
   function cancel(e) {
     if (e.key !== 'Escape' || !s?.active) return;
-    unmark();
-    s.key.classList.remove('dragging');
+    clean();
     s.drop = null;
     s.cancelled = true;
   }

@@ -12,15 +12,7 @@ export function loadTemplate(moduleDir: string, profile: ProfileId, legacyButton
   return parseLayout(JSON.parse(readFileSync(join(moduleDir, 'data', 'layouts', `${profile}.json`), 'utf8')));
 }
 
-interface LayoutStore {
-  readonly template: Layout;
-  get(): Layout;
-  rev(): string;
-  save(raw: unknown, baseRev: unknown): Layout;
-  reset(): Layout;
-}
-
-export function createLayoutStore(opts: { file: string; template: Layout; log: Logger }): LayoutStore {
+export function createLayoutStore(opts: { file: string; template: Layout; log: Logger }) {
   const { file, template, log } = opts;
   let layout = template;
   try {
@@ -33,7 +25,7 @@ export function createLayoutStore(opts: { file: string; template: Layout; log: L
     template,
     get: () => layout,
     rev: () => rev,
-    save(raw, baseRev) {
+    save(raw: unknown, baseRev: unknown) {
       const next = parseLayout(raw);
       if (baseRev !== rev) throw new LayoutConflictError('Layout wurde auf einem anderen Gerät geändert');
       mkdirSync(dirname(file), { recursive: true });

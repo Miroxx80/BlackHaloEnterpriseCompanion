@@ -197,10 +197,9 @@ const mod: BhModule = {
     }));
 
     ctx.http.put<{ Body: unknown }>('/layout', async (req, reply) => {
-      const body = req.body;
-      if (typeof body !== 'object' || body === null || Array.isArray(body)) return reply.code(400).send({ error: 'Erwartet { layout, rev }' });
+      const { layout, rev } = (req.body ?? {}) as { layout?: unknown; rev?: unknown };
       try {
-        store.save((body as { layout?: unknown }).layout, (body as { rev?: unknown }).rev);
+        store.save(layout, rev);
         return publish();
       } catch (err) {
         if (err instanceof LayoutError) return reply.code(400).send({ error: err.message });
