@@ -12,7 +12,7 @@ Einstellungen, Zugangsschlüssel und Loadouts liegen unter `%APPDATA%\BlackHalo`
 
 Controls ist unter dem Profil **LIVE gesperrt** (Menü ausgegraut, das Tool sendet keine Tasten) und unter **PTU an**. Der Schalter steht je Profil unter **Einstellungen**; ein Eintrag in der lokalen Config (`"modules": { "controls": { "enabled": … } }`) überstimmt ihn.
 
-Die Buttons stehen unter `modules.controls` in der Config. Eigene Buttons gehören in die lokale Config (`%APPDATA%\BlackHalo\config\local.json`). Dort ersetzt die Liste `buttons` die Standardliste komplett.
+Die Knöpfe liegen in **Gruppen** (Panels auf der Controls-Seite) und gehören zum jeweiligen Profil (LIVE und PTU haben je ein eigenes Layout, mitgelieferte Vorlage als Start). Ein Bearbeitungsmodus direkt auf der Seite kommt mit dem nächsten Schritt. Bis dahin lässt sich in der lokalen Config (`%APPDATA%\BlackHalo\config\local.json`) eine Liste `buttons` eintragen: Sie ersetzt die Vorlage und erscheint als eine Gruppe „Knöpfe“.
 
 ```json
 {

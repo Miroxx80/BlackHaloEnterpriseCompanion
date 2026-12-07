@@ -27,7 +27,9 @@ export async function mount(root, api) {
     button('Meldung schließen', { variant: 'ghost', iconName: 'x', iconOnly: true, onclick: hideAlert }),
   );
 
-  const keys = el('div', { class: 'keys' });
+  const groupsEl = el('div', { class: 'ctl-groups' });
+  let layout = { version: 1, groups: [] };
+  let rev = 0;
   let snapshot = null; // Telemetrie-Stand, nur bei telemetry !== 'off'
   let telemetryOn = false;
   let renderTelemetry = () => {};
@@ -38,7 +40,7 @@ export async function mount(root, api) {
   const logEmpty = el('p', { class: 'panel-body empty' }, 'Noch keine Eingaben.');
   const logPanel = panel({ idx: 'LOG', title: 'Rückmeldung', id: 'h-controls-log' }, logList, logEmpty);
 
-  const grid0 = el('div', { class: 'controls-grid' }, keys, logPanel);
+  const grid0 = el('div', { class: 'controls-grid' }, groupsEl, logPanel);
   root.append(head, alertEl, grid0);
 
   function later(fn, ms) {
@@ -94,7 +96,7 @@ export async function mount(root, api) {
   }
 
   // ---- Rückmeldung vom PC ----
-  const logSpec = (b) => (b?.action && driverName === 'game-action' ? b.action : b?.keys);
+  const logSpec = (b) => (b?.action && driverName === 'game-action' ? b.action : b?.key);
   api.on('pressed', ({ id, label } = {}) => {
     const b = byId.get(id);
     blink(id, 'flash', FLASH_MS);
@@ -114,7 +116,7 @@ export async function mount(root, api) {
       if (unavailable) key.setAttribute('aria-disabled', 'true');
       else key.removeAttribute('aria-disabled');
       const m = metaEls.get(id);
-      if (m) m.textContent = unavailable ? 'nicht verfügbar' : (key.dataset.hold ?? '');
+      if (m) m.textContent = unavailable ? 'nicht verfügbar' : (key.dataset.meta ?? '');
       m?.classList.toggle('na', unavailable);
     }
   }
@@ -134,7 +136,7 @@ export async function mount(root, api) {
     alertEl.after(instPanel);
     // Schiffsansicht: Knopfleiste zieht in das Panel um
     const ship = createShipView();
-    ship.keysSlot.append(keys);
+    ship.keysSlot.append(groupsEl);
     grid0.prepend(ship.el);
 
     renderTelemetry = () => {
@@ -167,9 +169,75 @@ export async function mount(root, api) {
     });
   }
 
-  // ---- Buttons laden ----
+  // ---- Layout: Gruppen und Knöpfe ----
+  function press(b) {
+    if (availability.get(b.id) === false) {
+      showAlert('Diese Aktion ist im Spiel gerade nicht verfügbar', { title: b.label });
+      blink(b.id, 'failed', FAILED_MS);
+    } else if (!api.send('press', { id: b.id })) {
+      showAlert('Keine Verbindung zum PC', { title: b.label });
+      blink(b.id, 'failed', FAILED_MS);
+      log(b.label, logSpec(b), false);
+    }
+  }
+
+  function keyEl(b) {
+    const gameAction = driverName === 'game-action' && b.action;
+    const keyText = gameAction ? `Aktion ${b.action}` : b.key ? `Taste ${b.key}` : 'Taste fehlt';
+    const metaText = b.hold ? `Halten · ${fmtDec(b.hold / 1000, 1)} s` : (b.note ?? '');
+    const state = telemetryOn && b.state ? el('span', { class: 'key-state' }) : null;
+    const metaEl = el('span', { class: `key-meta${b.hold ? ' hold' : ''}` }, metaText);
+    const cap = gameAction
+      ? el('span', { class: 'keycap keycap-action' }, b.action)
+      : el('span', { class: `keycap${b.key ? '' : ' missing'}` }, b.key ?? 'Taste fehlt');
+    const key = el(
+      'button',
+      {
+        type: 'button',
+        class: 'key',
+        'data-id': b.id,
+        'aria-label': `${b.label}, ${keyText}${b.hold ? ', wird gehalten' : ''}`,
+        onclick: () => press(b),
+      },
+      el('span', { class: 'key-top' }, icon(b.icon ?? 'key', 'l'), cap),
+      el('span', { class: 'key-label' }, b.label, state),
+      metaEl,
+    );
+    key.dataset.meta = metaText;
+    els.set(b.id, key);
+    metaEls.set(b.id, metaEl);
+    if (state) stateEls.set(b.id, state);
+    return b.guarded ? el('div', { class: 'key-guard' }, key) : key;
+  }
+
+  function groupEl(g) {
+    return panel({ idx: g.code, title: g.label, id: `h-ctl-${g.id}` }, el('div', { class: 'keys', 'data-group': g.id }, g.buttons.map(keyEl)));
+  }
+
+  function render() {
+    for (const m of [els, byId, stateEls, metaEls]) m.clear();
+    for (const g of layout.groups) for (const b of g.buttons) byId.set(b.id, b);
+    const [first, ...rest] = layout.groups.map(groupEl);
+    groupsEl.replaceChildren(
+      ...(first ? [first] : [el('p', { class: 'empty' }, 'Keine Knöpfe. Über „Bearbeiten“ Gruppen und Knöpfe anlegen.')]),
+      ...(rest.length ? [el('div', { class: 'ctl-rest' }, rest)] : []),
+    );
+    renderTelemetry();
+    refreshAvailability();
+  }
+
+  function takeLayout(d) {
+    layout = d.layout;
+    rev = d.rev;
+    availability.clear();
+    for (const [id, v] of Object.entries(d.available ?? {})) availability.set(id, v ?? null);
+    render();
+  }
+
+  api.on('layout', takeLayout);
+
   try {
-    const data = await api.get('/api/controls/buttons');
+    const data = await api.get('/api/controls/layout');
     driverName = data.driver;
     telemetryOn = !!data.telemetry && data.telemetry !== 'off';
     meta.append(
@@ -177,45 +245,10 @@ export async function mount(root, api) {
       chip('Treiber', data.driver),
     );
     head.querySelector('.page-title').append(meta);
-
-    for (const b of data.buttons) {
-      availability.set(b.id, b.available ?? null);
-      const gameAction = data.driver === 'game-action' && b.action;
-      const holdText = b.hold ? `Halten · ${fmtDec(b.hold / 1000, 1)} s` : '';
-      const key = el(
-        'button',
-        {
-          type: 'button',
-          class: 'key',
-          'data-id': b.id,
-          'aria-label': `${b.label}, ${gameAction ? `Aktion ${b.action}` : `Taste ${b.keys}`}${b.hold ? ', wird gehalten' : ''}`,
-          onclick: () => {
-            if (availability.get(b.id) === false) {
-              showAlert('Diese Aktion ist im Spiel gerade nicht verfügbar', { title: b.label });
-              blink(b.id, 'failed', FAILED_MS);
-              return;
-            }
-            if (!api.send('press', { id: b.id })) {
-              showAlert('Keine Verbindung zum PC', { title: b.label });
-              blink(b.id, 'failed', FAILED_MS);
-              log(b.label, logSpec(b), false);
-            }
-          },
-        },
-        el('span', { class: 'key-top' }, icon(b.icon ?? 'key', 'l'), el('span', { class: gameAction ? 'keycap keycap-action' : 'keycap' }, gameAction ? b.action : b.keys)),
-        el('span', { class: 'key-label' }, b.label, telemetryOn && b.state ? (stateEls.set(b.id, el('span', { class: 'key-state' })), stateEls.get(b.id)) : null),
-        (metaEls.set(b.id, el('span', { class: `key-meta${b.hold ? ' hold' : ''}` }, holdText)), metaEls.get(b.id)),
-      );
-      key.dataset.hold = holdText;
-      keys.append(key);
-      els.set(b.id, key);
-      byId.set(b.id, b);
-    }
     if (telemetryOn) await setupTelemetry(data);
-    refreshAvailability();
-    if (!data.buttons.length) keys.append(el('p', { class: 'empty' }, 'Keine Buttons konfiguriert.'));
+    takeLayout(data);
   } catch (err) {
-    // Ohne Buttons ist die Seite leer: Meldung stehen lassen statt automatisch auszublenden
+    // Ohne Layout ist die Seite leer: Meldung stehen lassen statt automatisch auszublenden
     showAlert(err.message || String(err), { title: 'Fehler', autoHide: false });
   }
 

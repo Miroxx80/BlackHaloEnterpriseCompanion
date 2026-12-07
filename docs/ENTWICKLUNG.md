@@ -157,7 +157,7 @@ const mod: BhModule = {
 export default mod;
 ```
 
-3. Optional `ui/index.js` mit `export function mount(root, api) { ... }` (optional eine Aufräum-Funktion zurückgeben). Die API bietet `get(path)`, `post(path, body)`, `put(path, body)`, `patch(path, body)`, `send(name, payload)`, `on(name, handler)` und `meta` (Nummer, Name, Beschreibung für den Seitenkopf). Dazu `profile()` (aktives Profil `{ profile, label, dataVersion, ... }` oder `null` im Hub) und `onProfile(fn)` (Aufruf bei jeder Änderung; `profileLabel(p)` aus `/profileHints.js` liefert z. B. „PTU 5.0“). Die Navigation erscheint automatisch.
+3. Optional `ui/index.js` mit `export function mount(root, api) { ... }` (optional eine Aufräum-Funktion zurückgeben). Die API bietet `get(path)`, `post(path, body)`, `put(path, body)`, `patch(path, body)`, `del(path)`, `send(name, payload)`, `on(name, handler)` und `meta` (Nummer, Name, Beschreibung für den Seitenkopf). Dazu `profile()` (aktives Profil `{ profile, label, dataVersion, ... }` oder `null` im Hub) und `onProfile(fn)` (Aufruf bei jeder Änderung; `profileLabel(p)` aus `/profileHints.js` liefert z. B. „PTU 5.0“). Die Navigation erscheint automatisch.
    Für das Aussehen gibt es gemeinsame Bausteine: `import { el, icon, pageHead, panel, button, chip, notice } from '/ui.js'` und die Klassen in `web/shell.css` (Design „Industrial“: `.panel`, `.btn`, `.field`, `.input`, `.select`, `.seg`, `.note`, `.alert`, `.kv` ...). Keine Emojis, Icons kommen aus `web/icons.js`.
 4. Optional Einstellungen unter `modules.<id>` in der Config. Sie kommen als `ctx.config` an.
    Für eigene Dateien gibt es `ctx.dataDir` (`data/<id>/`). Der Ordner existiert schon, wenn `setup()` läuft.
