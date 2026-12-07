@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Entwurf Controls LIVE</title>
+<link rel="stylesheet" href="/shell.css" />
+<style>
+  /* ---- Entwurf: Controls unter LIVE, gruppiert ---- */
+  .cl-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
+  .cl-main { display: grid; gap: 20px; }
+  .cl-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+  .cl-col { display: grid; gap: 20px; }
+  .keycap { white-space: nowrap; }
+  .key-meta.mine { color: var(--text-faint); }
+  .cl-body { padding: 16px 18px 18px; }
+  .cl-body .keys { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .cl-body .key { min-height: 128px; padding: 14px 14px 16px; }
+  .cl-body .key-label { font-size: 18px; }
+
+  /* Start & Landung: links der gesicherte Schalter, rechts die Reihe */
+  .cl-start { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 14px; }
+  .cl-start .keys { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+  /* Flight Ready: der eine auffällige Knopf, mit Schutzrahmen wie ein abgedeckter Schalter */
+  .guard { position: relative; padding: 10px; background: var(--hazard); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 22px), calc(100% - 22px) 100%, 0 100%); }
+  .guard .key { width: 100%; height: 100%; min-height: 0; --face: var(--bg-deep); --edge: var(--amber); }
+  .guard .key-label { font-size: 26px; }
+  .guard .ic-l { width: 36px; height: 36px; }
+  .hold-bar { height: 6px; background: var(--s3); border: var(--bw) solid var(--line-strong); position: relative; overflow: hidden; }
+  .hold-bar span { position: absolute; inset: 0 auto 0 0; width: 38%; background: var(--amber); }
+  .hold-note { font-family: var(--font-head); font-size: var(--fs-xs); letter-spacing: .14em; text-transform: uppercase; font-weight: 600; color: var(--warn); }
+
+  .cl-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 18px; border-top: var(--bw) solid var(--line); color: var(--text-faint); font-size: var(--fs-xs); }
+  .cl-foot .btn { height: 32px; }
+
+  @media (max-width: 1100px) {
+    .cl-layout { grid-template-columns: minmax(0, 1fr); }
+    .cl-start { grid-template-columns: minmax(0, 1fr); }
+    .cl-start .keys { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .guard .key { min-height: 150px; }
+  }
+  @media (max-width: 760px) {
+    .cl-groups { grid-template-columns: minmax(0, 1fr); }
+    .cl-body .keys { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="rail">
+    <a class="brand" href="#"><span class="mark-slot"></span><span class="brand-text"><span class="brand-name">Black Halo</span><span class="brand-sub">Enterprises</span></span></a>
+    <div class="hazard-strip" aria-hidden="true"></div>
+    <a class="profile-chip" data-profile="live" href="#">LIVE 4.10</a>
+    <nav class="nav" aria-label="Hauptnavigation">
+      <div class="nav-caption">Module</div>
+      <a class="nav-item" aria-current="page" href="#"><svg class="ic"><use href="#i-controls"/></svg><span>Controls</span><span class="nav-idx">01</span></a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-mining"/></svg><span>Mining</span><span class="nav-idx">02</span></a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-quantum"/></svg><span>Sprunghilfen</span><span class="nav-idx">03</span></a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-pairing"/></svg><span>Verbinden</span><span class="nav-idx">04</span></a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-status"/></svg><span>Status</span><span class="nav-idx">05</span></a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-settings"/></svg><span>Einstellungen</span><span class="nav-idx">06</span></a>
+    </nav>
+    <div class="conn"><span class="led" aria-hidden="true"></span><span class="conn-text"><span class="conn-state">Verbunden</span><span class="conn-meta">192.168.0.24:3000</span></span></div>
+    <div class="rail-foot">BHE-COMPANION v0.4.0 · companion</div>
+  </aside>
+
+  <main id="main">
+    <div id="view">
+      <header class="page-head">
+        <div class="page-title">
+          <span class="eyebrow">Modul 01 / Fernbedienung</span>
+          <h1>Controls</h1>
+          <div class="page-meta"><span class="chip"><span class="led" style="background:var(--ok)"></span>Ziel <b>StarCitizen.exe</b></span><span class="chip">Treiber <b>Tasten</b></span></div>
+        </div>
+      </header>
+
+      <div class="cl-layout">
+        <div class="cl-main">
+          <!-- Start & Landung -->
+          <section class="panel">
+            <div class="panel-head"><span class="idx">ST</span><h2>Start und Landung</h2><span class="tag">Reihenfolge von links nach rechts</span></div>
+            <div class="cl-body cl-start">
+              <div class="guard">
+                <button class="key" type="button">
+                  <span class="key-top"><svg class="ic ic-l"><use href="#i-power"/></svg><span class="keycap">ralt+r</span></span>
+                  <span class="key-label">Flugbereit</span>
+                  <span style="display:grid;gap:6px"><span class="hold-bar"><span></span></span><span class="hold-note">Halten · 1,0 s</span></span>
+                </button>
+              </div>
+              <div class="keys">
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-gear"/></svg><span class="keycap">n</span></span><span class="key-label">Fahrwerk</span><span class="key-meta"></span></button>
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-up"/></svg><span class="keycap">k</span></span><span class="key-label">VTOL</span><span class="key-meta"></span></button>
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-target"/></svg><span class="keycap">lalt+n</span></span><span class="key-label">Lande&shy;anfrage</span><span class="key-meta"></span></button>
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-gear"/></svg><span class="keycap">n</span></span><span class="key-label">Auto-Landung</span><span class="key-meta hold">Halten · 1,0 s</span></button>
+              </div>
+            </div>
+          </section>
+
+          <div class="cl-groups">
+           <div class="cl-col">
+            <section class="panel">
+              <div class="panel-head"><span class="idx">FL</span><h2>Flug</h2></div>
+              <div class="cl-body"><div class="keys">
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-quantum"/></svg><span class="keycap">b</span></span><span class="key-label">SCM / NAV</span><span class="key-meta hold">Halten · 0,6 s</span></button>
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-swap"/></svg><span class="keycap">c</span></span><span class="key-label">Entkoppelt</span><span class="key-meta"></span></button>
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-up"/></svg><span class="keycap">lalt+c</span></span><span class="key-label">Tempomat</span><span class="key-meta"></span></button>
+              </div></div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-head"><span class="idx">SC</span><h2>Schiff</h2></div>
+              <div class="cl-body"><div class="keys">
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-lights"/></svg><span class="keycap">l</span></span><span class="key-label">Lichter</span><span class="key-meta"></span></button>
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-door"/></svg><span class="keycap">ralt+o</span></span><span class="key-label">Türen &amp; Rampe</span><span class="key-meta mine">Im Spiel belegen</span></button>
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-door"/></svg><span class="keycap">ralt+k</span></span><span class="key-label">Türen sperren</span><span class="key-meta"></span></button>
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-mine"/></svg><span class="keycap">m</span></span><span class="key-label">Mining / Salvage</span><span class="key-meta"></span></button>
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-exit"/></svg><span class="keycap">y</span></span><span class="key-label">Sitz verlassen</span><span class="key-meta hold">Halten · 1,0 s</span></button>
+              </div></div>
+            </section>
+
+           </div>
+           <div class="cl-col">
+            <section class="panel">
+              <div class="panel-head"><span class="idx">EN</span><h2>Energie</h2></div>
+              <div class="cl-body"><div class="keys">
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-power"/></svg><span class="keycap">u</span></span><span class="key-label">Schiff an/aus</span><span class="key-meta"></span></button>
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-bolt"/></svg><span class="keycap">i</span></span><span class="key-label">Triebwerke</span><span class="key-meta"></span></button>
+              </div></div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-head"><span class="idx">AB</span><h2>Abwehr</h2></div>
+              <div class="cl-body"><div class="keys">
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-shieldUp"/></svg><span class="keycap">h</span></span><span class="key-label">Täusch&shy;körper</span><span class="key-meta"></span></button>
+              </div></div>
+            </section>
+           </div>
+          </div>
+        </div>
+
+        <aside class="panel">
+          <div class="panel-head"><span class="idx">LOG</span><h2>Rückmeldung</h2></div>
+          <ul class="log">
+            <li><time>21:14:08</time><span>Fahrwerk<kbd>n</kbd></span><span class="st ok">Gesendet</span></li>
+            <li><time>21:13:51</time><span>Flugbereit<kbd>ralt+r</kbd></span><span class="st ok">Gesendet</span></li>
+            <li><time>21:13:40</time><span>Lichter<kbd>l</kbd></span><span class="st bad">Fehler</span></li>
+          </ul>
+          <div class="cl-foot">Tasten wie im Spiel-Standard. Eigene Belegung in den Einstellungen.</div>
+        </aside>
+      </div>
+    </div>
+  </main>
+</div>
+
+<template id="brand-mark-tpl">
+  <svg class="brand-mark" viewBox="0 0 48 48" role="img" aria-label="Black Halo">
+    <circle cx="24" cy="24" r="23" fill="#1b1f23" stroke="#454c53" stroke-width="1" />
+    <path d="M24 2.5v4M24 41.5v4M2.5 24h4M41.5 24h4" stroke="#868c92" stroke-width="2" />
+    <circle cx="24" cy="24" r="15.5" fill="none" stroke="#ff8f1f" stroke-width="4" stroke-dasharray="83 14.4" transform="rotate(-18 24 24)" />
+    <circle cx="24" cy="24" r="15.5" fill="none" stroke="#ffd28c" stroke-width="1.5" stroke-dasharray="6 91.4" transform="rotate(-62 24 24)" />
+    <circle cx="24" cy="24" r="10.5" fill="#0a0b0d" />
+  </svg>
+</template>
+<script type="module">
+  import { installIcons } from '/icons.js';
+  installIcons();
+  const tpl = document.getElementById('brand-mark-tpl');
+  for (const s of document.querySelectorAll('.mark-slot')) s.append(tpl.content.cloneNode(true));
+</script>
+</body>
+</html>

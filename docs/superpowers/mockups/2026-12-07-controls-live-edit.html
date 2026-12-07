@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Entwurf Controls LIVE</title>
+<link rel="stylesheet" href="/shell.css" />
+<style>
+  /* ---- Entwurf: Controls unter LIVE, gruppiert ---- */
+  .cl-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
+  .cl-main { display: grid; gap: 20px; }
+  .cl-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+  .cl-col { display: grid; gap: 20px; }
+  .keycap { white-space: nowrap; }
+  .key-meta.mine { color: var(--text-faint); }
+  .cl-body { padding: 16px 18px 18px; }
+  .cl-body .keys { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .cl-body .key { min-height: 128px; padding: 14px 14px 16px; }
+  .cl-body .key-label { font-size: 18px; }
+
+  /* Start & Landung: links der gesicherte Schalter, rechts die Reihe */
+  .cl-start { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 14px; }
+  .cl-start .keys { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+  /* Flight Ready: der eine auffällige Knopf, mit Schutzrahmen wie ein abgedeckter Schalter */
+  .guard { position: relative; padding: 10px; background: var(--hazard); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 22px), calc(100% - 22px) 100%, 0 100%); }
+  .guard .key { width: 100%; height: 100%; min-height: 0; --face: var(--bg-deep); --edge: var(--amber); }
+  .guard .key-label { font-size: 26px; }
+  .guard .ic-l { width: 36px; height: 36px; }
+  .hold-bar { height: 6px; background: var(--s3); border: var(--bw) solid var(--line-strong); position: relative; overflow: hidden; }
+  .hold-bar span { position: absolute; inset: 0 auto 0 0; width: 38%; background: var(--amber); }
+  .hold-note { font-family: var(--font-head); font-size: var(--fs-xs); letter-spacing: .14em; text-transform: uppercase; font-weight: 600; color: var(--warn); }
+
+  .cl-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 18px; border-top: var(--bw) solid var(--line); color: var(--text-faint); font-size: var(--fs-xs); }
+  .cl-foot .btn { height: 32px; }
+
+  @media (max-width: 1100px) {
+    .cl-layout { grid-template-columns: minmax(0, 1fr); }
+    .cl-start { grid-template-columns: minmax(0, 1fr); }
+    .cl-start .keys { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .guard .key { min-height: 150px; }
+  }
+  @media (max-width: 760px) {
+    .cl-groups { grid-template-columns: minmax(0, 1fr); }
+    .cl-body .keys { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+
+  /* ---- Bearbeitungsmodus ---- */
+  .editbar { display:flex; flex-wrap:wrap; align-items:center; gap:10px 12px; margin:-6px 0 20px; padding:10px 12px 10px 26px; background: color-mix(in srgb, var(--amber) 10%, var(--s1)); border: var(--bw) solid color-mix(in srgb, var(--amber) 55%, transparent); position:relative; }
+  .editbar::before { content:""; position:absolute; inset:0 auto 0 0; width:12px; background: var(--hazard); }
+  .editbar p { margin:0; flex:1 1 280px; color: var(--text); }
+  .editbar .btn { height:36px; }
+  .editing .key { cursor: grab; --edge: color-mix(in srgb, var(--amber) 45%, var(--line-strong)); border-style: dashed; }
+  .editing .key-top .keycap { display:none; }
+  .k-tools { display:flex; gap:4px; }
+  .k-tool { width:30px; height:30px; display:grid; place-items:center; border: var(--bw) solid var(--line-strong); background: var(--bg); color: var(--text-dim); }
+  .k-tool .ic { width:16px; height:16px; }
+  .k-tool.del { color: var(--bad); }
+  .grip { position:absolute; left:50%; top:6px; transform:translateX(-50%); width:28px; height:6px; background: repeating-linear-gradient(90deg, var(--text-faint) 0 3px, transparent 3px 6px); opacity:.7; }
+  .k-add { min-height:128px; display:grid; place-items:center; gap:6px; align-content:center; border: var(--bw) dashed var(--line-strong); color: var(--text-faint); font-family: var(--font-head); font-weight:700; letter-spacing:.08em; text-transform:uppercase; background: transparent; }
+  .k-add .ic { width:22px; height:22px; color: var(--amber); }
+  .g-tools { margin-left:auto; display:flex; gap:4px; }
+  .g-add { display:grid; place-items:center; min-height:90px; border: var(--bw) dashed var(--line-strong); color: var(--text-faint); font-family: var(--font-head); font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
+  .editing .key.picked { --edge: var(--amber); border-style: solid; box-shadow: 0 0 0 2px var(--amber); }
+  /* Dialog */
+  .dlg-back { position:fixed; inset:0; background: rgba(5,6,8,.72); display:grid; place-items:center; z-index:50; }
+  .dlg { width:min(460px, 92vw); }
+  .dlg .body { padding:18px; display:grid; gap:14px; }
+  .dlg .row { display:grid; gap:6px; }
+  .dlg .two { display:grid; grid-template-columns: 1fr auto; gap:8px; }
+  .dlg .foot { display:flex; justify-content:space-between; gap:8px; padding:14px 18px; border-top: var(--bw) solid var(--line); }
+  .dlg .rec { border-color: var(--amber); box-shadow: 0 0 0 1px var(--amber); color: var(--amber); }
+  .icons { display:flex; flex-wrap:wrap; gap:6px; }
+  .icons span { width:38px; height:38px; display:grid; place-items:center; border: var(--bw) solid var(--line-strong); color: var(--text-dim); }
+  .icons span.on { border-color: var(--amber); color: var(--amber); }
+  .seg2 { display:inline-flex; border: var(--bw) solid var(--line-strong); }
+  .seg2 span { padding:8px 14px; font-family: var(--font-head); font-weight:700; letter-spacing:.08em; text-transform:uppercase; color: var(--text-dim); }
+  .seg2 span.on { background: var(--amber); color: var(--on-amber); }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="rail">
+    <a class="brand" href="#"><span class="mark-slot"></span><span class="brand-text"><span class="brand-name">Black Halo</span><span class="brand-sub">Enterprises</span></span></a>
+    <div class="hazard-strip" aria-hidden="true"></div>
+    <a class="profile-chip" data-profile="live" href="#">LIVE 4.10</a>
+    <nav class="nav" aria-label="Hauptnavigation">
+      <div class="nav-caption">Module</div>
+      <a class="nav-item" aria-current="page" href="#"><svg class="ic"><use href="#i-controls"/></svg><span>Controls</span><span class="nav-idx">01</span></a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-mining"/></svg><span>Mining</span><span class="nav-idx">02</span></a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-quantum"/></svg><span>Sprunghilfen</span><span class="nav-idx">03</span></a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-pairing"/></svg><span>Verbinden</span><span class="nav-idx">04</span></a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-status"/></svg><span>Status</span><span class="nav-idx">05</span></a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-settings"/></svg><span>Einstellungen</span><span class="nav-idx">06</span></a>
+    </nav>
+    <div class="conn"><span class="led" aria-hidden="true"></span><span class="conn-text"><span class="conn-state">Verbunden</span><span class="conn-meta">192.168.0.24:3000</span></span></div>
+    <div class="rail-foot">BHE-COMPANION v0.4.0 · companion</div>
+  </aside>
+
+  <main id="main">
+    <div id="view">
+      <header class="page-head">
+        <div class="page-title">
+          <span class="eyebrow">Modul 01 / Fernbedienung</span>
+          <h1>Controls</h1>
+          <div class="page-meta"><span class="chip"><span class="led" style="background:var(--ok)"></span>Ziel <b>StarCitizen.exe</b></span><span class="chip">Treiber <b>Tasten</b></span></div>
+        </div>
+      </header>
+
+      <div class="cl-layout">
+        <div class="cl-main">
+          <!-- Start & Landung -->
+          <section class="panel">
+            <div class="panel-head"><span class="idx">ST</span><h2>Start und Landung</h2><span class="tag">Reihenfolge von links nach rechts</span></div>
+            <div class="cl-body cl-start">
+              <div class="guard">
+                <button class="key" type="button">
+                  <span class="key-top"><svg class="ic ic-l"><use href="#i-power"/></svg><span class="keycap">ralt+r</span></span>
+                  <span class="key-label">Flugbereit</span>
+                  <span style="display:grid;gap:6px"><span class="hold-bar"><span></span></span><span class="hold-note">Halten · 1,0 s</span></span>
+                </button>
+              </div>
+              <div class="keys">
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-gear"/></svg><span class="keycap">n</span></span><span class="key-label">Fahrwerk</span><span class="key-meta"></span></button>
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-up"/></svg><span class="keycap">k</span></span><span class="key-label">VTOL</span><span class="key-meta"></span></button>
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-target"/></svg><span class="keycap">lalt+n</span></span><span class="key-label">Lande&shy;anfrage</span><span class="key-meta"></span></button>
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-gear"/></svg><span class="keycap">n</span></span><span class="key-label">Auto-Landung</span><span class="key-meta hold">Halten · 1,0 s</span></button>
+              </div>
+            </div>
+          </section>
+
+          <div class="cl-groups">
+           <div class="cl-col">
+            <section class="panel">
+              <div class="panel-head"><span class="idx">FL</span><h2>Flug</h2></div>
+              <div class="cl-body"><div class="keys">
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-quantum"/></svg><span class="keycap">b</span></span><span class="key-label">SCM / NAV</span><span class="key-meta hold">Halten · 0,6 s</span></button>
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-swap"/></svg><span class="keycap">c</span></span><span class="key-label">Entkoppelt</span><span class="key-meta"></span></button>
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-up"/></svg><span class="keycap">lalt+c</span></span><span class="key-label">Tempomat</span><span class="key-meta"></span></button>
+              </div></div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-head"><span class="idx">SC</span><h2>Schiff</h2></div>
+              <div class="cl-body"><div class="keys">
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-lights"/></svg><span class="keycap">l</span></span><span class="key-label">Lichter</span><span class="key-meta"></span></button>
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-door"/></svg><span class="keycap">ralt+o</span></span><span class="key-label">Türen &amp; Rampe</span><span class="key-meta mine">Im Spiel belegen</span></button>
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-door"/></svg><span class="keycap">ralt+k</span></span><span class="key-label">Türen sperren</span><span class="key-meta"></span></button>
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-mine"/></svg><span class="keycap">m</span></span><span class="key-label">Mining / Salvage</span><span class="key-meta"></span></button>
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-exit"/></svg><span class="keycap">y</span></span><span class="key-label">Sitz verlassen</span><span class="key-meta hold">Halten · 1,0 s</span></button>
+              </div></div>
+            </section>
+
+           </div>
+           <div class="cl-col">
+            <section class="panel">
+              <div class="panel-head"><span class="idx">EN</span><h2>Energie</h2></div>
+              <div class="cl-body"><div class="keys">
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-power"/></svg><span class="keycap">u</span></span><span class="key-label">Schiff an/aus</span><span class="key-meta"></span></button>
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-bolt"/></svg><span class="keycap">i</span></span><span class="key-label">Triebwerke</span><span class="key-meta"></span></button>
+              </div></div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-head"><span class="idx">AB</span><h2>Abwehr</h2></div>
+              <div class="cl-body"><div class="keys">
+                <button class="key" type="button"><span class="key-top"><svg class="ic ic-l"><use href="#i-shieldUp"/></svg><span class="keycap">h</span></span><span class="key-label">Täusch&shy;körper</span><span class="key-meta"></span></button>
+              </div></div>
+            </section>
+           </div>
+          </div>
+        </div>
+
+        <aside class="panel">
+          <div class="panel-head"><span class="idx">LOG</span><h2>Rückmeldung</h2></div>
+          <ul class="log" style="opacity:.4">
+            <li><time>21:14:08</time><span>Fahrwerk<kbd>n</kbd></span><span class="st ok">Gesendet</span></li>
+            <li><time>21:13:51</time><span>Flugbereit<kbd>ralt+r</kbd></span><span class="st ok">Gesendet</span></li>
+            <li><time>21:13:40</time><span>Lichter<kbd>l</kbd></span><span class="st bad">Fehler</span></li>
+          </ul>
+          <div class="cl-foot">Tasten wie im Spiel-Standard. Eigene Belegung in den Einstellungen.</div>
+        </aside>
+      </div>
+    </div>
+  </main>
+</div>
+
+<template id="brand-mark-tpl">
+  <svg class="brand-mark" viewBox="0 0 48 48" role="img" aria-label="Black Halo">
+    <circle cx="24" cy="24" r="23" fill="#1b1f23" stroke="#454c53" stroke-width="1" />
+    <path d="M24 2.5v4M24 41.5v4M2.5 24h4M41.5 24h4" stroke="#868c92" stroke-width="2" />
+    <circle cx="24" cy="24" r="15.5" fill="none" stroke="#ff8f1f" stroke-width="4" stroke-dasharray="83 14.4" transform="rotate(-18 24 24)" />
+    <circle cx="24" cy="24" r="15.5" fill="none" stroke="#ffd28c" stroke-width="1.5" stroke-dasharray="6 91.4" transform="rotate(-62 24 24)" />
+    <circle cx="24" cy="24" r="10.5" fill="#0a0b0d" />
+  </svg>
+</template>
+<script type="module">
+  import { installIcons } from '/icons.js';
+  installIcons();
+  document.body.classList.add('editing');
+  const ic = (n) => `<svg class="ic"><use href="#i-${n}"/></svg>`;
+  document.querySelector('.page-meta').insertAdjacentHTML('beforeend','<span class="chip" style="border-color:var(--amber);color:var(--amber)">Bearbeiten</span>');
+  document.querySelector('.page-head').insertAdjacentHTML('afterend', `<div class="editbar"><p><b>Bearbeitungsmodus.</b> Knöpfe ziehen zum Verschieben, auch in andere Gruppen. Tippen zum Ändern.</p><button class="btn btn-ghost">${ic('reset')}Auf Standard zurücksetzen</button><button class="btn">Abbrechen</button><button class="btn btn-primary">${ic('check')}Fertig</button></div>`);
+  for (const k of document.querySelectorAll('.key')) { k.querySelector('.key-top').insertAdjacentHTML('beforeend', `<span class="k-tools"><span class="k-tool">${ic('wrench')}</span><span class="k-tool del">${ic('trash')}</span></span>`); k.insertAdjacentHTML('afterbegin','<span class="grip"></span>'); }
+  for (const g of document.querySelectorAll('.cl-body .keys')) g.insertAdjacentHTML('beforeend', `<button class="k-add">${ic('plus')}Knopf</button>`);
+  for (const h of document.querySelectorAll('.cl-main .panel-head')) { const t=h.querySelector('.tag'); if (t) t.remove(); h.insertAdjacentHTML('beforeend', `<span class="g-tools"><span class="k-tool">${ic('wrench')}</span><span class="k-tool">${ic('up')}</span><span class="k-tool del">${ic('trash')}</span></span>`); }
+  document.querySelectorAll('.cl-col')[1].insertAdjacentHTML('beforeend', `<div class="g-add">+ Gruppe</div>`);
+  const lights=[...document.querySelectorAll('.key')].find(k=>k.textContent.includes('Türen & Rampe')); lights.classList.add('picked');
+  if (location.hash === '#dlg') document.body.insertAdjacentHTML('beforeend', `<div class="dlg-back"><section class="panel dlg"><div class="panel-head"><span class="idx">KN</span><h2>Knopf ändern</h2></div><div class="body">
+   <label class="row"><span class="field-label">Name</span><input class="input" value="Türen & Rampe"></label>
+   <div class="row"><span class="field-label">Taste <small>Standard: keine</small></span><div class="two"><input class="input rec" value="Taste drücken …"><button class="btn">Abbrechen</button></div></div>
+   <div class="row"><span class="field-label">Auslösen</span><span class="seg2"><span class="on">Tippen</span><span>Halten</span></span></div>
+   <div class="row"><span class="field-label">Symbol</span><div class="icons">${['door','gear','lights','power','bolt','quantum','scan','mine','shieldUp','exit','target','missile'].map((n,i)=>`<span class="${i?'':'on'}">${ic(n)}</span>`).join('')}</div></div>
+   </div><div class="foot"><button class="btn btn-ghost" style="color:var(--bad)">${ic('trash')}Löschen</button><span style="display:flex;gap:8px"><button class="btn">Abbrechen</button><button class="btn btn-primary">Übernehmen</button></span></div></section></div>`);
+
+  const tpl = document.getElementById('brand-mark-tpl');
+  for (const s of document.querySelectorAll('.mark-slot')) s.append(tpl.content.cloneNode(true));
+</script>
+</body>
+</html>
