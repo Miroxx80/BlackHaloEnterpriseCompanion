@@ -289,10 +289,52 @@ test('FOV 100 (echte Scans eines Freundes): Panel ~0,86x erkannt, erste Zeile un
     assert.equal(Number(result.draft.mass), truth.mass, id);
     // Zeilenabstand im Screenshot (nicht im umgerechneten Bild): kleiner als bei FOV 86
     assert.ok(result.rowPitch > 15 && result.rowPitch < 18, `${id}: Zeilenabstand ${result.rowPitch}`);
+    // Maßstab erkannt und umgerechnet ist nur Information: technischer Hinweis (diag), kein Hinweis für den Nutzer
+    assert.ok(result.diag.some((n) => /kleiner als bei FOV 86 \(0\.8\dx\), umgerechnet/.test(n)), `${id}: ${result.diag}`);
+    assert.ok(!result.notes.some((n) => /FOV|umgerechnet/.test(n)), `${id}: ${result.notes}`);
     // Eigene Ziffernerkennung hat nur FOV 86 gelernt: bei umgerechnetem Panel nie benutzt (gleiche Markierungen)
     const withGlyphs = (await readScan(await regionScreen(fixture(`hud/panel-fov100/${id}-panel.png`)), paddle.reader, data.ores, { detector: paddle.detector, glyphs: paddle.glyphs })).result;
     assert.deepEqual(withGlyphs.marks, result.marks, `${id}: Ziffernerkennung bei anderem Maßstab benutzt`);
     assert.deepEqual(withGlyphs.draft, result.draft, id);
+  }
+});
+
+test('API: FOV-Hinweis ("HUD kleiner als bei FOV 86, umgerechnet") nur mit eingeschaltetem Dev-Modul, Warnungen immer', async () => {
+  const dir = new URL('./fixtures/hud/panel-fov100/', import.meta.url);
+  const id = readdirSync(dir).find((f) => f.endsWith('-panel.png')).slice(0, -'-panel.png'.length);
+  const screen = await regionScreen(fixture(`hud/panel-fov100/${id}-panel.png`));
+  const read = async (dev) => {
+    const dataRoot = mkdtempSync(join(tmpdir(), 'bh-ocr-diag-'));
+    const modules = { controls: { driver: 'mock' }, ...(dev ? { dev: { enabled: true } } : {}) };
+    const app = await startApp({ overrides: { server: { host: '127.0.0.1', port: 0 }, modules }, dataRoot, localConfigPath: join(dataRoot, 'local.json') });
+    try {
+      const mods = await (await fetch(`http://127.0.0.1:${app.port}/api/modules`)).json();
+      assert.equal(mods.modules.find((m) => m.id === 'dev').state, dev ? 'running' : 'disabled');
+      const res = await fetch(`http://127.0.0.1:${app.port}/api/mining/ocr`, { method: 'POST', headers: { 'content-type': 'image/png' }, body: screen });
+      assert.equal(res.status, 200);
+      return res.json();
+    } finally {
+      await app.stop();
+    }
+  };
+  const normal = await read(false);
+  assert.ok(normal.panelFound);
+  assert.ok(normal.scale < 0.9, `Maßstab ${normal.scale}`);
+  assert.deepEqual(normal.diag, [], 'ohne Dev-Modul keine technischen Hinweise');
+  assert.ok(!normal.notes.some((n) => /FOV|umgerechnet/.test(n)), normal.notes.join(' | '));
+  const dev = await read(true);
+  assert.ok(dev.diag.some((n) => /kleiner als bei FOV 86 \(0\.8\dx\), umgerechnet/.test(n)), dev.diag.join(' | '));
+  assert.deepEqual(dev.notes, normal.notes, 'Hinweise für den Nutzer gleich, mit oder ohne Dev-Modul');
+  // Echte Warnung (Nutzer muss etwas tun) bleibt auch ohne Dev-Modul: kein Panel im Bild
+  const dataRoot = mkdtempSync(join(tmpdir(), 'bh-ocr-diag-'));
+  const app = await startApp({ overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' } } }, dataRoot, localConfigPath: join(dataRoot, 'local.json') });
+  try {
+    const black = await sharp({ create: { width: 1920, height: 1080, channels: 3, background: '#05080c' } }).png().toBuffer();
+    const empty = await (await fetch(`http://127.0.0.1:${app.port}/api/mining/ocr`, { method: 'POST', headers: { 'content-type': 'image/png' }, body: black })).json();
+    assert.equal(empty.panelFound, false);
+    assert.ok(empty.notes.some((n) => /Kein Scan-Panel/.test(n)), empty.notes.join(' | '));
+  } finally {
+    await app.stop();
   }
 });
 

@@ -84,7 +84,7 @@ const mod: BhModule = {
   manifest: {
     id: 'mining',
     name: 'Mining',
-    version: '0.2.0',
+    version: '0.3.0',
     roles: ['companion'],
     nav: { label: 'Mining', icon: 'mining', description: 'Mining Companion' },
     ui: true,
@@ -473,10 +473,12 @@ const mod: BhModule = {
           witnessGen++; // neuer Scan: Vergleichsbilder zum alten sind überholt
         }
         ctx.log.info(`OCR (${result.engine}, ${result.ms} ms): Panel ${result.panelFound ? 'gefunden' : 'nicht gefunden'}${result.scale !== 1 ? ` (HUD-Maßstab ${result.scale.toFixed(2)})` : ''}, ${Object.keys(result.marks).length} Feld(er) zu prüfen`);
-        // Technische Hinweise (Panel verschoben o. Ä.) nur für die Fehlersuche, nicht in der Anzeige
+        // Technische Hinweise (Panel verschoben, anderes FOV umgerechnet) nur für die Fehlersuche: ins Log, wenn
+        // Scans gespeichert werden; in der Anzeige nur mit laufendem Dev-Modul (sonst leer)
         if (devSetting('saveOcrSamples') && result.diag.length) ctx.log.info(`OCR-Hinweis ${sample}: ${result.diag.join(' ')}`);
+        const devRunning = ctx.services.get<DevSettingsService>(DEV_SETTINGS_SERVICE) !== undefined;
         const witnesses = applied && afterApply ? afterApply(sample, result, reader) : 0;
-        return { ...result, applied, sample, ...(witnesses ? { witnesses } : {}) };
+        return { ...result, diag: devRunning ? result.diag : [], applied, sample, ...(witnesses ? { witnesses } : {}) };
       } catch (err) {
         if (err instanceof ScreenError) return reply.code(400).send({ error: err.message });
         ctx.log.error('OCR fehlgeschlagen:', err);

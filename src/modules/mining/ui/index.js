@@ -1353,8 +1353,12 @@ export async function mount(root, api) {
     ocrNotes.replaceChildren(notice('note', busyText, { iconName: 'scan' }));
     try {
       const res = await request();
-      // Kein eigener "Gelesen"-Hinweis: Gelbe Felder zählt die Leiste "Werte bitte prüfen", die Erkennung steht in der Auswahl
-      ocrNotes.replaceChildren(...res.notes.map((n) => notice('note', n, { iconName: res.panelFound ? 'info' : 'edge' })));
+      // Kein eigener "Gelesen"-Hinweis: Gelbe Felder zählt die Leiste "Werte bitte prüfen", die Erkennung steht in der Auswahl.
+      // Technische Hinweise (diag, z. B. anderes FOV umgerechnet) schickt der Server nur bei eingeschaltetem Dev-Modul.
+      ocrNotes.replaceChildren(
+        ...res.notes.map((n) => notice('note', n, { iconName: res.panelFound ? 'info' : 'edge' })),
+        ...(res.diag ?? []).map((n) => notice('note', n, { title: 'Dev:', iconName: 'wrench' })),
+      );
       // Fertig-Meldung kam schon vor der Antwort an: kein Hinweis mehr nötig
       if (res.witnesses && res.sample !== witnessDone) {
         witnessSample = res.sample;

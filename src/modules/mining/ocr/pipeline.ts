@@ -58,8 +58,10 @@ export interface OcrResult {
   marks: Record<string, 'check'>;
   notes: string[];
   /**
-   * Technische Hinweise ohne Belang für das Prüfen (z. B. Panel ein paar Pixel verschoben). Nicht in der Anzeige; die
-   * App schreibt sie nur ins Log, wenn "OCR-Scans als Bild speichern" an ist (dann stehen sie auch im Beispiel).
+   * Technische Hinweise ohne Belang für das Prüfen (z. B. Panel ein paar Pixel verschoben, HUD-Maßstab eines anderen
+   * FOV erkannt und umgerechnet). Für normale Nutzer nicht in der Anzeige: Die App zeigt sie nur bei eingeschaltetem
+   * Dev-Modul und schreibt sie ins Log, wenn "OCR-Scans als Bild speichern" an ist (dann stehen sie auch im Beispiel).
+   * Hinweise, bei denen der Nutzer etwas tun muss (Panel nicht gefunden, "Bitte ... prüfen"), stehen in notes.
    */
   diag: string[];
   /**
@@ -362,7 +364,8 @@ export async function readScan(
       // Gegenprobe: Jetzt muss das Panel in Standard-Größe an der Standard-Lage stehen
       const [cx, cy] = [(found.scale - 1) * mx + found.tx, (found.scale - 1) * my + found.ty];
       if (!found.scaleSure || Math.abs(found.scale - 1) > SCALE_SNAP || Math.hypot(cx, cy) > RESCALE_TOLERANCE) scaleDoubt = true;
-      if (s !== 1) notes.push(`HUD ${s < 1 ? 'kleiner' : 'größer'} als bei FOV 86 (${s.toFixed(2)}x), umgerechnet.`);
+      // Nur Information (Maßstab erkannt und umgerechnet, nichts zu tun): kein Hinweis für normale Nutzer
+      if (s !== 1) diag.push(`HUD ${s < 1 ? 'kleiner' : 'größer'} als bei FOV 86 (${s.toFixed(2)}x), umgerechnet.`);
     }
     labels = found.labels;
     [dx, dy] = labelOffset(layout, labels);
