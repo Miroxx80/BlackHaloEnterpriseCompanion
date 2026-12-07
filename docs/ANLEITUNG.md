@@ -10,9 +10,22 @@ Einstellungen, Zugangsschlüssel und Loadouts liegen unter `%APPDATA%\BlackHalo`
 
 ## Tasten anpassen
 
-Controls ist unter dem Profil **LIVE gesperrt** (Menü ausgegraut, das Tool sendet keine Tasten) und unter **PTU an**. Der Schalter steht je Profil unter **Einstellungen**; ein Eintrag in der lokalen Config (`"modules": { "controls": { "enabled": … } }`) überstimmt ihn.
+Controls ist unter dem Profil **LIVE aus** (Menü ausgegraut, das Tool sendet keine Tasten) und unter **PTU an**. Einschalten lässt es sich je Profil unter **Einstellungen**; ein Eintrag in der lokalen Config (`"modules": { "controls": { "enabled": … } }`) überstimmt den Schalter.
 
-Die Knöpfe liegen in **Gruppen** (Panels auf der Controls-Seite) und gehören zum jeweiligen Profil (LIVE und PTU haben je ein eigenes Layout, mitgelieferte Vorlage als Start). Ein Bearbeitungsmodus direkt auf der Seite kommt mit dem nächsten Schritt. Bis dahin lässt sich in der lokalen Config (`%APPDATA%\BlackHalo\config\local.json`) eine Liste `buttons` eintragen: Sie ersetzt die Vorlage und erscheint als eine Gruppe „Knöpfe“.
+Die Knöpfe liegen in **Gruppen** (Panels auf der Controls-Seite). Angepasst wird direkt auf der Controls-Seite über **„Bearbeiten“** (oben rechts):
+
+- **Knopf ändern:** Knopf antippen (oder Schraubenschlüssel). Im Dialog stehen Name, Taste, „Tippen“ oder „Halten“ (mit Dauer in Sekunden), Symbol und Position. Unter „Taste“ steht die Taste der Vorlage („Standard: …“).
+- **Taste aufnehmen:** „Aufnehmen“ klicken und die Taste bzw. Kombination drücken (z. B. Alt gedrückt halten und N). `Esc` bricht die Aufnahme ab. Die Taste lässt sich auch eintippen; leer heißt: keine Taste.
+- **Verschieben:** Knopf ziehen (Maus oder Finger), auch in eine andere Gruppe. Ohne Ziehen geht es im Dialog unter „Position“ (Gruppe wählen, „Nach vorn“/„Nach hinten“).
+- **Löschen und Anlegen:** Mülleimer am Knopf, „+ Knopf“ in jeder Gruppe, „+ Gruppe“ unten. Gruppen haben eigene Werkzeuge (ändern, nach oben, löschen).
+- **„Fertig“** speichert, **„Abbrechen“** verwirft alle Änderungen. **„Auf Standard zurücksetzen“** stellt nach einer Sicherheitsabfrage die mitgelieferte Vorlage wieder her.
+- Im Bearbeitungsmodus senden die Knöpfe nichts an das Spiel.
+
+Das Layout wird **je Profil am PC** gespeichert (LIVE und PTU getrennt) und gilt sofort auf allen verbundenen Geräten, ohne Neustart. Ändert ein anderes Gerät das Layout, während du bearbeitest, erscheint „Layout wurde auf einem anderen Gerät geändert.“ mit der Wahl „Neu laden“ oder „Meine Änderungen behalten“.
+
+Die Tasten der Vorlage stammen aus Community-Quellen zum Spiel-Standard; bitte im Spiel prüfen. Knöpfe mit dem Hinweis „Im Spiel belegen“ (z. B. „Türen & Rampe“) haben im Spiel keine Standardtaste: im Spiel unter Keybinds die angezeigte Taste belegen oder eine eigene wählen und sie hier eintragen. Ein Knopf ohne Taste zeigt „Taste fehlt“ und sendet nichts.
+
+Nur für Entwickler: Eine Liste `buttons` in der lokalen Config (`%APPDATA%\BlackHalo\config\local.json`) ersetzt die Vorlage und erscheint als eine Gruppe „Knöpfe“.
 
 ```json
 {
