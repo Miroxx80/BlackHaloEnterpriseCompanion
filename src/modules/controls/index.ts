@@ -11,6 +11,7 @@ import { parseCombo, type KeyCombo } from './input/keys.js';
 import { createMockDriver } from './input/mockDriver.js';
 import { DEFAULT_TIMING } from './input/sequence.js';
 import { createWindowsDriver } from './input/windowsDriver.js';
+import { num } from './layout.js';
 import { parseTelemetryConfig } from './telemetry/config.js';
 import { createGrpcSource } from './telemetry/grpc.js';
 import { createTelemetryHub } from './telemetry/hub.js';
@@ -42,14 +43,6 @@ const drivers: Record<string, DriverFactory> = {
 const MAX_QUEUE = 5;
 
 class BusyError extends Error {}
-
-function num(raw: unknown, name: string, min: number, max: number, fallback?: number): number | undefined {
-  if (raw === undefined) return fallback;
-  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < min || raw > max) {
-    throw new Error(`${name} muss eine Zahl zwischen ${min} und ${max} sein`);
-  }
-  return raw;
-}
 
 function parseButtons(raw: unknown): Button[] {
   if (!Array.isArray(raw)) return [];

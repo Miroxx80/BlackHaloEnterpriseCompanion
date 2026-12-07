@@ -1,0 +1,142 @@
+{
+  "version": 1,
+  "groups": [
+    {
+      "id": "start",
+      "label": "Start und Landung",
+      "code": "ST",
+      "buttons": [
+        {
+          "id": "flight-ready",
+          "label": "Flugbereit",
+          "key": "ralt+r",
+          "icon": "power",
+          "hold": 1000,
+          "guarded": true
+        },
+        {
+          "id": "landing-gear",
+          "label": "Fahrwerk",
+          "key": "n",
+          "icon": "gear"
+        },
+        {
+          "id": "vtol",
+          "label": "VTOL",
+          "key": "k",
+          "icon": "up"
+        },
+        {
+          "id": "landing-request",
+          "label": "Landeanfrage",
+          "key": "lalt+n",
+          "icon": "target"
+        },
+        {
+          "id": "auto-land",
+          "label": "Auto-Landung",
+          "key": "n",
+          "icon": "gear",
+          "hold": 1000
+        }
+      ]
+    },
+    {
+      "id": "flight",
+      "label": "Flug",
+      "code": "FL",
+      "buttons": [
+        {
+          "id": "scm-nav",
+          "label": "SCM / NAV",
+          "key": "b",
+          "icon": "quantum",
+          "hold": 600
+        },
+        {
+          "id": "decoupled",
+          "label": "Entkoppelt",
+          "key": "c",
+          "icon": "swap"
+        },
+        {
+          "id": "cruise",
+          "label": "Tempomat",
+          "key": "lalt+c",
+          "icon": "up"
+        }
+      ]
+    },
+    {
+      "id": "ship",
+      "label": "Schiff",
+      "code": "SC",
+      "buttons": [
+        {
+          "id": "lights",
+          "label": "Lichter",
+          "key": "l",
+          "icon": "lights"
+        },
+        {
+          "id": "doors",
+          "label": "Türen & Rampe",
+          "key": "ralt+o",
+          "icon": "door",
+          "note": "Im Spiel belegen"
+        },
+        {
+          "id": "doors-lock",
+          "label": "Türen sperren",
+          "key": "ralt+k",
+          "icon": "door"
+        },
+        {
+          "id": "mining-salvage",
+          "label": "Mining / Salvage",
+          "key": "m",
+          "icon": "mine"
+        },
+        {
+          "id": "exit-seat",
+          "label": "Sitz verlassen",
+          "key": "y",
+          "icon": "exit",
+          "hold": 1000
+        }
+      ]
+    },
+    {
+      "id": "power",
+      "label": "Energie",
+      "code": "EN",
+      "buttons": [
+        {
+          "id": "ship-power",
+          "label": "Schiff an/aus",
+          "key": "u",
+          "icon": "power"
+        },
+        {
+          "id": "engines",
+          "label": "Triebwerke",
+          "key": "i",
+          "icon": "bolt"
+        }
+      ]
+    },
+    {
+      "id": "defense",
+      "label": "Abwehr",
+      "code": "AB",
+      "buttons": [
+        {
+          "id": "decoy",
+          "label": "Täuschkörper",
+          "key": "h",
+          "icon": "shieldUp"
+        }
+      ]
+    }
+  ]
+}
