@@ -54,16 +54,17 @@ test('Datensatz 4.10.3 stimmt mit den recherchierten Werten überein (Datamine/B
 
 test('Referenz-Screenshot Bedrock: Bexalit 4627 kg, RES 56 %, Hofstede-S2 -> 30–38 %', () => {
   const r = calculate(data, scan({ mass: 4627, resistance: 56, instability: 64.16 }), { laserId: L('Hofstede-S2'), moduleIds: [] });
-  near(r.rock.needs, 925.4, 0.01, 'Bedarf');
+  // Anteil = Bedarf (0,2 × 4627 kg = 925,4) ÷ durchkommende Leistung
   near(r.baseline.share, 0.336, 0.001, 'Anteil');
   assert.deepEqual(r.baseline.band, [30, 38]);
   assert.equal(r.baseline.status, 'ok');
   // Linear (Option) ergibt laut Recherche 37,5 %
   const lin = calculate(data, scan({ mass: 4627, resistance: 56, instability: 64.16 }), { laserId: L('Hofstede-S2'), moduleIds: [] }, { resistanceExponent: 1 });
   near(lin.baseline.share, 0.375, 0.001, 'Anteil linear');
-  // BoreMax auf den Stein: Instabilität des Steins 64,16 -> 19,25 (Bedrock "64.2 -> 19.2"), hier zusätzlich mit Laser (+10 %)
-  const bore = r.gadgets.all.find((o) => o.gadget.name === 'BoreMax');
-  near(bore.assessment.instability, 64.16 * 0.3 * 1.1, 0.001, 'Instabilität mit BoreMax');
+  // BoreMax auf den Stein: Instabilität des Steins 64,16 -> 19,25 (Bedrock "64.2 -> 19.2"), hier zusätzlich mit Laser (+10 %).
+  // Gerechnet mit dem weißen Steinwert und BoreMax als "schon am Stein" (wie die Bewertung jedes Gadgets im Rechenkern)
+  const bore = calculate(data, scan({ mass: 4627, resistance: 56, instability: 64.16, gadgetAttached: G('BoreMax') }), { laserId: L('Hofstede-S2'), moduleIds: [] });
+  near(bore.baseline.instability, 64.16 * 0.3 * 1.1, 0.001, 'Instabilität mit BoreMax');
 });
 
 test('Farbige Werte werden zurückgerechnet: gleiches Ergebnis wie mit dem weißen Steinwert', () => {
@@ -112,7 +113,7 @@ test('Prospector Helix I: Höchstmasse, Surge parallel, Laser zu stark', () => {
   near(r.baseline.maxMass, 19500, 0.01, 'Höchstmasse ohne Module');
   // Zwei Surge laufen gleichzeitig: 3900 × 1,5 × 1,5 / 0,2 ≈ 44.000 kg (Community-Messung)
   assert.equal(r.variants.length, 1);
-  assert.deepEqual(r.variants[0].moduleNames, ['Surge', 'Surge']);
+  assert.equal(r.variants[0].label, 'mit Surge + Surge');
   near(r.variants[0].assessment.maxMass, 43875, 0.01, 'Höchstmasse mit 2× Surge');
 
   // Kleiner Stein: selbst bei Mindestleistung (20 %) zu stark -> Abstand halten
@@ -224,6 +225,8 @@ test('API: Datensatz, Loadouts speichern und prüfen, Berechnung', async () => {
     const d = await (await call('GET', '/data')).json();
     assert.match(d.build, /4\.10\.3/);
     assert.equal(d.defaults.resistanceExponent, 1.21);
+    // Grenzen für die Oberfläche: dieselben, die der Server prüft (Crafting-Bonus, Zeilen, Summe der Anteile)
+    assert.deepEqual(d.limits, { powerBonus: [-50, 100], maxParts: 12, pctSum: [98, 100.5] });
 
     const initial = await (await call('GET', '/loadouts')).json();
     assert.equal(initial.loadouts[0].laserId, 'mining_laser_grin_arbor_s1'); // Prospector ab Werk
@@ -388,9 +391,10 @@ test('Crafting-Bonus: zusätzliche Laserleistung wird eingerechnet, Grenzen und 
   const lo = { laserId: L('Helix I'), moduleIds: [M('Rieger-C3'), M('Rieger-C3')] };
   const plain = calculate(data, scan({ mass: 10000, resistance: 0, instability: 1 }), lo);
   const crafted = calculate(data, scan({ mass: 10000, resistance: 0, instability: 1 }), { ...lo, powerBonusPct: 10.5 });
-  // Helix I 3900 × 1,25 × 1,25 (HUD zeigt 156) × 1,105 Crafting
-  near(plain.setup.power, 3900 * 1.5625, 1e-6, 'Leistung ohne Crafting');
-  near(crafted.setup.power, 3900 * 1.5625 * 1.105, 1e-6, 'Leistung mit Crafting');
+  // Helix I 3900 × 1,25 × 1,25 (HUD zeigt 156) × 1,105 Crafting. Bei Resistenz 0 kommt alles durch:
+  // Höchstmasse = Leistung ÷ 0,2 (Entladung je kg)
+  near(plain.baseline.maxMass, (3900 * 1.5625) / 0.2, 1e-6, 'Leistung ohne Crafting');
+  near(crafted.baseline.maxMass, (3900 * 1.5625 * 1.105) / 0.2, 1e-6, 'Leistung mit Crafting');
   near(crafted.baseline.share, plain.baseline.share / 1.105, 1e-9, 'Anteil sinkt um den Bonus');
   assert.equal(crafted.setup.powerBonusPct, 10.5);
   assert.throws(() => calculate(data, scan({ mass: 1000, resistance: 0, instability: 1 }), { ...lo, powerBonusPct: 500 }), /Crafting-Bonus/);
