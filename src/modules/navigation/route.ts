@@ -28,7 +28,7 @@ export interface Band {
 }
 
 /** Eine Kreuzung der dichtesten Stelle eines Bands. Alle Entfernungen sind Restentfernung zum Ziel in km. */
-export interface Crossing {
+interface Crossing {
   band: number;
   /** 1 = erster Durchgang durch den Gürtel, 2 = zweiter (nur wenn die Strecke ihn wieder verlässt und erneut kreuzt). */
   pass: number;
@@ -54,7 +54,7 @@ export interface Crossing {
   hudGm: boolean;
 }
 
-export interface HaloRoute {
+interface HaloRoute {
   /** Länge der Strecke (km). */
   length: number;
   /** Alle Kreuzungen in Reihenfolge der Route. */

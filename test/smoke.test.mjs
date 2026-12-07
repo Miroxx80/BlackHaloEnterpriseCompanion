@@ -8,8 +8,8 @@ import { tmpPaths } from './helpers/tmpApp.mjs';
 import { lanInterfaces } from '../dist/core/net.js';
 import { ensureToken } from '../dist/desktop/token.js';
 
-// Controls ist im Standard gesperrt (enabled: false); hier eingeschaltet, um das Modul mitzuprüfen
-const LOCAL = { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock', enabled: true } } };
+// Controls und Dev sind im Standard aus (enabled: false); hier eingeschaltet, um die Module mitzuprüfen
+const LOCAL = { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock', enabled: true }, dev: { enabled: true } } };
 
 /** Kleiner WS-Client: sammelt Nachrichten und wartet gezielt auf einen Typ. */
 function openWs(port, query = '') {
@@ -82,7 +82,7 @@ test('echte Module: REST, UI-Dateien und WebSocket', async () => {
   }
 });
 
-test('Standard: Controls gesperrt (keine Tastendrücke, keine Oberfläche), Rest läuft', async () => {
+test('Standard: Controls gesperrt (keine Tastendrücke, keine Oberfläche), Dev aus, Rest läuft', async () => {
   const dataRoot = mkdtempSync(join(tmpdir(), 'bh-smoke-'));
   const app = await startApp({ overrides: { server: { host: '127.0.0.1', port: 0 } }, dataRoot, localConfigPath: join(dataRoot, 'local.json') });
   const base = `http://127.0.0.1:${app.port}`;
@@ -91,7 +91,12 @@ test('Standard: Controls gesperrt (keine Tastendrücke, keine Oberfläche), Rest
     const controls = mods.modules.find((m) => m.id === 'controls');
     assert.equal(controls.state, 'disabled');
     assert.equal(controls.nav.label, 'Controls', 'Shell zeigt es ausgegraut an');
-    assert.ok(mods.modules.filter((m) => m.id !== 'controls').every((m) => m.state === 'running'));
+    const dev = mods.modules.find((m) => m.id === 'dev');
+    assert.equal(dev.state, 'disabled');
+    assert.equal(dev.nav.hideWhenDisabled, true, 'Shell zeigt es gar nicht an');
+    assert.ok(mods.modules.filter((m) => m.id !== 'controls' && m.id !== 'dev').every((m) => m.state === 'running'));
+    assert.equal((await fetch(`${base}/api/dev`)).status, 404);
+    assert.equal((await fetch(`${base}/modules/dev/index.js`)).status, 404);
     assert.equal((await fetch(`${base}/api/controls/buttons`)).status, 404);
     assert.equal((await fetch(`${base}/api/controls/press/landing-gear`, { method: 'POST' })).status, 404);
     assert.equal((await fetch(`${base}/modules/controls/index.js`)).status, 404);

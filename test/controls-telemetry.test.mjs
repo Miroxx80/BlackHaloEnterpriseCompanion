@@ -8,6 +8,8 @@ import { startApp } from '../dist/core/app.js';
 import { createTelemetryHub } from '../dist/modules/controls/telemetry/hub.js';
 import { parseTelemetryConfig } from '../dist/modules/controls/telemetry/config.js';
 import { parseFieldmap } from '../dist/modules/controls/telemetry/model.js';
+import { startFakeGame, copyProto } from './helpers/fakeGame.mjs';
+import { gameFlight } from './helpers/mockFlight.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const quiet = { debug() {}, info() {}, warn() {}, error() {} };
@@ -23,20 +25,28 @@ async function until(fn, ms = 5000) {
   }
 }
 
-function ptuRoot(controls = { driver: 'keys', telemetry: { source: 'mock' } }) {
+/** PTU-Profil (Standard: Telemetrie grpc); proto: Test-Schema in den Datenordner legen. */
+function ptuRoot(controls = { driver: 'keys' }, { proto = true } = {}) {
   const dataRoot = mkdtempSync(join(tmpdir(), 'bh-ctel-'));
   mkdirSync(join(dataRoot, 'core'), { recursive: true });
   writeFileSync(join(dataRoot, 'core', 'settings.json'), JSON.stringify({ version: 1, activeProfile: 'ptu', profiles: { ptu: { modules: { controls } } } }));
+  if (proto) copyProto(dataRoot);
   return dataRoot;
 }
-const opts = (dataRoot, controls = { driver: 'mock', telemetry: { mock: { speed: 20 } } }) => ({
+const opts = (dataRoot, controls = { driver: 'mock' }) => ({
   overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls } },
   dataRoot,
   localConfigPath: join(dataRoot, 'local.json'),
 });
+/** Controls mit Tasten-Mock gegen das lokale Testspiel (echter gRPC-Weg, nicht vom Nutzer einstellbar). */
+const gameOpts = (dataRoot, game, telemetry = {}) => opts(dataRoot, { driver: 'mock', telemetry: { ...telemetry, grpc: { port: game.port } } });
 async function withApp(o, fn) {
   const app = await startApp(o);
   try { await fn(app); } finally { await app.stop(); }
+}
+async function withGame(fn) {
+  const game = await startFakeGame({ frame: gameFlight });
+  try { await fn(game); } finally { await game.close(); }
 }
 const get = async (app, path) => (await fetch(`http://127.0.0.1:${app.port}/api/controls${path}`)).json();
 const status = async (app) => (await (await fetch(`http://127.0.0.1:${app.port}/api/modules`)).json()).modules.find((m) => m.id === 'controls');
@@ -52,12 +62,12 @@ function listen(app, ms) {
 }
 
 test('Config: Standardwerte und Fehler', () => {
-  assert.deepEqual(parseTelemetryConfig(undefined), { source: 'off', grpc: { host: '127.0.0.1', port: 2942 }, uiHz: 5, mock: { speed: 1 } });
+  assert.deepEqual(parseTelemetryConfig(undefined), { source: 'off', grpc: { host: '127.0.0.1', port: 2942 }, uiHz: 5 });
   assert.throws(() => parseTelemetryConfig({ source: 'x' }), /source/);
+  assert.throws(() => parseTelemetryConfig({ source: 'mock' }), /source muss "off" oder "grpc" sein/, 'die frühere Testquelle gibt es nicht mehr');
   assert.throws(() => parseTelemetryConfig({ grpc: { port: 0 } }), /port/);
   assert.throws(() => parseTelemetryConfig({ grpc: { port: 70000 } }), /port/);
   assert.throws(() => parseTelemetryConfig({ uiHz: 21 }), /uiHz/);
-  assert.throws(() => parseTelemetryConfig({ mock: { speed: 101 } }), /speed/);
   assert.throws(() => parseTelemetryConfig({ grpc: { host: 5 } }), /host/);
 });
 
@@ -67,9 +77,9 @@ test('Hub (Fake-Uhr): idle nach 2 s, Stand leer bei searching, nichts senden ohn
   let clients = 0;
   const sent = [];
   const changes = [];
-  const source = { kind: 'mock', start(f, s) { onFrame = f; onStatus = s; }, async stop() {} };
+  const source = { start(f, s) { onFrame = f; onStatus = s; }, async stop() {} };
   const hub = createTelemetryHub({
-    kind: 'mock', source, fieldmap: bundledMap, uiHz: 20, send: (m) => sent.push(m), clientCount: () => clients, log: quiet, now: () => clock,
+    kind: 'grpc', source, fieldmap: bundledMap, uiHz: 20, send: (m) => sent.push(m), clientCount: () => clients, log: quiet, now: () => clock,
   });
   hub.onChange((s) => changes.push(s.state['vehicle.gear']));
   hub.start();
@@ -119,8 +129,8 @@ test('Hub (Fake-Uhr): idle nach 2 s, Stand leer bei searching, nichts senden ohn
 test('Hub: viele Frames ohne Clients, hz zählt nur die letzte Sekunde', async () => {
   let onFrame, onStatus;
   let clock = 0;
-  const source = { kind: 'mock', start(f, s) { onFrame = f; onStatus = s; }, async stop() {} };
-  const hub = createTelemetryHub({ kind: 'mock', source, fieldmap: bundledMap, uiHz: 20, send() {}, clientCount: () => 0, log: quiet, now: () => clock });
+  const source = { start(f, s) { onFrame = f; onStatus = s; }, async stop() {} };
+  const hub = createTelemetryHub({ kind: 'grpc', source, fieldmap: bundledMap, uiHz: 20, send() {}, clientCount: () => 0, log: quiet, now: () => clock });
   hub.start();
   try {
     onStatus({ status: 'connected' });
@@ -144,38 +154,40 @@ test('Hub kind off: Status off, nie senden', async () => {
   assert.equal(hub.snapshot().source, 'off');
 });
 
-test('PTU mit Mock-Telemetrie: Controls läuft, GET liefert Stand und Status', async () => {
+test('PTU mit Telemetrie vom Testspiel: Controls läuft, GET liefert Stand und Status', async () => {
   const dataRoot = ptuRoot();
-  await withApp(opts(dataRoot), async (app) => {
+  await withGame((game) => withApp(gameOpts(dataRoot, game), async (app) => {
     assert.equal((await status(app)).state, 'running');
     const snap = await until(async () => {
       const s = await get(app, '/telemetry');
       return s.state['vehicle.gear'] === 'deployed' ? s : null;
     });
     assert.equal(snap.kind, 'full');
-    assert.equal(snap.source, 'mock');
+    assert.equal(snap.source, 'grpc');
     assert.equal(snap.status, 'connected');
     assert.ok(snap.hz > 0);
     const b = await get(app, '/buttons');
-    assert.equal(b.telemetry, 'mock');
+    assert.equal(b.telemetry, 'grpc');
     assert.equal(b.buttons.find((x) => x.id === 'landing-gear').state, 'vehicle.gear');
     assert.equal(b.buttons.find((x) => x.id === 'scan').state, undefined);
-  });
+  }));
 });
 
 test('WS controls:telemetry: erst voll, dann gedrosselt (<= uiHz), Deltas nur mit Änderungen', async () => {
-  await withApp(opts(ptuRoot()), async (app) => {
+  await withGame((game) => withApp(gameOpts(ptuRoot(), game), async (app) => {
+    // erst messen, wenn Daten fließen (gRPC verbindet erst)
+    await until(async () => (await get(app, '/telemetry')).status === 'connected');
     const msgs = (await listen(app, 1200)).filter((m) => m.type === 'controls:telemetry').map((m) => m.payload);
     assert.ok(msgs.length >= 2, `zu wenige Nachrichten: ${msgs.length}`);
     assert.equal(msgs[0].kind, 'full');
     assert.ok(msgs.length <= 5 * 1.2 + 3, `zu viele Nachrichten: ${msgs.length}`);
     for (const m of msgs.filter((x) => x.kind === 'delta')) assert.ok(Object.keys(m.changed).length + m.removed.length > 0);
     for (let i = 1; i < msgs.length; i++) assert.ok(msgs[i].seq > msgs[i - 1].seq);
-  });
+  }));
 });
 
 test('später Client: GET voll, zweiter WS bekommt bei laufendem Strom spätestens nach 5,5 s ein full', async () => {
-  await withApp(opts(ptuRoot(), { driver: 'mock', telemetry: { mock: { speed: 1 } } }), async (app) => {
+  await withGame((game) => withApp(gameOpts(ptuRoot(), game), async (app) => {
     const first = listen(app, 8000);
     await sleep(1500);
     const snap = await get(app, '/telemetry');
@@ -184,15 +196,15 @@ test('später Client: GET voll, zweiter WS bekommt bei laufendem Strom späteste
     const msgs = (await listen(app, 5500)).filter((m) => m.type === 'controls:telemetry').map((m) => m.payload);
     assert.ok(msgs.some((m) => m.kind === 'full'), 'kein full für den späten Client');
     await first;
-  });
+  }));
 });
 
 test('Regel: Telemetrie löst nie einen Druck aus', async () => {
-  await withApp(opts(ptuRoot(), { driver: 'mock', telemetry: { mock: { speed: 50 } } }), async (app) => {
+  await withGame((game) => withApp(gameOpts(ptuRoot(), game), async (app) => {
     const msgs = await listen(app, 1500);
     assert.equal(msgs.filter((m) => m.type === 'controls:pressed').length, 0);
     assert.ok(msgs.filter((m) => m.type === 'controls:telemetry').length >= 3);
-  });
+  }));
   for (const f of readdirSync('src/modules/controls/input')) assert.doesNotMatch(readFileSync(join('src/modules/controls/input', f), 'utf8'), /from ['"]\.\.\/telemetry\//);
   for (const f of readdirSync('src/modules/controls/telemetry')) assert.doesNotMatch(readFileSync(join('src/modules/controls/telemetry', f), 'utf8'), /from ['"]\.\.\/input\//);
 });
@@ -233,14 +245,14 @@ test('Telemetrie-Config ungültig -> klare Meldung; eigene fieldmap.json kaputt 
   const dataRoot = ptuRoot();
   mkdirSync(join(dataRoot, 'controls'), { recursive: true });
   writeFileSync(join(dataRoot, 'controls', 'fieldmap.json'), '{kaputt');
-  await withApp(opts(dataRoot), async (app) => {
+  await withGame((game) => withApp(gameOpts(dataRoot, game), async (app) => {
     assert.equal((await status(app)).state, 'running');
     await until(async () => (await get(app, '/telemetry')).state['vehicle.gear'] === 'deployed');
-  });
+  }));
 });
 
 test('PTU-Standard (grpc, kein Schema): Controls läuft, Status error mit Anleitung', async () => {
-  const dataRoot = ptuRoot({});
+  const dataRoot = ptuRoot({}, { proto: false });
   await withApp(opts(dataRoot, { driver: 'mock' }), async (app) => {
     assert.equal((await status(app)).state, 'running');
     const snap = await until(async () => {

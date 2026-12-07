@@ -151,16 +151,20 @@ test('M2: gRPC UNIMPLEMENTED -> 409 mit user.cfg-Hinweis, andere Codes -> 409 mi
 });
 
 // M3
-test('M3: Mock-Telemetrie + game-action meldet testMode, echtes Spiel nicht, Tasten-Mock ebenfalls nicht fälschlich', async () => {
-  const app = await startApp(opts(root(), {
-    driver: 'game-action', telemetry: { source: 'mock' },
-    buttons: [{ id: 'l', label: 'L', key: 'l', action: 'v_lights' }],
-  }));
+test('M3: Tasten-Mock meldet testMode, game-action mit echtem Spiel nicht', async () => {
+  const app = await startApp(opts(root(), { driver: 'mock', buttons: [{ id: 'l', label: 'L', key: 'l', action: 'v_lights' }] }));
   try {
     const b = await (await fetch(`${base(app)}/buttons`)).json();
-    assert.equal(b.driver, 'game-action');
+    assert.equal(b.driver, 'mock');
     assert.equal(b.testMode, true);
   } finally { await app.stop(); }
+  // Die frühere Telemetrie-Quelle "mock" (Testmodus mit game-action) gibt es nicht mehr: Modul meldet den Fehler
+  const app3 = await startApp(opts(root(), { driver: 'game-action', telemetry: { source: 'mock' } }));
+  try {
+    const m = await modStatus(app3);
+    assert.equal(m.state, 'failed');
+    assert.match(m.error, /telemetry\.source/);
+  } finally { await app3.stop(); }
   const game = await startFakeGame();
   const dataRoot = root(); copyProto(dataRoot);
   const app2 = await startApp(opts(dataRoot, { driver: 'game-action', telemetry: { source: 'off', grpc: { port: game.port } }, buttons: [{ id: 'l', label: 'L', key: 'l', action: 'v_lights' }] }));

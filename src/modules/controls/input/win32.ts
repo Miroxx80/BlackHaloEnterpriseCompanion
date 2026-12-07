@@ -17,7 +17,7 @@ const GWL_EXSTYLE = -20;
 const WS_EX_TOOLWINDOW = 0x80;
 const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 
-export interface Win32 extends Omit<WindowApi, 'sleep'> {
+interface Win32 extends Omit<WindowApi, 'sleep'> {
   sendKey(key: Key, up: boolean): void;
 }
 

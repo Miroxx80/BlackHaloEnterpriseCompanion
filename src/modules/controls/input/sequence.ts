@@ -1,6 +1,6 @@
 import type { Key, KeyCombo } from './keys.js';
 
-export interface KeyIo {
+interface KeyIo {
   down(key: Key): void;
   up(key: Key): void;
   sleep(ms: number): Promise<void>;

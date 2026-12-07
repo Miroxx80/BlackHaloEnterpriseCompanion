@@ -1,50 +1,60 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import type {
-  ControlsDriver,
-  CoreSettingsService,
-  LanguagePack,
-  Logger,
-  ProfileId,
-  ProfilePatch,
-  ProfileSettings,
-  ProfileView,
-  ResolvedProfile,
-  Role,
-  SettingsFile,
-  TelemetrySettings,
-  TelemetrySourceKind,
+import { isObject } from './json.js';
+import {
+  DEFAULT_GRPC_PORT,
+  type ControlsDriver,
+  type CoreSettingsService,
+  type LanguagePack,
+  type Logger,
+  type ProfileId,
+  type ProfilePatch,
+  type ProfileSettings,
+  type ProfileView,
+  type ResolvedProfile,
+  type Role,
+  type SettingsFile,
+  type TelemetrySettings,
+  type TelemetrySourceKind,
 } from './types.js';
 
-export const CHANNELS: Record<
+const CHANNELS: Record<
   ProfileId,
-  { label: string; channelFolder: string; dataVersion: string; languagePacks: LanguagePack[]; drivers: ControlsDriver[]; telemetrySources: TelemetrySourceKind[] }
+  { label: string; dataVersion: string; languagePacks: LanguagePack[]; drivers: ControlsDriver[]; telemetrySources: TelemetrySourceKind[] }
 > = {
-  live: { label: 'LIVE', channelFolder: 'LIVE', dataVersion: '4.10', languagePacks: ['standard', 'starstrings'], drivers: ['keys'], telemetrySources: ['off'] },
-  ptu: { label: 'PTU', channelFolder: 'PTU', dataVersion: '5.0', languagePacks: ['standard'], drivers: ['game-action', 'keys'], telemetrySources: ['off', 'grpc', 'mock'] },
+  live: { label: 'LIVE', dataVersion: '4.10', languagePacks: ['standard', 'starstrings'], drivers: ['keys'], telemetrySources: ['off'] },
+  ptu: { label: 'PTU', dataVersion: '5.0', languagePacks: ['standard'], drivers: ['game-action', 'keys'], telemetrySources: ['off', 'grpc'] },
 };
 
 const PROFILE_IDS = Object.keys(CHANNELS) as ProfileId[];
-const DEFAULT_GRPC_PORT = 2942;
 
-export const DEFAULT_SETTINGS: SettingsFile = {
+/**
+ * Standardwerte je Profil. Auf dem Companion die einzige Quelle für diese Werte: Die Profil-Schicht liegt in
+ * loadConfig über config/default.json, deshalb stehen controls.enabled, telemetry.source und der Port dort nicht.
+ * Das Dev-Modul ist in beiden Profilen aus, bis der Nutzer es in den Einstellungen einschaltet.
+ */
+const DEFAULT_SETTINGS: SettingsFile = {
   version: 1,
   activeProfile: 'live',
   profiles: {
-    live: { languagePack: 'standard', modules: { controls: { enabled: false, telemetry: { source: 'off' } } } },
+    live: { languagePack: 'standard', modules: { controls: { enabled: false, telemetry: { source: 'off' } }, dev: { enabled: false } } },
     ptu: {
       languagePack: 'standard',
-      modules: { controls: { enabled: true, driver: 'game-action', telemetry: { source: 'grpc', grpc: { port: DEFAULT_GRPC_PORT } } } },
+      modules: {
+        controls: { enabled: true, driver: 'game-action', telemetry: { source: 'grpc', grpc: { port: DEFAULT_GRPC_PORT } } },
+        dev: { enabled: false },
+      },
     },
   },
 };
 
-export const RESTART_REQUIRED: Record<'languagePack' | 'controls.enabled' | 'controls.driver' | 'controls.telemetry', boolean> = {
+const RESTART_REQUIRED: Record<'languagePack' | 'controls.enabled' | 'controls.driver' | 'controls.telemetry' | 'dev.enabled', boolean> = {
   languagePack: false,
   'controls.enabled': true,
   'controls.driver': true,
   'controls.telemetry': true,
+  'dev.enabled': true,
 };
 
 /** Eingabefehler (HTTP 400). */
@@ -57,32 +67,35 @@ interface UserValues {
   driver?: ControlsDriver;
   source?: TelemetrySourceKind;
   port?: number;
+  /** modules.dev.enabled */
+  devEnabled?: boolean;
 }
 type UserProfiles = Record<ProfileId, UserValues>;
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isPort = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 65535;
 const emptyUser = (): UserProfiles => ({ live: {}, ptu: {} });
 
 /** Gültige Felder eines Profils aus unbekannten Rohdaten; alles andere fällt weg. */
 function pickUser(id: ProfileId, raw: unknown): UserValues {
   const out: UserValues = {};
-  if (!isObj(raw)) return out;
+  if (!isObject(raw)) return out;
   const ch = CHANNELS[id];
   if (typeof raw.languagePack === 'string' && (ch.languagePacks as string[]).includes(raw.languagePack)) out.languagePack = raw.languagePack as LanguagePack;
-  const controls = isObj(raw.modules) && isObj(raw.modules.controls) ? raw.modules.controls : {};
+  const modules = isObject(raw.modules) ? raw.modules : {};
+  const controls = isObject(modules.controls) ? modules.controls : {};
   if (typeof controls.enabled === 'boolean') out.enabled = controls.enabled;
   if (typeof controls.driver === 'string' && (ch.drivers as string[]).includes(controls.driver)) out.driver = controls.driver as ControlsDriver;
-  const tel = isObj(controls.telemetry) ? controls.telemetry : {};
+  const tel = isObject(controls.telemetry) ? controls.telemetry : {};
   if (typeof tel.source === 'string' && (ch.telemetrySources as string[]).includes(tel.source)) out.source = tel.source as TelemetrySourceKind;
-  if (DEFAULT_SETTINGS.profiles[id].modules.controls.telemetry.grpc && isObj(tel.grpc) && isPort(tel.grpc.port)) out.port = tel.grpc.port;
+  if (DEFAULT_SETTINGS.profiles[id].modules.controls.telemetry.grpc && isObject(tel.grpc) && isPort(tel.grpc.port)) out.port = tel.grpc.port;
+  if (isObject(modules.dev) && typeof modules.dev.enabled === 'boolean') out.devEnabled = modules.dev.enabled;
   return out;
 }
 
 function parseFile(raw: unknown): { activeProfile: ProfileId; user: UserProfiles } {
   const user = emptyUser();
-  if (!isObj(raw) || raw.version !== 1) return { activeProfile: 'live', user };
-  const profiles = isObj(raw.profiles) ? raw.profiles : {};
+  if (!isObject(raw) || raw.version !== 1) return { activeProfile: 'live', user };
+  const profiles = isObject(raw.profiles) ? raw.profiles : {};
   for (const id of PROFILE_IDS) user[id] = pickUser(id, profiles[id]);
   const active = typeof raw.activeProfile === 'string' && (PROFILE_IDS as string[]).includes(raw.activeProfile) ? (raw.activeProfile as ProfileId) : 'live';
   return { activeProfile: active, user };
@@ -90,22 +103,19 @@ function parseFile(raw: unknown): { activeProfile: ProfileId; user: UserProfiles
 
 /** Standardwerte des Profils mit den Nutzerwerten überlagert. */
 function resolveProfile(id: ProfileId, u: UserValues): ProfileSettings {
-  const def = DEFAULT_SETTINGS.profiles[id].modules.controls;
+  const defs = DEFAULT_SETTINGS.profiles[id].modules;
+  const def = defs.controls;
   const telemetry: TelemetrySettings = { source: u.source ?? def.telemetry.source };
   if (def.telemetry.grpc) telemetry.grpc = { port: u.port ?? def.telemetry.grpc.port };
   const controls: ProfileSettings['modules']['controls'] = { enabled: u.enabled ?? def.enabled, telemetry };
   const driver = u.driver ?? def.driver;
   if (driver) controls.driver = driver;
-  return { languagePack: u.languagePack ?? DEFAULT_SETTINGS.profiles[id].languagePack, modules: { controls } };
+  const dev = { enabled: u.devEnabled ?? defs.dev.enabled };
+  return { languagePack: u.languagePack ?? DEFAULT_SETTINGS.profiles[id].languagePack, modules: { controls, dev } };
 }
 
 function resolveAll(activeProfile: ProfileId, user: UserProfiles): SettingsFile {
   return { version: 1, activeProfile, profiles: { live: resolveProfile('live', user.live), ptu: resolveProfile('ptu', user.ptu) } };
-}
-
-export function sanitizeSettings(raw: unknown): SettingsFile {
-  const { activeProfile, user } = parseFile(raw);
-  return resolveAll(activeProfile, user);
 }
 
 /** Sparse-Form für die Datei (nur Nutzerwerte, verschachtelt). */
@@ -119,7 +129,10 @@ function toFileProfile(u: UserValues): Record<string, unknown> {
   if (u.source !== undefined) tel.source = u.source;
   if (u.port !== undefined) tel.grpc = { port: u.port };
   if (Object.keys(tel).length) controls.telemetry = tel;
-  if (Object.keys(controls).length) out.modules = { controls };
+  const modules: Record<string, unknown> = {};
+  if (Object.keys(controls).length) modules.controls = controls;
+  if (u.devEnabled !== undefined) modules.dev = { enabled: u.devEnabled };
+  if (Object.keys(modules).length) out.modules = modules;
   return out;
 }
 
@@ -131,7 +144,7 @@ function checkKeys(obj: Record<string, unknown>, allowed: string[], where: strin
 /** Prüft einen Patch strikt und liefert die flachen Werte; wirft SettingsError. */
 function validatePatch(id: ProfileId, patch: unknown): UserValues {
   const ch = CHANNELS[id];
-  if (!isObj(patch)) throw new SettingsError('Erwartet ein Objekt mit Einstellungen');
+  if (!isObject(patch)) throw new SettingsError('Erwartet ein Objekt mit Einstellungen');
   checkKeys(patch, ['languagePack', 'modules'], 'Profil');
   const out: UserValues = {};
   if ('languagePack' in patch) {
@@ -141,11 +154,20 @@ function validatePatch(id: ProfileId, patch: unknown): UserValues {
   }
   if ('modules' in patch) {
     const m = patch.modules;
-    if (!isObj(m)) throw new SettingsError('modules muss ein Objekt sein');
-    checkKeys(m, ['controls'], 'modules');
+    if (!isObject(m)) throw new SettingsError('modules muss ein Objekt sein');
+    checkKeys(m, ['controls', 'dev'], 'modules');
+    if ('dev' in m) {
+      const d = m.dev;
+      if (!isObject(d)) throw new SettingsError('modules.dev muss ein Objekt sein');
+      checkKeys(d, ['enabled'], 'modules.dev');
+      if ('enabled' in d) {
+        if (typeof d.enabled !== 'boolean') throw new SettingsError('enabled muss true oder false sein');
+        out.devEnabled = d.enabled;
+      }
+    }
     if ('controls' in m) {
       const c = m.controls;
-      if (!isObj(c)) throw new SettingsError('modules.controls muss ein Objekt sein');
+      if (!isObject(c)) throw new SettingsError('modules.controls muss ein Objekt sein');
       checkKeys(c, ['enabled', 'driver', 'telemetry'], 'modules.controls');
       if ('enabled' in c) {
         if (typeof c.enabled !== 'boolean') throw new SettingsError('enabled muss true oder false sein');
@@ -157,7 +179,7 @@ function validatePatch(id: ProfileId, patch: unknown): UserValues {
       }
       if ('telemetry' in c) {
         const t = c.telemetry;
-        if (!isObj(t)) throw new SettingsError('telemetry muss ein Objekt sein');
+        if (!isObject(t)) throw new SettingsError('telemetry muss ein Objekt sein');
         checkKeys(t, ['source', 'grpc'], 'telemetry');
         if ('source' in t) {
           if (typeof t.source !== 'string' || !(ch.telemetrySources as string[]).includes(t.source)) throw new SettingsError(`Telemetrie-Quelle "${String(t.source)}" ist unter ${ch.label} nicht erlaubt`);
@@ -165,7 +187,7 @@ function validatePatch(id: ProfileId, patch: unknown): UserValues {
         }
         if ('grpc' in t) {
           const g = t.grpc;
-          if (!isObj(g)) throw new SettingsError('grpc muss ein Objekt sein');
+          if (!isObject(g)) throw new SettingsError('grpc muss ein Objekt sein');
           checkKeys(g, ['port'], 'grpc');
           if ('port' in g) {
             if (!ch.telemetrySources.includes('grpc')) throw new SettingsError(`gRPC-Port gibt es unter ${ch.label} nicht`);
@@ -187,6 +209,7 @@ function changedKeys(a: ProfileSettings, b: ProfileSettings): (keyof typeof REST
   if (ca.enabled !== cb.enabled) out.push('controls.enabled');
   if (ca.driver !== cb.driver) out.push('controls.driver');
   if (JSON.stringify(ca.telemetry) !== JSON.stringify(cb.telemetry)) out.push('controls.telemetry');
+  if (a.modules.dev.enabled !== b.modules.dev.enabled) out.push('dev.enabled');
   return out;
 }
 
@@ -226,14 +249,7 @@ export function createCoreSettings(opts: {
   function get(): ResolvedProfile {
     const p = resolveAll(running, state.user).profiles[running];
     const ch = CHANNELS[running];
-    return structuredClone({
-      profile: running,
-      label: ch.label,
-      channelFolder: ch.channelFolder,
-      dataVersion: ch.dataVersion,
-      languagePack: p.languagePack,
-      telemetry: p.modules.controls.telemetry,
-    });
+    return { profile: running, label: ch.label, dataVersion: ch.dataVersion, languagePack: p.languagePack };
   }
 
   /** Atomar schreiben, erst danach den Zustand übernehmen. */
@@ -273,10 +289,10 @@ export function createCoreSettings(opts: {
         const ch = CHANNELS[id];
         const p = all.profiles[id];
         const local = localSwitches.controls;
+        const localDev = localSwitches.dev;
         return {
           id,
           label: ch.label,
-          channelFolder: ch.channelFolder,
           dataVersion: ch.dataVersion,
           languagePack: p.languagePack,
           languagePacks: [...ch.languagePacks],
@@ -288,6 +304,10 @@ export function createCoreSettings(opts: {
               enabledSource: typeof local === 'boolean' ? 'local' : 'profile',
               driver: p.modules.controls.driver ?? 'keys',
               telemetry: structuredClone(p.modules.controls.telemetry),
+            },
+            dev: {
+              enabled: typeof localDev === 'boolean' ? localDev : p.modules.dev.enabled,
+              enabledSource: typeof localDev === 'boolean' ? 'local' : 'profile',
             },
           },
         };

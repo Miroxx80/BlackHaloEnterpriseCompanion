@@ -11,7 +11,7 @@ export class ActionError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
 
-export const TRIGGER_MESSAGES: Record<'UNKNOWN_ACTION' | 'MAP_INACTIVE' | 'RATE_LIMITED' | 'FAILED' | 'HOLD_NOT_ALLOWED' | 'FILTERED', string> = {
+const TRIGGER_MESSAGES: Record<'UNKNOWN_ACTION' | 'MAP_INACTIVE' | 'RATE_LIMITED' | 'FAILED' | 'HOLD_NOT_ALLOWED' | 'FILTERED', string> = {
   UNKNOWN_ACTION: 'Das Spiel kennt die Aktion „${action}“ nicht (Spielversion geändert?).',
   MAP_INACTIVE: 'Gerade nicht möglich: Die Steuerung dafür ist im Spiel nicht aktiv (z. B. nicht im Pilotensitz).',
   RATE_LIMITED: 'Zu schnell hintereinander: Das Spiel hat den Befehl verworfen. Kurz warten.',
@@ -112,7 +112,6 @@ export function createGameActionDriver(opts: { log: Logger; transport: ActionTra
       stopped = true;
       clearTimeout(timer);
       listeners.clear();
-      transport.close();
     },
   };
 }

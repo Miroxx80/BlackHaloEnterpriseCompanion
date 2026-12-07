@@ -1,23 +1,24 @@
-// Mock-Flug: erzeugt Rohframes wie die gRPC-Quelle (snake_case, Enum-Namen). proto3: false/0 werden weggelassen.
-import type { SourceStatus, TelemetrySource } from './source.js';
+// Testflug für die Fieldmap: erzeugt Rohframes wie die gRPC-Quelle (snake_case, Enum-Namen). proto3: false/0 werden weggelassen.
+// Früher die Telemetrie-Quelle "mock" (Anzeige "Test") im Produkt; jetzt nur noch Testdaten.
 
-export const MOCK_FLIGHT_SECONDS = 60;
+const FLIGHT_SECONDS = 60;
 
 const DEPLOY = 'VEHICLE_COMPONENT_DEPLOYMENT_STATE_';
 
-function lerp(a: number, b: number, t0: number, t1: number, t: number): number {
+function lerp(a, b, t0, t1, t) {
   if (t <= t0) return a;
   if (t >= t1) return b;
   return a + ((b - a) * (t - t0)) / (t1 - t0);
 }
 
-function round(v: number, digits: number): number {
+function round(v, digits) {
   const f = 10 ** digits;
   return Math.round(v * f) / f;
 }
 
-export function mockFrame(t: number): Record<string, unknown> {
-  const s = ((t % MOCK_FLIGHT_SECONDS) + MOCK_FLIGHT_SECONDS) % MOCK_FLIGHT_SECONDS;
+/** Rohframe zum Zeitpunkt t (Sekunden) eines 60-s-Flugs: zu Fuß, Start, Quantum-Sprung, Landung. */
+export function mockFrame(t) {
+  const s = ((t % FLIGHT_SECONDS) + FLIGHT_SECONDS) % FLIGHT_SECONDS;
   if (s < 3) return { actor: { state: { locomotion: 'ACTOR_LOCOMOTION_STATE_ON_FOOT' } } };
 
   let gear = 'DEPLOYED';
@@ -40,7 +41,7 @@ export function mockFrame(t: number): Record<string, unknown> {
   const landed = s < 10 || s >= 57;
   if (landed) { speed = 0; altitude = 0; vertical = 0; }
 
-  const instruments: Record<string, unknown> = {
+  const instruments = {
     hydrogen_fuel: round(lerp(0.95, 0.9, 3, 60, s), 4),
     quantum_fuel: round(lerp(0.8, 0.6, 34, 44, s), 4),
   };
@@ -48,10 +49,10 @@ export function mockFrame(t: number): Record<string, unknown> {
   if (vertical) instruments.vertical_speed_indicator = round(vertical, 2);
   if (altitude) instruments.altitude = round(altitude, 2);
 
-  const flightState: Record<string, unknown> = { gear: DEPLOY + gear };
+  const flightState = { gear: DEPLOY + gear };
   if (landed) flightState.is_landed = true;
 
-  const state: Record<string, unknown> = {
+  const state = {
     class_name: 'AEGS_Gladius',
     name: 'Gladius',
     manufacturer: 'Aegis Dynamics',
@@ -66,24 +67,17 @@ export function mockFrame(t: number): Record<string, unknown> {
   return { actor: { state: { locomotion: 'ACTOR_LOCOMOTION_STATE_SEATED' } }, vehicle: { state } };
 }
 
-export function createMockSource(opts: { hz?: number; speed?: number; now?: () => number } = {}): TelemetrySource {
-  const hz = opts.hz && opts.hz > 0 ? opts.hz : 20;
-  const speed = opts.speed && opts.speed > 0 ? opts.speed : 1;
-  const now = opts.now ?? Date.now;
-  let timer: NodeJS.Timeout | null = null;
-  return {
-    kind: 'mock',
-    start(onFrame, onStatus) {
-      if (timer) return;
-      const startedAt = now();
-      const status: SourceStatus = { status: 'connected' };
-      onStatus(status);
-      timer = setInterval(() => onFrame(mockFrame(((now() - startedAt) / 1000) * speed)), 1000 / hz);
-      timer.unref();
+/**
+ * Frames für das lokale Testspiel (test/helpers/fakeGame.mjs, nur Felder der Test-Proto): Gladius mit ausgefahrenem
+ * Fahrwerk, Geschwindigkeit steigt mit jedem Frame (damit es Deltas gibt).
+ */
+export const gameFlight = (i) => ({
+  vehicle: {
+    state: {
+      class_name: 'AEGS_Gladius',
+      name: 'Gladius',
+      manufacturer: 'Aegis Dynamics',
+      flight: { state: { gear: `${DEPLOY}DEPLOYED` }, instruments: { speed: 100 + i } },
     },
-    async stop() {
-      if (timer) clearInterval(timer);
-      timer = null;
-    },
-  };
-}
+  },
+});

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 
-export const SERVICE_NAME = 'sc.game.telemetry.v1.GameTelemetryService';
+const SERVICE_NAME = 'sc.game.telemetry.v1.GameTelemetryService';
 
 export class SchemaError extends Error {}
 

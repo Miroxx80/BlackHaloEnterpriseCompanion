@@ -1,9 +1,10 @@
 // Telemetrie-Modell: Normfelder, Fieldmap-Auswertung, Normalisierung und Diff. Reine Funktionen.
+import { isObject } from '../../../core/json.js';
 
-export interface Warning { name: string; level: 'minor' | 'major'; flashing: boolean }
-export type StateValue = string | number | boolean | Warning[];
+interface Warning { name: string; level: 'minor' | 'major'; flashing: boolean }
+type StateValue = string | number | boolean | Warning[];
 
-export const STATE_FIELDS = [
+const STATE_FIELDS = [
   'actor.locomotion', 'vehicle.name', 'vehicle.className', 'vehicle.manufacturer', 'vehicle.type',
   'vehicle.lights', 'vehicle.landed', 'vehicle.gear', 'vehicle.vtol', 'vehicle.doors', 'vehicle.doorsLocked',
   'vehicle.masterMode', 'vehicle.spooled', 'vehicle.speed', 'vehicle.verticalSpeed', 'vehicle.altitude',
@@ -19,7 +20,7 @@ export const BUTTON_STATE_FIELDS: readonly StateField[] = [
 ];
 
 const DEPLOY = ['retracted', 'deploying', 'deployed', 'retracting'] as const;
-export const ENUM_VALUES: Partial<Record<StateField, readonly string[]>> = {
+const ENUM_VALUES: Partial<Record<StateField, readonly string[]>> = {
   'actor.locomotion': ['onFoot', 'eva', 'seated'],
   'vehicle.type': ['spaceship', 'ground', 'gravlev', 'boat'],
   'vehicle.gear': DEPLOY,
@@ -31,7 +32,7 @@ export const ENUM_VALUES: Partial<Record<StateField, readonly string[]>> = {
 
 export type ShipState = Partial<Record<StateField, StateValue>>;
 
-export interface FieldSpec {
+interface FieldSpec {
   type: 'string' | 'number' | 'bool' | 'enum' | 'annunciators';
   paths: string[];
   implicit?: string | number | boolean;
@@ -47,20 +48,16 @@ export const DEFAULT_THRESHOLDS: Partial<Record<StateField, number>> = {
 const FIELD_SET: ReadonlySet<string> = new Set(STATE_FIELDS);
 const TYPES = ['string', 'number', 'bool', 'enum', 'annunciators'];
 
-function isObj(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
-
 export function parseFieldmap(raw: unknown, warn: (msg: string) => void = () => {}): FieldMap {
   const out: FieldMap = {};
-  if (!isObj(raw) || !isObj(raw.fields)) {
+  if (!isObject(raw) || !isObject(raw.fields)) {
     warn('Fieldmap: Datei hat kein Objekt "fields".');
     return out;
   }
   for (const [key, val] of Object.entries(raw.fields)) {
     if (!FIELD_SET.has(key)) { warn(`Fieldmap: unbekanntes Feld "${key}" ignoriert.`); continue; }
     const field = key as StateField;
-    if (!isObj(val) || typeof val.type !== 'string' || !TYPES.includes(val.type)) {
+    if (!isObject(val) || typeof val.type !== 'string' || !TYPES.includes(val.type)) {
       warn(`Fieldmap: Feld "${key}" hat keinen gültigen Typ.`); continue;
     }
     const paths = Array.isArray(val.paths) ? val.paths.filter((p): p is string => typeof p === 'string' && p.length > 0) : [];
@@ -70,7 +67,7 @@ export function parseFieldmap(raw: unknown, warn: (msg: string) => void = () => 
     if (spec.type === 'enum') {
       const allowed = ENUM_VALUES[field];
       const values: Record<string, string> = {};
-      let ok = !!allowed && isObj(val.values);
+      let ok = !!allowed && isObject(val.values);
       if (ok) {
         for (const [rk, rv] of Object.entries(val.values as Record<string, unknown>)) {
           if (typeof rv !== 'string' || !allowed!.includes(rv)) { ok = false; break; }
@@ -90,10 +87,10 @@ function lookup(raw: unknown, path: string): Lookup {
   const segs = path.split('.');
   let cur: unknown = raw;
   for (let i = 0; i < segs.length - 1; i++) {
-    if (!isObj(cur)) return { leaf: undefined, parentIsObject: false };
+    if (!isObject(cur)) return { leaf: undefined, parentIsObject: false };
     cur = cur[segs[i]];
   }
-  if (!isObj(cur)) return { leaf: undefined, parentIsObject: false };
+  if (!isObject(cur)) return { leaf: undefined, parentIsObject: false };
   return { leaf: cur[segs[segs.length - 1]], parentIsObject: true };
 }
 
@@ -105,7 +102,7 @@ const ANNUNCIATOR_NUMBERS: Record<number, [Warning['level'], boolean]> = {
 };
 
 function annunciators(v: unknown): Warning[] | undefined {
-  if (!isObj(v)) return undefined;
+  if (!isObject(v)) return undefined;
   const major: Warning[] = [];
   const minor: Warning[] = [];
   for (const [name, val] of Object.entries(v)) {
@@ -135,7 +132,7 @@ function convert(spec: FieldSpec, leaf: unknown): StateValue | undefined {
 
 export function normalize(raw: unknown, map: FieldMap): ShipState {
   const out: ShipState = {};
-  if (!isObj(raw)) return out;
+  if (!isObject(raw)) return out;
   for (const field of STATE_FIELDS) {
     const spec = map[field];
     if (!spec) continue;

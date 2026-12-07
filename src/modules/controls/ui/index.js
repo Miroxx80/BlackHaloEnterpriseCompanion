@@ -173,7 +173,7 @@ export async function mount(root, api) {
     driverName = data.driver;
     telemetryOn = !!data.telemetry && data.telemetry !== 'off';
     meta.append(
-      (data.testMode ?? data.driver === 'mock') ? chip('Testmodus', 'nur Protokoll') : chip('Ziel', data.target, true),
+      data.testMode ? chip('Testmodus', 'nur Protokoll') : chip('Ziel', data.target, true),
       chip('Treiber', data.driver),
     );
     head.querySelector('.page-title').append(meta);

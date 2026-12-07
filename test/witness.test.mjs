@@ -7,7 +7,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { startApp } from '../dist/core/app.js';
-import { tmpPaths } from './helpers/tmpApp.mjs';
 import { confirmByWitnesses, fieldValue, sameRock } from '../dist/modules/mining/ocr/witness.js';
 import { allOthers, crossRock, evaluate, loadStones, pairs, rotations } from '../scripts/ocr-witness-eval.mjs';
 
@@ -183,7 +182,7 @@ async function screens() {
 async function startWithScreen(capture) {
   const dataRoot = mkdtempSync(join(tmpdir(), 'bh-witness-'));
   const app = await startApp({
-    overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' }, dev: { saveOcrSamples: true } } },
+    overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' }, dev: { enabled: true, saveOcrSamples: true } } },
     dataRoot,
     localConfigPath: join(dataRoot, 'local.json'),
     services: { 'desktop.screen': { capture } },

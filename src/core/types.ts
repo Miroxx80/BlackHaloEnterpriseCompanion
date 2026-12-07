@@ -10,6 +10,8 @@ export interface Logger {
   error(msg: string, ...args: unknown[]): void;
 }
 
+export interface ModuleNav { label: string; icon?: string; description?: string; order?: number; hideWhenDisabled?: boolean }
+
 export interface ModuleManifest {
   /** Eindeutige ID. Muss dem Ordnernamen entsprechen. */
   id: string;
@@ -23,8 +25,9 @@ export interface ModuleManifest {
    * Eintrag in der Navigation. Ohne nav taucht das Modul dort nicht auf.
    * icon: Name aus web/icons.js (z. B. "mining"), description: Unterzeile im Seitenkopf.
    * order: Position in der Navigation (kleiner = weiter oben, Standard 0; gleiche Werte nach ID).
+   * hideWhenDisabled: ausgeschaltet gar nicht zeigen (sonst ausgegraut und gesperrt).
    */
-  nav?: { label: string; icon?: string; description?: string; order?: number };
+  nav?: ModuleNav;
   /** true, wenn das Modul einen Ordner ui/ mit index.js mitbringt. */
   ui?: boolean;
 }
@@ -122,7 +125,9 @@ export const DEV_SETTINGS_SERVICE = 'dev.settings';
 export type ProfileId = 'live' | 'ptu';
 export type LanguagePack = 'standard' | 'starstrings';
 export type ControlsDriver = 'game-action' | 'keys';
-export type TelemetrySourceKind = 'off' | 'grpc' | 'mock';
+export type TelemetrySourceKind = 'off' | 'grpc';
+/** Standard-Port der gRPC-Telemetrie im Spiel (einzige Stelle für diesen Wert). */
+export const DEFAULT_GRPC_PORT = 2942;
 export type TelemetryStatus = 'off' | 'searching' | 'connected' | 'idle' | 'error';
 export interface TelemetrySettings {
   source: TelemetrySourceKind;
@@ -163,7 +168,8 @@ export interface ControlsProfile {
 }
 export interface ProfileSettings {
   languagePack: LanguagePack;
-  modules: { controls: ControlsProfile };
+  /** dev: Menü "Dev" laden (Standard aus). */
+  modules: { controls: ControlsProfile; dev: { enabled: boolean } };
 }
 export interface SettingsFile {
   version: 1;
@@ -174,15 +180,12 @@ export interface SettingsFile {
 export interface ResolvedProfile {
   profile: ProfileId;
   label: string;
-  channelFolder: string;
   dataVersion: string;
   languagePack: LanguagePack;
-  telemetry: TelemetrySettings;
 }
 export interface ProfileView {
   id: ProfileId;
   label: string;
-  channelFolder: string;
   dataVersion: string;
   languagePack: LanguagePack;
   languagePacks: LanguagePack[];
@@ -190,6 +193,7 @@ export interface ProfileView {
   telemetrySources: TelemetrySourceKind[];
   modules: {
     controls: { enabled: boolean; enabledSource: 'profile' | 'local'; driver: ControlsDriver; telemetry: TelemetrySettings };
+    dev: { enabled: boolean; enabledSource: 'profile' | 'local' };
   };
 }
 export interface SettingsView {
@@ -203,7 +207,7 @@ export interface SettingsView {
 }
 export interface ProfilePatch {
   languagePack?: unknown;
-  modules?: { controls?: { enabled?: unknown; driver?: unknown; telemetry?: { source?: unknown; grpc?: { port?: unknown } } } };
+  modules?: { controls?: { enabled?: unknown; driver?: unknown; telemetry?: { source?: unknown; grpc?: { port?: unknown } } }; dev?: { enabled?: unknown } };
 }
 export interface CoreSettingsService {
   get(): ResolvedProfile;
@@ -263,7 +267,7 @@ export interface ModuleStatus {
   name: string;
   version: string;
   state: ModuleState;
-  nav?: { label: string; icon?: string; description?: string; order?: number };
+  nav?: ModuleNav;
   ui: boolean;
   error?: string;
 }

@@ -1,15 +1,9 @@
 // Menü "Dev": Schalter für die Entwicklung des Tools (z. B. Scans als Bild speichern) und die Größe der
 // gespeicherten Beispiel-Ordner. Für normales Spielen bleibt alles aus. Stand gilt für alle Geräte (PC speichert).
-// Aussehen: gemeinsame Bausteine aus shell.css, hier nur wenige Ergänzungen mit Präfix "dv-".
+// Aussehen: gemeinsame Bausteine aus shell.css (u. a. Optionsliste opt-), hier nur wenige Ergänzungen mit Präfix "dv-".
 import { el, pageHead, panel, button, notice, fmtInt } from '/ui.js';
 
 const STYLE = `
-.dv-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
-.dv-row { display: grid; grid-template-columns: minmax(0, 1fr) 180px; gap: 8px 20px; align-items: center; padding: 16px 0; border-bottom: var(--bw) solid color-mix(in srgb, var(--line) 60%, transparent); }
-.dv-row:first-child { padding-top: 0; }
-.dv-row:last-child { border-bottom: 0; padding-bottom: 0; }
-.dv-row h3 { margin: 0 0 4px; font-family: var(--font-head); font-stretch: 87.5%; font-size: 17px; font-weight: 700; letter-spacing: .02em; }
-.dv-row p { margin: 0; font-size: var(--fs-s); color: var(--text-dim); line-height: 1.5; }
 .dv-seg { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .dv-seg .seg-btn[data-v="off"] { --sw: var(--s3, var(--line-strong)); }
 .dv-seg .seg-btn[data-v="off"][aria-pressed="true"] { color: var(--text); }
@@ -22,13 +16,10 @@ const STYLE = `
 .dv-store .dv-size { font-family: var(--font-head); font-stretch: 87.5%; font-size: 17px; font-weight: 700; color: var(--text); margin-left: 8px; }
 .dv-store .dv-path { grid-column: 1 / -1; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-faint); overflow-wrap: anywhere; }
 .dv-store .dv-meta { font-size: var(--fs-s); color: var(--text-dim); }
-.dv-msg { margin: 12px 0 0; font-size: var(--fs-s); color: var(--text-dim); }
-.dv-msg:empty { margin: 0; } /* leer, aber im Barrierefreiheits-Baum, damit Meldungen vorgelesen werden */
 .dv > .note, .dv > .panel { margin-bottom: 20px; }
 .dv .btn[aria-disabled="true"] { opacity: .45; cursor: default; }
 .dv .btn.dv-armed { border-color: var(--bad); color: var(--bad); }
 @media (max-width: 620px) {
-  .dv-row { grid-template-columns: minmax(0, 1fr); }
   .dv-store { grid-template-columns: minmax(0, 1fr); }
 }
 `;
@@ -71,8 +62,8 @@ export function mount(root, api) {
   let disposed = false;
   /** Zeigt msg gerade "nicht erreichbar"? Dann beim nächsten Erfolg leeren (eine Speicher-Fehlermeldung bleibt stehen). */
   let unreachable = false;
-  const msg = el('p', { class: 'dv-msg', role: 'status', 'aria-live': 'polite' });
-  const storeMsg = el('p', { class: 'dv-msg', role: 'status', 'aria-live': 'polite' });
+  const msg = el('p', { class: 'opt-msg', role: 'status', 'aria-live': 'polite' });
+  const storeMsg = el('p', { class: 'opt-msg', role: 'status', 'aria-live': 'polite' });
 
   // ---- Schalter ----
   const rows = TOGGLES.map((t) => {
@@ -81,10 +72,10 @@ export function mount(root, api) {
     const seg = el('div', { class: 'seg dv-seg', role: 'group', 'aria-label': t.title }, off, on);
     off.addEventListener('click', () => set(t.key, false));
     on.addEventListener('click', () => set(t.key, true));
-    const li = el('li', { class: 'dv-row' }, el('div', {}, el('h3', {}, t.title), el('p', {}, t.text)), seg);
+    const li = el('li', { class: 'opt-row' }, el('div', {}, el('h3', {}, t.title), el('p', {}, t.text)), seg);
     return { key: t.key, li, off, on };
   });
-  const list = el('ul', { class: 'dv-list' }, ...rows.map((r) => r.li));
+  const list = el('ul', { class: 'opt-list' }, ...rows.map((r) => r.li));
 
   // ---- Gespeicherte Bilder ----
   const stores = el('div', {});
@@ -103,7 +94,7 @@ export function mount(root, api) {
     }
     if (!state.stores?.length) {
       storeRows.clear();
-      stores.replaceChildren(el('p', { class: 'dv-msg' }, 'Keine Beispiel-Ordner (Mining-Modul läuft nicht).'));
+      stores.replaceChildren(el('p', { class: 'opt-msg' }, 'Keine Beispiel-Ordner (Mining-Modul läuft nicht).'));
       return;
     }
     // Zeilen bleiben bestehen und werden nur aktualisiert: Neu bauen würde den Fokus vom Löschen-Knopf nehmen

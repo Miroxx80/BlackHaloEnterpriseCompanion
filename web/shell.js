@@ -142,6 +142,8 @@ function connect() {
       get('/api/status/update').then(showUpdateBadge).catch(() => {});
     }
     if (msg.type === 'settings:changed') setProfile(msg.payload?.current);
+    // Der Server meldet so kaputte Nachrichten und Fehler in WS-Handlern; nur für die Fehlersuche in der Konsole
+    if (msg.type === 'core:error') console.warn('Server:', msg.payload?.message);
     if (msg.type === 'status:update') showUpdateBadge(msg.payload);
     for (const fn of listeners.get(msg.type) ?? []) {
       try { fn(msg.payload); } catch (err) { console.error(err); }
@@ -165,7 +167,7 @@ function showUpdateBadge(u) {
 function createApi(moduleId, subs, meta) {
   return {
     moduleId,
-    /** Für den Seitenkopf: { index: '02', label: 'Mining', description: 'Mining Companion', icon } */
+    /** Für den Seitenkopf: { index: '02', label: 'Mining', description: 'Mining Companion' } */
     meta,
     get,
     post,
@@ -185,12 +187,12 @@ function createApi(moduleId, subs, meta) {
       socket.send(JSON.stringify({ type: `${moduleId}:${name}`, payload }));
       return true;
     },
-    /** Hört auf "<modul>:<name>". Wird beim Verlassen des Moduls automatisch entfernt. */
     /** fn bei jedem Aufbau der Verbindung (auch nach einem Abriss) aufrufen. */
     onConnect(fn) {
       connectFns.add(fn);
       subs.push(() => connectFns.delete(fn));
     },
+    /** Hört auf "<modul>:<name>". Wird beim Verlassen des Moduls automatisch entfernt. */
     on(name, fn) {
       const type = `${moduleId}:${name}`;
       if (!listeners.has(type)) listeners.set(type, new Set());
@@ -263,9 +265,10 @@ async function show(id) {
 
 function buildNav(modules) {
   // Reihenfolge: nav.order (Standard 0), sonst wie vom Server (nach ID); z. B. "Dev" ganz unten.
-  // Ausgeschaltete Module (Config "enabled": false, z. B. Controls zur Zeit) stehen ausgegraut und gesperrt da.
+  // Ausgeschaltete Module (Config "enabled": false, z. B. Controls unter LIVE) stehen ausgegraut und gesperrt da,
+  // außer sie wollen dann gar nicht erscheinen (nav.hideWhenDisabled, z. B. Dev).
   const items = modules
-    .filter((m) => (m.state === 'running' || m.state === 'disabled') && m.ui && m.nav)
+    .filter((m) => (m.state === 'running' || (m.state === 'disabled' && !m.nav?.hideWhenDisabled)) && m.ui && m.nav)
     .map((m, i) => ({ m, i }))
     .sort((a, b) => (a.m.nav.order ?? 0) - (b.m.nav.order ?? 0) || a.i - b.i)
     .map(({ m }) => m);
@@ -278,7 +281,7 @@ function buildNav(modules) {
       .filter((m) => m.state === 'running')
       .map((m, i) => [
         m.id,
-        { index: String(i + 1).padStart(2, '0'), label: m.nav.label, description: m.nav.description ?? m.name, icon: m.nav.icon },
+        { index: String(i + 1).padStart(2, '0'), label: m.nav.label, description: m.nav.description ?? m.name },
       ]),
   );
   for (const a of nav.querySelectorAll('a.nav-item')) a.remove();

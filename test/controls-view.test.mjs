@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyMessage, buttonState, stateLabel, instrumentRows, statusLine, isLive } from '../dist/modules/controls/ui/telemetryView.js';
 
-const live = { source: 'mock', status: 'connected', state: { 'vehicle.gear': 'deployed', 'vehicle.lights': false, 'vehicle.masterMode': 'nav', 'vehicle.spooled': true, 'vehicle.speed': 212.4, 'vehicle.quantumFuel': 0.8 }, hz: 20, seq: 1, ageMs: 10 };
+const live = { source: 'grpc', status: 'connected', state: { 'vehicle.gear': 'deployed', 'vehicle.lights': false, 'vehicle.masterMode': 'nav', 'vehicle.spooled': true, 'vehicle.speed': 212.4, 'vehicle.quantumFuel': 0.8 }, hz: 20, seq: 1, ageMs: 10 };
 
 test('Knopf-Zustand: Texte, unbekannt, source off -> nichts', () => {
   assert.deepEqual(buttonState({ state: 'vehicle.gear' }, live), { text: 'AUSGEFAHREN', tone: 'on' });

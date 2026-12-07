@@ -4,7 +4,10 @@ import { DEFAULT_THRESHOLDS, diff, normalize, type FieldMap, type ShipState } fr
 import { createStatusTracker, type TelemetrySource } from './source.js';
 import { createThrottle } from './throttle.js';
 
-export interface TelemetryHub {
+/** Spätestens so oft ein voller Stand an die Clients (für Clients, die ein Delta verpasst haben). */
+const FULL_EVERY_MS = 5000;
+
+interface TelemetryHub {
   start(): void;
   stop(): Promise<void>;
   snapshot(): TelemetrySnapshot;
@@ -21,14 +24,12 @@ export function createTelemetryHub(opts: {
   clientCount(): number;
   log: Logger;
   now?: () => number;
-  idleMs?: number;
-  fullEveryMs?: number;
 }): TelemetryHub {
   const { kind, source, fieldmap, log } = opts;
   const now = opts.now ?? Date.now;
   const off = kind === 'off' || source === null;
-  const tracker = createStatusTracker({ idleMs: opts.idleMs ?? 2000 });
-  const throttle = createThrottle({ fullEveryMs: opts.fullEveryMs ?? 5000, thresholds: DEFAULT_THRESHOLDS });
+  const tracker = createStatusTracker();
+  const throttle = createThrottle({ fullEveryMs: FULL_EVERY_MS, thresholds: DEFAULT_THRESHOLDS });
   const listeners = new Set<(s: TelemetrySnapshot) => void>();
   let state: ShipState = {};
   let ship: ShipInfo | null = null;

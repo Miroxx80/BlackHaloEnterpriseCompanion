@@ -1,7 +1,7 @@
 // Drossel: erst voller Stand, dann Deltas gegen die Basis, die der Client zuletzt bekommen hat.
 import { diff, type ShipState, type StateField } from './model.js';
 
-export type ThrottleOut =
+type ThrottleOut =
   | { kind: 'full'; state: ShipState }
   | { kind: 'delta'; changed: ShipState; removed: StateField[] }
   | null;

@@ -18,7 +18,7 @@ export interface TrayState {
   updatesAvailable: boolean;
 }
 
-export interface TrayActions {
+interface TrayActions {
   openWindow(): void;
   openPairing(): void;
   readScan(): void;

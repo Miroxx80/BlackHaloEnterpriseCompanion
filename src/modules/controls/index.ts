@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CONTROLS_TELEMETRY_SERVICE, type BhModule, type ControlsTelemetryService, type Logger } from '../../core/types.js';
 import { createGameClient, type GameClient } from './game/client.js';
-import { createGrpcActionTransport, createMockActionTransport } from './input/actionTransport.js';
+import { createGrpcActionTransport } from './input/actionTransport.js';
 import { isBlockedAction } from './input/blocklist.js';
 import { ActionError, createGameActionDriver } from './input/gameActionDriver.js';
 import type { DriverFactory, DriverOptions, InputDriver } from './input/driver.js';
@@ -15,7 +15,6 @@ import { parseTelemetryConfig } from './telemetry/config.js';
 import { createGrpcSource } from './telemetry/grpc.js';
 import { createTelemetryHub } from './telemetry/hub.js';
 import { loadShipIndex, resolveShip } from './telemetry/ships.js';
-import { createMockSource } from './telemetry/mock.js';
 import { BUTTON_STATE_FIELDS, parseFieldmap, type FieldMap } from './telemetry/model.js';
 import type { TelemetrySource } from './telemetry/source.js';
 
@@ -159,19 +158,12 @@ const mod: BhModule = {
 
     // Ein gRPC-Client für Telemetrie und Befehle (bei source "off" nur für Befehle, falls game-action gewählt ist)
     let client: GameClient | undefined;
-    const needClient = telemetry.source === 'grpc' || (telemetry.source === 'off' && ctx.config.driver === 'game-action');
+    const needClient = telemetry.source === 'grpc' || ctx.config.driver === 'game-action';
     if (needClient) {
       client = createGameClient({ protoDir: join(ctx.dataDir, 'proto'), host: telemetry.grpc.host, port: telemetry.grpc.port });
     }
-    // Spielaktionen gegen den Mock-Transport lösen nichts im Spiel aus: Testmodus, auch wenn der Treiber game-action heißt
-    const actionMock = telemetry.source === 'mock' && String(ctx.config.driver ?? 'auto') === 'game-action';
     const driver = await createDriver(ctx.config, ctx.log, options, () =>
-      createGameActionDriver({
-        log: ctx.log,
-        transport: telemetry.source === 'mock'
-          ? createMockActionTransport(ctx.log, [...new Set(buttons.flatMap((b) => (b.action ? [b.action] : [])))])
-          : createGrpcActionTransport(client!),
-      }),
+      createGameActionDriver({ log: ctx.log, transport: createGrpcActionTransport(client!) }),
     );
 
     // Warteschlange: Drücke laufen strikt nacheinander, sonst vermischen sich z. B. Alt und N zweier Buttons
@@ -201,12 +193,7 @@ const mod: BhModule = {
     }
 
     // Telemetrie: nur anzeigen. Kein Weg führt von hier zu enqueue()/press().
-    let source: TelemetrySource | null = null;
-    if (telemetry.source === 'mock') {
-      source = createMockSource({ speed: telemetry.mock.speed });
-    } else if (telemetry.source === 'grpc') {
-      source = createGrpcSource({ client: client!, log: ctx.log });
-    }
+    const source: TelemetrySource | null = telemetry.source === 'grpc' ? createGrpcSource({ client: client!, log: ctx.log }) : null;
     const shipIndex = telemetry.source === 'off'
       ? null
       : loadShipIndex(join(ctx.dir, 'data', 'ships', 'index.json'), join(ctx.dir, 'ui', 'ships'), (m) => ctx.log.warn(m));
@@ -220,6 +207,7 @@ const mod: BhModule = {
       clientCount: () => ctx.ws.clientCount(),
       log: ctx.log,
     });
+    // Übergabe an andere Module; bisher nutzt noch kein Modul diesen Service.
     const service: ControlsTelemetryService = { get: () => hub.snapshot(), onChange: (fn) => hub.onChange(fn) };
     ctx.services.provide(CONTROLS_TELEMETRY_SERVICE, service);
 
@@ -240,7 +228,7 @@ const mod: BhModule = {
     ctx.http.get('/buttons', async () => ({
       driver: driver.name,
       target: options.target.process,
-      testMode: driver.name === 'mock' || actionMock,
+      testMode: driver.name === 'mock',
       telemetry: telemetry.source,
       buttons: buttons.map(({ id, label, combo, hold, icon, state, action }) => ({ id, label, keys: combo.spec, hold, icon, state, action, available: availableOf(action) })),
     }));
