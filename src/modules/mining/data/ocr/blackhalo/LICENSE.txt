@@ -1,7 +1,7 @@
 BlackHaloOCR – Lizenz des Modells
 =================================
 
-Gilt für alle Dateien in diesem Ordner (blackhalo-ocr-v2.onnx, charset.txt, sc_ocr.json, ores.txt).
+Gilt für alle Dateien in diesem Ordner (blackhalo-ocr-v4.onnx, charset.txt, sc_ocr.json, ores.txt).
 
 Copyright (c) 2026 Miroxx80 (Black Halo Enterprises). Alle Rechte vorbehalten.
 

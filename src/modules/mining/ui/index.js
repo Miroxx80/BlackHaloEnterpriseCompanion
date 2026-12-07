@@ -950,6 +950,8 @@ export async function mount(root, api) {
 
   // ---------- Abgleich mit dem Server ----------
   const syncState = el('span', { class: 'mn-sync', role: 'status' });
+  /** Hinweis "Eingaben nicht übernommen" (bleibt bis zur nächsten Lesung stehen). */
+  let lostNotice = null;
   function setSync(ok, text) {
     syncState.textContent = text ?? (ok ? '' : 'Nicht synchronisiert – neuer Versuch läuft');
     syncState.classList.toggle('bad', !ok);
@@ -981,10 +983,18 @@ export async function mount(root, api) {
       if (!pending.length) adoptRemote(res.scan);
     } catch (err) {
       if (err.status === 400 || err.status === 409) {
-        // Ungültig (z. B. Erz nach Daten-Update unbekannt) oder inzwischen neuer Scan: verwerfen, aktuellen Stand holen
+        // Ungültig (z. B. Erz nach Daten-Update unbekannt) oder inzwischen neuer Scan: verwerfen, aktuellen Stand holen.
+        // 409 (neuer Scan): Auch was inzwischen getippt wurde, gehörte zum alten Scan. 400 (ein ungültiger Befehl): nur
+        // dieses Paket fällt weg, spätere Eingaben werden trotzdem gesendet.
+        const lost = ops.length + (err.status === 409 ? pending.length : 0);
+        if (err.status === 409) pending = [];
         setSync(false, `Nicht übernommen: ${err.message}`);
-        pending = [];
-        refreshShared();
+        // Deutlich melden, nicht nur in der Statuszeile: Am Handy ging der Hinweis unter, und in der gespeicherten
+        // Wahrheit fehlten danach Eingaben, die für den Nutzer eingetragen aussahen.
+        lostNotice?.remove();
+        lostNotice = notice('alert', `${lost} Eingabe${lost === 1 ? ' wurde' : 'n wurden'} nicht übernommen (${err.message}). Bitte die Felder prüfen und neu eintragen.`);
+        ocrNotes.append(lostNotice);
+        await refreshShared(true);
       } else {
         pending = [...ops, ...pending];
         pendingBase = base;
@@ -1071,13 +1081,14 @@ export async function mount(root, api) {
     else if (path in d) d[path] = value;
   }
 
-  async function refreshShared() {
+  /** force: Stand auch dann anzeigen, wenn noch Eingaben warten (sie werden darauf angewendet, siehe adoptRemote). */
+  async function refreshShared(force = false) {
     try {
       const [s, l] = await Promise.all([api.get('/api/mining/scan'), api.get('/api/mining/loadouts')]);
       shared = s;
       store = l;
       renderLoadoutSelect();
-      if (!pending.length) adoptRemote(s.scan);
+      if (force || !pending.length) adoptRemote(s.scan);
     } catch { /* nächster Versuch beim nächsten Ereignis */ }
   }
 
@@ -1086,6 +1097,8 @@ export async function mount(root, api) {
     // Anderer Scan (neue OCR, "Alles geprüft"): Hinweis "Vergleichsbilder laufen ..." gehört nicht mehr dazu
     if (witnessNotice && msg.scan.ocrSample !== witnessSample) dropWitnessNotice();
     if (msg.origin === origin) return; // eigene Änderung, schon angezeigt
+    // Älter als der bekannte Stand (Nachricht überholt von der Antwort auf eine eigene Änderung): nicht darüberlegen
+    if (shared && typeof msg.revision === 'number' && msg.revision <= shared.revision) return;
     // Neuer OCR-Scan: noch nicht gesendete Eingaben gehörten zum alten Scan und werden verworfen
     if (msg.scan.ocrSample && msg.scan.ocrSample !== shared?.scan?.ocrSample && pending.length) {
       pending = [];
@@ -1094,6 +1107,9 @@ export async function mount(root, api) {
     shared = { revision: msg.revision, scan: msg.scan };
     adoptRemote(msg.scan);
   });
+  // Verbindung (neu) aufgebaut: Während sie weg war, verpasste Änderungen holen (z. B. ein neuer Scan vom PC). Ohne das
+  // arbeitete das Handy auf dem alten Stand weiter, und der Server lehnte die nächsten Eingaben ab.
+  api.onConnect?.(() => { refreshShared(); });
   api.on('ocr-witness', (msg) => {
     // Vergleichsbilder fertig: "im Blick halten" weg. Was bestätigt wurde, kommt als 'scan' (gelb fällt weg).
     witnessDone = msg.sample;

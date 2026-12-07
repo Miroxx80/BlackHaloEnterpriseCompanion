@@ -7,14 +7,14 @@
 // Anderes FOV nachstellen: --scale=0.78 vergrößert/verkleinert den ganzen Screenshot um die Bildmitte (HUD-Maßstab).
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { screenFromCrop, tally, zoomScreen } from './ocr-compare.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const { readScan } = await import(join(root, 'dist/modules/mining/ocr/pipeline.js'));
-const { createPaddleDetector, createPaddleReader } = await import(join(root, 'dist/modules/mining/ocr/paddle.js'));
-const { loadGlyphModel } = await import(join(root, 'dist/modules/mining/ocr/glyphs.js'));
-const { SAVED_CROPS } = await import(join(root, 'dist/modules/mining/ocr/layout.js'));
+const { readScan } = await import(pathToFileURL(join(root, 'dist/modules/mining/ocr/pipeline.js')).href);
+const { createPaddleDetector, createPaddleReader } = await import(pathToFileURL(join(root, 'dist/modules/mining/ocr/paddle.js')).href);
+const { loadGlyphModel } = await import(pathToFileURL(join(root, 'dist/modules/mining/ocr/glyphs.js')).href);
+const { SAVED_CROPS } = await import(pathToFileURL(join(root, 'dist/modules/mining/ocr/layout.js')).href);
 const data = JSON.parse(readFileSync(join(root, 'src/modules/mining/data/dataset.json'), 'utf8'));
 const ocrDir = join(root, 'src/modules/mining/data/ocr');
 const args = process.argv.slice(2);
@@ -23,7 +23,7 @@ const paddle = createPaddleReader(ocrDir);
 const engine = args.find((a) => a.startsWith('--engine='))?.slice('--engine='.length) ?? 'paddle';
 const reader =
   engine === 'blackhalo'
-    ? (await import(join(root, 'dist/modules/mining/ocr/blackhalo.js'))).createBlackHaloReader(join(ocrDir, 'blackhalo'), { fallback: paddle, confirm: paddle })
+    ? (await import(pathToFileURL(join(root, 'dist/modules/mining/ocr/blackhalo.js')).href)).createBlackHaloReader(join(ocrDir, 'blackhalo'), { fallback: paddle, confirm: paddle })
     : paddle;
 const detector = createPaddleDetector(ocrDir);
 
