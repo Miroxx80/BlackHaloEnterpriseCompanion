@@ -35,8 +35,6 @@ const STATUS_RANK: Record<Status, number> = { ok: 0, slow: 1, 'too-strong': 2, e
 const TARGET_SHARE = 0.6;
 
 interface Assessment {
-  /** Durchkommende Leistung bei 100 %. */
-  through: number;
   /** Nötiger Anteil der Laserleistung (0.336 = 33,6 %). Über 1 = Laser reicht nicht. */
   share: number;
   /** Anzeige-Spanne in % (gerundet). null, wenn gar keine Leistung durchkommt (Resistenz 100 %). */
@@ -62,8 +60,8 @@ interface Assessment {
 }
 
 interface Variant {
+  /** "mit Surge + Brandt" */
   label: string;
-  moduleNames: string[];
   assessment: Assessment;
 }
 
@@ -76,17 +74,12 @@ interface GadgetAdvice {
   kind: 'attached' | 'required' | 'recommended' | 'optional' | 'none-helps';
   /** Bester Vorschlag (bei required/recommended/optional). */
   best?: GadgetOption;
-  /** Alle Gadgets zum Vergleich. */
-  all: GadgetOption[];
 }
 
 interface CalcResult {
-  build: string;
   options: CalcOptions;
   rock: {
     mass: number;
-    /** Benötigte durchkommende Leistung. */
-    needs: number;
     resistanceOwn: number;
     instabilityOwn: number;
     scu: number | null;
@@ -99,13 +92,6 @@ interface CalcResult {
     powerBonusPct: number;
     passive: string[];
     active: string[];
-    /** Leistung bei 100 % ohne aktive Module. */
-    power: number;
-    /** Gesamtfaktor auf die Resistenz (0.7 = −30 %), ohne aktive Module. */
-    resistanceFactor: number;
-    instabilityFactor: number;
-    /** Größe des optimalen Ladefensters in % (100 = Standard), wie im HUD "WINDOW SIZE". */
-    windowPct: number;
   };
   /** Mit aktuellem Setup, ohne aktive Module, mit dem Gadget, das schon am Stein sitzt. */
   baseline: Assessment;
@@ -129,6 +115,8 @@ function finite(v: unknown, name: string, min: number, max: number): number {
 
 /** Erlaubter Bereich für den Crafting-Bonus (Recherche: etwa x0,64 bis x1,44; mit Puffer). */
 export const POWER_BONUS_RANGE = [-50, 100] as const;
+/** Summe der Anteile in %: außerhalb dieses Bereichs ein Hinweis "Bitte Zusammensetzung prüfen" (auch die Oberfläche). */
+export const PCT_SUM_RANGE = [98, 100.5] as const;
 
 interface Setup {
   /** Faktor aus dem Crafting-Bonus (1.105 = +10,5 %). */
@@ -197,7 +185,6 @@ function assess(
     through > 0 ? [Math.min(100, Math.max(0, hold - sway)), Math.min(100, hold + sway)] : null;
 
   const result: Assessment = {
-    through,
     share,
     band,
     status,
@@ -332,16 +319,15 @@ export function calculate(
 
   const baseline = evaluate([], attached);
   const variants: Variant[] = activeVariants(setup.active).map((mods) => {
-    const names = mods.map((m) => m.name);
     return {
-      label: `mit ${names.join(' + ')}`,
-      moduleNames: names,
+      label: `mit ${mods.map((m) => m.name).join(' + ')}`,
       assessment: evaluate(mods, attached),
     };
   });
 
   // Gadget-Empfehlung (Schwellen wie Bedrock, dort als "erste Schätzung" bezeichnet).
   // Vergleich: erst nach Status (ok vor langsam vor zu stark ...), dann nach Nähe zu ~60 % Leistung.
+  // Alle Gadgets bewerten, nur der beste Vorschlag geht ins Ergebnis.
   const all: GadgetOption[] = data.gadgets.map((g) => ({
     gadget: { id: g.id, name: g.name },
     assessment: evaluate([], g),
@@ -351,24 +337,24 @@ export function calculate(
     Math.abs(a.assessment.share - TARGET_SHARE) - Math.abs(b.assessment.share - TARGET_SHARE);
   let gadgets: GadgetAdvice;
   if (attached) {
-    gadgets = { kind: 'attached', all: [] };
+    gadgets = { kind: 'attached' };
   } else if (baseline.status === 'impossible' || baseline.status === 'edge') {
     // Ein Gadget hilft nur, wenn es danach sicher reicht (höchstens 100 %)
     const helping = all.filter((o) => o.assessment.share <= 1).sort(better);
-    if (helping.length) gadgets = { kind: 'required', best: helping[0], all };
-    else gadgets = baseline.status === 'impossible' ? { kind: 'none-helps', all } : { kind: 'optional', all };
+    if (helping.length) gadgets = { kind: 'required', best: helping[0] };
+    else gadgets = { kind: baseline.status === 'impossible' ? 'none-helps' : 'optional' };
   } else if (baseline.status === 'slow') {
     const helping = all.filter((o) => o.assessment.status === 'ok').sort(better);
-    gadgets = helping.length ? { kind: 'recommended', best: helping[0], all } : { kind: 'optional', all };
+    gadgets = helping.length ? { kind: 'recommended', best: helping[0] } : { kind: 'optional' };
   } else if (baseline.status === 'too-strong') {
     // Zu stark löst man mit Abstand, nicht mit einem Gadget
-    gadgets = { kind: 'optional', all };
+    gadgets = { kind: 'optional' };
   } else {
     // Bruch ist sicher. Optional: Instabilität dämpfen, sonst Fenster vergrößern, sonst mehr Ausbeute.
     const windowPct = 100 * base.win;
     const pick = baseline.instability >= 5 ? 'BoreMax' : windowPct < 70 ? 'Waveshift' : 'OptiMax';
     const best = all.find((o) => o.gadget.name === pick && o.assessment.status === 'ok');
-    gadgets = { kind: 'optional', best, all };
+    gadgets = { kind: 'optional', best };
   }
 
   const oreName = (id: string | null) => {
@@ -389,16 +375,14 @@ export function calculate(
     };
   });
   const sum = parts.reduce((s, p) => s + p.pct, 0);
-  if (parts.length && (sum < 98 || sum > 100.5)) {
+  if (parts.length && (sum < PCT_SUM_RANGE[0] || sum > PCT_SUM_RANGE[1])) {
     notes.push(`Die Anteile ergeben ${sum.toFixed(2).replace('.', ',')} % statt 100 %. Bitte Zusammensetzung prüfen.`);
   }
 
   return {
-    build: data.build,
     options: { resistanceExponent: k },
     rock: {
       mass,
-      needs,
       resistanceOwn,
       instabilityOwn,
       scu,
@@ -410,10 +394,6 @@ export function calculate(
       powerBonusPct: loadout.powerBonusPct ?? 0,
       passive: setup.passive.map((m) => m.name),
       active: setup.active.map((m) => m.name),
-      power: base.power,
-      resistanceFactor: base.res,
-      instabilityFactor: base.inst,
-      windowPct: 100 * base.win,
     },
     baseline,
     variants,

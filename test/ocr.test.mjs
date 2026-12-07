@@ -1663,7 +1663,6 @@ test('API: Live-Lesen über die Desktop-App (Attrappe), an/aus, Kontakte an alle
     assert.equal(c0.alternatives[0].candidates[0].label, 'Lindinium');
     assert.equal(c0.alternatives[1].label, 'Bodenvorkommen/Bergung');
     assert.equal(c0.alternatives[1].seen, 'twin');
-    assert.equal(c0.label, '? Lindinium oder Bodenvorkommen/Bergung', 'unsicher: "?" auch in der ganzen Zeile');
     assert.equal(c0.kind, 'uncertain');
     assert.equal(c0.why, 'twin:3000');
     // Overlay: je Kontakt nur eine Zeile (wahrscheinlichste Deutung, unsicher schräg), keine Alternativen, keine Zahl

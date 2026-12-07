@@ -213,6 +213,9 @@ export async function mount(root, api) {
   const byId = (list, id) => list.find((x) => x.id === id);
   const active = () => byId(store.loadouts, store.activeId) ?? store.loadouts[0];
   const oreById = new Map(data.ores.map((o) => [o.id, o]));
+  // Grenzen vom Server (dieselben, die er beim Rechnen und Speichern prüft): Crafting-Bonus in %, Zeilen der
+  // Zusammensetzung, Summe der Anteile ohne Hinweis
+  const { powerBonus: BONUS_RANGE, maxParts: MAX_PARTS, pctSum: PCT_SUM } = data.limits;
   const modelName = () => (options.resistanceExponent === 1 ? 'linear' : 'Bedrock-Kurve');
 
   // ---------- Grundgerüst ----------
@@ -266,6 +269,8 @@ export async function mount(root, api) {
   const observer = 'IntersectionObserver' in window ? new IntersectionObserver(([e]) => peek.classList.toggle('hide', e.isIntersecting), { threshold: 0.15 }) : null;
 
   let liveClock = null;
+  // Was die Texterkennung kann (Aufnahme am PC, Erkennungen): einmal holen, Overlay und OCR-Bereich lesen es beide
+  const ocrInfo = api.get('/api/mining/ocr');
 
   // ---------- Overlay über dem Spiel ----------
   // Fenster einschalten: Tray-Menü der Desktop-App. Hier: was es zeigt (für alle Geräte gleich).
@@ -289,7 +294,7 @@ export async function mount(root, api) {
         info.textContent = err.message;
       }
     };
-    Promise.all([api.get('/api/mining/overlay'), api.get('/api/mining/ocr')])
+    Promise.all([api.get('/api/mining/overlay'), ocrInfo])
       .then(([s, o]) => {
         state = s;
         section.hidden = !o.capture;
@@ -653,7 +658,7 @@ export async function mount(root, api) {
       const values = scan.parts.map((p) => parseDec(p.pct)).filter((v) => v != null);
       const s = values.reduce((a, b) => a + b, 0);
       // Gleiche Grenzen wie der Rechenkern (Hinweis unter 98 % oder über 100,5 %)
-      sumBox.classList.toggle('off', values.length > 0 && (s < 98 || s > 100.5));
+      sumBox.classList.toggle('off', values.length > 0 && (s < PCT_SUM[0] || s > PCT_SUM[1]));
       sumFill.style.setProperty('--w', `${Math.min(100, s)}%`);
       sumVal.textContent = `${fmtDec(s, 1)} %`;
     };
@@ -662,7 +667,7 @@ export async function mount(root, api) {
       variant: 'ghost',
       iconName: 'plus',
       onclick: () => {
-        if (scan.parts.length >= 12) return; // wie der Server
+        if (scan.parts.length >= MAX_PARTS) return; // wie der Server
         scan.parts.push(emptyPart());
         queue({ op: 'addPart' });
         renderScan();
@@ -870,8 +875,7 @@ export async function mount(root, api) {
     keepSamples = Boolean(msg?.keepSamples);
     updateCheckBar();
   });
-  api
-    .get('/api/mining/ocr')
+  ocrInfo
     .then((info) => {
       captureButton.hidden = !info.capture;
       showEngine(info);
@@ -901,8 +905,7 @@ export async function mount(root, api) {
     try {
       const res = await request();
       // Kein eigener "Gelesen"-Hinweis: Gelbe Felder zählt die Leiste "Werte bitte prüfen", die Erkennung steht in der Auswahl
-      const notes = [...res.notes];
-      ocrNotes.replaceChildren(...notes.map((n) => notice('note', n, { iconName: res.panelFound ? 'info' : 'edge' })));
+      ocrNotes.replaceChildren(...res.notes.map((n) => notice('note', n, { iconName: res.panelFound ? 'info' : 'edge' })));
       // Fertig-Meldung kam schon vor der Antwort an: kein Hinweis mehr nötig
       if (res.witnesses && res.sample !== witnessDone) {
         witnessSample = res.sample;
@@ -1109,7 +1112,7 @@ export async function mount(root, api) {
   });
   // Verbindung (neu) aufgebaut: Während sie weg war, verpasste Änderungen holen (z. B. ein neuer Scan vom PC). Ohne das
   // arbeitete das Handy auf dem alten Stand weiter, und der Server lehnte die nächsten Eingaben ab.
-  api.onConnect?.(() => { refreshShared(); });
+  api.onConnect(() => { refreshShared(); });
   api.on('ocr-witness', (msg) => {
     // Vergleichsbilder fertig: "im Blick halten" weg. Was bestätigt wurde, kommt als 'scan' (gelb fällt weg).
     witnessDone = msg.sample;
@@ -1511,7 +1514,7 @@ export async function mount(root, api) {
     // Crafting-Bonus: als Text bearbeiten (Komma, Vorzeichen), beim Speichern als Zahl
     if (editing.bonusText === undefined) editing.bonusText = editing.powerBonusPct ? String(editing.powerBonusPct).replace('.', ',') : '';
     const bonusValue = () => parseSigned(editing.bonusText);
-    const bonusOk = (v) => v != null && v >= -50 && v <= 100;
+    const bonusOk = (v) => v != null && v >= BONUS_RANGE[0] && v <= BONUS_RANGE[1];
     const bonusInput = el('input', {
       class: 'input',
       'data-k': 'bonus',
@@ -1538,7 +1541,7 @@ export async function mount(root, api) {
     const save = async (asNew) => {
       const b = bonusValue();
       if (!bonusOk(b)) {
-        message.textContent = 'Crafting-Bonus: Zahl zwischen -50 und 100 eingeben (z. B. 10,5), oder leer lassen.';
+        message.textContent = `Crafting-Bonus: Zahl zwischen ${BONUS_RANGE[0]} und ${BONUS_RANGE[1]} eingeben (z. B. 10,5), oder leer lassen.`;
         bonusInput.focus();
         return;
       }
@@ -1642,7 +1645,7 @@ export async function mount(root, api) {
   if (legacy) {
     storage.remove(LEGACY_SCAN_KEY);
     if (isEmptyDraft(scan) && Array.isArray(legacy.parts)) {
-      const migrated = { ...emptyScan(), ...legacy, parts: legacy.parts.length ? legacy.parts.slice(0, 12) : [emptyPart()] };
+      const migrated = { ...emptyScan(), ...legacy, parts: legacy.parts.length ? legacy.parts.slice(0, MAX_PARTS) : [emptyPart()] };
       scan = migrated;
       queue({ op: 'replace', scan: migrated });
     }
