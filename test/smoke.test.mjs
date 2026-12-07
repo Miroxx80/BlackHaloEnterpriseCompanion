@@ -82,18 +82,16 @@ test('echte Module: REST, UI-Dateien und WebSocket', async () => {
   }
 });
 
-test('Standard: Controls gesperrt (keine Tastendrücke, keine Oberfläche), Dev aus, Rest läuft', async () => {
+test('Standard: Controls aus (keine Tastendrücke, keine Oberfläche), Dev aus, Rest läuft', async () => {
   const dataRoot = mkdtempSync(join(tmpdir(), 'bh-smoke-'));
   const app = await startApp({ overrides: { server: { host: '127.0.0.1', port: 0 } }, dataRoot, localConfigPath: join(dataRoot, 'local.json') });
   const base = `http://127.0.0.1:${app.port}`;
   try {
     const mods = await (await fetch(`${base}/api/modules`)).json();
     const controls = mods.modules.find((m) => m.id === 'controls');
-    assert.equal(controls.state, 'disabled');
-    assert.equal(controls.nav.label, 'Controls', 'Shell zeigt es ausgegraut an');
+    assert.equal(controls.state, 'disabled', 'Shell zeigt es nicht an');
     const dev = mods.modules.find((m) => m.id === 'dev');
     assert.equal(dev.state, 'disabled');
-    assert.equal(dev.nav.hideWhenDisabled, true, 'Shell zeigt es gar nicht an');
     assert.ok(mods.modules.filter((m) => m.id !== 'controls' && m.id !== 'dev').every((m) => m.state === 'running'));
     assert.equal((await fetch(`${base}/api/dev`)).status, 404);
     assert.equal((await fetch(`${base}/modules/dev/index.js`)).status, 404);

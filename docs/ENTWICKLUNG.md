@@ -22,7 +22,7 @@ Tests:
 - `npm test`: Kern und Module
 - `npm run test:desktop`: Desktop-App Ende-zu-Ende (braucht Playwright, wird sonst übersprungen). Playwright steht nicht in den Abhängigkeiten; z. B. in einem eigenen Ordner installieren (`npm i playwright`, ohne Browser: `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`) und mit `NODE_PATH=<ordner>/node_modules xvfb-run -a npm run test:desktop` starten. Der Overlay-Wachhund-Test dauert etwa 35 s (wartet auf den echten Wachhund).
 - Schnelle Bereichsaufnahme von Hand prüfen (Linux): `xvfb-run -a -s "-screen 0 1920x1080x24 -nocursor" npx electron --no-sandbox . --hidden`, Live-Lesen einschalten; der Status zeigt „per X11“ und die Bilder pro Sekunde. Die Windows-Variante (GDI) lässt sich nur unter Windows testen.
-- OCR messen: `npm run build`, dann `node scripts/ocr-eval.mjs <Ordner ocr-samples\confirmed>` (Trefferquote, unnötiges Gelb, falsche Werte ohne Markierung; `--engine=blackhalo` misst BlackHaloOCR wie in der App). Die Beispiele entstehen über „Alles geprüft“ im Mining-Rechner, aber nur, wenn das Dev-Modul läuft (Einstellungen, Allgemein, „Dev-Modul anzeigen“, Standard aus) und im Menü Dev „OCR-Scans als Bild speichern“ an ist (Standard aus). Startwert ändern: `modules.dev.saveOcrSamples` in `config\local.json`, dazu `modules.dev.enabled: true` (ohne laufendes Dev-Modul gelten alle Dev-Schalter als aus, `DEV_DEFAULTS`).
+- OCR messen: `npm run build`, dann `node scripts/ocr-eval.mjs <Ordner ocr-samples\confirmed>` (Trefferquote, unnötiges Gelb, falsche Werte ohne Markierung; `--engine=blackhalo` misst BlackHaloOCR wie in der App). Die Beispiele entstehen über „Alles geprüft“ im Mining-Rechner, aber nur, wenn das Dev-Modul läuft (Einstellungen, Allgemein, Schalter „Dev“, Standard aus) und im Menü Dev „OCR-Scans als Bild speichern“ an ist (Standard aus). Startwert ändern: `modules.dev.saveOcrSamples` in `config\local.json`, dazu `modules.dev.enabled: true` (ohne laufendes Dev-Modul gelten alle Dev-Schalter als aus, `DEV_DEFAULTS`).
 - Vergleichsbilder messen: `npm run build`, dann `node scripts/ocr-witness-eval.mjs` (11 echte Steine mit je 4 Bildern aus `test/fixtures/hud/witness/stones.json`: gelb vorher/nachher und falsch bestätigte Felder für 1 + 2 Bilder wie in der App, 1 + 3, alle Paare und Vergleichsbilder von einem anderen Stein). Regel: `src/modules/mining/ocr/witness.ts`. Mit Dev-Schalter „OCR-Scans als Bild speichern“ (Dev-Modul an) werden auch die Vergleichsbilder als eigene Beispiele gespeichert, in `ocr-samples\witness` mit eigener Rotation (letzte 120; im Ergebnis `witnessOf`: Kennung des primären Bilds).
 
 - **BlackHaloOCR** (eigenes Zeilen-OCR, seit 0.3.2 Standard, PaddleOCR wählbar; Messstand: `docs/research/mining-companion.md`, „BlackHaloOCR“):
@@ -117,12 +117,12 @@ Electron-Hauptprozess (main.ts)
 
 | Datei | Aufgabe |
 |---|---|
-| `moduleLoader.ts` | Findet Module, prüft sie, sortiert nach `dependsOn`, startet sie isoliert |
+| `moduleLoader.ts` | Findet Module, prüft sie, sortiert nach `dependsOn`, startet sie isoliert; `modules.<id>.enabled: false` = Status `disabled`, `setup()` läuft nicht (keine Routen, keine Oberfläche, nicht in der Navigation) |
 | `ws.ts` | WebSocket-Router mit Namensräumen pro Modul |
 | `events.ts` | Event-Bus und Service-Registry für lose Kopplung zwischen Modulen |
-| `config.ts` | `config/default.json`, dann Profil und allgemeine Modul-Schalter (`data/core/settings.json`, nur Companion), dann `config/local.json`, dann Umgebungsvariablen, dann Overrides; `localModuleSwitches` liest Modul-Schalter aus `local.json` |
-| `settings.ts` | Zentrale Einstellungen mit Profilen LIVE/PTU (Service `core.settings`) und allgemeinen Werten für alle Profile (`general`, z. B. `general.dev.enabled` für das Dev-Modul, `updateGeneral`, REST `PATCH /api/settings/general`); die Datei speichert nur Nutzerwerte, Standardwerte stehen im Code |
-| `app.ts` | Server, Token-Schutz, statische Dateien |
+| `config.ts` | `config/default.json`, dann Einstellungen (Controls-Werte des Profils und allgemeine Modul-Schalter aus `data/core/settings.json`, nur Companion), dann `config/local.json`, dann Umgebungsvariablen, dann Overrides; `localModuleSwitches` liest Modul-Schalter aus `local.json` |
+| `settings.ts` | Zentrale Einstellungen mit Profilen LIVE/PTU (Service `core.settings`) und allgemeinen Werten für alle Profile: Modul-Schalter `general.modules.<id>.enabled` für jedes Modul außer `settings` (`SWITCHABLE_MODULES` in `types.ts`, Standard alle an außer `controls` und `dev`; `updateGeneral`, REST `PATCH /api/settings/general` mit `{ "modules": { "<id>": { "enabled": true } } }`, Neustart, wenn sich ein geltender Wert ändert). Je Profil nur Sprachpaket, Controls-Treiber und Telemetrie. Datei `version: 2`; eine Datei mit `version: 1` (bis 0.3.7) wird übernommen: Controls bekommt den Wert, der im aktiven Profil galt (Nutzerwert, sonst damaliger Standard LIVE aus/PTU an), Dev den aus `general.dev.enabled` bzw. je Profil. Die Datei speichert nur Nutzerwerte, Standardwerte stehen im Code |
+| `app.ts` | Server, Token-Schutz, statische Dateien; ignoriert `modules.settings.enabled: false` (Einstellungen nie abschaltbar) |
 | `runner.ts` | Hält die App und startet sie im selben Prozess neu (`npm start`: Profilwechsel); parallele Neustarts teilen sich einen |
 
 ### Stabilität
@@ -146,7 +146,7 @@ const mod: BhModule = {
     name: 'Mein Modul',
     version: '0.1.0',
     roles: ['companion'],            // oder ['hub'] oder beides
-    nav: { label: 'Mein Modul', icon: 'module', description: 'Kurzbeschreibung' },  // Navigation (Icon-Namen: web/icons.js; optional order: Position, Standard 0; optional hideWhenDisabled: ausgeschaltet gar nicht zeigen)
+    nav: { label: 'Mein Modul', icon: 'module', description: 'Kurzbeschreibung' },  // Navigation (Icon-Namen: web/icons.js; optional order: Position, Standard 0; ausgeschaltet steht es nicht in der Navigation)
     ui: true,                        // hat einen Ordner ui/
   },
   setup(ctx) {
@@ -163,13 +163,13 @@ export default mod;
    Für eigene Dateien gibt es `ctx.dataDir` (`data/<id>/`). Der Ordner existiert schon, wenn `setup()` läuft.
 5. `npm run dev`.
 
-**Ein Modul entfernen:** Ordner löschen oder `"enabled": false` unter `modules.<id>` setzen. Am Kern ändert sich nichts. `npm run build` leert `dist/` vorher, damit gelöschte Module nicht aus einem alten Build weiterlaufen.
+**Ein Modul entfernen:** Ordner löschen oder `"enabled": false` unter `modules.<id>` setzen. Soll der Nutzer es unter Einstellungen → Allgemein schalten können, die ID in `SWITCHABLE_MODULES` (`src/core/types.ts`) und Standard und Name in `src/core/settings.ts` (`DEFAULT_SETTINGS.general`, `MODULE_LABELS`) eintragen, die Erklärung in `src/modules/settings/ui/index.js` (`MODULE_TEXTS`). Am Kern ändert sich nichts. `npm run build` leert `dist/` vorher, damit gelöschte Module nicht aus einem alten Build weiterlaufen.
 
 Module sollen sich nicht gegenseitig importieren. Für Zusammenarbeit gibt es `ctx.events` (Ereignisse) und `ctx.services` (bereitgestellte Funktionen, z. B. `dev.settings` von `dev`).
 
 ## Controls: Buttons-Konfiguration für Entwickler
 
-Unter dem Profil LIVE aus, unter PTU an (Standardwerte der Profile in `src/core/settings.ts`, `DEFAULT_SETTINGS`). Reihenfolge: `config/default.json`, dann Profil (Einstellungen), dann `local.json`. Ausgeschaltete Module mit Oberfläche zeigt die Shell ausgegraut und ohne Link, Module mit `nav.hideWhenDisabled` (z. B. Dev) ausgeschaltet gar nicht. Siehe [Anleitung, Tasten anpassen](ANLEITUNG.md#tasten-anpassen). Treiber und Tastennamen: `src/modules/controls/input/`.
+Standard aus, für alle Profile gleich (Schalter unter Einstellungen → Allgemein, `general.modules.controls.enabled`; Treiber und Telemetrie je Profil, Standardwerte in `src/core/settings.ts`, `DEFAULT_SETTINGS`). Reihenfolge: `config/default.json`, dann Einstellungen, dann `local.json`. Ausgeschaltete Module zeigt die Shell nicht. Das Ziel der Tasten ist fest `StarCitizen.exe` (`TARGET_PROCESS` in `src/modules/controls/index.ts`); ein `target.process` aus der Config wird mit einer Warnung im Log ignoriert. Siehe [Anleitung, Tasten anpassen](ANLEITUNG.md#tasten-anpassen). Treiber und Tastennamen: `src/modules/controls/input/`.
 
 ### Aufbau des Moduls (`src/modules/controls`)
 

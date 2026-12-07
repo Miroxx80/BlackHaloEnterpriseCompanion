@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isObject } from '../../core/json.js';
 import { CONTROLS_TELEMETRY_SERVICE, CORE_SETTINGS_SERVICE, type BhModule, type ControlsTelemetryService, type CoreSettingsService, type Logger } from '../../core/types.js';
 import { buttonKey, CanvasError, createCanvasStore, PANEL_IDS, type ElementType } from './canvas.js';
 import { createGameClient, type GameClient } from './game/client.js';
@@ -83,12 +84,18 @@ function parseButtons(raw: unknown): Button[] {
   });
 }
 
-function parseOptions(cfg: Record<string, unknown>): DriverOptions {
-  const target = (cfg.target ?? {}) as Record<string, unknown>;
-  const process = target.process ?? 'StarCitizen.exe';
-  if (typeof process !== 'string' || process.trim() === '') throw new Error('target.process muss ein Prozessname sein');
+/** Einziges Ziel für Tastendrücke. Fest, nicht einstellbar: Tasten gehen nur an Star Citizen. */
+const TARGET_PROCESS = 'StarCitizen.exe';
+
+function parseOptions(cfg: Record<string, unknown>, log: Logger): DriverOptions {
+  // Früher einstellbar (target.process, z. B. notepad.exe zum Testen). Ein anderer Wert aus config/local.json wird
+  // ignoriert, damit Tasten nie an ein anderes Programm gehen.
+  const wanted = isObject(cfg.target) ? cfg.target.process : cfg.target;
+  if (wanted !== undefined && !(typeof wanted === 'string' && wanted.trim().toLowerCase() === TARGET_PROCESS.toLowerCase())) {
+    log.warn(`modules.controls.target.process (${JSON.stringify(wanted)}) wird ignoriert: Tasten gehen immer nur an ${TARGET_PROCESS}.`);
+  }
   return {
-    target: { process },
+    target: { process: TARGET_PROCESS },
     timing: {
       tapMs: num(cfg.tapMs, 'tapMs', 10, 1000, DEFAULT_TIMING.tapMs)!,
       comboGapMs: num(cfg.comboGapMs, 'comboGapMs', 0, 500, DEFAULT_TIMING.comboGapMs)!,
@@ -145,7 +152,7 @@ const mod: BhModule = {
   manifest: {
     id: 'controls',
     name: 'Controls',
-    version: '0.3.0',
+    version: '0.4.0',
     roles: ['companion'],
     nav: { label: 'Controls', icon: 'controls', description: 'Fernbedienung' },
     ui: true,
@@ -154,7 +161,7 @@ const mod: BhModule = {
   async setup(ctx) {
     // Erst alles prüfen, dann den Treiber laden: Tippfehler in der Config fallen sofort auf
     const buttons = parseButtons(ctx.config.buttons);
-    const options = parseOptions(ctx.config);
+    const options = parseOptions(ctx.config, ctx.log);
     const telemetry = parseTelemetryConfig(ctx.config.telemetry);
 
     // Ein gRPC-Client für Telemetrie und Befehle (bei source "off" nur für Befehle, falls game-action gewählt ist)

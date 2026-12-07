@@ -23,7 +23,7 @@ export interface WindowApi {
 }
 
 export interface Target {
-  /** Prozessname des Spiels, Groß-/Kleinschreibung egal. Für Tests z. B. "notepad.exe". */
+  /** Prozessname des Spiels, Groß-/Kleinschreibung egal. In der App fest StarCitizen.exe (controls/index.ts). */
   process: string;
 }
 

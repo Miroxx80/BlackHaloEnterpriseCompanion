@@ -10,7 +10,7 @@ export interface Logger {
   error(msg: string, ...args: unknown[]): void;
 }
 
-export interface ModuleNav { label: string; icon?: string; description?: string; order?: number; hideWhenDisabled?: boolean }
+export interface ModuleNav { label: string; icon?: string; description?: string; order?: number }
 
 export interface ModuleManifest {
   /** Eindeutige ID. Muss dem Ordnernamen entsprechen. */
@@ -25,7 +25,7 @@ export interface ModuleManifest {
    * Eintrag in der Navigation. Ohne nav taucht das Modul dort nicht auf.
    * icon: Name aus web/icons.js (z. B. "mining"), description: Unterzeile im Seitenkopf.
    * order: Position in der Navigation (kleiner = weiter oben, Standard 0; gleiche Werte nach ID).
-   * hideWhenDisabled: ausgeschaltet gar nicht zeigen (sonst ausgegraut und gesperrt).
+   * Ausgeschaltete Module (enabled: false) zeigt die Navigation nicht.
    */
   nav?: ModuleNav;
   /** true, wenn das Modul einen Ordner ui/ mit index.js mitbringt. */
@@ -161,8 +161,8 @@ export interface ControlsTelemetryService {
   onChange(fn: (s: TelemetrySnapshot) => void): () => void;
 }
 export const CONTROLS_TELEMETRY_SERVICE = 'controls.telemetry';
+/** Controls je Profil: Treiber und Telemetrie. An/aus ist allgemein (GeneralSettings.modules.controls). */
 export interface ControlsProfile {
-  enabled: boolean;
   driver?: ControlsDriver;
   telemetry: TelemetrySettings;
 }
@@ -170,13 +170,19 @@ export interface ProfileSettings {
   languagePack: LanguagePack;
   modules: { controls: ControlsProfile };
 }
+/**
+ * Module, die sich unter Einstellungen -> "Allgemein" ein- und ausschalten lassen (Reihenfolge = Anzeige). Das Modul
+ * "settings" fehlt absichtlich: Ohne die Einstellungen ließe sich nichts mehr einschalten.
+ */
+export const SWITCHABLE_MODULES = ['controls', 'mining', 'navigation', 'pairing', 'status', 'dev'] as const;
+export type SwitchableModuleId = (typeof SWITCHABLE_MODULES)[number];
 /** Allgemeine Einstellungen, unabhängig vom Profil. */
 export interface GeneralSettings {
-  /** Menü "Dev" laden (Standard aus). */
-  dev: { enabled: boolean };
+  /** Modul-Schalter (ein Modul, das aus ist, wird beim Start gar nicht geladen). */
+  modules: Record<SwitchableModuleId, { enabled: boolean }>;
 }
 export interface SettingsFile {
-  version: 1;
+  version: 2;
   activeProfile: ProfileId;
   profiles: Record<ProfileId, ProfileSettings>;
   general: GeneralSettings;
@@ -197,8 +203,14 @@ export interface ProfileView {
   drivers: ControlsDriver[];
   telemetrySources: TelemetrySourceKind[];
   modules: {
-    controls: { enabled: boolean; enabledSource: 'profile' | 'local'; driver: ControlsDriver; telemetry: TelemetrySettings };
+    controls: { driver: ControlsDriver; telemetry: TelemetrySettings };
   };
+}
+/** Ein Modul-Schalter, wie er gilt: local.json ("local") vor settings.json ("settings"). */
+export interface ModuleSwitchView {
+  label: string;
+  enabled: boolean;
+  enabledSource: 'settings' | 'local';
 }
 export interface SettingsView {
   /** Eindeutig pro Start der App; die Seite erkennt daran, dass ein Neustart stattgefunden hat. */
@@ -209,14 +221,14 @@ export interface SettingsView {
   current: ResolvedProfile;
   profiles: ProfileView[];
   /** Allgemeine Einstellungen (für alle Profile gleich). */
-  general: { dev: { enabled: boolean; enabledSource: 'settings' | 'local' } };
+  general: { modules: Record<SwitchableModuleId, ModuleSwitchView> };
 }
 export interface ProfilePatch {
   languagePack?: unknown;
-  modules?: { controls?: { enabled?: unknown; driver?: unknown; telemetry?: { source?: unknown; grpc?: { port?: unknown } } } };
+  modules?: { controls?: { driver?: unknown; telemetry?: { source?: unknown; grpc?: { port?: unknown } } } };
 }
 export interface GeneralPatch {
-  dev?: { enabled?: unknown };
+  modules?: Record<string, { enabled?: unknown }>;
 }
 export interface CoreSettingsService {
   get(): ResolvedProfile;

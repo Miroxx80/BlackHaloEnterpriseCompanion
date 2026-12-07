@@ -2,6 +2,7 @@
 // auch unter Linux läuft. Echte Tastendrücke ans Spiel lassen sich nur am Windows-PC prüfen.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import { startApp } from '../dist/core/app.js';
 import { tmpPaths } from './helpers/tmpApp.mjs';
 import { parseCombo } from '../dist/modules/controls/input/keys.js';
@@ -174,5 +175,42 @@ test('controls: Treiber "windows" außerhalb von Windows -> klare Meldung', { sk
     assert.match(mods.modules.find((m) => m.id === 'controls').error, /nur unter Windows/);
   } finally {
     await app.stop();
+  }
+});
+
+test('controls: Ziel ist fest StarCitizen.exe, ein anderes target.process aus local.json wird mit Warnung ignoriert', async () => {
+  const paths = tmpPaths();
+  writeFileSync(paths.localConfigPath, JSON.stringify({ modules: { controls: { target: { process: 'notepad.exe' } } } }));
+  const warned = [];
+  const warn = console.warn;
+  console.warn = (...a) => warned.push(a.join(' '));
+  let app;
+  try {
+    app = await startApp({ overrides: { ...LOCAL, modules: { controls: { enabled: true, driver: 'mock' } } }, ...paths });
+  } finally {
+    console.warn = warn;
+  }
+  try {
+    const b = await (await fetch(`http://127.0.0.1:${app.port}/api/controls/buttons`)).json();
+    assert.equal(b.target, 'StarCitizen.exe');
+    const hits = warned.filter((m) => /\[controls\].*target\.process.*"notepad\.exe".*ignoriert.*StarCitizen\.exe/.test(m));
+    assert.equal(hits.length, 1, warned.join('\n'));
+  } finally {
+    await app.stop();
+  }
+  // Ohne Eintrag oder mit StarCitizen.exe (früherer Standard in default.json, auch klein geschrieben): keine Warnung
+  for (const target of [undefined, { process: 'StarCitizen.exe' }, { process: 'starcitizen.exe' }]) {
+    const p = tmpPaths();
+    if (target) writeFileSync(p.localConfigPath, JSON.stringify({ modules: { controls: { target } } }));
+    const seen = [];
+    console.warn = (...a) => seen.push(a.join(' '));
+    let other;
+    try {
+      other = await startApp({ overrides: { ...LOCAL, modules: { controls: { enabled: true, driver: 'mock' } } }, ...p });
+    } finally {
+      console.warn = warn;
+    }
+    await other.stop();
+    assert.deepEqual(seen.filter((m) => /target\.process/.test(m)), [], JSON.stringify(target));
   }
 });

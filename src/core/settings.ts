@@ -16,9 +16,12 @@ import {
   type ProfileView,
   type ResolvedProfile,
   type Role,
+  type ModuleSwitchView,
   type SettingsFile,
+  type SwitchableModuleId,
   type TelemetrySettings,
   type TelemetrySourceKind,
+  SWITCHABLE_MODULES,
 } from './types.js';
 
 const CHANNELS: Record<
@@ -32,26 +35,54 @@ const CHANNELS: Record<
 const PROFILE_IDS = Object.keys(CHANNELS) as ProfileId[];
 
 /**
- * Standardwerte je Profil. Auf dem Companion die einzige Quelle für diese Werte: Die Profil-Schicht liegt in
- * loadConfig über config/default.json, deshalb stehen controls.enabled, telemetry.source und der Port dort nicht.
- * Allgemein (für alle Profile gleich): Das Dev-Modul ist aus, bis der Nutzer es in den Einstellungen einschaltet.
+ * Version der Datei. 1 (bis 0.3.7): Controls an/aus je Profil. 2 (ab 0.3.8): alle Modul-Schalter allgemein unter
+ * general.modules. Eine Datei mit Version 1 wird gelesen und beim nächsten Speichern als Version 2 geschrieben.
+ */
+const SETTINGS_VERSION = 2;
+
+/**
+ * Standardwerte. Auf dem Companion die einzige Quelle für diese Werte: Die Einstellungs-Schicht liegt in loadConfig
+ * über config/default.json, deshalb stehen die Modul-Schalter, telemetry.source und der Port dort nicht.
+ * Allgemein (für alle Profile gleich): alle Module an, außer Controls (sendet Tasten ans Spiel, erst bewusst
+ * einschalten; wie bisher unter dem Standardprofil LIVE) und Dev (nur für Entwickler).
  */
 const DEFAULT_SETTINGS: SettingsFile = {
-  version: 1,
+  version: SETTINGS_VERSION,
   activeProfile: 'live',
   profiles: {
-    live: { languagePack: 'standard', modules: { controls: { enabled: false, telemetry: { source: 'off' } } } },
+    live: { languagePack: 'standard', modules: { controls: { telemetry: { source: 'off' } } } },
     ptu: {
       languagePack: 'standard',
-      modules: { controls: { enabled: true, driver: 'game-action', telemetry: { source: 'grpc', grpc: { port: DEFAULT_GRPC_PORT } } } },
+      modules: { controls: { driver: 'game-action', telemetry: { source: 'grpc', grpc: { port: DEFAULT_GRPC_PORT } } } },
     },
   },
-  general: { dev: { enabled: false } },
+  general: {
+    modules: {
+      controls: { enabled: false },
+      mining: { enabled: true },
+      navigation: { enabled: true },
+      pairing: { enabled: true },
+      status: { enabled: true },
+      dev: { enabled: false },
+    },
+  },
 };
 
-const RESTART_REQUIRED: Record<'languagePack' | 'controls.enabled' | 'controls.driver' | 'controls.telemetry', boolean> = {
+/** Namen der Module für die Seite "Einstellungen" (wie in der Navigation). */
+const MODULE_LABELS: Record<SwitchableModuleId, string> = {
+  controls: 'Controls',
+  mining: 'Mining',
+  navigation: 'Sprunghilfen',
+  pairing: 'Verbinden',
+  status: 'Status',
+  dev: 'Dev',
+};
+
+/** Bis 0.3.7 stand der Controls-Schalter je Profil; das waren die Standardwerte (für die Übernahme). */
+const LEGACY_CONTROLS_DEFAULT: Record<ProfileId, boolean> = { live: false, ptu: true };
+
+const RESTART_REQUIRED: Record<'languagePack' | 'controls.driver' | 'controls.telemetry', boolean> = {
   languagePack: false,
-  'controls.enabled': true,
   'controls.driver': true,
   'controls.telemetry': true,
 };
@@ -62,16 +93,14 @@ export class SettingsError extends Error {}
 /** Nur die Werte, die der Nutzer selbst gesetzt hat (flach; in der Datei verschachtelt wie ProfileSettings). */
 interface UserValues {
   languagePack?: LanguagePack;
-  enabled?: boolean;
   driver?: ControlsDriver;
   source?: TelemetrySourceKind;
   port?: number;
 }
 type UserProfiles = Record<ProfileId, UserValues>;
-/** Allgemeine Werte, die der Nutzer selbst gesetzt hat (in der Datei unter "general"). */
+/** Allgemeine Werte, die der Nutzer selbst gesetzt hat (in der Datei unter "general.modules.<id>.enabled"). */
 interface UserGeneral {
-  /** general.dev.enabled */
-  devEnabled?: boolean;
+  modules: Partial<Record<SwitchableModuleId, boolean>>;
 }
 interface State {
   activeProfile: ProfileId;
@@ -81,6 +110,13 @@ interface State {
 
 const isPort = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 65535;
 const emptyUser = (): UserProfiles => ({ live: {}, ptu: {} });
+const emptyGeneral = (): UserGeneral => ({ modules: {} });
+const isSwitchable = (id: string): id is SwitchableModuleId => (SWITCHABLE_MODULES as readonly string[]).includes(id);
+/** raw.modules.<id> eines Profils (oder null). */
+function profileModule(profile: unknown, id: string): Record<string, unknown> | null {
+  const m = isObject(profile) && isObject(profile.modules) ? profile.modules : null;
+  return m && isObject(m[id]) ? m[id] : null;
+}
 
 /** Gültige Felder eines Profils aus unbekannten Rohdaten; alles andere fällt weg. */
 function pickUser(id: ProfileId, raw: unknown): UserValues {
@@ -90,7 +126,6 @@ function pickUser(id: ProfileId, raw: unknown): UserValues {
   if (typeof raw.languagePack === 'string' && (ch.languagePacks as string[]).includes(raw.languagePack)) out.languagePack = raw.languagePack as LanguagePack;
   const modules = isObject(raw.modules) ? raw.modules : {};
   const controls = isObject(modules.controls) ? modules.controls : {};
-  if (typeof controls.enabled === 'boolean') out.enabled = controls.enabled;
   if (typeof controls.driver === 'string' && (ch.drivers as string[]).includes(controls.driver)) out.driver = controls.driver as ControlsDriver;
   const tel = isObject(controls.telemetry) ? controls.telemetry : {};
   if (typeof tel.source === 'string' && (ch.telemetrySources as string[]).includes(tel.source)) out.source = tel.source as TelemetrySourceKind;
@@ -109,31 +144,51 @@ function legacyMockSource(raw: unknown): boolean {
   });
 }
 
-/**
- * Dev-Schalter aus der Datei. Kurzzeitig stand er je Profil unter profiles.<id>.modules.dev.enabled; fehlt
- * general.dev.enabled, gilt von dort: an, wenn er in irgendeinem Profil an war. Gespeichert wird nur noch "general".
- */
-function pickGeneral(raw: Record<string, unknown>, profiles: Record<string, unknown>): { general: UserGeneral; migrated: boolean } {
-  const g = isObject(raw.general) ? raw.general : {};
-  const dev = isObject(g.dev) ? g.dev : {};
-  if (typeof dev.enabled === 'boolean') return { general: { devEnabled: dev.enabled }, migrated: false };
-  const old = PROFILE_IDS.map((id) => {
-    const p = profiles[id];
-    const m = isObject(p) && isObject(p.modules) ? p.modules : null;
-    const d = m && isObject(m.dev) ? m.dev : null;
-    return d?.enabled;
-  }).filter((v): v is boolean => typeof v === 'boolean');
-  if (!old.length) return { general: {}, migrated: false };
-  return { general: { devEnabled: old.includes(true) }, migrated: true };
+/** Übernommene Werte aus älteren Dateien (für das Log). */
+interface Migrated {
+  dev?: boolean;
+  controls?: { enabled: boolean; from: ProfileId };
 }
 
-function parseFile(raw: unknown): State & { migrated: boolean } {
+/**
+ * Modul-Schalter aus der Datei (Version 2: general.modules.<id>.enabled). Aus Version 1 (bis 0.3.7) übernommen,
+ * gespeichert wird beim nächsten Speichern nur noch general.modules:
+ * - Dev: 0.3.4 bis 0.3.7 unter general.dev.enabled, kurz davor je Profil (an, wenn er in irgendeinem Profil an war).
+ * - Controls: je Profil (profiles.<id>.modules.controls.enabled, Standard LIVE aus, PTU an). Übernommen wird der Wert,
+ *   der im aktiven Profil galt (Nutzerwert, sonst der damalige Standard des Profils). local.json zählt dabei nicht: Ein
+ *   Schalter dort gilt weiter über allem.
+ */
+function pickGeneral(raw: Record<string, unknown>, profiles: Record<string, unknown>, active: ProfileId): { general: UserGeneral; migrated: Migrated } {
+  const g = isObject(raw.general) ? raw.general : {};
+  const general = emptyGeneral();
+  const migrated: Migrated = {};
+  if (raw.version === SETTINGS_VERSION) {
+    const gm = isObject(g.modules) ? g.modules : {};
+    for (const id of SWITCHABLE_MODULES) {
+      const m = isObject(gm[id]) ? gm[id] : null;
+      if (typeof m?.enabled === 'boolean') general.modules[id] = m.enabled;
+    }
+    return { general, migrated };
+  }
+  // Version 1
+  const dev = isObject(g.dev) ? g.dev : {};
+  const devPerProfile = PROFILE_IDS.map((id) => profileModule(profiles[id], 'dev')?.enabled).filter((v): v is boolean => typeof v === 'boolean');
+  if (typeof dev.enabled === 'boolean') general.modules.dev = dev.enabled;
+  else if (devPerProfile.length) general.modules.dev = migrated.dev = devPerProfile.includes(true);
+  const controls = profileModule(profiles[active], 'controls')?.enabled;
+  const enabled = typeof controls === 'boolean' ? controls : LEGACY_CONTROLS_DEFAULT[active];
+  general.modules.controls = enabled;
+  migrated.controls = { enabled, from: active };
+  return { general, migrated };
+}
+
+function parseFile(raw: unknown): State & { migrated: Migrated } {
   const user = emptyUser();
-  if (!isObject(raw) || raw.version !== 1) return { activeProfile: 'live', user, general: {}, migrated: false };
+  if (!isObject(raw) || (raw.version !== 1 && raw.version !== SETTINGS_VERSION)) return { activeProfile: 'live', user, general: emptyGeneral(), migrated: {} };
   const profiles = isObject(raw.profiles) ? raw.profiles : {};
   for (const id of PROFILE_IDS) user[id] = pickUser(id, profiles[id]);
   const active = typeof raw.activeProfile === 'string' && (PROFILE_IDS as string[]).includes(raw.activeProfile) ? (raw.activeProfile as ProfileId) : 'live';
-  const { general, migrated } = pickGeneral(raw, profiles);
+  const { general, migrated } = pickGeneral(raw, profiles, active);
   return { activeProfile: active, user, general, migrated };
 }
 
@@ -142,19 +197,21 @@ function resolveProfile(id: ProfileId, u: UserValues): ProfileSettings {
   const def = DEFAULT_SETTINGS.profiles[id].modules.controls;
   const telemetry: TelemetrySettings = { source: u.source ?? def.telemetry.source };
   if (def.telemetry.grpc) telemetry.grpc = { port: u.port ?? def.telemetry.grpc.port };
-  const controls: ProfileSettings['modules']['controls'] = { enabled: u.enabled ?? def.enabled, telemetry };
+  const controls: ProfileSettings['modules']['controls'] = { telemetry };
   const driver = u.driver ?? def.driver;
   if (driver) controls.driver = driver;
   return { languagePack: u.languagePack ?? DEFAULT_SETTINGS.profiles[id].languagePack, modules: { controls } };
 }
 
 function resolveGeneral(g: UserGeneral): GeneralSettings {
-  return { dev: { enabled: g.devEnabled ?? DEFAULT_SETTINGS.general.dev.enabled } };
+  const modules = {} as GeneralSettings['modules'];
+  for (const id of SWITCHABLE_MODULES) modules[id] = { enabled: g.modules[id] ?? DEFAULT_SETTINGS.general.modules[id].enabled };
+  return { modules };
 }
 
 function resolveAll(s: State): SettingsFile {
   return {
-    version: 1,
+    version: SETTINGS_VERSION,
     activeProfile: s.activeProfile,
     profiles: { live: resolveProfile('live', s.user.live), ptu: resolveProfile('ptu', s.user.ptu) },
     general: resolveGeneral(s.general),
@@ -166,7 +223,6 @@ function toFileProfile(u: UserValues): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (u.languagePack !== undefined) out.languagePack = u.languagePack;
   const controls: Record<string, unknown> = {};
-  if (u.enabled !== undefined) controls.enabled = u.enabled;
   if (u.driver !== undefined) controls.driver = u.driver;
   const tel: Record<string, unknown> = {};
   if (u.source !== undefined) tel.source = u.source;
@@ -201,11 +257,8 @@ function validatePatch(id: ProfileId, patch: unknown): UserValues {
     if ('controls' in m) {
       const c = m.controls;
       if (!isObject(c)) throw new SettingsError('modules.controls muss ein Objekt sein');
-      checkKeys(c, ['enabled', 'driver', 'telemetry'], 'modules.controls');
-      if ('enabled' in c) {
-        if (typeof c.enabled !== 'boolean') throw new SettingsError('enabled muss true oder false sein');
-        out.enabled = c.enabled;
-      }
+      if ('enabled' in c) throw new SettingsError('Controls gilt für alle Profile: unter „Allgemein“ ein- oder ausschalten');
+      checkKeys(c, ['driver', 'telemetry'], 'modules.controls');
       if ('driver' in c) {
         if (typeof c.driver !== 'string' || !(ch.drivers as string[]).includes(c.driver)) throw new SettingsError(`Treiber "${String(c.driver)}" ist unter ${ch.label} nicht erlaubt`);
         out.driver = c.driver as ControlsDriver;
@@ -235,17 +288,23 @@ function validatePatch(id: ProfileId, patch: unknown): UserValues {
 }
 
 /** Prüft einen Patch der allgemeinen Einstellungen strikt; wirft SettingsError. */
-function validateGeneralPatch(patch: unknown): UserGeneral {
+function validateGeneralPatch(patch: unknown): UserGeneral['modules'] {
   if (!isObject(patch)) throw new SettingsError('Erwartet ein Objekt mit Einstellungen');
-  checkKeys(patch, ['dev'], 'Allgemein');
-  const out: UserGeneral = {};
-  if ('dev' in patch) {
-    const d = patch.dev;
-    if (!isObject(d)) throw new SettingsError('dev muss ein Objekt sein');
-    checkKeys(d, ['enabled'], 'dev');
-    if ('enabled' in d) {
-      if (typeof d.enabled !== 'boolean') throw new SettingsError('enabled muss true oder false sein');
-      out.devEnabled = d.enabled;
+  checkKeys(patch, ['modules'], 'Allgemein');
+  const out: UserGeneral['modules'] = {};
+  if ('modules' in patch) {
+    const m = patch.modules;
+    if (!isObject(m)) throw new SettingsError('modules muss ein Objekt sein');
+    if ('settings' in m) throw new SettingsError('Die Einstellungen lassen sich nicht abschalten');
+    const unknown = Object.keys(m).filter((id) => !isSwitchable(id));
+    if (unknown.length) throw new SettingsError(`Unbekannte${unknown.length > 1 ? ' Module' : 's Modul'} in modules: ${unknown.join(', ')}`);
+    for (const [id, v] of Object.entries(m)) {
+      if (!isObject(v)) throw new SettingsError(`modules.${id} muss ein Objekt sein`);
+      checkKeys(v, ['enabled'], `modules.${id}`);
+      if ('enabled' in v) {
+        if (typeof v.enabled !== 'boolean') throw new SettingsError('enabled muss true oder false sein');
+        out[id as SwitchableModuleId] = v.enabled;
+      }
     }
   }
   return out;
@@ -256,7 +315,6 @@ function changedKeys(a: ProfileSettings, b: ProfileSettings): (keyof typeof REST
   const cb = b.modules.controls;
   const out: (keyof typeof RESTART_REQUIRED)[] = [];
   if (a.languagePack !== b.languagePack) out.push('languagePack');
-  if (ca.enabled !== cb.enabled) out.push('controls.enabled');
   if (ca.driver !== cb.driver) out.push('controls.driver');
   if (JSON.stringify(ca.telemetry) !== JSON.stringify(cb.telemetry)) out.push('controls.telemetry');
   return out;
@@ -272,14 +330,18 @@ export function createCoreSettings(opts: {
 }): { service: CoreSettingsService; moduleLayer(): Record<string, Record<string, unknown>> } {
   const { role, file, localSwitches, requestRestart, log } = opts;
   const companion = role === 'companion';
-  let state: State = { activeProfile: 'live', user: emptyUser(), general: {} };
+  let state: State = { activeProfile: 'live', user: emptyUser(), general: emptyGeneral() };
   if (companion && existsSync(file)) {
     try {
       const raw = JSON.parse(readFileSync(file, 'utf8'));
       const { migrated, ...parsed } = parseFile(raw);
       state = parsed;
-      // Kurzzeitig stand der Dev-Schalter je Profil; er gilt jetzt allgemein (beim nächsten Speichern unter "general").
-      if (migrated) log.info(`Dev-Modul: Schalter je Profil übernommen als allgemeine Einstellung (${state.general.devEnabled ? 'an' : 'aus'})`);
+      // Frühere Schalter je Profil gelten jetzt allgemein (beim nächsten Speichern unter "general.modules")
+      const onOff = (v: boolean) => (v ? 'an' : 'aus');
+      if (migrated.dev !== undefined) log.info(`Dev-Modul: Schalter je Profil übernommen als allgemeine Einstellung (${onOff(migrated.dev)})`);
+      if (migrated.controls) {
+        log.info(`Controls: Schalter des aktiven Profils ${CHANNELS[migrated.controls.from].label} übernommen als allgemeine Einstellung (${onOff(migrated.controls.enabled)})`);
+      }
       // Bis 0.3.3 gab es unter PTU die Telemetrie-Quelle "mock" ("Test", Tasten nur im Protokoll). Sie ist entfernt;
       // gespeichert fällt sie auf den Standard zurück (gRPC, mit Treiber game-action gehen Befehle wieder ans Spiel).
       if (legacyMockSource(raw)) log.warn('Telemetrie-Quelle "Test" (mock) gibt es nicht mehr: unter PTU gilt wieder der Standard (gRPC); Befehle mit dem Treiber "game-action" gehen ans Spiel.');
@@ -301,10 +363,17 @@ export function createCoreSettings(opts: {
   };
 
   const resolved = () => resolveAll(state);
-  /** Dev-Schalter, wie er gilt: local.json vor settings.json. */
-  const devView = (g: UserGeneral): { enabled: boolean; enabledSource: 'settings' | 'local' } => {
-    const local = localSwitches.dev;
-    return typeof local === 'boolean' ? { enabled: local, enabledSource: 'local' } : { enabled: resolveGeneral(g).dev.enabled, enabledSource: 'settings' };
+  /** Modul-Schalter, wie sie gelten: local.json vor settings.json. */
+  const switchesView = (g: UserGeneral): Record<SwitchableModuleId, ModuleSwitchView> => {
+    const saved = resolveGeneral(g).modules;
+    const out = {} as Record<SwitchableModuleId, ModuleSwitchView>;
+    for (const id of SWITCHABLE_MODULES) {
+      const local = localSwitches[id];
+      out[id] = typeof local === 'boolean'
+        ? { label: MODULE_LABELS[id], enabled: local, enabledSource: 'local' }
+        : { label: MODULE_LABELS[id], enabled: saved[id].enabled, enabledSource: 'settings' };
+    }
+    return out;
   };
 
   function get(): ResolvedProfile {
@@ -316,11 +385,16 @@ export function createCoreSettings(opts: {
   /** Atomar schreiben, erst danach den Zustand übernehmen. */
   function commit(next: State): void {
     const data: Record<string, unknown> = {
-      version: 1,
+      version: SETTINGS_VERSION,
       activeProfile: next.activeProfile,
       profiles: { live: toFileProfile(next.user.live), ptu: toFileProfile(next.user.ptu) },
     };
-    if (next.general.devEnabled !== undefined) data.general = { dev: { enabled: next.general.devEnabled } };
+    const modules: Record<string, { enabled: boolean }> = {};
+    for (const id of SWITCHABLE_MODULES) {
+      const v = next.general.modules[id];
+      if (v !== undefined) modules[id] = { enabled: v };
+    }
+    if (Object.keys(modules).length) data.general = { modules };
     mkdirSync(dirname(file), { recursive: true });
     const tmp = `${file}.tmp`;
     writeFileSync(tmp, JSON.stringify(data, null, 2));
@@ -350,7 +424,6 @@ export function createCoreSettings(opts: {
       const profiles: ProfileView[] = PROFILE_IDS.map((id) => {
         const ch = CHANNELS[id];
         const p = all.profiles[id];
-        const local = localSwitches.controls;
         return {
           id,
           label: ch.label,
@@ -361,8 +434,6 @@ export function createCoreSettings(opts: {
           telemetrySources: [...ch.telemetrySources],
           modules: {
             controls: {
-              enabled: typeof local === 'boolean' ? local : p.modules.controls.enabled,
-              enabledSource: typeof local === 'boolean' ? 'local' : 'profile',
               driver: p.modules.controls.driver ?? 'keys',
               telemetry: structuredClone(p.modules.controls.telemetry),
             },
@@ -376,7 +447,7 @@ export function createCoreSettings(opts: {
         restartAvailable: !!requestRestart && companion,
         current: get(),
         profiles,
-        general: { dev: devView(state.general) },
+        general: { modules: switchesView(state.general) },
       };
     },
     update(profileId, patch: ProfilePatch) {
@@ -401,12 +472,13 @@ export function createCoreSettings(opts: {
     updateGeneral(patch: GeneralPatch) {
       requireCompanion();
       const values = validateGeneralPatch(patch);
-      // Wie bei Controls: Ist der Schalter in local.json festgelegt, wird der Wert trotzdem gespeichert, wirkt aber
-      // erst, wenn local.json ihn nicht mehr festlegt. Neustart nur, wenn sich der geltende Wert ändert.
-      const before = devView(state.general).enabled;
-      const general: UserGeneral = { ...state.general, ...values };
+      // Ist ein Schalter in local.json festgelegt, wird der Wert trotzdem gespeichert, wirkt aber erst, wenn local.json
+      // ihn nicht mehr festlegt. Module werden nur beim Start geladen: Neustart, wenn sich ein geltender Wert ändert.
+      const before = switchesView(state.general);
+      const general: UserGeneral = { modules: { ...state.general.modules, ...values } };
       commit({ ...state, general });
-      const needed = devView(general).enabled !== before;
+      const after = switchesView(general);
+      const needed = SWITCHABLE_MODULES.some((id) => after[id].enabled !== before[id].enabled);
       return { restart: needed && scheduleRestart() };
     },
     onChange(fn) {
@@ -417,10 +489,15 @@ export function createCoreSettings(opts: {
 
   return {
     service,
-    // Module des laufenden Profils plus die allgemeinen Modul-Schalter (dev), so wie der Modul-Lader sie erwartet
-    moduleLayer: () =>
-      companion
-        ? { ...structuredClone(resolveProfile(running, state.user[running]).modules), dev: { enabled: resolveGeneral(state.general).dev.enabled } }
-        : {},
+    // Module des laufenden Profils (Controls: Treiber, Telemetrie) plus die allgemeinen Modul-Schalter, so wie der
+    // Modul-Lader sie erwartet (modules.<id>.enabled)
+    moduleLayer: () => {
+      if (!companion) return {};
+      const general = resolveGeneral(state.general).modules;
+      const layer: Record<string, Record<string, unknown>> = {};
+      for (const id of SWITCHABLE_MODULES) layer[id] = { enabled: general[id].enabled };
+      layer.controls = { ...structuredClone(resolveProfile(running, state.user[running]).modules.controls), ...layer.controls };
+      return layer;
+    },
   };
 }

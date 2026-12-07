@@ -88,6 +88,11 @@ export async function startApp(options: CreateAppOptions = {}): Promise<BhApp> {
     log: createLogger('settings'),
   });
   const config = base.role === 'companion' ? loadConfig(rootDir, options.overrides, localPath, { profileModules: settings.moduleLayer() }) : base;
+  // Die Einstellungen sind nicht abschaltbar (sonst ließe sich nichts mehr einschalten), auch nicht über local.json
+  if (config.role === 'companion' && config.modules.settings?.enabled === false) {
+    log.warn('modules.settings.enabled = false wird ignoriert: Die Einstellungen lassen sich nicht abschalten.');
+    delete config.modules.settings.enabled;
+  }
   const profile = (): ResolvedProfile | null => (config.role === 'companion' ? settings.service.get() : null);
   const version = readVersion(rootDir);
   const events = createEventBus(log);
