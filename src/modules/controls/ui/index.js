@@ -4,7 +4,7 @@ import { createShipView } from './shipView.js';
 import { applyMessage, buttonState, statusLine, instrumentRows } from './telemetryView.js';
 import {
   CELL, CANVAS_MAX, DECOR_TEXT_MAX, GAP, MAX_DECOR, NAME_MAX, PANEL_IDS, autoLayout, buttonKey, canPlace, cleanText, completeLayout,
-  decorKind, defaultDeviceName, defaultSize, extent, findFree, fitWidth, isDeviceId, moveRect, newDecorId, newDeviceId, readingOrder, resizeBy,
+  decorKind, defaultDeviceName, defaultSize, extent, findFree, fitWidth, isDeviceId, moveRect, newDecorId, newDeviceId, placeNewButtons, readingOrder, resizeBy,
   resizeRect, rotateLine, tileFor,
 } from './canvasLayout.js';
 import { DEFAULT_SHAPE, LABEL_MAX, MODIFIERS, SHAPES, comboOf, idOfKey, keyFromCode, normalizeKeySpec, parseAction, parseHold } from './buttonDefs.js';
@@ -204,6 +204,19 @@ export async function mount(root, api) {
    * Zeigt den Dialog. body: Knoten; okLabel: Text des Bestätigen-Knopfs (ohne: nur „Schließen“);
    * validate(): Ergebnis oder null (Dialog bleibt offen). Gibt das Ergebnis zurück, null bei Abbruch.
    */
+  /**
+   * Fokus nach einem Dialog zurück: an das auslösende Element, sonst (gelöscht, ausgeblendet, z. B. Eintrag im
+   * geschlossenen Menü oder Werkzeug eines nicht mehr gewählten Elements) an sein Element auf der Fläche, sonst an
+   * „Element hinzufügen“. Nie auf BODY fallen lassen, solange es ein sinnvolles Ziel gibt.
+   */
+  function restoreFocus(opener) {
+    for (const t of [opener, opener?.closest?.('.cv-item'), addBtn]) {
+      if (!t?.isConnected || t === document.body) continue;
+      t.focus({ preventScroll: true });
+      if (document.activeElement === t) return;
+    }
+  }
+
   function openDialog(title, body, { okLabel, cancelLabel, danger = false, validate = () => true, onOpen } = {}) {
     closeDialog?.(null);
     return new Promise((resolve) => {
@@ -235,7 +248,7 @@ export async function mount(root, api) {
         () => {
           if (closeDialog === close) closeDialog = null;
           dlg.remove();
-          if (opener?.isConnected && !document.querySelector('dialog[open]')) opener.focus({ preventScroll: true });
+          if (!document.querySelector('dialog[open]')) restoreFocus(opener);
           resolve(result);
         },
         { once: true },
@@ -455,10 +468,23 @@ export async function mount(root, api) {
     syncDecor(layout, texts);
     for (const [id, node] of nodes) node.hidden = !layout.has(id); // ausgeblendete Buttons
     for (const [id, p] of layout) place(id, p);
-    // DOM in Lesereihenfolge: Tab-Reihenfolge und Vorlesen passen zum Bild
+    // DOM in Lesereihenfolge: Tab-Reihenfolge und Vorlesen passen zum Bild. Nur die sichtbaren Knoten vergleichen
+    // (ausgeblendete Buttons fehlen in der Lesereihenfolge, sonst würde bei jedem render() alles neu angehängt), und
+    // nur umhängen, wenn sich die Reihenfolge wirklich geändert hat. Umhängen nimmt den Fokus weg: zurückgeben.
     const ids = readingOrder(layout);
-    const current = [...canvas.children].map((n) => n.dataset.id);
-    if (ids.join('\n') !== current.join('\n')) for (const id of ids) canvas.append(nodes.get(id));
+    const current = [...canvas.children].filter((n) => !n.hidden).map((n) => n.dataset.id);
+    if (ids.join('\n') !== current.join('\n')) {
+      const focused = canvas.contains(document.activeElement) ? document.activeElement : null;
+      // Nur Knoten umhängen, die nicht schon an ihrer Stelle stehen (ausgeblendete werden übersprungen)
+      let ref = canvas.firstElementChild;
+      for (const id of ids) {
+        const node = nodes.get(id);
+        while (ref && ref.hidden && ref !== node) ref = ref.nextElementSibling;
+        if (ref === node) ref = node.nextElementSibling;
+        else canvas.insertBefore(node, ref);
+      }
+      if (focused?.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
+    }
     sizeCanvas(layout);
   }
 
@@ -551,8 +577,12 @@ export async function mount(root, api) {
 
   // ---- Werkzeuge ----
   function closeMenu() {
+    // Fokus im Menü (Eintrag gewählt): zurück an "Element hinzufügen", sonst landet er mit dem ausgeblendeten Menü auf
+    // BODY (und ein Dialog aus dem Menü gäbe ihn beim Schließen dorthin zurück)
+    const inside = addMenu.contains(document.activeElement);
     addMenu.hidden = true;
     addBtn.setAttribute('aria-expanded', 'false');
+    if (inside) addBtn.focus({ preventScroll: true });
   }
   function toggleMenu() {
     if (!canEdit()) return;
@@ -1552,6 +1582,14 @@ export async function mount(root, api) {
       return [];
     }
     const placed = [];
+    // Mehrere neue Buttons (Vorlage): wie bei der automatischen Anordnung bzw. als geschlossener Block, nicht einzeln
+    // in Lücken (sonst versetzte, treppenartige Reihen)
+    const missing = elements.filter((e) => e.kind === 'button' && !work.has(e.id));
+    const block = placeNewButtons(work, elements, missing, cols(), fromY, GAP);
+    if (block) {
+      missing.forEach((e, i) => work.set(e.id, block[i]));
+      placed.push(...missing.map((e) => e.id));
+    }
     for (const e of elements) {
       if (work.has(e.id)) continue;
       const size = e.kind === 'button' ? tileFor(cols()) : defaultSize(e.kind, cols());

@@ -365,6 +365,57 @@ test('Vorlagen: Duplikat-Regel', () => {
   assert.equal(isDuplicate({ key: 'n' }, { key: 'm' }), false);
 });
 
+test('Buttons: Kombinationen, die Windows selbst verarbeitet, sind gesperrt (Server, Datei, Oberfläche)', async () => {
+  const blocked = ['lalt+tab', 'alt+f4', 'ralt+escape', 'lalt+space', 'lctrl+escape', 'ctrl+shift+esc', 'lshift+lalt+tab', 'rctrl+lalt+delete'];
+  for (const k of blocked) assert.throws(() => parseCombo(k), /gesperrt: Windows/, k);
+  for (const k of ['lalt+n', 'tab', 'escape', 'lctrl+tab', 'f4', 'lshift+escape', 'space', 'lalt+f5']) assert.doesNotThrow(() => parseCombo(k), k);
+  const keys = { keys: KEY_NAMES, aliases: { alt: 'lalt', ctrl: 'lctrl', esc: 'escape', shift: 'lshift' } };
+  for (const k of ['alt+tab', 'Alt+F4', 'ctrl+shift+esc', 'ctrl+esc']) assert.match(normalizeKeySpec(k, keys).error, /gesperrt/, k);
+  assert.equal(normalizeKeySpec('alt+n', keys), 'lalt+n');
+  // Datei: Eintrag fällt mit Warnung weg
+  const dataDir = newRoot();
+  const warnings = [];
+  writeFileSync(join(dataDir, 'buttons-live.json'), JSON.stringify({ version: 1, buttons: [{ id: 'a', label: 'A', key: 'n' }, { id: 'x', label: 'Weg', key: 'lalt+f4' }] }));
+  const store = createButtonStore({ dataDir, profile: () => 'live', seed: [], hasIcon, warn: (m) => warnings.push(m) });
+  assert.deepEqual(store.list().map((b) => b.id), ['a']);
+  assert.ok(warnings.some((w) => /gesperrt/.test(w)));
+  // API: 400, nichts gespeichert
+  const root = newRoot();
+  await withApp(root, async (base) => {
+    for (const key of ['lalt+tab', 'lalt+f4', 'lctrl+lshift+escape', 'lctrl+escape']) {
+      const res = await send(base, 'POST', '/buttons', { label: 'X', key });
+      assert.equal(res.status, 400, key);
+      assert.match((await res.json()).error, /gesperrt/);
+    }
+    const id = (await list(base))[0].id;
+    assert.equal((await send(base, 'PATCH', `/buttons/${id}`, { key: 'lalt+tab' })).status, 400);
+    assert.equal(existsSync(fileOf(root)), false);
+  });
+});
+
+test('Buttons: Sicherung bleibt erhalten, wenn die Hauptdatei gültiges JSON, aber nicht nutzbar ist', () => {
+  for (const bad of [{ version: 1, buttons: 'x' }, { version: 2, buttons: [] }]) {
+    const dataDir = newRoot();
+    const good = { version: 1, buttons: [{ id: 'gut', label: 'Gut', key: 'f5' }] };
+    writeFileSync(join(dataDir, 'buttons-live.json'), JSON.stringify(bad));
+    writeFileSync(join(dataDir, 'buttons-live.json.bak'), JSON.stringify(good));
+    const store = createButtonStore({ dataDir, profile: () => 'live', seed: [], hasIcon, warn: () => {} });
+    assert.deepEqual(store.list().map((b) => b.id), ['gut'], 'Sicherung gilt');
+    store.create({ label: 'Neu', key: 'f6' });
+    assert.deepEqual(JSON.parse(readFileSync(join(dataDir, 'buttons-live.json.bak'), 'utf8')), good, 'gute Sicherung nicht überschrieben');
+  }
+});
+
+test('Buttons: Beschriftung ohne unsichtbare oder leer wirkende Zeichen, Emoji mit Verbinder erlaubt', () => {
+  const store = createButtonStore({ dataDir: newRoot(), profile: () => 'live', seed: [], hasIcon, warn: () => {} });
+  for (const label of ['\u3164', '\u2800', 'A\u{E0041}\u{E0042}', '\u115f', '\uffa0x', 'A\u200dB', '\u200d\u{1F468}']) {
+    assert.throws(() => store.create({ label, key: 'n' }), /unsichtbaren Zeichen/, JSON.stringify(label));
+  }
+  for (const label of ['\u{1F468}\u200d\u{1F469}\u200d\u{1F467}', '\u{1F469}\u{1F3FD}\u200d\u{1F680} Start', '\u2764\ufe0f\u200d\u{1F525}']) {
+    assert.equal(store.create({ label, key: 'n' }).label, label);
+  }
+});
+
 test('UI: Tastenerfassung und Prüfung im Button-Dialog', () => {
   assert.equal(keyFromCode('KeyZ'), 'z'); // deutsche Tastatur: Taste mit "Y"
   assert.equal(keyFromCode('Digit0'), '0');

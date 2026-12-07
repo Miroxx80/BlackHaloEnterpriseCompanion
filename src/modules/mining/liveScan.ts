@@ -23,6 +23,8 @@
  *    Instabilität (Module verändern sie am Stein), und nur wenn Wert und Farbe in beiden Bildern sicher gleich gelesen
  *    sind. Felder, die der Nutzer für diesen Stein getippt oder bestätigt hat, bleiben immer unberührt.
  * 4. Kein Panel: nichts ändern (Werte bleiben stehen).
+ * 5. Erster Stein (nach dem Start oder "Scan leeren") mit Eingaben des Nutzers: Widerspricht das Paar ihnen deutlich,
+ *    ersetzt es alles (wie Regel 2); sonst bleiben sie, grün aber nur, wo das Paar denselben Wert liest (first()).
  */
 import type { ScanDraft } from './scanState.js';
 import { confirmByWitnesses, fieldValue, sameRock, type WitnessRead } from './ocr/witness.js';
@@ -248,7 +250,7 @@ export class LiveScanVoter {
     if (!read.panelFound) return { kind: 'none', why: 'kein Panel' };
     if (!prev || !stablePair(prev, read)) return { kind: 'none', why: 'wartet' };
     const pair = pairReading(prev, read);
-    if (!this.rock || !this.written) return this.first(current, pair);
+    if (!this.rock || !this.written) return this.first(current, pair, prev, read);
     if (rockChanged(this.rock, prev, read)) return this.replace(pair);
     if (sameRockStrict(this.rock, prev, read)) {
       this.unclear = 0;
@@ -276,28 +278,71 @@ export class LiveScanVoter {
   }
 
   /**
-   * Erster Stein (nach dem Start oder nach "Scan leeren"). Was der Nutzer bis dahin selbst eingetragen hat, gehört
-   * vermutlich zu diesem Stein und bleibt: getippte Felder, bei geänderten Zeilen die ganze Zusammensetzung, nach
-   * "Alles geprüft" oder Ersetzen alles (dann wird nur der Stein gemerkt, für den nächsten Wechsel).
+   * Eingaben des Nutzers vor dem ersten Stein als "Stein, wie eingetragen": eingetragene Felder gelten als sicher,
+   * alle anderen als gelb. Nach "Alles geprüft" oder Ersetzen zählt alles.
    */
-  private first(current: ScanDraft, pair: LiveRead): LiveStep {
+  private typedRock(current: ScanDraft): LiveRead {
     const t = this.touched;
+    const marks: Record<string, 'check'> = {};
+    if (!t.all) {
+      for (const k of [...TOP, ...partKeys(current)]) {
+        if (!t.fields.has(k) && !(t.rows && k.startsWith('parts.'))) marks[k] = 'check';
+      }
+    }
+    return { panelFound: true, draft: current, marks };
+  }
+
+  /**
+   * Erster Stein (nach dem Start oder nach "Scan leeren"). Was der Nutzer bis dahin selbst eingetragen hat, gehört
+   * vermutlich zu diesem Stein, kann aber auch noch vom vorigen Stein stammen (ohne "Scan leeren" weitergemacht):
+   * - Widerspricht das Paar den Eingaben deutlich (ein fester Wert sicher gelesen und deutlich anders, oder zwei feste
+   *   Werte in beiden Bildern gleich und deutlich anders): anderer Stein, die Lesung ersetzt alles (wie Regel 2).
+   * - Sonst bleiben die Eingaben: getippte Felder, bei geänderten Zeilen die ganze Zusammensetzung. Grün bleibt davon
+   *   nur, was das Paar genauso liest; alles andere wird gelb (ein grüner Wert darf nie falsch sein).
+   * - Nach "Alles geprüft" oder Ersetzen bleibt alles stehen; nur Felder, die das Paar sicher anders liest, werden gelb.
+   */
+  private first(current: ScanDraft, pair: LiveRead, prev: LiveRead, latest: LiveRead): LiveStep {
+    const t = this.touched;
+    const typed = this.typedRock(current);
+    const sureOther = (k: string) => {
+      const v = fieldValue(current, k);
+      const got = fieldValue(latest.draft, k);
+      return !typed.marks[k] && !pair.marks[k] && !latest.marks[k] && !!v && !!got && v !== got;
+    };
+    const rowsSame = current.parts.length === latest.draft.parts.length;
+    const fixed = ['mass', 'scu', ...(rowsSame ? partKeys(latest.draft) : [])];
+    // Nur eingetragene Felder zählen (Reste eines älteren Scans im Feld sind keine Aussage des Nutzers)
+    const clear = (k: string) => !typed.marks[k] && clearlyDiffer(fieldValue(current, k), fieldValue(latest.draft, k));
+    const agreed = (k: string) => fieldValue(latest.draft, k) === fieldValue(prev.draft, k);
+    const contradicts =
+      fixed.some((k) => sureOther(k) && (k.endsWith('.ore') || clear(k))) || fixed.filter((k) => !k.endsWith('.ore') && agreed(k) && clear(k)).length >= 2;
+    if (contradicts) return this.replace(pair);
     if (t.all) {
-      this.adopt(pair, current, true);
-      return { kind: 'none', why: 'gleich' };
+      const scan = structuredClone(current);
+      const marks = { ...(current.marks ?? {}) };
+      const changed = [...TOP, ...(rowsSame ? partKeys(current) : [])].filter((k) => sureOther(k) && !marks[k]);
+      for (const k of changed) marks[k] = 'check';
+      scan.marks = marks;
+      this.adopt(pair, scan, true);
+      return changed.length ? { kind: 'update', scan, changed } : { kind: 'none', why: 'gleich' };
     }
     const scan = { ...structuredClone(pair.draft), marks: { ...pair.marks } };
+    // Übernommener Wert: grün nur, wenn das Paar ihn genauso liest
+    const carry = (k: string) => {
+      if (fieldValue(pair.draft, k) === fieldValue(scan, k) && fieldValue(scan, k) !== '') delete scan.marks[k];
+      else scan.marks[k] = 'check';
+    };
     if (t.rows) {
       scan.parts = structuredClone(current.parts);
       for (const k of Object.keys(scan.marks)) if (k.startsWith('parts.')) delete scan.marks[k];
-      for (const k of Object.keys(current.marks ?? {})) if (k.startsWith('parts.')) scan.marks[k] = 'check';
+      for (const k of partKeys(scan)) if (fieldValue(scan, k) !== '' || current.marks?.[k]) carry(k);
     }
     for (const k of t.fields) {
       const v = fieldValue(current, k);
       if (v === undefined || (k.startsWith('parts.') && t.rows)) continue;
       if (fieldValue(scan, k) === undefined) continue; // Zeile gibt es in der Lesung nicht
       setField(scan, k, v);
-      delete scan.marks[k];
+      carry(k);
     }
     this.adopt(pair, scan, true);
     return { kind: 'new', read: pair, scan };

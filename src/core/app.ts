@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
-import { loadConfig, localModuleSwitches } from './config.js';
+import { invalidLocalSwitches, loadConfig, localModuleSwitches } from './config.js';
 import { createEventBus, createServiceRegistry } from './events.js';
 import { createLogger } from './logger.js';
 import { loadModules } from './moduleLoader.js';
@@ -80,6 +80,9 @@ export async function startApp(options: CreateAppOptions = {}): Promise<BhApp> {
   const localPath = options.localConfigPath ?? join(rootDir, 'config', 'local.json');
   const dataRoot = options.dataRoot ?? join(rootDir, 'data');
   const base = loadConfig(rootDir, options.overrides, localPath);
+  for (const id of invalidLocalSwitches(localPath)) {
+    log.warn(`modules.${id}.enabled in ${localPath} ist kein true/false und wird ignoriert (es gilt der Schalter unter „Allgemein“).`);
+  }
   const settings = createCoreSettings({
     role: base.role,
     file: join(dataRoot, 'core', 'settings.json'),

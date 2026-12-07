@@ -94,10 +94,16 @@ const FILE_KEYS = [...PUT_KEYS, 'updatedAt'];
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 const overlaps = (a: CanvasRect, b: CanvasRect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 /**
- * Nicht in Texten: Steuerzeichen, Zeilenumbrüche, unsichtbare Zeichen (Nullbreite, Wortverbinder, BOM),
- * Zeichen zur Schreibrichtung (auch U+200E/U+200F/U+061C) und einzelne Surrogate. Muss zu ui/canvasLayout.js passen.
+ * Nicht in Texten: Steuerzeichen, Zeilenumbrüche, unsichtbare Zeichen (Nullbreite, Wortverbinder, BOM), Zeichen, die
+ * wie Leerraum aussehen (Hangul-Füllzeichen U+115F/U+1160/U+3164/U+FFA0, leeres Braille U+2800), Tag-Zeichen und
+ * Variantenwähler aus U+E0000-U+E01EF, Zeichen zur Schreibrichtung (auch U+200E/U+200F/U+061C) und einzelne
+ * Surrogate. Muss zu ui/canvasLayout.js passen.
  */
-export const BAD_CHARS = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]|\p{Cs}/u;
+export const BAD_CHARS = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u115f\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\u2800\u3164\ufeff\uffa0\ufff9-\ufffb\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]|\p{Cs}/u;
+/** Verbinder (ZWJ) innerhalb eines Emojis wie Familie oder Astronautin: dort erlaubt, sonst unsichtbar und gesperrt. */
+const EMOJI_ZWJ = /(\p{Extended_Pictographic}(?:\ufe0f|\p{Emoji_Modifier})?)\u200d(?=\p{Extended_Pictographic})/gu;
+/** Enthält der Text gesperrte Zeichen? (ZWJ nur zwischen zwei Emoji erlaubt) */
+export const hasBadChars = (v: string) => BAD_CHARS.test(v.replace(EMOJI_ZWJ, '$1'));
 /** Mindestens ein sichtbares Zeichen (Buchstabe, Ziffer, Satz- oder Sonderzeichen). */
 const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u;
 /** Mehr als drei Akzente hintereinander auf einem Zeichen: Text würde über seine Zeile hinaus wachsen. */
@@ -109,7 +115,7 @@ const MARK_PILE = /\p{M}{4,}/u;
  */
 export function checkText(v: unknown, max: number, { allowEmpty = false } = {}): string | { error: string } {
   if (typeof v !== 'string') return { error: 'muss Text sein' };
-  if (BAD_CHARS.test(v)) return { error: 'darf keine Steuerzeichen, unsichtbaren Zeichen oder Zeilenumbrüche enthalten' };
+  if (hasBadChars(v)) return { error: 'darf keine Steuerzeichen, unsichtbaren Zeichen oder Zeilenumbrüche enthalten' };
   const t = v.trim();
   if (!t && !allowEmpty) return { error: 'darf nicht leer sein' };
   if (t && !VISIBLE.test(t)) return { error: 'braucht mindestens ein sichtbares Zeichen' };

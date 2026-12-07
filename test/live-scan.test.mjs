@@ -211,12 +211,55 @@ test('Live lesen: erster Stein nach dem Leeren behält, was der Nutzer schon ein
   const r = feed(v, typed, [read({}, ['scu']), read({}, ['scu'])]);
   assert.equal(r.steps[1].kind, 'new');
   assert.equal(r.scan.mass, '8090', 'getippt bleibt');
-  assert.equal(r.scan.marks.mass, undefined);
+  // Das Paar liest sicher 8095 (eine Ziffer anders, kein klarer Steinwechsel): Eingabe bleibt, aber gelb zum Prüfen
+  assert.equal(r.scan.marks.mass, 'check', 'nicht bestätigt: gelb');
   assert.equal(r.scan.scu, '31.48');
   // ... und bleibt auch bei späteren Lesungen desselben Steins
   const later = feed(v, r.scan, [read({}), read({})]);
   assert.equal(later.scan.mass, '8090');
   assert.equal(later.scan.marks.scu, undefined, 'SCU jetzt sicher');
+  // Getippt und vom Paar genauso gelesen: grün
+  const w = new LiveScanVoter();
+  w.userOps([{ op: 'reset' }, { op: 'set', field: 'mass', value: '8095' }]);
+  const same = feed(w, { ...empty(), mass: '8095' }, [read({}, ['mass']), read({}, ['mass'])]);
+  assert.equal(same.scan.mass, '8095');
+  assert.equal(same.scan.marks.mass, undefined, 'vom Paar bestätigt');
+});
+
+test('Live lesen: Eingaben vor dem ersten Stein, die zu einem anderen Stein gehören, werden ersetzt (nie grün falsch)', () => {
+  const rockA = draft();
+  const rockB = { mass: '21188', resistance: '35', instability: '4.12', scu: '62.10', parts: [part('22.50', 'Ore_Tin', '410'), part('30.11', 'Ore_Copper', '780'), part('47.39', 'inert', '')] };
+  const typedOps = [
+    ...['mass', 'resistance', 'instability', 'scu'].map((f) => ({ op: 'set', field: f, value: rockA[f] })),
+    ...[0, 1].flatMap((i) => [{ op: 'part', index: i, field: 'pct', value: rockA.parts[i].pct }, { op: 'part', index: i, field: 'quality', value: rockA.parts[i].quality }]),
+  ];
+  const keys = ['mass', 'resistance', 'instability', 'scu', 'parts.0.pct', 'parts.0.quality', 'parts.1.pct', 'parts.1.quality', 'parts.2.pct'];
+  for (const confirm of [false, true]) {
+    const v = new LiveScanVoter();
+    v.userOps([...typedOps, ...(confirm ? [{ op: 'unmark' }] : [])]);
+    const r = feed(v, { ...structuredClone(rockA), marks: {} }, [read(rockB), read(rockB)]);
+    assert.equal(r.steps[1].kind, 'new', confirm ? 'auch nach "Alles geprüft"' : 'getippt');
+    const wrongGreen = keys.filter((k) => !r.scan.marks[k] && fieldValue(r.scan, k) !== fieldValue(draft(rockB), k));
+    assert.deepEqual(wrongGreen, [], 'kein falscher Wert grün');
+    assert.equal(r.scan.mass, '21188');
+    assert.equal(v.touched.fields.size, 0, 'Eingaben gehörten zum alten Stein');
+  }
+  // Paar liest nichts sicher, was den Eingaben widerspricht: Eingaben bleiben, aber nicht bestätigte gelb
+  const w = new LiveScanVoter();
+  w.userOps([{ op: 'set', field: 'mass', value: '8095' }, { op: 'set', field: 'scu', value: '30.00' }]);
+  const r = feed(w, { ...empty(), mass: '8095', scu: '30.00' }, [read({}, ['scu']), read({}, ['scu'])]);
+  assert.equal(r.scan.mass, '8095');
+  assert.equal(r.scan.marks.mass, undefined, 'bestätigt');
+  assert.equal(r.scan.scu, '30.00');
+  assert.equal(r.scan.marks.scu, 'check', 'Paar liest anders (unsicher): gelb');
+  // "Alles geprüft" und das Paar liest einen Wert sicher leicht anders: bleibt, wird aber gelb
+  const x = new LiveScanVoter();
+  x.userOps([{ op: 'unmark' }]);
+  const c = feed(x, { ...draft({ scu: '31.40' }), marks: {} }, [read({}), read({})]);
+  assert.equal(c.steps[1].kind, 'update');
+  assert.equal(c.scan.scu, '31.40');
+  assert.equal(c.scan.marks.scu, 'check');
+  assert.equal(c.scan.marks.mass, undefined);
 });
 
 /**
@@ -322,7 +365,8 @@ const truthOf = (file, k) => {
 };
 
 function fakeScreen(png) {
-  const st = { png, raw: null, calls: 0 };
+  /** onRegion: einmal nach der nächsten Bereichsaufnahme aufgerufen (die Lesung läuft dann gerade). */
+  const st = { png, raw: null, calls: 0, onRegion: null };
   return {
     st,
     async set(next) {
@@ -344,6 +388,9 @@ function fakeScreen(png) {
           data.copy(out, y * region.width * 3, from, from + region.width * 3);
         }
         out[0] = (st.calls * 7) & 255; // nie zweimal dieselben Pixel (wie im Spiel)
+        const cb = st.onRegion;
+        st.onRegion = null;
+        cb?.();
         return { width: region.width, height: region.height, channels: 3, data: out, method: 'Test' };
       },
     },
@@ -428,6 +475,39 @@ test('API Live lesen: übernimmt nach zwei Lesungen, behält Eingaben, wechselt 
     const after = screen.st.calls;
     await sleep(1500);
     assert.equal(screen.st.calls, after);
+  } finally {
+    ws.close();
+    await app.stop();
+  }
+});
+
+test('API Live lesen: aus und gleich wieder an, während eine Lesung läuft, liest weiter', async () => {
+  const screen = fakeScreen(await screenOf(ROCK_A));
+  const dataRoot = mkdtempSync(join(tmpdir(), 'bh-live-scan-'));
+  const app = await startApp({
+    overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' }, mining: { scanLiveCpuShare: 1 } } },
+    dataRoot,
+    localConfigPath: join(dataRoot, 'local.json'),
+    services: { 'desktop.screen': screen.service },
+  });
+  const base = `http://127.0.0.1:${app.port}/api/mining`;
+  const live = async (on) =>
+    (await fetch(`${base}/scan/live`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on }) })).json();
+  const ws = new WebSocket(`ws://127.0.0.1:${app.port}/ws`);
+  await new Promise((r) => (ws.onopen = r));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  try {
+    ws.send(JSON.stringify({ type: 'mining:scan-watch', payload: { on: true } }));
+    await live(true);
+    // Direkt nach einer Aufnahme (die Lesung läuft) aus und wieder an, z. B. Doppeltipp oder zwei Geräte
+    await new Promise((r) => (screen.st.onRegion = r));
+    await live(false);
+    assert.equal((await live(true)).on, true);
+    const calls = screen.st.calls;
+    for (const end = Date.now() + 10000; Date.now() < end && screen.st.calls < calls + 2; ) await sleep(100);
+    assert.ok(screen.st.calls >= calls + 2, `liest weiter (${screen.st.calls - calls} Aufnahmen)`);
+    const st = await (await fetch(`${base}/scan/live`)).json();
+    assert.notEqual(st.status, 'startet');
   } finally {
     ws.close();
     await app.stop();

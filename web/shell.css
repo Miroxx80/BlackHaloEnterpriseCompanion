@@ -546,6 +546,11 @@ body.offline .key { opacity: .55; }
 .cv-item > .key, .cv-item > .panel { position: absolute; inset: 0; margin: 0 !important; }
 .cv-item > .key { min-height: 0; padding: 12px 14px 14px; gap: 6px; overflow: hidden; }
 .cv-item .key-label { font-size: 17px; overflow-wrap: anywhere; hyphens: auto; }
+/* Lange Beschriftung (schmale Formen wie „Schräg“ und „Rund“ brechen früher um): höchstens 3 Zeilen, die Zeile
+   darunter („Halten · 1,5 s“, Fehler) bleibt immer sichtbar */
+.cv-item > .key:not([data-shape="rund"]) { grid-template-rows: auto minmax(0, 1fr) auto; }
+.cv-item .key-label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; min-height: 0; max-height: 100%; }
+@container (max-height: 135px) { .cv-item .key-label { -webkit-line-clamp: 2; line-clamp: 2; } }
 @container (max-height: 120px) { .key-meta:empty { display: none; } .cv-item > .key { padding: 10px 12px 12px; } }
 @container (max-height: 96px) { .cv-item .key-meta { display: none; } .cv-item .ic-l { width: 24px; height: 24px; } .cv-item .key-label { font-size: 14px; } }
 @container (max-width: 150px) { .cv-item .keycap { display: none; } .cv-item .key-label { font-size: 15px; } }

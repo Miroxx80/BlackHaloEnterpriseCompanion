@@ -235,6 +235,13 @@ const mod: BhModule = {
     const liveVoter = new LiveScanVoter();
     /** Zählt Lesungen, die per Knopf/Screenshot übernommen wurden: Eine Live-Lesung von davor zählt dann nicht mehr. */
     let manualApplied = 0;
+    /**
+     * Laufende Live-Lesung (Promise bis zu ihrem Ende) und Zahl laufender Lesungen per Knopf/Screenshot: Nie zwei
+     * Lesungen gleichzeitig (CPU-Grenze), in beide Richtungen. Der Knopf wartet auf die Live-Lesung (die er ohnehin
+     * verwirft), Live lesen wartet, solange eine Knopf-Lesung läuft.
+     */
+    let scanReading: Promise<unknown> | null = null;
+    let manualReads = 0;
     if (existsSync(scanFile)) {
       try {
         const raw = JSON.parse(readFileSync(scanFile, 'utf8')) as { revision?: unknown; scan?: unknown };
@@ -466,7 +473,10 @@ const mod: BhModule = {
     async function ocrImage(image: Buffer, apply: boolean, reply: FastifyReply, afterApply?: (sample: string, result: OcrResult, reader: LineReader) => number) {
       // Neue Lesung (auch ohne Panel oder ohne Übernehmen): Der bestätigte Scan davor ist abgeschlossen
       followConfirmed = null;
+      manualReads++;
       try {
+        // Läuft gerade eine Live-Lesung: erst deren Ende abwarten (sie wird danach verworfen, siehe manualApplied)
+        if (scanReading) await scanReading.catch(() => undefined);
         const reader = await readerNow();
         const { result, panelPng, nativePng } = await readScan(image, reader, data.ores, { detector, glyphs });
         const sample = newOcrId();
@@ -493,6 +503,8 @@ const mod: BhModule = {
         if (err instanceof ScreenError) return reply.code(400).send({ error: err.message });
         ctx.log.error('OCR fehlgeschlagen:', err);
         return reply.code(500).send({ error: `Screenshot konnte nicht gelesen werden: ${(err as Error).message}` });
+      } finally {
+        manualReads--;
       }
     }
 
@@ -1235,7 +1247,7 @@ const mod: BhModule = {
           scanLive.status = 'pausiert: keine Mining-Seite offen';
           scanLive.phase = 'pausiert';
           resetScanPair();
-        } else if (capturing || witnessRuns > 0) {
+        } else if (capturing || witnessRuns > 0 || manualReads > 0) {
           // Einlesen per Knopf läuft gerade (nie zwei Lesungen gleichzeitig): gleich nochmal
           next = 500;
         } else if (!(await gameInFront())) {
@@ -1243,7 +1255,14 @@ const mod: BhModule = {
           scanLive.phase = 'pausiert';
         } else {
           if (scanLive.phase === 'pausiert' && scanLive.status !== 'liest') scanLive.status = 'liest';
-          const r = await scanRead(gen);
+          const reading = scanRead(gen);
+          scanReading = reading;
+          let r: Awaited<typeof reading>;
+          try {
+            r = await reading;
+          } finally {
+            if (scanReading === reading) scanReading = null;
+          }
           if (gen === scanGen && scanLive.on) {
             scanLive.phase = r.phase;
             scanLive.status = r.phase === 'pausiert' ? scanLive.status : r.phase;
@@ -1260,7 +1279,12 @@ const mod: BhModule = {
       } finally {
         scanBusy = false;
       }
-      if (gen !== scanGen) return;
+      if (gen !== scanGen) {
+        // Während dieser Lesung aus- und wieder eingeschaltet: setScanLive konnte nicht starten (Lesung lief noch),
+        // also hier weitermachen, sonst bliebe der Schalter an und es würde nie mehr gelesen.
+        if (scanLive.on && !scanTimer) scanTimer = setTimeout(scanTick, 0);
+        return;
+      }
       broadcastScanLive();
       if (scanLive.on) scanTimer = setTimeout(scanTick, next);
     };

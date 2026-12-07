@@ -270,10 +270,12 @@ export function createButtonStore(opts: {
   const random = opts.random ?? ((n: number) => randomBytes(n));
   const cache = new Map<string, Button[]>();
 
-  function read(file: string): Button[] {
+  /** Liest eine Button-Datei. Wirft, wenn sie nicht nutzbar ist (dann gilt die Sicherung). */
+  function read(file: string, warn = opts.warn): Button[] {
     const raw: unknown = JSON.parse(readFileSync(file, 'utf8'));
     if (!isObject(raw) || raw.version !== FILE_VERSION) throw new Error(`version muss ${FILE_VERSION} sein`);
-    return parseList(raw.buttons, opts.hasIcon, opts.warn, file);
+    if (!Array.isArray(raw.buttons)) throw new Error('buttons ist keine Liste');
+    return parseList(raw.buttons, opts.hasIcon, warn, file);
   }
 
   function load(p: string): Button[] {
@@ -304,11 +306,13 @@ export function createButtonStore(opts: {
     const file = fileOf(p);
     mkdirSync(opts.dataDir, { recursive: true });
     if (existsSync(file)) {
+      // Nur einen nutzbaren Stand sichern (wie canvas.ts): gültiges JSON reicht nicht (z. B. Version einer neueren
+      // App oder buttons keine Liste), sonst ginge die gute Sicherung verloren
       let usable = false;
       try {
-        JSON.parse(readFileSync(file, 'utf8'));
+        read(file, () => {});
         usable = true;
-      } catch { /* kaputt: Sicherung bleibt */ }
+      } catch { /* nicht nutzbar: Sicherung bleibt */ }
       if (usable) {
         copyFileSync(file, `${file}.bak.tmp`);
         renameSync(`${file}.bak.tmp`, `${file}.bak`);

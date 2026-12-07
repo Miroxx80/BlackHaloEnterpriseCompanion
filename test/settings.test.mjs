@@ -107,6 +107,25 @@ test('local.json überstimmt die Einstellungen', async () => {
   });
 });
 
+test('local.json: Modul-Schalter, der kein true/false ist, wird ignoriert (Anzeige und Modul stimmen überein)', async () => {
+  for (const bad of ['false', 0, null, 'true']) {
+    for (const on of [false, true]) {
+      const dataRoot = newRoot();
+      writeSettings(dataRoot, { version: 2, activeProfile: 'live', general: { modules: { controls: { enabled: on }, mining: { enabled: !on } } } });
+      writeFileSync(join(dataRoot, 'local.json'), JSON.stringify({ modules: { controls: { enabled: bad, driver: 'mock' }, mining: { enabled: bad } } }));
+      await withApp(opts(dataRoot), async (app) => {
+        const mods = await modules(app);
+        const label = `${JSON.stringify(bad)}, Einstellung ${on}`;
+        assert.equal(controls(mods).state, on ? 'running' : 'disabled', label);
+        assert.equal(mod(mods, 'mining').state, on ? 'disabled' : 'running', label);
+        const view = await (await send(app, 'GET', '')).json();
+        assert.deepEqual(view.general.modules.controls, { label: 'Controls', enabled: on, enabledSource: 'settings' }, label);
+        assert.equal((await fetch(`http://127.0.0.1:${app.port}/api/controls/buttons`)).status, on ? 200 : 404, label);
+      });
+    }
+  }
+});
+
 test('Overrides gewinnen weiter (Tests bleiben steuerbar)', async () => {
   const dataRoot = newRoot();
   writeSettings(dataRoot, { version: 2, activeProfile: 'ptu' });

@@ -161,6 +161,24 @@ const STYLE = `
   .mn-scanhead .mn-head-actions .btn:not(.btn-icon) { flex: 1 1 auto; min-width: 0; }
   .mn-scanhead .mn-sync { margin-left: auto; }
 }
+/* Mit "Live lesen" sind es drei Text-Knöpfe (~470 px): Unter ~650 px passen sie nicht neben Titel und Status, dann
+   auch hier in eine eigene Zeile; unter 520 px wie am Handy kompakt (ohne Symbol). Sonst ragte die Zeile über den
+   Kasten hinaus (Seite scrollte seitlich) oder die Beschriftungen würden abgeschnitten. */
+@container (min-width: 450px) and (max-width: 649px) {
+  .mn-scanhead:has(.mn-scanlive-btn:not([hidden])) { flex-wrap: wrap; row-gap: 8px; padding-top: 10px; padding-bottom: 10px; }
+  .mn-scanhead:has(.mn-scanlive-btn:not([hidden])) .mn-head-actions { flex: 1 1 100%; min-width: 0; }
+  .mn-scanhead:has(.mn-scanlive-btn:not([hidden])) .mn-head-actions .btn:not(.btn-icon) { flex: 1 1 auto; min-width: 0; }
+  .mn-scanhead:has(.mn-scanlive-btn:not([hidden])) .mn-sync { margin-left: auto; }
+}
+@container (min-width: 380px) and (max-width: 519px) {
+  .mn-scanhead:has(.mn-scanlive-btn:not([hidden])) .mn-head-actions { gap: 4px; }
+  .mn-scanhead:has(.mn-scanlive-btn:not([hidden])) .mn-head-actions .btn:not(.btn-icon) { gap: 6px; padding: 0 8px; font-size: 13px; letter-spacing: .04em; }
+  .mn-scanhead:has(.mn-scanlive-btn:not([hidden])) .mn-head-actions .btn:not(.btn-icon) .ic { display: none; }
+}
+/* Sicherheitsnetz: Die Knopfzeile wird nie breiter als der Kasten (Beschriftung notfalls gekürzt) */
+.mn-scanhead .mn-head-actions { min-width: 0; }
+.mn-scanhead .mn-head-actions .btn:not(.btn-icon) { min-width: 0; }
+.mn-scanhead .mn-head-actions .btn .lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Sehr schmal (Handy): Knöpfe enger, Beschriftung notfalls gekürzt statt über den Rand */
 @container (max-width: 379px) {
   .mn-head-actions .btn:not(.btn-icon) { gap: 6px; padding: 0 8px; font-size: 13px; letter-spacing: .04em; }
@@ -1295,6 +1313,7 @@ export async function mount(root, api) {
   const scanLiveButton = button('Live lesen', { iconName: 'scan', onclick: () => toggleScanLive() });
   scanLiveButton.title = 'Der PC liest das Scan-Panel laufend und übernimmt die Werte, sobald sie zweimal gleich gelesen sind';
   scanLiveButton.hidden = true;
+  scanLiveButton.classList.add('mn-scanlive-btn');
   const scanLiveLine = el('p', { class: 'mn-dim mn-scanlive', role: 'status', hidden: true });
   let scanLive = null;
   /** Kennung des Steins, dessen Hinweise schon angezeigt wurden (Hinweise einmal je Stein, nicht bei jeder Lesung). */
@@ -1539,16 +1558,19 @@ export async function mount(root, api) {
 
   /**
    * Stand von außen übernehmen (anderes Gerät, Serverantwort, OCR).
-   * Noch nicht gesendete eigene Eingaben bleiben erhalten, ebenso das Feld, in dem gerade getippt wird.
+   * Noch nicht gesendete eigene Eingaben bleiben erhalten, ebenso das Feld, in dem gerade getippt wird, aber nur für
+   * denselben Scan: Ist es ein anderer Stein (andere ocrSample, z. B. "Live lesen" hat gewechselt), gilt der Wert vom
+   * Server. Sonst stünde hier weiter der getippte Wert des alten Steins und ginge in die Berechnung ein.
    */
   function adoptRemote(remote) {
     let next = structuredClone(remote);
     for (const op of pending) next = applyLocal(next, op);
     if (JSON.stringify(next) === JSON.stringify(scan)) return;
+    const sameScan = (remote.ocrSample ?? '') === (scan?.ocrSample ?? '');
     const active = document.activeElement;
     const path = active && scanPanel.contains(active) ? active.dataset.path : null;
-    const caret = path && 'selectionStart' in active ? [active.selectionStart, active.selectionEnd] : null;
-    const typed = path && active.tagName === 'INPUT' ? active.value : null;
+    const caret = sameScan && path && 'selectionStart' in active ? [active.selectionStart, active.selectionEnd] : null;
+    const typed = sameScan && path && active.tagName === 'INPUT' ? active.value : null;
     scan = next;
     if (typed != null) setPath(scan, path, typed);
     renderScan();

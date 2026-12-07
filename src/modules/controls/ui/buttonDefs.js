@@ -75,7 +75,22 @@ export function normalizeKeySpec(spec, keys) {
     names.push(n);
   }
   if (names.length > 4) return { error: 'Höchstens 4 Tasten pro Kombination.' };
+  const system = systemComboReason(names);
+  if (system) return { error: `„${names.join('+')}“ ist gesperrt: Windows verarbeitet die Kombination selbst (${system}), sie käme nicht bei Star Citizen an.` };
   return names.join('+');
+}
+
+/** Kombinationen, die Windows selbst verarbeitet (gleiche Regel wie systemComboReason in input/keys.ts). */
+export function systemComboReason(names) {
+  const has = (...k) => k.some((n) => names.includes(n));
+  const alt = has('lalt', 'ralt');
+  const ctrl = has('lctrl', 'rctrl');
+  if (alt && has('tab', 'escape')) return 'Fensterwechsel';
+  if (alt && has('f4')) return 'schließt das Spiel';
+  if (alt && has('space')) return 'Fenstermenü';
+  if (ctrl && has('escape')) return has('lshift', 'rshift') ? 'Task-Manager' : 'Startmenü';
+  if (ctrl && alt && has('delete', 'np_period')) return 'Sicherheitsbildschirm';
+  return null;
 }
 
 /** Halten-Feld: leer = kurzer Druck (null), sonst ganze Zahl in den Grenzen; Fehler als { error }. */

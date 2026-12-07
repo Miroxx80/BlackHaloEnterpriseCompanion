@@ -23,6 +23,38 @@ function readJson(path: string): Json {
   }
 }
 
+/** Module der lokalen Config, deren `enabled` kein Boolean ist (z. B. "false", 0, null). */
+function badSwitchIds(local: Json): string[] {
+  if (!isObject(local.modules)) return [];
+  return Object.entries(local.modules)
+    .filter(([, m]) => isObject(m) && 'enabled' in m && typeof m.enabled !== 'boolean')
+    .map(([id]) => id);
+}
+
+/**
+ * Lokale Config ohne ungültige Modul-Schalter: Ein Wert wie "false" würde sonst den Schalter aus den Einstellungen
+ * überschreiben, das Modul liefe (der Lader prüft auf === false), die Seite zeigte aber den Schalter der Einstellungen.
+ */
+function withoutBadSwitches(local: Json): Json {
+  const bad = badSwitchIds(local);
+  if (!bad.length) return local;
+  const modules = { ...(local.modules as Json) };
+  for (const id of bad) {
+    const { enabled: _ignored, ...rest } = modules[id] as Json;
+    modules[id] = rest;
+  }
+  return { ...local, modules };
+}
+
+/** Für die Warnung beim Start: Module mit ungültigem Schalter in der lokalen Config (werden ignoriert). */
+export function invalidLocalSwitches(localConfigPath: string): string[] {
+  try {
+    return badSwitchIds(readJson(localConfigPath));
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Reihenfolge (spätere gewinnen):
  * config/default.json -> Profil (aktives Profil aus data/core/settings.json, nur Companion)
@@ -39,7 +71,7 @@ export function loadConfig(
 ): AppConfig {
   let cfg = readJson(join(rootDir, 'config', 'default.json'));
   if (layers.profileModules) cfg = deepMerge(cfg, { modules: layers.profileModules });
-  cfg = deepMerge(cfg, readJson(localConfigPath));
+  cfg = deepMerge(cfg, withoutBadSwitches(readJson(localConfigPath)));
 
   const env: Json = {};
   if (process.env.BH_ROLE) env.role = process.env.BH_ROLE;
