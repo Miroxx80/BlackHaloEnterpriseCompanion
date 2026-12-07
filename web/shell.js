@@ -23,10 +23,16 @@ const validToken = (t) => /^[\x21-\x7e]{1,256}$/.test(t);
 
 const params = new URLSearchParams(location.search);
 const urlToken = params.get('token');
-if (urlToken !== null) {
-  if (validToken(urlToken)) store.set('bh-token', urlToken);
+// Feste Geräte-Kennung vom Desktop-Fenster (src/desktop/settings.ts): Der Browser-Speicher hängt am Port des
+// Servers, die Kennung soll einen Portwechsel überstehen. Handy und Browser haben keine, dort gilt der Speicher.
+const urlDevice = params.get('device');
+const fixedDeviceId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(urlDevice ?? '') ? urlDevice : null;
+if (fixedDeviceId) store.set('bh-device-id', fixedDeviceId);
+if (urlToken !== null || urlDevice !== null) {
+  if (urlToken !== null && validToken(urlToken)) store.set('bh-token', urlToken);
   // Token aus der Adresszeile entfernen, damit es nicht sichtbar bleibt (Screenshots, Streams)
   params.delete('token');
+  params.delete('device');
   const rest = params.toString();
   history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
 }
@@ -67,6 +73,7 @@ const get = (path) => request('GET', path);
 const post = (path, body) => request('POST', path, body ?? {});
 const put = (path, body) => request('PUT', path, body ?? {});
 const patch = (path, body) => request('PATCH', path, body ?? {});
+const del = (path) => request('DELETE', path);
 /** Rohe Daten senden (z. B. ein Bild als Blob). */
 const postRaw = (path, body, contentType) => request('POST', path, body, contentType || 'application/octet-stream');
 
@@ -173,7 +180,10 @@ function createApi(moduleId, subs, meta) {
     post,
     put,
     patch,
+    del,
     postRaw,
+    /** Feste Geräte-Kennung des Desktop-Fensters (UUID) oder null (Handy, Browser: Kennung im Browser-Speicher). */
+    deviceId: fixedDeviceId,
     /** Aktives Profil ({ profile, label, dataVersion, ... }) oder null (Hub). */
     profile: () => profile,
     /** Ruft fn bei jeder Änderung des Profils auf. Wird beim Verlassen des Moduls automatisch entfernt. */

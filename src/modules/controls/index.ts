@@ -145,7 +145,7 @@ const mod: BhModule = {
   manifest: {
     id: 'controls',
     name: 'Controls',
-    version: '0.2.0',
+    version: '0.3.0',
     roles: ['companion'],
     nav: { label: 'Controls', icon: 'controls', description: 'Fernbedienung' },
     ui: true,
@@ -255,6 +255,18 @@ const mod: BhModule = {
       } catch (err) {
         if (err instanceof CanvasError) return reply.code(400).send({ error: err.message });
         throw err;
+      }
+    });
+    // Gespeicherte Anordnungen im laufenden Profil (für "Von Gerät übernehmen"): nur Kennung, Name, Zeit, Anzahl
+    ctx.http.get('/canvas/devices', async () => ({ devices: canvas.devices() }));
+    ctx.http.delete('/canvas', async (req, reply) => {
+      try {
+        if (!canvas.remove(deviceOf(req))) return reply.code(404).send({ error: 'Für dieses Gerät ist keine Anordnung gespeichert' });
+        return { ok: true };
+      } catch (err) {
+        if (err instanceof CanvasError) return reply.code(400).send({ error: err.message });
+        ctx.log.error('Anordnung nicht gelöscht:', err);
+        return reply.code(500).send({ error: `Anordnung nicht gelöscht: ${(err as Error).message}` });
       }
     });
     // Fehler beim Einlesen des Körpers (kein JSON, __proto__, zu groß) mit deutscher Meldung statt der von Fastify
