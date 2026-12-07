@@ -7,8 +7,6 @@ import { UNIMPLEMENTED_REASON } from '../game/messages.js';
 import { SchemaError } from '../game/schema.js';
 import { backoffMs, type SourceStatus, type TelemetrySource } from './source.js';
 
-export { UNIMPLEMENTED_REASON };
-
 export function createGrpcSource(opts: { client: GameClient; log: Logger; backoff?: (attempt: number) => number }): TelemetrySource {
   const { client, log } = opts;
   const backoff = opts.backoff ?? backoffMs;
@@ -78,7 +76,6 @@ export function createGrpcSource(opts: { client: GameClient; log: Logger; backof
   }
 
   return {
-    kind: 'grpc',
     start(frame, status) {
       if (running) return;
       running = true;

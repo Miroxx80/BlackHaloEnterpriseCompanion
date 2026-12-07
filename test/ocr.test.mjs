@@ -84,7 +84,7 @@ test('Ablauf: Panel erkennen, Farben übernehmen; ohne Panel nichts übernehmen'
 
 test('API: Screenshot einlesen, in den gemeinsamen Scan übernehmen, Beispiel speichern, Markierungen', async () => {
   const dataRoot = mkdtempSync(join(tmpdir(), 'bh-ocr-api-'));
-  const app = await startApp({ overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' }, dev: { saveOcrSamples: true } } }, dataRoot });
+  const app = await startApp({ overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' }, dev: { enabled: true, saveOcrSamples: true } } }, dataRoot });
   const base = `http://127.0.0.1:${app.port}/api/mining`;
   try {
     // Vorher: Resistenz rot gesetzt
@@ -354,7 +354,7 @@ test('API: "Am PC einlesen" nimmt über die Desktop-App auf, ohne Desktop-App 50
 
 test('API: "Alles geprüft" nach einer OCR speichert den korrigierten Scan als Wahrheit (Trainingsdaten)', async () => {
   const dataRoot = mkdtempSync(join(tmpdir(), 'bh-truth-'));
-  const app = await startApp({ overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' }, dev: { saveOcrSamples: true } } }, dataRoot });
+  const app = await startApp({ overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' }, dev: { enabled: true, saveOcrSamples: true } } }, dataRoot });
   const base = `http://127.0.0.1:${app.port}/api/mining`;
   const post = (ops) => fetch(`${base}/scan`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ origin: 't', ops }) });
   try {
@@ -1636,7 +1636,7 @@ test('API: Live-Lesen über die Desktop-App (Attrappe), an/aus, Kontakte an alle
     return band;
   };
   // Dev-Schalter "Radar: alle Bilder speichern" an: Bild + Kästen werden zur Fehlersuche abgelegt
-  const opts = { overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' }, mining: { signatureIntervalMs: 300 }, dev: { saveSignatureFrames: true } } }, dataRoot: mkdtempSync(join(tmpdir(), 'bh-live-')) };
+  const opts = { overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' }, mining: { signatureIntervalMs: 300 }, dev: { enabled: true, saveSignatureFrames: true } } }, dataRoot: mkdtempSync(join(tmpdir(), 'bh-live-')) };
   const app = await startApp({ ...opts, services: { 'desktop.screen': { capture } } });
   const base = `http://127.0.0.1:${app.port}/api/mining`;
   const post = (on) => fetch(`${base}/signature/live`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on }) });
@@ -1713,7 +1713,7 @@ test('API: Live-Lesen über die Desktop-App (Attrappe), an/aus, Kontakte an alle
   mkdirSync(denseDir, { recursive: true });
   for (let i = 0; i < 1210; i++) writeFileSync(join(denseDir, `1999-01-01T00-00-${String(i).padStart(4, '0')}Z-band.png`), '');
   const fast = await startApp({
-    overrides: { ...opts.overrides, modules: { ...opts.overrides.modules, dev: { saveSignatureFramesDense: true } } },
+    overrides: { ...opts.overrides, modules: { ...opts.overrides.modules, dev: { enabled: true, saveSignatureFramesDense: true } } },
     dataRoot: fastRoot,
     services: {
       'desktop.screen': {
@@ -2014,7 +2014,7 @@ test('Auswertung (ocr-eval): Zeilen ohne Rücksicht auf die Reihenfolge zuordnen
 
 test('API: Korrektur nach "Alles geprüft" landet in der Wahrheit; eine neue Lesung beendet das; abgelehnte Eingabe ändert nichts', async () => {
   const dataRoot = mkdtempSync(join(tmpdir(), 'bh-follow-'));
-  const app = await startApp({ overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' }, dev: { saveOcrSamples: true } } }, dataRoot });
+  const app = await startApp({ overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' }, dev: { enabled: true, saveOcrSamples: true } } }, dataRoot });
   const base = `http://127.0.0.1:${app.port}/api/mining`;
   const ocr = async () => (await fetch(`${base}/ocr?apply=1`, { method: 'POST', headers: { 'content-type': 'image/webp' }, body: fixture(HUD[0]) })).json();
   const post = (body) => fetch(`${base}/scan`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });

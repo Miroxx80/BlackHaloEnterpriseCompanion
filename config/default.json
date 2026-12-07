@@ -9,7 +9,6 @@
   },
   "modules": {
     "controls": {
-      "enabled": false,
       "driver": "auto",
       "target": {
         "process": "StarCitizen.exe"
@@ -48,10 +47,8 @@
         }
       ],
       "telemetry": {
-        "source": "off",
         "grpc": {
-          "host": "127.0.0.1",
-          "port": 2942
+          "host": "127.0.0.1"
         },
         "uiHz": 5
       }

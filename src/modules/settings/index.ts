@@ -4,9 +4,8 @@ import {
   type CoreSettingsService,
   type ProfilePatch,
 } from '../../core/types.js';
+import { isObject } from '../../core/json.js';
 import { SettingsError } from '../../core/settings.js';
-
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /**
  * Seite "Einstellungen": Profil (LIVE/PTU) und Optionen. Die Werte hält der Core-Dienst "core.settings";

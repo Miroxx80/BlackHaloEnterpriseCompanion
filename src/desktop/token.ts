@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { isValidToken } from '../core/token.js';
 
-export type TokenResult = 'kept' | 'created' | 'replaced' | 'skipped';
+type TokenResult = 'kept' | 'created' | 'replaced' | 'skipped';
 
 /**
  * Die Desktop-App läuft immer mit Zugangsschlüssel. Fehlt einer oder ist er ungültig (z. B. von Hand

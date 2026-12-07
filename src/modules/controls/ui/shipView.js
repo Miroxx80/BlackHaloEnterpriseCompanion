@@ -24,7 +24,7 @@ export function createShipView() {
   let shownImage = null;
 
   function field(f, stale) {
-    return el('div', { class: `ship-field tone-${f.tone}${stale ? ' is-stale' : ''}` }, el('span', { class: 'inst-label' }, f.label), el('span', { class: 'inst-value' }, f.text));
+    return el('div', { class: `inst ship-field tone-${f.tone}${stale ? ' is-stale' : ''}` }, el('span', { class: 'inst-label' }, f.label), el('span', { class: 'inst-value' }, f.text));
   }
 
   function update(snapshot) {

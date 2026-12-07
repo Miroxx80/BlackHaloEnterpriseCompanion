@@ -1,6 +1,6 @@
 import { startApp, type BhApp, type CreateAppOptions } from './app.js';
 
-export interface Runner {
+interface Runner {
   start(): Promise<BhApp>;
   /** Stoppt die laufende App und startet sie neu. Parallele Aufrufe teilen sich denselben Neustart. Nach stop() passiert nichts mehr (null). */
   restart(): Promise<BhApp | null>;

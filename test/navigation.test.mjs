@@ -339,13 +339,10 @@ test('API: Daten, Halo-Route MIC-L1 -> Hurston, Fehler, Zielvorschläge', async 
     assert.equal(data.halo.bands.length, 10);
     assert.ok(data.places.length >= 40);
     assert.ok(data.places.every((p) => p.kind !== 'marker'), 'keine Markierungen');
-    assert.ok(data.star.radius > 0);
 
     const res = await get('/halo?from=mic-l1&to=hurston');
     assert.equal(res.status, 200);
     const r = await res.json();
-    assert.equal(r.from.name, 'MIC-L1 Shallow Frontier Station');
-    assert.equal(r.to.id, 'hurston');
     assert.equal(r.route.best.band, 5);
     assert.equal(r.route.best.hud, 13.2);
     assert.deepEqual(r.obstructions, []);

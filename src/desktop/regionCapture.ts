@@ -17,21 +17,21 @@ import { frameHash } from '../core/frameHash.js';
 import { isBlack, mapRegion, meanDiff, toRgb, validRegion, type Region } from './regionMath.js';
 import type { NativeScreen } from './nativeCapture.js';
 
-export interface RgbImage {
+interface RgbImage {
   width: number;
   height: number;
   channels: 3;
   data: Buffer;
 }
 
-export interface RegionResult extends RgbImage {
+interface RegionResult extends RgbImage {
   /** Womit aufgenommen: Name der schnellen Aufnahme ("GDI", "X11") oder "Screenshot" (alter Weg). */
   method: string;
   /** Beim alten Weg: warum (z. B. Fehlermeldung der schnellen Aufnahme). */
   note?: string;
 }
 
-export interface RegionCaptureOptions {
+interface RegionCaptureOptions {
   /** Schnelle Aufnahme öffnen (wirft, wenn es sie nicht gibt). */
   open: () => Promise<NativeScreen>;
   /** Alter Weg für eine Anfrage (Screenshot über die Desktop-App), als RGB. */

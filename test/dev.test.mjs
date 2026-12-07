@@ -7,7 +7,12 @@ import { join } from 'node:path';
 import { startApp } from '../dist/core/app.js';
 
 const HUD = readFileSync(new URL('./fixtures/hud/prospector-helix1-50pct.webp', import.meta.url));
-const opts = (dataRoot, extra = {}) => ({ overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' }, ...extra } }, dataRoot });
+// Das Dev-Modul ist standardmäßig aus (Schalter in den Einstellungen); hier eingeschaltet, außer extra.dev sagt etwas anderes
+const opts = (dataRoot, extra = {}) => ({
+  overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' }, ...extra, dev: { enabled: true, ...extra.dev } } },
+  dataRoot,
+  localConfigPath: join(dataRoot, 'local.json'),
+});
 const json = (body) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
 test('Dev: Standard aus, OCR speichert kein Bild, Schutz vor veralteten Änderungen bleibt', async () => {
@@ -151,12 +156,21 @@ test('Dev: Startwert aus der Config, kaputte settings.json -> Standard, Änderun
   }
 });
 
-test('Dev: Modul abgeschaltet -> Mining speichert nichts (Standard aus)', async () => {
+test('Dev: Modul im Standard aus -> nicht geladen, Mining läuft und speichert nichts', async () => {
   const dataRoot = mkdtempSync(join(tmpdir(), 'bh-dev-disabled-'));
-  const app = await startApp(opts(dataRoot, { dev: { enabled: false, saveOcrSamples: true } }));
+  // Ohne Schalter: nur ein Startwert für das Speichern, das Modul selbst bleibt aus
+  const app = await startApp({
+    overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' }, dev: { saveOcrSamples: true } } },
+    dataRoot,
+    localConfigPath: join(dataRoot, 'local.json'),
+  });
   const base = `http://127.0.0.1:${app.port}/api`;
   try {
+    const mods = (await (await fetch(`${base}/modules`)).json()).modules;
+    assert.equal(mods.find((m) => m.id === 'dev').state, 'disabled');
+    assert.equal(mods.find((m) => m.id === 'mining').state, 'running');
     assert.equal((await fetch(`${base}/dev`)).status, 404);
+    assert.equal((await (await fetch(`${base}/mining/ocr`)).json()).keepSamples, false);
     const out = await (await fetch(`${base}/mining/ocr?apply=1`, { method: 'POST', headers: { 'content-type': 'image/webp' }, body: HUD })).json();
     assert.equal(out.applied, true);
     assert.equal(existsSync(join(dataRoot, 'mining', 'ocr-samples')), false);

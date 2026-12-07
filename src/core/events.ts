@@ -1,7 +1,7 @@
 import type { EventBus, Logger, ServiceRegistry } from './types.js';
 
 /** Sicht eines Moduls auf Bus bzw. Registry. release() nimmt alles zurück, was das Modul angemeldet hat. */
-export interface Scoped<T> {
+interface Scoped<T> {
   api: T;
   release(): void;
 }

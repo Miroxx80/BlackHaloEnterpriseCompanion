@@ -46,7 +46,7 @@ export type OverlayProbe =
    */
   | { kind: 'failed' };
 
-export interface WatchdogContext {
+interface WatchdogContext {
   now: number;
   /** Server läuft (ohne Server ist eine fehlende Verbindung erwartet, kein Befund). */
   serverUp: boolean;
@@ -54,11 +54,11 @@ export interface WatchdogContext {
   loadedAt: number;
 }
 
-export type WatchdogDecision =
+type WatchdogDecision =
   | { action: 'none'; log?: string }
   | { action: 'reload' | 'rebuild'; reason: string };
 
-export interface WatchdogOptions {
+interface WatchdogOptions {
   graceMs: number;
   settleMs: number;
   healthyResetMs: number;
@@ -111,7 +111,7 @@ export function overlayProblem(probe: OverlayProbe, ctx: WatchdogContext, o: Wat
 }
 
 export class OverlayWatchdog {
-  private readonly o: WatchdogOptions;
+  private readonly o = WATCHDOG_DEFAULTS;
   private problemSince: number | null = null;
   private healthySince: number | null = null;
   /** 0 = nächste Heilung lädt neu, 1 = baut neu auf. */
@@ -120,10 +120,6 @@ export class OverlayWatchdog {
   private heals: number[] = [];
   private backingOff = false;
   private backoffUntil = 0;
-
-  constructor(opts: Partial<WatchdogOptions> = {}) {
-    this.o = { ...WATCHDOG_DEFAULTS, ...opts };
-  }
 
   /** Heilung von außen (Absturz, Grafikprozess, Bildschirm): zählt für die Schleifen-Grenze, danach Ruhe. */
   noteHeal(now: number) {
@@ -216,14 +212,10 @@ const LOAD_RETRY_DEFAULTS: LoadRetryOptions = { baseMs: 2000, maxMs: 30_000, htt
  * seine Fehlerseite), das darf den Abstand nicht zurücksetzen.
  */
 export class LoadRetry {
-  private readonly o: LoadRetryOptions;
+  private readonly o = LOAD_RETRY_DEFAULTS;
   private failures = 0;
   private lastLog = 0;
   private lastWhat = '';
-
-  constructor(opts: Partial<LoadRetryOptions> = {}) {
-    this.o = { ...LOAD_RETRY_DEFAULTS, ...opts };
-  }
 
   /** Fehlschläge in Folge (0 = letzte Ladung hat geklappt). */
   get count() {

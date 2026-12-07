@@ -1,6 +1,6 @@
 import { networkInterfaces } from 'node:os';
 
-export interface LanInterface {
+interface LanInterface {
   /** Name des Adapters, wie Windows ihn anzeigt (z. B. "WLAN", "Ethernet"). */
   name: string;
   address: string;

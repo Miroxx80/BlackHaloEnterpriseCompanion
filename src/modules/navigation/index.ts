@@ -82,13 +82,12 @@ const mod: BhModule = {
 
     const place = (raw: unknown): Place | undefined => (typeof raw === 'string' ? byId.get(raw) : undefined);
 
+    // Nur, was die Seite braucht (Stern und Quelle bleiben im Server, für die Hindernisprüfung)
     ctx.http.get('/data', async () => ({
       build: data.build,
-      source: data.source,
       system: data.system,
       places: places.map(publicPlace),
       halo: data.halo,
-      star: data.star,
     }));
 
     ctx.http.get('/halo', async (req, reply) => {
@@ -98,8 +97,6 @@ const mod: BhModule = {
       if (!from) return reply.code(400).send({ error: `Unbekannter Start "${String(q.from ?? '')}"` });
       if (!to) return reply.code(400).send({ error: `Unbekanntes Ziel "${String(q.to ?? '')}"` });
       return {
-        from: publicPlace(from),
-        to: publicPlace(to),
         route: haloRoute(from.pos, to.pos, bands),
         obstructions: obstructions(from.pos, to.pos, bodies, ignoreFor(from, to)),
       };

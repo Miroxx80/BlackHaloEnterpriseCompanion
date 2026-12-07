@@ -3,19 +3,16 @@
 import { existsSync } from 'node:fs';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isObject } from '../../../core/json.js';
 import type { ShipInfo, ShipSizeClass } from '../../../core/types.js';
 import type { ShipState } from './model.js';
 
-export const SIZE_CLASSES: readonly ShipSizeClass[] = ['snub', 'small', 'medium', 'large', 'capital'];
+const SIZE_CLASSES: readonly ShipSizeClass[] = ['snub', 'small', 'medium', 'large', 'capital'];
 const IMAGE_RE = /^[A-Za-z0-9_\-/]+\.(svg|png|webp|jpg)$/;
 const URL_BASE = '/modules/controls/ships/';
 
-export interface ShipEntry { size: ShipSizeClass; image: string | null; label?: string; source?: string; license?: string }
-export interface ShipIndex { outlines: Record<ShipSizeClass, string>; ships: Record<string, ShipEntry> }
-
-function isObj(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
+interface ShipEntry { size: ShipSizeClass; image: string | null; label?: string; source?: string; license?: string }
+interface ShipIndex { outlines: Record<ShipSizeClass, string>; ships: Record<string, ShipEntry> }
 
 /** Pfad relativ zu ui/ships; null bei unsicherem Pfad oder fehlender Datei. */
 function checkImage(path: unknown, uiDir: string, what: string, warn: (m: string) => void): string | null {
@@ -32,14 +29,14 @@ function checkImage(path: unknown, uiDir: string, what: string, warn: (m: string
 
 export function parseShipIndex(raw: unknown, uiDir: string, warn: (m: string) => void = () => {}): ShipIndex {
   const outlines = {} as Record<ShipSizeClass, string>;
-  const rawOutlines = isObj(raw) && isObj(raw.outlines) ? raw.outlines : {};
+  const rawOutlines = isObject(raw) && isObject(raw.outlines) ? raw.outlines : {};
   for (const s of SIZE_CLASSES) {
     outlines[s] = checkImage(rawOutlines[s], uiDir, `Umriss ${s}`, warn) ?? `outlines/${s}.svg`;
   }
   const ships: Record<string, ShipEntry> = {};
-  const rawShips = isObj(raw) && isObj(raw.ships) ? raw.ships : {};
+  const rawShips = isObject(raw) && isObject(raw.ships) ? raw.ships : {};
   for (const [key, val] of Object.entries(rawShips)) {
-    if (!isObj(val) || !SIZE_CLASSES.includes(val.size as ShipSizeClass)) {
+    if (!isObject(val) || !SIZE_CLASSES.includes(val.size as ShipSizeClass)) {
       warn(`Schiffsindex: ${key}: ungültige Größenklasse, Eintrag ignoriert.`);
       continue;
     }

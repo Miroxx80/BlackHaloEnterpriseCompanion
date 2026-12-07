@@ -1,14 +1,13 @@
 // Telemetrie-Config: Werte aus modules.controls.telemetry prüfen und mit Standardwerten auffüllen.
-import type { TelemetrySourceKind } from '../../../core/types.js';
+import { DEFAULT_GRPC_PORT, type TelemetrySourceKind } from '../../../core/types.js';
 
-export interface TelemetryConfig {
+interface TelemetryConfig {
   source: TelemetrySourceKind;
   grpc: { host: string; port: number };
   uiHz: number;
-  mock: { speed: number };
 }
 
-const SOURCES: readonly string[] = ['off', 'grpc', 'mock'];
+const SOURCES: readonly string[] = ['off', 'grpc'];
 
 function obj(raw: unknown, name: string): Record<string, unknown> {
   if (raw === undefined || raw === null) return {};
@@ -27,17 +26,15 @@ function range(raw: unknown, name: string, min: number, max: number, fallback: n
 export function parseTelemetryConfig(raw: unknown): TelemetryConfig {
   const t = obj(raw, '');
   const grpc = obj(t.grpc, '.grpc');
-  const mock = obj(t.mock, '.mock');
   const source = t.source ?? 'off';
   if (typeof source !== 'string' || !SOURCES.includes(source)) {
-    throw new Error('telemetry.source muss "off", "grpc" oder "mock" sein');
+    throw new Error('telemetry.source muss "off" oder "grpc" sein');
   }
   const host = grpc.host ?? '127.0.0.1';
   if (typeof host !== 'string' || host.trim() === '') throw new Error('telemetry.grpc.host muss ein Text sein (z. B. "127.0.0.1")');
   return {
     source: source as TelemetrySourceKind,
-    grpc: { host, port: range(grpc.port, 'grpc.port', 1, 65535, 2942, true) },
+    grpc: { host, port: range(grpc.port, 'grpc.port', 1, 65535, DEFAULT_GRPC_PORT, true) },
     uiHz: range(t.uiHz, 'uiHz', 1, 20, 5, false),
-    mock: { speed: range(mock.speed, 'mock.speed', 1, 100, 1, false) },
   };
 }
