@@ -427,7 +427,8 @@ body.offline .key { opacity: .55; }
 .cv-hint { color: var(--amber-hi); font-weight: 600; }
 /* Werkzeugzeile im Bearbeiten-Modus */
 .cv-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -4px 0 16px; }
-.cv-tools .btn, .cv-tools .btn .ic { width: 16px; height: 16px; }
+.cv-tools .btn { min-height: 36px; padding: 0 12px; font-size: 13px; }
+.cv-tools .btn .ic { width: 16px; height: 16px; }
 .cv-device { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin-left: auto; padding-left: 12px; border-left: var(--bw) solid var(--line); font-size: 13px; color: var(--text-dim); white-space: nowrap; }
 .cv-device-label { font-family: var(--font-head); font-stretch: 87.5%; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
 .cv-device-name { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; max-width: 24ch; }
