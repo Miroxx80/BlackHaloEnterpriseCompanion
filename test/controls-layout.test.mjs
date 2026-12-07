@@ -1,7 +1,10 @@
-import { test } from 'node:test';
+import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { parseLayout, layoutFromButtons, layoutToJson, allButtons, LayoutError } from '../dist/modules/controls/layout.js';
+import { createLayoutStore, loadTemplate, LayoutConflictError } from '../dist/modules/controls/layoutStore.js';
 
 const live = JSON.parse(readFileSync('src/modules/controls/data/layouts/live.json', 'utf8'));
 const ptu = JSON.parse(readFileSync('src/modules/controls/data/layouts/ptu.json', 'utf8'));
@@ -68,4 +71,54 @@ test('layoutToJson: Rundweg, Tastennamen normalisiert', () => {
 test('layoutFromButtons: alte buttons-Liste als eine Gruppe', () => {
   const l = parseLayout(layoutFromButtons([{ id: 'kurz', label: 'Kurz', key: 'alt+n' }]));
   assert.deepEqual(l.groups.map((g) => [g.id, g.label, g.code, g.buttons.length]), [['main', 'Knöpfe', 'KN', 1]]);
+});
+
+const quiet = { debug() {}, info() {}, warn() {}, error() {} };
+const log = quiet;
+let file;
+beforeEach(() => { file = join(mkdtempSync(join(tmpdir(), 'bh-layout-')), 'layout-live.json'); });
+
+test('Store: ohne Datei Vorlage; save schreibt atomar, neue Revision; reset löscht Datei', () => {
+  const s = createLayoutStore({ file, template: parseLayout(live), log });
+  assert.equal(s.get().groups.length, 5);
+  const r0 = s.rev();
+  const saved = s.save(L([{ id: 'a', label: 'A', key: 'x' }]), r0);
+  assert.equal(saved.groups[0].buttons[0].combo.spec, 'x');
+  assert.notEqual(s.rev(), r0);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), L([{ id: 'a', label: 'A', key: 'x' }]));
+  assert.equal(existsSync(`${file}.tmp`), false);
+  // Neu erzeugt (wie nach Neustart): Datei gilt
+  assert.equal(createLayoutStore({ file, template: parseLayout(live), log }).get().groups[0].id, 'g');
+  const r1 = s.rev();
+  assert.equal(s.reset().groups.length, 5);
+  assert.equal(existsSync(file), false);
+  assert.notEqual(s.rev(), r1);
+});
+
+test('Store: ungültiges Speichern und veraltete Revision ändern nichts', () => {
+  const s = createLayoutStore({ file, template: parseLayout(live), log });
+  const r = s.rev();
+  assert.throws(() => s.save(L([{ id: 'x', label: 'X', action: 'v_eject' }]), r), LayoutError);
+  assert.throws(() => s.save(L([]), 'alt'), LayoutConflictError);
+  assert.throws(() => s.save(L([]), undefined), LayoutConflictError);
+  assert.equal(existsSync(file), false);
+  assert.equal(s.rev(), r);
+});
+
+test('Store: kaputte Datei -> Vorlage und Warnung', () => {
+  for (const content of ['{kaputt', JSON.stringify({ version: 2, groups: [] }), JSON.stringify(L([{ id: 'x', label: 'X', key: 'gibtsnicht' }]))]) {
+    writeFileSync(file, content);
+    const warns = [];
+    const s = createLayoutStore({ file, template: parseLayout(live), log: { ...quiet, warn: (m) => warns.push(m) } });
+    assert.equal(s.get().groups.length, 5);
+    assert.match(warns.join('\n'), /layout-live\.json.*Vorlage/);
+  }
+});
+
+test('loadTemplate: Profil-Vorlage, alte buttons ersetzen sie', () => {
+  const dir = 'dist/modules/controls';
+  assert.equal(loadTemplate(dir, 'live', undefined).groups.length, 5);
+  assert.equal(loadTemplate(dir, 'ptu', undefined).groups[0].buttons.length, 4);
+  assert.deepEqual(loadTemplate(dir, 'live', [{ id: 'k', label: 'K', key: 'n' }]).groups.map((g) => g.id), ['main']);
+  assert.throws(() => loadTemplate(dir, 'live', [{ id: 'x', label: 'X', key: 'alt+gibtsnicht' }]), /Button #1 \("x"\)/);
 });
