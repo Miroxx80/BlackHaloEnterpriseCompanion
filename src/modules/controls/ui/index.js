@@ -100,6 +100,9 @@ export async function mount(root, api) {
     alertTimer = autoHide ? setTimeout(hideAlert, ALERT_MS) : null;
   }
 
+  /** Fehler, der stehen bleibt, bis er geschlossen wird. */
+  const showError = (err, title) => showAlert(err.message || String(err), { title, autoHide: false });
+
   const blinkTimers = new Map(); // `${id}:${cls}` -> Timer
   function blink(id, cls, ms) {
     const b = els.get(id);
@@ -364,14 +367,14 @@ export async function mount(root, api) {
 
   async function save() {
     if (saving) return;
-    saving = doneBtn.disabled = true;
+    saving = doneBtn.disabled = groupsEl.inert = true; // während des Speichern keine weiteren Änderungen
     try {
       stopEdit(await api.put('/api/controls/layout', { layout: draft, rev: baseRev }));
     } catch (err) {
       if (err.status === 409 && err.body?.layout) showConflict(err.body);
-      else showAlert(err.message || String(err), { title: 'Nicht gespeichert', autoHide: false });
+      else showError(err, 'Nicht gespeichert');
     } finally {
-      saving = doneBtn.disabled = false;
+      saving = doneBtn.disabled = groupsEl.inert = false;
     }
   }
 
@@ -380,7 +383,7 @@ export async function mount(root, api) {
     try {
       stopEdit(await api.del('/api/controls/layout'));
     } catch (err) {
-      showAlert(err.message || String(err), { title: 'Nicht zurückgesetzt', autoHide: false });
+      showError(err, 'Nicht zurückgesetzt');
     }
   }
 
@@ -413,8 +416,7 @@ export async function mount(root, api) {
     takeLayout(early ?? data);
   } catch (err) {
     loaded = true;
-    // Ohne Layout ist die Seite leer: Meldung stehen lassen statt automatisch auszublenden
-    showAlert(err.message || String(err), { title: 'Fehler', autoHide: false });
+    showError(err, 'Fehler'); // ohne Layout ist die Seite leer
   }
 
   return () => {

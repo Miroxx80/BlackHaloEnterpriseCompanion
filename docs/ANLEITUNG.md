@@ -16,7 +16,7 @@ Die Knöpfe liegen in **Gruppen** (Panels auf der Controls-Seite). Angepasst wir
 
 - **Knopf ändern:** Knopf antippen (oder Schraubenschlüssel). Im Dialog stehen Name, Taste, „Tippen“ oder „Halten“ (mit Dauer in Sekunden), Symbol und Position. Unter „Taste“ steht die Taste der Vorlage („Standard: …“).
 - **Taste aufnehmen:** „Aufnehmen“ klicken und die Taste bzw. Kombination drücken (z. B. Alt gedrückt halten und N). `Esc` bricht die Aufnahme ab. Die Taste lässt sich auch eintippen; leer heißt: keine Taste.
-- **Verschieben:** Knopf ziehen (Maus oder Finger), auch in eine andere Gruppe. Ohne Ziehen geht es im Dialog unter „Position“ (Gruppe wählen, „Nach vorn“/„Nach hinten“).
+- **Verschieben:** Knopf ziehen (mit dem Finger am Griff oben auf dem Knopf, sonst scrollt die Seite), auch in eine andere Gruppe. Ohne Ziehen geht es im Dialog unter „Position“ (Gruppe wählen, „Nach vorn“/„Nach hinten“).
 - **Löschen und Anlegen:** Mülleimer am Knopf, „+ Knopf“ in jeder Gruppe, „+ Gruppe“ unten. Gruppen haben eigene Werkzeuge (ändern, nach oben, löschen).
 - **„Fertig“** speichert, **„Abbrechen“** verwirft alle Änderungen. **„Auf Standard zurücksetzen“** stellt nach einer Sicherheitsabfrage die mitgelieferte Vorlage wieder her.
 - Im Bearbeitungsmodus senden die Knöpfe nichts an das Spiel.

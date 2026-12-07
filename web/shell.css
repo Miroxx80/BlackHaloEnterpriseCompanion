@@ -421,7 +421,7 @@ body.offline .key { opacity: .55; }
 .editbar::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 12px; background: var(--hazard); }
 .editbar p { margin: 0; flex: 1 1 280px; }
 .editbar .btn { height: 36px; }
-.editing .key { cursor: grab; touch-action: none; --edge: color-mix(in srgb, var(--amber) 45%, var(--line-strong)); background: repeating-linear-gradient(45deg, var(--edge) 0 6px, var(--bg) 6px 10px); }
+.editing .key { cursor: grab; --edge: color-mix(in srgb, var(--amber) 45%, var(--line-strong)); background: repeating-linear-gradient(45deg, var(--edge) 0 6px, var(--bg) 6px 10px); }
 .editing .key-top .keycap { display: none; }
 .k-edit { position: relative; display: grid; }
 .key-guard .k-edit { height: 100%; }
@@ -431,7 +431,8 @@ body.offline .key { opacity: .55; }
 .k-tool { width: 30px; height: 30px; display: grid; place-items: center; padding: 0; border: var(--bw) solid var(--line-strong); background: var(--bg); color: var(--text-dim); cursor: pointer; }
 .k-tool:hover { color: var(--text); border-color: var(--text-faint); }
 .k-tool.del { color: var(--bad); }
-.grip { position: absolute; left: 50%; top: 6px; transform: translateX(-50%); width: 28px; height: 6px; background: repeating-linear-gradient(90deg, var(--text-faint) 0 3px, transparent 3px 6px); opacity: .7; }
+/* Griff: großes Touch-Ziel, gezeichnet wird nur der Streifen in der Mitte */
+.grip { position: absolute; left: 50%; top: 0; transform: translateX(-50%); width: 44px; height: 32px; touch-action: none; background: repeating-linear-gradient(90deg, var(--text-faint) 0 3px, transparent 3px 6px) center 6px / 28px 6px no-repeat; opacity: .7; }
 .k-add, .g-add { position: relative; display: grid; place-items: center; align-content: center; gap: 6px; border: var(--bw) dashed var(--line-strong); background: transparent; color: var(--text-faint); font-family: var(--font-head); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
 .k-add { min-height: 128px; }
 .g-add { min-height: 90px; width: 100%; }

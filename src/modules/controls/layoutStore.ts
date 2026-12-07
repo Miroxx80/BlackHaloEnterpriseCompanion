@@ -2,17 +2,17 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Logger, ProfileId } from '../../core/types.js';
-import { layoutFromButtons, layoutToJson, parseLayout, type Layout } from './layout.js';
+import { layoutToJson, parseLayout, type Layout } from './layout.js';
 
 export class LayoutConflictError extends Error {}
 
 /** Vorlage des Profils; eine alte `buttons`-Liste aus der Config ersetzt sie. Fehler werden geworfen. */
 export function loadTemplate(moduleDir: string, profile: ProfileId, legacyButtons: unknown): Layout {
-  if (legacyButtons !== undefined) return parseLayout(layoutFromButtons(legacyButtons));
+  if (legacyButtons !== undefined) return parseLayout({ version: 1, groups: [{ id: 'main', label: 'Knöpfe', code: 'KN', buttons: legacyButtons }] });
   return parseLayout(JSON.parse(readFileSync(join(moduleDir, 'data', 'layouts', `${profile}.json`), 'utf8')));
 }
 
-export interface LayoutStore {
+interface LayoutStore {
   readonly template: Layout;
   get(): Layout;
   rev(): string;

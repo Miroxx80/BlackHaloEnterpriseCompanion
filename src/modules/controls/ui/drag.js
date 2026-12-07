@@ -1,10 +1,11 @@
-// Knöpfe im Bearbeitungsmodus per Pointer-Events ziehen (Maus, Touch, Stift), auch in andere Gruppen.
+// Knöpfe im Bearbeitungsmodus per Pointer-Events ziehen, auch in andere Gruppen.
+// Maus: ganze Kachel; Touch/Stift: nur am Griff, damit die Seite über den Kacheln scrollbar bleibt.
 
 const START_PX = 6;
 
 /** onDrop(id, groupId, index): index wie moveButton (gezählt ohne den gezogenen Knopf). Liefert eine Abmelde-Funktion. */
 export function attachDrag(container, onDrop) {
-  let s = null; // { id, key, x, y, active, drop }
+  let s = null; // { id, key, x, y, active, cancelled, drop }
 
   const unmark = () => s?.drop?.mark?.classList.remove('drop-before', 'drop-after');
 
@@ -26,13 +27,13 @@ export function attachDrag(container, onDrop) {
 
   function down(e) {
     const key = e.target.closest('.key[data-id]');
-    if (!key || !e.isPrimary || e.button !== 0) return;
+    if (!key || !e.isPrimary || e.button !== 0 || (e.pointerType !== 'mouse' && !e.target.closest('.grip'))) return;
     s = { id: key.dataset.id, key, x: e.clientX, y: e.clientY, active: false, drop: null };
     key.setPointerCapture(e.pointerId);
   }
 
   function move(e) {
-    if (!s) return;
+    if (!s || s.cancelled) return;
     if (!s.active) {
       if (Math.hypot(e.clientX - s.x, e.clientY - s.y) < START_PX) return;
       s.active = true;
@@ -57,10 +58,21 @@ export function attachDrag(container, onDrop) {
     if (e.type === 'pointerup' && drop) onDrop(id, drop.groupId, drop.index);
   }
 
-  const events = { pointerdown: down, pointermove: move, pointerup: end, pointercancel: end };
+  /** Escape bricht ab; das Loslassen beendet das Ziehen dann ohne Ablegen. */
+  function cancel(e) {
+    if (e.key !== 'Escape' || !s?.active) return;
+    unmark();
+    s.key.classList.remove('dragging');
+    s.drop = null;
+    s.cancelled = true;
+  }
+
+  const events = { pointerdown: down, pointermove: move, pointerup: end, pointercancel: end, lostpointercapture: end };
   for (const [name, fn] of Object.entries(events)) container.addEventListener(name, fn);
+  window.addEventListener('keydown', cancel);
   return () => {
     if (s) end({ type: 'pointercancel' });
     for (const [name, fn] of Object.entries(events)) container.removeEventListener(name, fn);
+    window.removeEventListener('keydown', cancel);
   };
 }

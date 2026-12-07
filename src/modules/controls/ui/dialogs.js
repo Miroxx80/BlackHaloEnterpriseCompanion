@@ -48,13 +48,13 @@ function relabel(btn, text) {
   btn.querySelector('.lbl').textContent = text;
 }
 
-/** Leeres Pflichtfeld markieren; true wenn ausgefüllt. */
-function filled(input) {
-  const ok = input.value.trim() !== '';
+/** Feld als (un)gültig markieren, ungültiges fokussieren; liefert ok. */
+function check(input, ok) {
   input.setAttribute('aria-invalid', String(!ok));
   if (!ok) input.focus();
   return ok;
 }
+const filled = (input) => check(input, input.value.trim() !== '');
 
 /** Gruppe aus Knöpfen mit aria-pressed, genau einer gedrückt. */
 function pressGroup(cls, items, value, onChange) {
@@ -144,17 +144,18 @@ export function buttonDialog({ button: b, groups, groupId, index, templateKey, i
     showPos();
 
     const apply = () => {
-      if (!filled(name)) return;
+      const sec = holdInput.valueAsNumber;
+      if (!filled(name) || (mode === 'hold' && !check(holdInput, sec >= 0.1 && sec <= 10))) return;
       const { id, action, state, guarded, note } = b;
       const key = keyInput.value.trim() || undefined;
-      const hold = mode === 'hold' ? Math.round((holdInput.valueAsNumber || 1) * 1000) : undefined;
+      const hold = mode === 'hold' ? Math.round(sec * 1000) : undefined;
       finish({ button: { id, label: name.value.trim(), key, hold, icon: iconName, guarded, note, action, state }, groupId: gid, index: pos });
     };
     return {
       body: [
         field('Name', null, name),
         field('Taste', templateKey !== undefined ? el('small', {}, `Standard: ${templateKey ?? 'keine'}`) : null, el('div', { class: 'dlg-two' }, keyInput, recBtn), keyHint),
-        field('Auslösen', null, seg, holdWrap),
+        field('Auslösen', el('small', {}, 'Halten: 0,1–10 s'), seg, holdWrap),
         field('Symbol', null, icons),
         field('Position', posText, el('div', { class: 'dlg-two' }, groupSel,
           button('Nach vorn', { onclick: step(-1) }),
@@ -178,11 +179,7 @@ export function groupDialog({ group, isNew }) {
       code.value = code.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
     });
     const apply = () => {
-      if (!filled(name)) return;
-      const ok = code.value.length >= 2;
-      code.setAttribute('aria-invalid', String(!ok));
-      if (ok) finish({ label: name.value.trim(), code: code.value });
-      else code.focus();
+      if (filled(name) && check(code, code.value.length >= 2)) finish({ label: name.value.trim(), code: code.value });
     };
     return {
       body: [field('Name', null, name), field('Kürzel', el('small', {}, '2–3 Zeichen, A–Z und 0–9'), code)],

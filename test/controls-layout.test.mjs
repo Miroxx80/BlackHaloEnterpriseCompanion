@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startApp } from '../dist/core/app.js';
 import { startFakeGame, copyProto } from './helpers/fakeGame.mjs';
-import { parseLayout, layoutFromButtons, layoutToJson, allButtons, LayoutError } from '../dist/modules/controls/layout.js';
+import { parseLayout, layoutToJson, allButtons, LayoutError } from '../dist/modules/controls/layout.js';
 import { createLayoutStore, loadTemplate, LayoutConflictError } from '../dist/modules/controls/layoutStore.js';
 
 const live = JSON.parse(readFileSync('src/modules/controls/data/layouts/live.json', 'utf8'));
@@ -70,11 +70,6 @@ test('layoutToJson: Rundweg, Tastennamen normalisiert', () => {
   assert.deepEqual(layoutToJson(parseLayout(layoutToJson(parseLayout(live)))), layoutToJson(parseLayout(live)));
 });
 
-test('layoutFromButtons: alte buttons-Liste als eine Gruppe', () => {
-  const l = parseLayout(layoutFromButtons([{ id: 'kurz', label: 'Kurz', key: 'alt+n' }]));
-  assert.deepEqual(l.groups.map((g) => [g.id, g.label, g.code, g.buttons.length]), [['main', 'Knöpfe', 'KN', 1]]);
-});
-
 const quiet = { debug() {}, info() {}, warn() {}, error() {} };
 const log = quiet;
 let file;
@@ -121,7 +116,7 @@ test('loadTemplate: Profil-Vorlage, alte buttons ersetzen sie', () => {
   const dir = 'dist/modules/controls';
   assert.equal(loadTemplate(dir, 'live', undefined).groups.length, 5);
   assert.equal(loadTemplate(dir, 'ptu', undefined).groups[0].buttons.length, 4);
-  assert.deepEqual(loadTemplate(dir, 'live', [{ id: 'k', label: 'K', key: 'n' }]).groups.map((g) => g.id), ['main']);
+  assert.deepEqual(loadTemplate(dir, 'live', [{ id: 'k', label: 'K', key: 'n' }]).groups.map((g) => [g.id, g.label, g.code, g.buttons.length]), [['main', 'Knöpfe', 'KN', 1]]);
   assert.throws(() => loadTemplate(dir, 'live', [{ id: 'x', label: 'X', key: 'alt+gibtsnicht' }]), /Button #1 \("x"\)/);
 });
 
