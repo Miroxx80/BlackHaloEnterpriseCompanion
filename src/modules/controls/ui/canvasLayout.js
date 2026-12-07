@@ -49,14 +49,24 @@ export function newDecorId(kind, c = globalThis.crypto) {
   return `#${kind === 'heading' ? 'h' : 'l'}-${[...b].map((v) => abc[v % abc.length]).join('')}`;
 }
 
-/** Steuerzeichen, Zeilenumbrüche, Schreibrichtungs-Zeichen: nicht erlaubt (wie im Server). */
-const BAD_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+/**
+ * Nicht erlaubt (wie im Server): Steuerzeichen, Zeilenumbrüche, unsichtbare Zeichen (Nullbreite, Wortverbinder,
+ * BOM), Schreibrichtungs-Zeichen (auch U+200E/U+200F/U+061C) und einzelne Surrogate.
+ */
+const BAD_CHARS = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]|\p{Cs}/u;
+/** Mindestens ein sichtbares Zeichen (Buchstabe, Ziffer, Satz- oder Sonderzeichen). */
+const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u;
+/** Mehr als drei Akzente hintereinander auf einem Zeichen: Text würde über seine Zeile hinaus wachsen. */
+const MARK_PILE = /\p{M}{4,}/u;
 /** Kurzer Text (Überschrift, Gerätename): getrimmt, ohne Steuerzeichen; Fehlermeldung als { error }. */
 export function cleanText(v, max, { allowEmpty = false } = {}) {
   if (typeof v !== 'string') return { error: 'Bitte einen Text eingeben.' };
-  const t = v.replace(/[\r\n\t]+/g, ' ').trim();
-  if (BAD_CHARS.test(t)) return { error: 'Steuerzeichen sind nicht erlaubt.' };
+  const pasted = v.replace(/[\r\n\t]+/g, ' ');
+  if (BAD_CHARS.test(pasted)) return { error: 'Steuerzeichen und unsichtbare Zeichen sind nicht erlaubt.' };
+  const t = pasted.trim(); // wie im Server erst nach der Prüfung (trim entfernt auch ein BOM am Anfang)
   if (!t && !allowEmpty) return { error: 'Bitte einen Text eingeben.' };
+  if (t && !VISIBLE.test(t)) return { error: 'Bitte mindestens ein sichtbares Zeichen eingeben.' };
+  if (MARK_PILE.test(t)) return { error: 'Zu viele Akzente auf einem Zeichen.' };
   if ([...t].length > max) return { error: `Höchstens ${max} Zeichen.` };
   return t;
 }
@@ -299,20 +309,32 @@ export function completeLayout(elements, saved, cols, decor = {}) {
   return { layout, texts };
 }
 
+/** Rechteck um gap Zellen nach allen Seiten vergrößert (für Abstandsprüfungen). */
+const grow = (r, gap) => ({ x: r.x - gap, y: r.y - gap, w: r.w + 2 * gap, h: r.h + 2 * gap });
+
 /**
  * Überlappungen auflösen: in Lesereihenfolge bleibt jedes Element, wo es ist, wenn dort frei ist; sonst rutscht
- * es unter das störende Element (so oft wie nötig). Passt es unten nicht mehr in die Fläche, bekommt es den
- * ersten freien Platz. Gibt ein neues Layout zurück.
+ * es unter das störende Element (so oft wie nötig), mit gap Zellen Abstand zu allem um es herum. Passt es unten
+ * nicht mehr in die Fläche, bekommt es den ersten freien Platz. Gibt ein neues Layout zurück.
  */
-export function pushDown(layout, cols = CANVAS_MAX) {
+export function pushDown(layout, cols = CANVAS_MAX, gap = 0) {
   const out = new Map();
+  const moved = new Set();
+  // Abstand gilt für verschobene Elemente (zu allen) und zu verschobenen; was vorher schon (auch ohne Abstand)
+  // nebeneinander lag, bleibt so
+  const hits = (id, r) => {
+    const near = grow(r, gap);
+    const mine = moved.has(id);
+    return [...out].filter(([o, p]) => overlaps(p, mine || moved.has(o) ? near : r)).map(([o]) => o);
+  };
   for (const id of readingOrder(layout)) {
     const r = { ...layout.get(id) };
-    for (let hit = collisions(out, r); hit.length; hit = collisions(out, r)) {
-      r.y = Math.max(...hit.map((h) => out.get(h).y + out.get(h).h));
+    for (let hit = hits(id, r); hit.length; hit = hits(id, r)) {
+      r.y = Math.max(...hit.map((h) => out.get(h).y + out.get(h).h)) + gap;
+      moved.add(id);
     }
     if (!inCanvas(r)) {
-      const free = findFree(out, r.w, r.h, cols);
+      const free = findFree(out, r.w, r.h, cols, 0, gap) ?? findFree(out, r.w, r.h, cols);
       if (!free) continue; // Fläche voll: kann praktisch nicht vorkommen (400 × 400 Zellen)
       Object.assign(r, free);
     }
@@ -321,28 +343,71 @@ export function pushDown(layout, cols = CANVAS_MAX) {
   return out;
 }
 
+/** Unter diesem Faktor wird bei „An Breite anpassen“ neu angeordnet statt gestaucht (z. B. PC-Anordnung aufs Handy). */
+const REFLOW_FACTOR = 0.6;
+
+/**
+ * Neu anordnen für eine viel schmalere Fläche: etwa in Lesereihenfolge nacheinander auf den ersten freien Platz (ab
+ * der Zeile des vorigen Elements, damit die Reihenfolge bleibt), mit GAP Abstand. Buttons in der Größe der
+ * automatischen Anordnung (am Handy zwei je Reihe), Panels in ihrer Standardgröße, Überschriften und waagerechte
+ * Linien über die ganze Breite (Höhe bleibt), senkrechte Linien behalten ihre Länge.
+ */
+function reflow(layout, kindOf, cols) {
+  const out = new Map();
+  let fromY = 0;
+  // Panels zählen mit ihrer unteren Kante: Buttons und Überschriften neben einem hohen Panel (z. B. der
+  // Rückmeldung rechts) kommen vor ihm, statt einzeln unter ihm zu landen
+  const isPanel = (id) => !['button', 'heading', 'line'].includes(kindOf(id));
+  const key = (id) => {
+    const p = layout.get(id);
+    return isPanel(id) ? p.y + p.h - 1 : p.y;
+  };
+  const order = [...layout.keys()].sort((a, b) => key(a) - key(b) || layout.get(a).x - layout.get(b).x);
+  for (const id of order) {
+    const p = layout.get(id);
+    const kind = kindOf(id);
+    let size;
+    if (kind === 'button') size = tileFor(cols);
+    else if (kind === 'heading') size = clampSize(kind, cols, p.h);
+    else if (kind === 'line') size = p.w === 1 && p.h > 1 ? { w: 1, h: p.h } : clampSize(kind, cols, 1);
+    else {
+      const d = defaultSize(kind, cols);
+      size = { w: Math.min(d.w, Math.max(limitsOf(kind).minW, cols)), h: d.h };
+    }
+    const spot = findFree(out, size.w, size.h, cols, fromY, GAP) ?? findFree(out, size.w, size.h, cols, 0, GAP) ?? findFree(out, size.w, size.h, cols);
+    if (!spot) continue; // Fläche voll: kann praktisch nicht vorkommen
+    out.set(id, spot);
+    fromY = spot.y;
+  }
+  return out;
+}
+
 /**
  * „An Breite anpassen“: x und Breite aller Elemente im Verhältnis cols / genutzte Breite strecken bzw. stauchen
- * (eingerastet, Grenzen je Art), Höhen bleiben. Was danach überlappt, rutscht nach unten (pushDown).
- * kindOf(id) liefert die Art eines Elements.
+ * (eingerastet, Grenzen je Art), Höhen bleiben. Abstände von mindestens GAP zwischen Elementen bleiben erhalten
+ * (Buttons berühren sich danach nicht). Was danach überlappt, rutscht mit Abstand nach unten (pushDown). Wird
+ * stark gestaucht (Faktor unter REFLOW_FACTOR oder so schmal, dass keine zwei normalen Buttons nebeneinander
+ * passen), wird neu angeordnet (reflow). kindOf(id) liefert die Art eines Elements.
  */
 export function fitWidth(layout, kindOf, cols) {
   cols = Math.max(1, Math.min(CANVAS_MAX, Math.floor(cols) || 0));
   const used = extent(layout).w;
   if (!used) return new Map(layout);
-  const f = cols / used;
+  if (cols < used && (cols / used < REFLOW_FACTOR || cols < 2 * TILE.w + GAP)) return reflow(layout, kindOf, cols);
+  // Jedes Element samt Abstand rechts davon skalieren: Was vorher GAP Abstand hatte, behält ihn
+  const f = (cols + GAP) / (used + GAP);
   const scaled = new Map();
   for (const [id, p] of layout) {
     const kind = kindOf(id);
     let x = Math.round(p.x * f);
-    const right = Math.round((p.x + p.w) * f);
+    const right = Math.round((p.x + p.w + GAP) * f) - GAP;
     let size;
     if (kind === 'line' && p.w === 1) size = { w: 1, h: p.h }; // senkrechte Linie bleibt 1 Zelle breit
     else size = clampSize(kind, Math.max(1, right - x), kind === 'line' ? 1 : p.h);
     if (x + size.w > cols) x = Math.max(0, cols - size.w);
     scaled.set(id, { x, y: p.y, ...size });
   }
-  return pushDown(scaled, cols);
+  return pushDown(scaled, cols, GAP);
 }
 
 /** Element-IDs in Lesereihenfolge (oben nach unten, links nach rechts). */

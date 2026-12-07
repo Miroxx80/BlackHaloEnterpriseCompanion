@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startApp } from '../dist/core/app.js';
-import { MAX_DECOR, MAX_LAYOUT_FILES } from '../dist/modules/controls/canvas.js';
+import { MAX_DECOR, MAX_LAYOUT_FILES, createCanvasStore } from '../dist/modules/controls/canvas.js';
 import { createSettingsStore, shellUrl } from '../dist/desktop/settings.js';
 import {
   CELL, PANEL_IDS, autoLayout, buttonKey, canPlace, clampSize, cleanText, collisions, completeLayout, decorKind, defaultDeviceName, extent, findFree,
@@ -445,6 +445,15 @@ test('Canvas: ungültige Überschriften, Trennlinien und Namen -> 400 mit deutsc
       ['Zeilenumbruch', v(h('Start\nLandung')), /Steuerzeichen/],
       ['Steuerzeichen', v(h('Start\u0007')), /Steuerzeichen/],
       ['Schreibrichtung', v(h('‮Landung')), /Steuerzeichen/],
+      ['nur Nullbreite', v(h('\u200b\u200b')), /unsichtbaren Zeichen/],
+      ['Richtungsmarken', v(h('A\u200fB\u061c')), /unsichtbaren Zeichen/],
+      ['links-nach-rechts-Marke', v(h('A\u200eB')), /unsichtbaren Zeichen/],
+      ['BOM', v(h('\ufeffStart')), /unsichtbaren Zeichen/],
+      ['Wortverbinder', v(h('Start\u2060')), /unsichtbaren Zeichen/],
+      ['einzelnes Surrogat', v(h('\ud800x')), /unsichtbaren Zeichen/],
+      ['nur Akzente', v(h('\u0301\u0301')), /sichtbares Zeichen/],
+      ['Akzent-Stapel', v(h('a' + '\u0301'.repeat(59))), /zu viele Akzente/],
+      ['Name nur Nullbreite', v({}, { name: '\u200b' }), /Gerätename darf keine Steuerzeichen, unsichtbaren/],
       ['Überschrift zu hoch', v(h('A', { x: 0, y: 10, w: 10, h: 5 })), /höchstens 80×4/],
       ['Überschrift zu schmal', v(h('A', { x: 0, y: 10, w: 2, h: 1 })), /mindestens 3×1/],
       ['Linie 2 dick', v({ [L1]: { x: 0, y: 10, w: 10, h: 2 } }), /1 Zelle dick/],
@@ -551,6 +560,31 @@ test('Canvas: Geräteliste des laufenden Profils (nur Name, Zeit, Anzahl), Lösc
   });
 });
 
+test('Canvas: Geräteliste liest still (keine Warnungen je Aufruf) und zeigt auch Geräte, von denen nur die Sicherung da ist', () => {
+  const dataDir = newRoot();
+  const dir = join(dataDir, 'layouts');
+  mkdirSync(dir, { recursive: true });
+  const warnings = [];
+  const store = createCanvasStore({ dataDir, profile: () => 'live', known: new Map([['lights', 'button']]), warn: (m) => warnings.push(m) });
+  const DEV_C = '22222222-3333-4444-8555-666666666666';
+  const DEV_D = '33333333-4444-4555-8666-777777777777';
+  const good = { version: 1, name: 'Sicherung', items: { lights: { x: 0, y: 0, w: 8, h: 6 } } };
+  writeFileSync(join(dir, `${DEV_C}-live.json`), JSON.stringify({ ...good, extra: 1 })); // unbrauchbar, ohne Sicherung
+  writeFileSync(join(dir, `${DEV_D}-live.json.bak`), JSON.stringify(good)); // nur Sicherung
+  for (let i = 0; i < 3; i++) {
+    const list = store.devices();
+    assert.deepEqual(list.map((d) => [d.device, d.name, d.items]).sort(), [[DEV_C, '', 0], [DEV_D, 'Sicherung', 1]]);
+  }
+  assert.deepEqual(warnings, [], 'Liste schreibt keine Warnungen');
+  // Beim Laden des Geräts selbst wird weiter gewarnt
+  store.get(DEV_C);
+  assert.ok(warnings.length > 0);
+  // Gerät nur mit Sicherung lässt sich löschen und verschwindet aus der Liste
+  assert.equal(store.remove(DEV_D), true);
+  assert.equal(existsSync(join(dir, `${DEV_D}-live.json.bak`)), false);
+  assert.deepEqual(store.devices().map((d) => d.device), [DEV_C]);
+});
+
 test('Canvas: Übernehmen = Anordnung eines anderen Geräts lesen; Ergebnis passt zu den eigenen Elementen', async () => {
   const dataRoot = newRoot();
   const other = {
@@ -642,7 +676,13 @@ test('UI: Gestaltungselemente (IDs, Texte, Linie drehen und verlängern)', () =>
   assert.equal(cleanText('Zeile\neins', 60), 'Zeile eins', 'Umbrüche aus dem Einfügen werden Leerzeichen');
   assert.deepEqual(cleanText('', 60), { error: 'Bitte einen Text eingeben.' });
   assert.deepEqual(cleanText('x'.repeat(61), 60), { error: 'Höchstens 60 Zeichen.' });
-  assert.deepEqual(cleanText('a‮b', 60), { error: 'Steuerzeichen sind nicht erlaubt.' });
+  const invisible = { error: 'Steuerzeichen und unsichtbare Zeichen sind nicht erlaubt.' };
+  assert.deepEqual(cleanText('a‮b', 60), invisible);
+  for (const t of ['\u200b\u200b', 'A\u200fB', 'A\u200eB', 'A\u061cB', '\ufeffA', 'A\u2060', '\ud800x', 'A\u00adB']) assert.deepEqual(cleanText(t, 60), invisible, JSON.stringify(t));
+  assert.deepEqual(cleanText('\u0301', 60), { error: 'Bitte mindestens ein sichtbares Zeichen eingeben.' });
+  assert.deepEqual(cleanText('a' + '\u0301'.repeat(4), 60), { error: 'Zu viele Akzente auf einem Zeichen.' });
+  assert.equal(cleanText('Ặ Tiếng Việt · ★ 1', 60), 'Ặ Tiếng Việt · ★ 1', 'normale Akzente und Zeichen bleiben');
+  assert.equal(cleanText('', 40, { allowEmpty: true }), '', 'leerer Name erlaubt');
   assert.equal(cleanText('😀'.repeat(60), 60), '😀'.repeat(60), 'Zeichen, nicht UTF-16-Einheiten');
   // Linie: Richtung bleibt beim Verlängern, Drehen tauscht
   const hl = { x: 2, y: 3, w: 10, h: 1 };
@@ -674,6 +714,20 @@ test('UI: Gestaltungselemente (IDs, Texte, Linie drehen und verlängern)', () =>
   assert.ok(auto.has(L1));
 });
 
+/** Paare, die sich ohne Abstand berühren (Kante an Kante); only: nur diese IDs zählen. */
+const touching = (layout, only = () => true) => {
+  const list = [...layout].filter(([id]) => only(id));
+  let n = 0;
+  for (let i = 0; i < list.length; i++) {
+    for (let j = i + 1; j < list.length; j++) {
+      const a = list[i][1];
+      const b = list[j][1];
+      if (overlaps({ x: a.x - 1, y: a.y - 1, w: a.w + 2, h: a.h + 2 }, b)) n++;
+    }
+  }
+  return n;
+};
+
 test('UI: An Breite anpassen und Überlappungen nach unten auflösen', () => {
   const kinds = { '@log': 'log', [L1]: 'line', [L2]: 'line', [H1]: 'heading' };
   const kindOf = (id) => kinds[id] ?? 'button';
@@ -685,7 +739,8 @@ test('UI: An Breite anpassen und Überlappungen nach unten auflösen', () => {
   const fit = fitWidth(wide, kindOf, 55);
   assert.ok(noOverlap(fit));
   assert.equal(extent(fit).w, 55, 'bündig am rechten Rand');
-  assert.deepEqual(fit.get('@log'), { x: 44, y: 0, w: 11, h: 16 }, 'mitgestaucht');
+  assert.deepEqual(fit.get('@log'), { x: 45, y: 0, w: 10, h: 16 }, 'mitgestaucht');
+  assert.equal(touching(fit, (id) => kindOf(id) === 'button'), 0, 'Buttons behalten Abstand');
   assert.deepEqual(fit.get(L1), { x: 0, y: 33, w: 55, h: 1 }, 'Linie über die volle Breite');
   assert.equal(fit.get(L2).w, 1, 'senkrechte Linie bleibt 1 breit');
   assert.equal(fit.get(L2).h, 9);
@@ -695,11 +750,18 @@ test('UI: An Breite anpassen und Überlappungen nach unten auflösen', () => {
   const grown = fitWidth(phone, kindOf, 42);
   assert.ok(noOverlap(grown));
   assert.equal(extent(grown).w, 42);
-  assert.equal(grown.get('b1').x, 21);
-  // Stark stauchen: Mindestgrößen führen zu Überlappung -> nach unten geschoben, nichts ragt heraus
+  assert.deepEqual(grown.get('b1'), { x: 20, y: 0, w: 19, h: 5 });
+  assert.equal(touching(grown), 0);
+  // Stark stauchen (PC aufs Handy): neu anordnen statt Treppe, zwei Buttons je Reihe mit Abstand, nichts ragt heraus
   const squeezed = fitWidth(autoLayout(els(6), 68), kindOf, 14);
   assert.ok(noOverlap(squeezed));
   for (const p of squeezed.values()) assert.ok(p.x + p.w <= 14 && p.w >= 4);
+  assert.equal(touching(squeezed), 0);
+  // Mäßig stauchen: Lücken bleiben, auch wenn Mindestgrößen etwas nach unten schieben
+  const mid = fitWidth(autoLayout(els(8, ['log', 'telemetry', 'ship']), 67), (id) => ({ '@log': 'log', '@telemetry': 'telemetry', '@ship': 'ship' })[id] ?? 'button', 30);
+  assert.ok(noOverlap(mid));
+  assert.equal(touching(mid), 0);
+  assert.ok(extent(mid).w <= 30);
   // pushDown: jedes Element bleibt, wenn dort frei ist, sonst direkt unter das störende
   const crowded = new Map([['a', { x: 0, y: 0, w: 8, h: 6 }], ['b', { x: 4, y: 2, w: 8, h: 6 }], ['c', { x: 4, y: 3, w: 4, h: 3 }], ['d', { x: 20, y: 0, w: 4, h: 3 }]]);
   const pushed = pushDown(crowded);
@@ -714,6 +776,39 @@ test('UI: An Breite anpassen und Überlappungen nach unten auflösen', () => {
   assert.ok([...bottom.values()].every((p) => p.y + p.h <= 400));
   // leere Anordnung
   assert.deepEqual(fitWidth(new Map(), kindOf, 40), new Map());
+});
+
+test('UI: An Breite anpassen nach Übernahme einer PC-Anordnung aufs Handy (neu anordnen)', () => {
+  const kinds = { '@log': 'log', '@telemetry': 'telemetry', '@ship': 'ship', [H1]: 'heading', [L1]: 'line', [L2]: 'line' };
+  const kindOf = (id) => kinds[id] ?? 'button';
+  const pc = autoLayout(els(8, ['log', 'telemetry', 'ship']), 67);
+  // Überschrift über den Buttons, Linie unter der ersten Reihe, senkrechte Linie zwischen Instrumenten und Schiff
+  for (const [id, p] of pc) pc.set(id, { ...p, y: p.y + 3 });
+  pc.set(H1, { x: 0, y: 0, w: 20, h: 2 });
+  pc.set(L1, { x: 0, y: 9, w: 53, h: 1 });
+  pc.set(L2, { x: 26, y: 17, w: 1, h: 10 });
+  assert.ok(noOverlap(pc));
+  for (const cols of [13, 14, 16, 30]) {
+    const fit = fitWidth(pc, kindOf, cols);
+    assert.equal(fit.size, pc.size, `${cols}: nichts verloren`);
+    assert.ok(noOverlap(fit), `${cols}: keine Überlappung`);
+    assert.ok(extent(fit).w <= cols, `${cols}: passt in die Breite`);
+    assert.equal(touching(fit), 0, `${cols}: alles mit Abstand`);
+  }
+  const fit = fitWidth(pc, kindOf, 14);
+  // Überschrift zuerst über die ganze Breite, dann zwei Buttons je Reihe in der alten Reihenfolge, Panels danach
+  assert.deepEqual(fit.get(H1), { x: 0, y: 0, w: 14, h: 2 });
+  assert.deepEqual(fit.get('b0'), { x: 0, y: 3, w: 6, h: 5 });
+  assert.deepEqual(fit.get('b1'), { x: 7, y: 3, w: 6, h: 5 });
+  assert.deepEqual(fit.get('b2'), { x: 0, y: 9, w: 6, h: 5 });
+  assert.equal(fit.get(L1).w, 14, 'waagerechte Linie über die ganze Breite');
+  assert.deepEqual([fit.get(L2).w, fit.get(L2).h], [1, 10], 'senkrechte Linie behält ihre Länge');
+  const lastButton = Math.max(...[...fit].filter(([id]) => kindOf(id) === 'button').map(([, p]) => p.y));
+  for (const id of ['@log', '@telemetry', '@ship']) assert.ok(fit.get(id).y > lastButton, `${id} unter den Buttons`);
+  assert.deepEqual(fit.get('@log'), { x: 0, y: fit.get('@log').y, w: 13, h: 16 }, 'Panels in Standardgröße statt PC-Höhe');
+  // Reihenfolge der Buttons bleibt
+  const order = readingOrder(new Map([...fit].filter(([id]) => kindOf(id) === 'button')));
+  assert.deepEqual(order, ['b0', 'b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7']);
 });
 
 test('UI: Gerätename aus dem User-Agent', () => {

@@ -79,7 +79,8 @@ export class CanvasError extends Error {}
 /** Geräte-ID: nur eine UUID (wie crypto.randomUUID()), kleingeschrieben. Alles andere wird nie zu einem Pfad. */
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const DEVICE_RE = new RegExp(`^${UUID}$`);
-const FILE_RE = new RegExp(`^(${UUID})-(live|ptu)\\.json$`);
+/** Anordnung oder (falls nur die noch da ist) ihre Sicherung. */
+const FILE_RE = new RegExp(`^(${UUID})-(live|ptu)\\.json(?:\\.bak)?$`);
 export function isDeviceId(v: unknown): v is string {
   return typeof v === 'string' && DEVICE_RE.test(v);
 }
@@ -89,8 +90,15 @@ const PUT_KEYS = ['version', 'items', 'cell', 'decor', 'name'];
 const FILE_KEYS = [...PUT_KEYS, 'updatedAt'];
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 const overlaps = (a: CanvasRect, b: CanvasRect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-/** Steuerzeichen, Zeilenumbrüche und Zeichen zur Umkehr der Schreibrichtung: nicht in Texten. */
-const BAD_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+/**
+ * Nicht in Texten: Steuerzeichen, Zeilenumbrüche, unsichtbare Zeichen (Nullbreite, Wortverbinder, BOM),
+ * Zeichen zur Schreibrichtung (auch U+200E/U+200F/U+061C) und einzelne Surrogate. Muss zu ui/canvasLayout.js passen.
+ */
+const BAD_CHARS = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]|\p{Cs}/u;
+/** Mindestens ein sichtbares Zeichen (Buchstabe, Ziffer, Satz- oder Sonderzeichen). */
+const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u;
+/** Mehr als drei Akzente hintereinander auf einem Zeichen: Text würde über seine Zeile hinaus wachsen. */
+const MARK_PILE = /\p{M}{4,}/u;
 
 /**
  * Prüft einen kurzen Text (Überschrift, Gerätename): String, ohne Steuerzeichen, getrimmt höchstens max Zeichen.
@@ -98,9 +106,11 @@ const BAD_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u
  */
 export function checkText(v: unknown, max: number, { allowEmpty = false } = {}): string | { error: string } {
   if (typeof v !== 'string') return { error: 'muss Text sein' };
-  if (BAD_CHARS.test(v)) return { error: 'darf keine Steuerzeichen oder Zeilenumbrüche enthalten' };
+  if (BAD_CHARS.test(v)) return { error: 'darf keine Steuerzeichen, unsichtbaren Zeichen oder Zeilenumbrüche enthalten' };
   const t = v.trim();
   if (!t && !allowEmpty) return { error: 'darf nicht leer sein' };
+  if (t && !VISIBLE.test(t)) return { error: 'braucht mindestens ein sichtbares Zeichen' };
+  if (MARK_PILE.test(t)) return { error: 'hat zu viele Akzente auf einem Zeichen' };
   if ([...t].length > max) return { error: `höchstens ${max} Zeichen` };
   return t;
 }
@@ -245,24 +255,25 @@ export function createCanvasStore(opts: {
     return parseCanvas(JSON.parse(readFileSync(file, 'utf8')), opts.known, { lenient: true });
   }
 
-  function load(file: string): CanvasLayout {
+  /** Datei, sonst ihre Sicherung, sonst leer. warn: Meldungen zu unlesbaren Dateien (die Geräteliste meldet nichts). */
+  function load(file: string, warn = opts.warn): CanvasLayout {
     const bak = `${file}.bak`;
     if (!existsSync(file) && !existsSync(bak)) return empty();
     if (existsSync(file)) {
       try {
         return read(file);
       } catch (err) {
-        opts.warn(`${file} ist nicht nutzbar (${(err as Error).message}), versuche die Sicherung.`);
+        warn(`${file} ist nicht nutzbar (${(err as Error).message}), versuche die Sicherung.`);
       }
     }
     if (existsSync(bak)) {
       try {
         return read(bak);
       } catch (err) {
-        opts.warn(`${bak} ist nicht nutzbar (${(err as Error).message}).`);
+        warn(`${bak} ist nicht nutzbar (${(err as Error).message}).`);
       }
     }
-    opts.warn('Keine nutzbare Anordnung für dieses Gerät, Elemente werden automatisch angeordnet.');
+    warn('Keine nutzbare Anordnung für dieses Gerät, Elemente werden automatisch angeordnet.');
     return empty();
   }
 
@@ -304,10 +315,13 @@ export function createCanvasStore(opts: {
       if (!existsSync(dir)) return [];
       const profile = profileId();
       const list: CanvasDevice[] = [];
+      const seen = new Set<string>();
       for (const n of readdirSync(dir)) {
         const m = FILE_RE.exec(n);
-        if (!m || m[2] !== profile) continue;
-        const layout = load(join(dir, n));
+        if (!m || m[2] !== profile || seen.has(m[1])) continue;
+        seen.add(m[1]);
+        // Still lesen: Die Liste wird bei jedem Öffnen des Dialogs geholt, Warnungen gibt es beim Laden des Geräts selbst
+        const layout = load(join(dir, `${m[1]}-${profile}.json`), () => {});
         list.push({
           device: m[1],
           name: layout.name,
