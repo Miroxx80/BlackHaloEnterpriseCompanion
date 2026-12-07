@@ -21,6 +21,7 @@ export async function mount(root, api) {
   const arrangeBtn = button('Anordnen', { iconName: 'swap', onclick: () => setEditing(true) });
   const doneBtn = button('Fertig', { variant: 'primary', iconName: 'check', onclick: saveGrid });
   const cancelBtn = button('Abbrechen', { variant: 'ghost', iconName: 'x', onclick: () => setEditing(false) });
+  arrangeBtn.classList.add('grid-arrange'); // am Handy ausgeblendet (Raster dort noch nicht unterstützt)
   arrangeBtn.hidden = doneBtn.hidden = cancelBtn.hidden = true;
   const head = pageHead(api, { title: 'Controls', actions: [arrangeBtn, cancelBtn, doneBtn] });
   const meta = el('div', { class: 'page-meta' });
@@ -227,8 +228,10 @@ export async function mount(root, api) {
 
   api.on('grid', (g) => {
     if (!g || typeof g.items !== 'object') return;
+    // Eigenes Speichern kommt als Echo zurück: gleiche Anordnung -> nicht neu zeichnen (Fokus bleibt)
+    const same = JSON.stringify(g.items) === JSON.stringify(saved);
     saved = g.items;
-    if (saving) return;
+    if (saving || (same && !editing)) return;
     if (editing) return hint('Ein anderes Gerät hat die Anordnung geändert. „Abbrechen“ übernimmt sie, „Fertig“ überschreibt sie.', { sticky: true });
     renderGrid();
   });

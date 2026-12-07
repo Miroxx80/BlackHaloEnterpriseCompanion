@@ -1,13 +1,19 @@
 // Freie Anordnung der Controls (Testversion): GET/PUT /api/controls/grid, je Profil gespeichert, strenge Prüfung.
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startApp } from '../dist/core/app.js';
 import { completeLayout, moveItem, nextSize } from '../dist/modules/controls/ui/gridLayout.js';
 
-const newRoot = () => mkdtempSync(join(tmpdir(), 'bh-grid-'));
+const roots = [];
+const newRoot = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bh-grid-'));
+  roots.push(dir);
+  return dir;
+};
+after(() => roots.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 const opts = (dataRoot) => ({
   overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock', enabled: true } } },
   dataRoot,
