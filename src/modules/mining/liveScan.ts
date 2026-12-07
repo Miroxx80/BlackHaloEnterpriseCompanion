@@ -42,7 +42,7 @@ export interface UserTouch {
   all: boolean;
 }
 
-export const noTouch = (): UserTouch => ({ fields: new Set(), rows: false, all: false });
+const noTouch = (): UserTouch => ({ fields: new Set(), rows: false, all: false });
 
 const TOP = ['mass', 'resistance', 'resColor', 'instability', 'instColor', 'scu'] as const;
 const PART_FIELDS = ['pct', 'ore', 'quality'] as const;
@@ -82,7 +82,7 @@ export function stablePair(prev: LiveRead, latest: LiveRead): boolean {
 }
 
 /** Lesung eines stabilen Paars: die neuere, ihre gelben Felder mit der älteren als Vergleichsbild bestätigt. */
-export function pairReading(prev: LiveRead, latest: LiveRead): LiveRead {
+function pairReading(prev: LiveRead, latest: LiveRead): LiveRead {
   return { panelFound: true, draft: structuredClone(latest.draft), marks: confirmByWitnesses(latest, [prev]).marks };
 }
 
@@ -109,10 +109,9 @@ const numberKeys = (d: ScanDraft) => [
 
 /** Felder, die beide Lesungen des Paars gleich (nicht leer) gelesen haben und die deutlich anders sind als bei rock. */
 function clearDifferences(rock: LiveRead, prev: LiveRead, latest: LiveRead): number {
-  if (rock.draft.parts.length !== latest.draft.parts.length) {
-    return ['mass', 'scu'].filter((k) => fieldValue(latest.draft, k) === fieldValue(prev.draft, k) && clearlyDiffer(fieldValue(latest.draft, k), fieldValue(rock.draft, k))).length;
-  }
-  return numberKeys(latest.draft).filter((k) => fieldValue(latest.draft, k) === fieldValue(prev.draft, k) && clearlyDiffer(fieldValue(latest.draft, k), fieldValue(rock.draft, k))).length;
+  // Andere Zeilenzahl: Anteile und Qualitäten lassen sich nicht zeilenweise vergleichen, nur Masse und SCU
+  const keys = rock.draft.parts.length === latest.draft.parts.length ? numberKeys(latest.draft) : ['mass', 'scu'];
+  return keys.filter((k) => fieldValue(latest.draft, k) === fieldValue(prev.draft, k) && clearlyDiffer(fieldValue(latest.draft, k), fieldValue(rock.draft, k))).length;
 }
 
 /**

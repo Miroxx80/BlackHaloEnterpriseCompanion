@@ -1,6 +1,7 @@
 // Button-Dialog der Controls-Seite: reine Hilfsfunktionen ohne DOM (in Node testbar).
 // Tastennamen wie im Treiber (src/modules/controls/input/keys.ts, US-Layout wie in den Star-Citizen-Keybinds).
 // Geprüft wird immer auch auf dem Server; hier nur für Anzeige und frühe Fehlermeldungen.
+import { buttonKey } from './canvasLayout.js';
 
 /** Formen (Wert -> Name). Muss zu BUTTON_SHAPES in buttons.ts passen. */
 export const SHAPES = [
@@ -13,10 +14,10 @@ export const DEFAULT_SHAPE = 'eckig';
 /** Höchstlänge der Beschriftung (wie LABEL_MAX im Server). */
 export const LABEL_MAX = 40;
 /** Halten in ms (wie im Server). */
-export const HOLD_MIN = 10;
-export const HOLD_MAX = 10000;
+const HOLD_MIN = 10;
+const HOLD_MAX = 10000;
 /** Aktionsname (Treiber game-action). */
-export const ACTION_RE = /^[a-z][a-z0-9_]{1,63}$/;
+const ACTION_RE = /^[a-z][a-z0-9_]{1,63}$/;
 
 /** Modifikatoren in der Reihenfolge, in der sie in einer Kombination stehen. */
 export const MODIFIERS = ['lctrl', 'rctrl', 'lshift', 'rshift', 'lalt', 'ralt'];
@@ -81,7 +82,7 @@ export function normalizeKeySpec(spec, keys) {
 }
 
 /** Kombinationen, die Windows selbst verarbeitet (gleiche Regel wie systemComboReason in input/keys.ts). */
-export function systemComboReason(names) {
+function systemComboReason(names) {
   const has = (...k) => k.some((n) => names.includes(n));
   const alt = has('lalt', 'ralt');
   const ctrl = has('lctrl', 'rctrl');
@@ -112,5 +113,5 @@ export function parseAction(v) {
 
 /** Schlüssel in der Anordnung -> Button-ID (Umkehrung von buttonKey; Panels "@log" usw. sind keine Buttons). */
 export function idOfKey(key, buttons) {
-  return buttons.find((b) => (b.id.startsWith('@') || b.id.startsWith('#') ? `@${b.id}` : b.id) === key)?.id ?? null;
+  return buttons.find((b) => buttonKey(b.id) === key)?.id ?? null;
 }

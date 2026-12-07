@@ -5,7 +5,7 @@ import { applyMessage, buttonState, statusLine, instrumentRows } from './telemet
 import {
   CELL, CANVAS_MAX, DECOR_TEXT_MAX, GAP, MAX_DECOR, NAME_MAX, PANEL_IDS, autoLayout, buttonKey, canPlace, cleanText, completeLayout,
   decorKind, defaultDeviceName, defaultSize, extent, findFree, fitWidth, isDeviceId, moveRect, newDecorId, newDeviceId, placeNewButtons, readingOrder, resizeBy,
-  resizeRect, rotateLine, tileFor,
+  resizeRect, rotateLine,
 } from './canvasLayout.js';
 import { DEFAULT_SHAPE, LABEL_MAX, MODIFIERS, SHAPES, comboOf, idOfKey, keyFromCode, normalizeKeySpec, parseAction, parseHold } from './buttonDefs.js';
 
@@ -201,10 +201,6 @@ export async function mount(root, api) {
   // ---- Dialog (Text eingeben, bestätigen, Geräteliste) ----
   let closeDialog = null;
   /**
-   * Zeigt den Dialog. body: Knoten; okLabel: Text des Bestätigen-Knopfs (ohne: nur „Schließen“);
-   * validate(): Ergebnis oder null (Dialog bleibt offen). Gibt das Ergebnis zurück, null bei Abbruch.
-   */
-  /**
    * Fokus nach einem Dialog zurück: an das auslösende Element, sonst (gelöscht, ausgeblendet, z. B. Eintrag im
    * geschlossenen Menü oder Werkzeug eines nicht mehr gewählten Elements) an sein Element auf der Fläche, sonst an
    * „Element hinzufügen“. Nie auf BODY fallen lassen, solange es ein sinnvolles Ziel gibt.
@@ -217,6 +213,11 @@ export async function mount(root, api) {
     }
   }
 
+  /**
+   * Zeigt den Dialog. body: Knoten; okLabel: Text des Bestätigen-Knopfs (ohne: nur „Schließen“); cancelLabel: Text des
+   * Abbrechen-Knopfs; validate(): Ergebnis oder null (Dialog bleibt offen); onOpen(dlg): nach dem Öffnen. Gibt das
+   * Ergebnis zurück, null bei Abbruch.
+   */
   function openDialog(title, body, { okLabel, cancelLabel, danger = false, validate = () => true, onOpen } = {}) {
     closeDialog?.(null);
     return new Promise((resolve) => {
@@ -310,7 +311,7 @@ export async function mount(root, api) {
   const sizeEls = new Map(); // id -> Größenanzeige im Bearbeiten-Modus
   let saved = { items: {}, decor: {}, name: '', hidden: [] }; // gespeicherter Stand dieses Geräts
   let buttons = []; // Buttons des Profils vom Server (für alle Geräte gleich)
-  let info = { shapes: SHAPES.map((x) => x.id), stateFields: [], limits: { buttons: 64 }, profile: 'live' };
+  let info = { stateFields: [], limits: { buttons: 64 }, profile: 'live' };
   let keyInfo = null; // { keys, aliases } für den Button-Dialog (einmal geladen)
   let presetList = null; // Vorlagen (einmal geladen)
   let workHidden = null; // im Bearbeiten-Modus: auf diesem Gerät ausgeblendete Buttons (Schlüssel wie im Layout)
@@ -1576,30 +1577,23 @@ export async function mount(root, api) {
    * fromY: ab dieser Zeile suchen.
    */
   function placeMissing(fromY = 0) {
-    if (!editing) return [];
+    if (!editing) return;
     if (autoMode) {
       work = autoLayout(elements, cols());
-      return [];
+      return;
     }
-    const placed = [];
     // Mehrere neue Buttons (Vorlage): wie bei der automatischen Anordnung bzw. als geschlossener Block, nicht einzeln
     // in Lücken (sonst versetzte, treppenartige Reihen)
     const missing = elements.filter((e) => e.kind === 'button' && !work.has(e.id));
     const block = placeNewButtons(work, elements, missing, cols(), fromY, GAP);
-    if (block) {
-      missing.forEach((e, i) => work.set(e.id, block[i]));
-      placed.push(...missing.map((e) => e.id));
-    }
+    if (block) missing.forEach((e, i) => work.set(e.id, block[i]));
     for (const e of elements) {
       if (work.has(e.id)) continue;
-      const size = e.kind === 'button' ? tileFor(cols()) : defaultSize(e.kind, cols());
+      const size = defaultSize(e.kind, cols());
       const c = Math.max(cols(), size.w);
       const spot = findFree(work, size.w, size.h, c, fromY, GAP) ?? findFree(work, size.w, size.h, c, 0, GAP) ?? findFree(work, size.w, size.h, CANVAS_MAX);
-      if (!spot) continue;
-      work.set(e.id, spot);
-      placed.push(e.id);
+      if (spot) work.set(e.id, spot);
     }
-    return placed;
   }
 
   /** Buttons neu vom Server holen (nach einer Änderung auf einem anderen Gerät). */
@@ -1622,7 +1616,7 @@ export async function mount(root, api) {
 
   // ---- Buttons laden ----
   try {
-    const data = await api.get('/api/controls/buttons');
+    const data = await api.get(BUTTONS_API);
     driverName = data.driver;
     telemetryOn = !!data.telemetry && data.telemetry !== 'off';
     meta.append(

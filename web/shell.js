@@ -287,7 +287,7 @@ function buildNav(modules) {
     .map((m, i) => ({ m, i }))
     .sort((a, b) => (a.m.nav.order ?? 0) - (b.m.nav.order ?? 0) || a.i - b.i)
     .map(({ m }) => m);
-  const key = items.map((m) => `${m.id}:${m.state}`).join(',');
+  const key = items.map((m) => m.id).join(',');
   if (key === navKey) return; // nichts geändert (z. B. nach Reconnect)
   navKey = key;
   metaById = new Map(

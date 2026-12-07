@@ -308,7 +308,7 @@ const mod: BhModule = {
     /** Grund, warum BlackHaloOCR zuletzt nicht geladen werden konnte (null = kein Fehler bekannt). */
     let blackHaloError: string | null = null;
     const blackHalo = () => (blackHaloReader ??= createBlackHaloReader(blackHaloDir, { fallback: paddleReader, confirm: paddleReader }));
-    /** Zähler der Umschaltungen: Ein Live-Bild, während dessen umgeschaltet wurde, zählt nicht (liveTick). */
+    /** Zähler der Umschaltungen: Ein Live-Bild oder eine Scan-Lesung, während der umgeschaltet wurde, zählt nicht (radarFrame, scanRead). */
     let engineGen = 0;
     const engineFile = join(ctx.dataDir, 'ocr-engine.json');
     const validEngine = (v: unknown): v is OcrEngineId => v === 'paddle' || v === 'blackhalo';
@@ -366,6 +366,8 @@ const mod: BhModule = {
     const tagFont = ctx.config.ocr === false ? null : loadTagFont(ocrDir);
     /** Schalter aus dem Menü "Dev" (zur Zeit des Aufrufs gelesen); ohne Dev-Modul gilt der Standard (aus). */
     const devSetting = (key: keyof DevSettings) => ctx.services.get<DevSettingsService>(DEV_SETTINGS_SERVICE)?.get()[key] ?? DEV_DEFAULTS[key];
+    /** Läuft das Dev-Modul? Nur dann gehen technische Hinweise (diag) an die Anzeige. */
+    const devRunning = () => ctx.services.get<DevSettingsService>(DEV_SETTINGS_SERVICE) !== undefined;
     const samplesDir = join(ctx.dataDir, 'ocr-samples');
     const confirmedDir = join(samplesDir, 'confirmed');
     /** Vergleichsbilder eigens (2 je Aufnahme): Sonst verdrängen sie die primären Beispiele vor "Alles geprüft". */
@@ -496,9 +498,8 @@ const mod: BhModule = {
         // Technische Hinweise (Panel verschoben, anderes FOV umgerechnet) nur für die Fehlersuche: ins Log, wenn
         // Scans gespeichert werden; in der Anzeige nur mit laufendem Dev-Modul (sonst leer)
         if (devSetting('saveOcrSamples') && result.diag.length) ctx.log.info(`OCR-Hinweis ${sample}: ${result.diag.join(' ')}`);
-        const devRunning = ctx.services.get<DevSettingsService>(DEV_SETTINGS_SERVICE) !== undefined;
         const witnesses = applied && afterApply ? afterApply(sample, result, reader) : 0;
-        return { ...result, diag: devRunning ? result.diag : [], applied, sample, ...(witnesses ? { witnesses } : {}) };
+        return { ...result, diag: devRunning() ? result.diag : [], applied, sample, ...(witnesses ? { witnesses } : {}) };
       } catch (err) {
         if (err instanceof ScreenError) return reply.code(400).send({ error: err.message });
         ctx.log.error('OCR fehlgeschlagen:', err);
@@ -1222,8 +1223,7 @@ const mod: BhModule = {
         commitScan(validator.validateDraft({ ...step.scan, ocrSample: sample }), 'ocr-live');
         rowEdits++;
         witnessGen++; // Vergleichsbilder zum alten Scan sind überholt
-        const devRunning = ctx.services.get<DevSettingsService>(DEV_SETTINGS_SERVICE) !== undefined;
-        Object.assign(scanLive, { appliedAt: new Date().toISOString(), sample, notes: result.notes, diag: devRunning ? result.diag : [] });
+        Object.assign(scanLive, { appliedAt: new Date().toISOString(), sample, notes: result.notes, diag: devRunning() ? result.diag : [] });
         ctx.log.info(`Live lesen (${result.engine}, ${result.ms} ms): neuer Stein übernommen, ${Object.keys(step.scan.marks ?? {}).length} Feld(er) zu prüfen`);
         if (devSetting('saveOcrSamples') && result.diag.length) ctx.log.info(`OCR-Hinweis ${sample}: ${result.diag.join(' ')}`);
       } else if (step.kind === 'update') {

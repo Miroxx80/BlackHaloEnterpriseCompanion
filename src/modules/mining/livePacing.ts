@@ -41,6 +41,9 @@ export const SCREENSHOT_MIN_PAUSE_MS = 600;
 /** Längste Pause nach wiederholten Fehlern. */
 export const ERROR_MAX_PAUSE_MS = 5_000;
 
+/** Mindestpause nach errors Fehlern hintereinander: SCREENSHOT_MIN_PAUSE_MS, je weiterem Fehler doppelt (höchstens ERROR_MAX_PAUSE_MS). */
+const errorPause = (errors: number) => Math.min(ERROR_MAX_PAUSE_MS, SCREENSHOT_MIN_PAUSE_MS * 2 ** Math.min(errors - 1, 10));
+
 /**
  * Pause bis zum nächsten Bild (ms) nach einem Bild mit wallMs Laufzeit und cpuMs CPU-Zeit (Server-Prozess).
  * screenshot: Bild kam über den alten, langsamen Weg. errors: so viele Bilder hintereinander fehlgeschlagen (Aufnahme
@@ -52,7 +55,7 @@ export function livePause(wallMs: number, cpuMs: number, opts: LivePacingOptions
   const wall = Math.max(0, wallMs);
   const cpu = Math.max(0, cpuMs);
   let minPause = screenshot ? Math.max(opts.minPauseMs, SCREENSHOT_MIN_PAUSE_MS) : opts.minPauseMs;
-  if (errors > 0) minPause = Math.max(minPause, Math.min(ERROR_MAX_PAUSE_MS, SCREENSHOT_MIN_PAUSE_MS * 2 ** Math.min(errors - 1, 10)));
+  if (errors > 0) minPause = Math.max(minPause, errorPause(errors));
   return Math.round(Math.max(minPause, opts.intervalMs - wall, cpu / opts.cpuShare - wall));
 }
 
@@ -111,6 +114,6 @@ export function scanPause(phase: ScanPhase, wallMs: number, cpuMs: number, opts:
   const target = phase === 'liest' ? opts.readingMs : phase === 'übernommen' ? opts.stableMs : opts.idleMs;
   const wall = Math.max(0, wallMs);
   let minPause = screenshot ? Math.max(opts.minPauseMs, 1500) : opts.minPauseMs;
-  if (errors > 0) minPause = Math.max(minPause, Math.min(ERROR_MAX_PAUSE_MS, SCREENSHOT_MIN_PAUSE_MS * 2 ** Math.min(errors - 1, 10)));
+  if (errors > 0) minPause = Math.max(minPause, errorPause(errors));
   return Math.round(Math.max(minPause, target - wall, Math.max(0, cpuMs) / opts.cpuShare - wall));
 }

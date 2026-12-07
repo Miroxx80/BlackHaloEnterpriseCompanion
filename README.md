@@ -4,15 +4,15 @@ Begleit-App für Star Citizen unter Windows. Läuft im Tray neben dem Spiel, ste
 
 ## Funktionen
 
-- **Einstellungen:** Profil LIVE oder PTU, je Profil Sprachpaket, Treiber und Telemetrie (unter LIVE aus); allgemein (für beide Profile) ob das Menü „Dev“ erscheint.
-- **Controls** (unter LIVE gesperrt): Knöpfe auf Handy oder Tablet lösen Tasten bzw. Befehle im Spiel aus (Fahrwerk, Energie, ...). Frei belegbar. Unter PTU zusätzlich mit Telemetrie: Statuszeile, Instrumente, Zustand am Knopf und Schiffsansicht (nur Anzeige, löst nie etwas aus; die Schnittstelle ist in den neuesten PTU-Builds zur Zeit abgeschaltet).
+- **Einstellungen:** Profil LIVE oder PTU, je Profil Sprachpaket, Controls-Treiber und Telemetrie (unter LIVE aus); allgemein (für beide Profile) ein Schalter An/Aus je Modul.
+- **Controls** (Standard aus, einschalten unter „Einstellungen“ → „Allgemein“): Knöpfe auf Handy oder Tablet lösen Tasten bzw. Befehle in Star Citizen aus (Fahrwerk, Energie, ...). Buttons je Profil direkt auf der Seite anlegen oder aus einer Vorlage laden. Unter PTU zusätzlich mit Telemetrie: Statuszeile, Instrumente, Zustand am Knopf und Schiffsansicht (nur Anzeige, löst nie etwas aus; die Schnittstelle ist in den neuesten PTU-Builds zur Zeit abgeschaltet).
 - **Mining Companion:** Rechner für die Prospector. Zeigt, ob ein Stein brechbar ist, mit welcher Laserleistung und auf welche Entfernung (z. B. „45 % bei 39 m“), und welche Gadgets passen.
   - **Scan einlesen:** liest das Scan-Panel per Texterkennung vom Bildschirm (Knopf „Am PC einlesen“ am Handy). Unsichere Werte werden gelb markiert. Standard ist BlackHaloOCR, unser eigenes Modell für die HUD-Schrift; PaddleOCR ist wählbar.
   - **Radar-Signatur:** deutet die Zahl vom Radar (z. B. 16.960 = Kupfer ×4), auch live vom Bildschirm.
   - **Overlay:** zeigt die Deutung der Signaturen direkt neben den Markern über dem Spiel.
 - **Sprunghilfen (Aaron Halo):** Start und Ziel in Stanton wählen, das Tool sagt, bei welcher Restentfernung im HUD du den Quantum-Sprung abbrichst, um mitten im Asteroidengürtel zu landen (z. B. MIC-L1 -> Hurston: „Bei 13,2 Gm abbrechen“, Band 5). Mit Vorschlägen für Ziele, deren Route durch ein bestimmtes Band führt.
 - **Sync:** PC, Handy und zweiter Bildschirm zeigen denselben Stand.
-- **Dev:** Schalter für die Entwicklung, z. B. ob Scans als Bild gespeichert werden. Standardmäßig ausgeblendet; zu sehen erst, wenn unter „Einstellungen“ „Dev-Modul anzeigen“ an ist.
+- **Dev:** Schalter für die Entwicklung, z. B. ob Scans als Bild gespeichert werden. Standardmäßig aus; einschalten unter „Einstellungen“ → „Allgemein“ (Schalter „Dev“).
 
 Voraussetzungen: Windows und Star Citizen im Modus „Randloses Fenster“. Texterkennung und Overlay brauchen 1920×1080 und das englische HUD.
 

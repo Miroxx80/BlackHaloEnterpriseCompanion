@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isObject } from '../../core/json.js';
 import { CONTROLS_TELEMETRY_SERVICE, CORE_SETTINGS_SERVICE, type BhModule, type ControlsTelemetryService, type CoreSettingsService, type Logger } from '../../core/types.js';
-import { BUTTON_SHAPES, ButtonError, createButtonStore, LABEL_MAX, MAX_BUTTONS, parsePresets, toDef, type Button, type Preset } from './buttons.js';
+import { ACTION_RE, BUTTON_SHAPES, ButtonError, createButtonStore, HOLD_MAX, HOLD_MIN, LABEL_MAX, MAX_BUTTONS, parsePresets, toDef, type Button, type Preset } from './buttons.js';
 import { buttonKey, CanvasError, createCanvasStore, PANEL_IDS, type ElementType } from './canvas.js';
 import { createGameClient, type GameClient } from './game/client.js';
 import { createGrpcActionTransport } from './input/actionTransport.js';
@@ -72,7 +72,7 @@ function parseButtons(raw: unknown): ConfigButton[] {
       throw new Error(`${where}: state "${String(state)}" ist kein erlaubtes Feld (erlaubt: ${BUTTON_STATE_FIELDS.join(', ')})`);
     }
     if (action !== undefined) {
-      if (typeof action !== 'string' || !/^[a-z][a-z0-9_]{1,63}$/.test(action)) {
+      if (typeof action !== 'string' || !ACTION_RE.test(action)) {
         throw new Error(`${where}: action muss ein Aktionsname sein (z. B. "v_lights")`);
       }
       if (isBlockedAction(action)) throw new Error(`${where}: Aktion "${action}" ist gesperrt (unwiderruflich)`);
@@ -80,7 +80,7 @@ function parseButtons(raw: unknown): ConfigButton[] {
     if (seen.has(id)) throw new Error(`Button-ID "${id}" kommt doppelt vor`);
     seen.add(id);
     try {
-      return { id, label, combo: parseCombo(key), hold: num(hold, 'hold', 10, 10000), icon: icon as string | undefined, state: state as string | undefined, action: action as string | undefined };
+      return { id, label, combo: parseCombo(key), hold: num(hold, 'hold', HOLD_MIN, HOLD_MAX), icon: icon as string | undefined, state: state as string | undefined, action: action as string | undefined };
     } catch (err) {
       throw new Error(`${where}: ${(err as Error).message}`);
     }
