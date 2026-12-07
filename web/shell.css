@@ -409,7 +409,7 @@ body.offline .key { opacity: .55; }
   main:has(> #view > .view.is-canvas) { padding-right: 0; padding-bottom: 0; }
   .view.is-canvas { min-height: calc(100vh - 28px); min-height: calc(100dvh - 28px); }
   /* Kopfleiste bleibt oben stehen, auch wenn die Fläche größer als das Fenster ist */
-  .cv-top { position: sticky; top: 0; left: 0; z-index: 10; margin-top: -28px; padding: 28px 32px 0 0; background: var(--bg); }
+  .cv-top { position: sticky; top: 0; z-index: 10; margin-top: -28px; padding: 28px 32px 0 0; background: var(--bg); }
 }
 .cv-top > .page-head { margin-bottom: 16px; }
 .cv-top .page-title { flex: 1 1 0; min-width: 0; }
@@ -465,6 +465,8 @@ body.offline .key { opacity: .55; }
 .cv-dev-actions { display: flex; gap: 6px; }
 .cv-dev-actions .btn { min-height: 36px; padding: 0 12px; font-size: 13px; }
 
+/* Eigener seitlicher Scrollbereich: Eine breite Anordnung macht nie die Seite breiter (Handy: kein Herauszoomen) */
+.cv-wrap { display: flex; flex-direction: column; flex: 1 0 auto; min-width: 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
 .cv { --cell: 24px; position: relative; flex: 1 0 auto; min-width: var(--cv-w, 0px); min-height: var(--cv-h, 0px); }
 .cv.is-editing {
   overflow-x: clip; /* Touch-Griffe ragen etwas über den Rand, die Seite soll deshalb nicht seitlich scrollen */
@@ -575,6 +577,10 @@ body.offline .key { opacity: .55; }
   .cv.is-editing .cv-line .cv-grip { width: 32px; height: 32px; top: -4px; left: -4px; }
   .cv.is-editing .cv-size { right: 30px; font-size: 10px; }
   .cv.is-editing .cv-heading-text { padding-left: 36px; }
+  /* Die großen Griffe ragen über den Rand: nur am ausgewählten Element (angetippt) und über den Nachbarn,
+     sonst lägen sie auf angrenzenden Elementen und fingen deren Berührungen ab */
+  .cv.is-editing .cv-item:not(:focus-within, .is-dragging) .cv-h { display: none; }
+  .cv.is-editing .cv-item:focus-within { z-index: 4; outline: 2px solid color-mix(in srgb, var(--amber) 70%, transparent); outline-offset: 0; }
 }
 .tm-status { display: flex; align-items: center; gap: 10px; margin: 0 0 16px; padding: 8px 14px; background: var(--s1); border: var(--bw) solid var(--line); font-family: var(--font-head); font-stretch: 87.5%; font-weight: 700; font-size: 14px; letter-spacing: .1em; text-transform: uppercase; color: var(--text-dim); }
 .tm-status .led { background: var(--text-faint); box-shadow: none; }
@@ -744,6 +750,9 @@ body.offline .key { opacity: .55; }
   .cv-device { margin-left: 0; }
   .cv-device-name { max-width: 16ch; }
   .cv.is-editing { margin-top: 10px; }
+  /* Hilfe und Hinweise beim Anordnen umbrechen statt abschneiden (kein Mauszeiger für den Tooltip) */
+  .cv-metarow:not(.is-editing) > .cv-editline { display: none; }
+  .cv-editline { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; line-height: 1.35; }
   .key { min-height: 124px; padding: 14px 12px 16px; }
   .key-label { font-size: 17px; }
   .key .ic-l { width: 28px; height: 28px; }

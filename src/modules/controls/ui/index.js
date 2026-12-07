@@ -22,6 +22,20 @@ const LONG_PRESS_SLOP = 10;
 /** Beim Ziehen nahe am Fensterrand automatisch scrollen: Breite der Randzone und Höchsttempo (px je Bild). */
 const SCROLL_ZONE = 56;
 const SCROLL_MAX = 18;
+/**
+ * Randzone erst scharf, wenn der Zeiger seit dem Greifen so viele Pixel (höchstens den halben Abstand zum Rand)
+ * auf diesen Rand zu bewegt wurde oder die Zone einmal verlassen hat. Sonst scrollt es schon, wenn man ein
+ * Element nahe am Fensterrand nur anfasst.
+ */
+const SCROLL_ARM = 12;
+/**
+ * Schutz gegen Tastendruck nach dem Anordnen: Ein Finger (oder Mausknopf), der beim Anordnen oder Speichern
+ * aufgesetzt wurde, löst auch nach dem Ende des Modus nichts aus, und danach noch so lange nicht (der Klick
+ * kommt erst nach dem Loslassen).
+ */
+const LOCK_AFTER_MS = 600;
+/** Ein so lange gehaltener Zeiger ohne Loslassen gilt als verloren (kein Klick mehr zu erwarten). */
+const LOCK_STALE_MS = 15000;
 const CANVAS_API = '/api/controls/canvas';
 
 let sessionDeviceId = null;
@@ -107,7 +121,7 @@ export async function mount(root, api) {
   const barHint = el('span', { class: 'cv-hint', role: 'status' });
   const coarse = window.matchMedia('(pointer: coarse)').matches;
   const helpText = coarse
-    ? 'Am Griff oben links ziehen oder lange drücken und ziehen · Ecke/Rand: Größe · Drücken gesperrt · gilt nur für dieses Gerät'
+    ? 'Am Griff oben links ziehen oder lange drücken und ziehen · Antippen, dann Ecke/Rand ziehen: Größe · Drücken gesperrt · gilt nur für dieses Gerät'
     : 'Ziehen: verschieben · Rand oder Ecke: Größe · Pfeiltasten, mit Umschalt Größe · Drücken gesperrt · gilt nur für dieses Gerät';
   const storageWarn = 'Dieses Gerät erlaubt keinen dauerhaften Browser-Speicher: Die Anordnung geht beim nächsten Öffnen verloren.';
   const help = el(
@@ -123,8 +137,11 @@ export async function mount(root, api) {
   head.querySelector('.page-title').append(metaRow);
   const top = el('div', { class: 'cv-top' }, head, tools, addMenu, alertEl);
   const canvas = el('div', { class: 'cv' });
+  // Eigener Scrollbereich für die Breite: Eine Anordnung breiter als das Fenster macht nie die ganze Seite breiter
+  // (am Handy würde sonst der Browser herauszoomen und die Tab-Leiste aus dem Bild schieben)
+  const wrap = el('div', { class: 'cv-wrap' }, canvas);
   root.classList.add('is-canvas');
-  root.append(top, canvas);
+  root.append(top, wrap);
 
   function later(fn, ms) {
     const t = setTimeout(() => {
@@ -270,6 +287,10 @@ export async function mount(root, api) {
   let drag = null;
   let press = null; // Touch: wartet auf langes Drücken
   let hintTimer = null;
+  /** Anordnung darf gerade geändert werden (nicht während des Speicherns). */
+  const canEdit = () => editing && !saving;
+  /** Touch und schmale Fenster: Ziehen und Größe nur innerhalb der Fensterbreite (kein seitliches Wischen nötig). */
+  const limitToWindow = () => coarse || window.innerWidth <= 520;
 
   function hint(text, { sticky = false } = {}) {
     clearTimeout(hintTimer);
@@ -375,8 +396,10 @@ export async function mount(root, api) {
   /** Fläche mindestens so groß wie die Anordnung (plus Spielraum beim Bearbeiten); sonst füllt sie das Fenster. */
   function sizeCanvas(layout, room = editing ? EDIT_ROOM : 0) {
     const ext = extent(layout);
-    // Nach rechts nur so breit wie nötig (sonst scrollt die Seite seitlich), nach unten beim Bearbeiten etwas Platz
-    canvas.style.setProperty('--cv-w', `${(Math.min(CANVAS_MAX, ext.w) + (drag ? 2 : 0)) * CELL}px`);
+    // Nach rechts nur so breit wie nötig; 2 Zellen Spielraum erst, wenn beim Ziehen etwas den rechten Rand erreicht
+    // (sonst wäre der Bereich sofort seitlich scrollbar). Nach unten beim Bearbeiten etwas Platz.
+    const grow = drag && !limitToWindow() && ext.w >= cols() ? 2 : 0;
+    canvas.style.setProperty('--cv-w', `${(Math.min(CANVAS_MAX, ext.w) + grow) * CELL}px`);
     canvas.style.setProperty('--cv-h', `${(Math.min(CANVAS_MAX, ext.h) + room) * CELL}px`);
   }
 
@@ -410,6 +433,9 @@ export async function mount(root, api) {
 
   function setEditing(on) {
     if (on && !elements.length) return;
+    // Fokus liegt auf etwas, das gleich verschwindet oder nicht mehr fokussierbar ist: danach gezielt weitergeben
+    const ae = document.activeElement;
+    const focusLost = !ae || ae === document.body || [arrangeBtn, doneBtn, cancelBtn].includes(ae) || canvas.contains(ae) || tools.contains(ae);
     stickTop();
     cancelDrag();
     closeMenu();
@@ -435,11 +461,21 @@ export async function mount(root, api) {
     hint('');
     render();
     if (on && extent(work).w > cols()) hint('Die Anordnung ist breiter als dieses Fenster: „An Breite anpassen“ holt alles herein.', { sticky: true });
+    if (focusLost && !document.querySelector('dialog[open]')) (on ? doneBtn : arrangeBtn).focus({ preventScroll: true });
   }
 
   async function saveLayout() {
-    if (!editing || saving) return;
+    if (!canEdit()) return;
     cancelDrag();
+    if (!autoMode && extent(work).w > cols()) {
+      const fit = el('button', { type: 'button', class: 'btn', onclick: () => closeDialog?.('fit') }, icon('width', 's'), el('span', { class: 'lbl' }, 'An Breite anpassen'));
+      const choice = await openDialog('Breiter als dieses Fenster', [
+        el('p', { class: 'cv-dlg-text' }, `Die Anordnung ist ${extent(work).w} Spalten breit, dieses Fenster zeigt ${cols()}. Was rechts liegt, ist nur durch seitliches Scrollen erreichbar.`),
+        el('div', {}, fit),
+      ], { okLabel: 'Trotzdem speichern' });
+      if (choice === 'fit') return fitToWidth();
+      if (choice !== true || !canEdit()) return;
+    }
     saving = true;
     doneBtn.disabled = cancelBtn.disabled = true;
     try {
@@ -470,7 +506,7 @@ export async function mount(root, api) {
     addBtn.setAttribute('aria-expanded', 'false');
   }
   function toggleMenu() {
-    if (!editing) return;
+    if (!canEdit()) return;
     const open = addMenu.hidden;
     addMenu.hidden = !open;
     addBtn.setAttribute('aria-expanded', String(open));
@@ -499,7 +535,10 @@ export async function mount(root, api) {
     }
   });
 
-  /** Sichtbarer Bereich des Fensters unter der festen Kopfleiste (und über der Tab-Leiste am Handy). */
+  /**
+   * Sichtbarer Bereich der Fläche: unter der festen Kopfleiste, über der Tab-Leiste am Handy, seitlich der
+   * eigene Scrollbereich der Fläche.
+   */
   function viewBounds() {
     let topEdge = Math.max(0, top.getBoundingClientRect().bottom);
     const bar = document.querySelector('.topbar');
@@ -507,21 +546,25 @@ export async function mount(root, api) {
     let bottom = window.innerHeight;
     const rail = document.querySelector('.rail');
     if (rail && getComputedStyle(rail).position === 'fixed') bottom = Math.min(bottom, rail.getBoundingClientRect().top);
-    return { top: topEdge, bottom, left: Math.max(0, canvas.getBoundingClientRect().left), right: document.documentElement.clientWidth };
+    const w = wrap.getBoundingClientRect();
+    return { top: topEdge, bottom, left: Math.max(0, w.left), right: Math.min(document.documentElement.clientWidth, w.right) };
   }
 
-  /** Element in den sichtbaren Bereich scrollen (nicht unter die Kopfleiste). */
+  /** Element in den sichtbaren Bereich scrollen (nicht unter die Kopfleiste), senkrecht die Seite, seitlich die Fläche. */
   function reveal(node) {
+    if (!node) return;
     const b = viewBounds();
     const r = node.getBoundingClientRect();
     const below = node.classList.contains('cv-deco') ? 2 * CELL : 0; // Werkzeuge stehen unter Überschrift und Linie
     if (r.top < b.top) window.scrollBy(0, r.top - b.top - CELL);
     else if (r.bottom + below > b.bottom) window.scrollBy(0, Math.min(r.bottom + below - b.bottom + CELL, r.top - b.top - CELL));
+    if (r.left < b.left) wrap.scrollLeft += r.left - b.left - CELL;
+    else if (r.right > b.right) wrap.scrollLeft += Math.min(r.right - b.right + CELL, r.left - b.left - CELL);
   }
 
   async function addDecor(kind) {
     closeMenu();
-    if (!editing) return;
+    if (!canEdit()) return;
     const count = [...work.keys()].filter((id) => decorKind(id)).length;
     if (count >= MAX_DECOR) return hint(`Höchstens ${MAX_DECOR} Überschriften und Trennlinien.`);
     let text = '';
@@ -555,10 +598,11 @@ export async function mount(root, api) {
     workTexts.set(id, text);
     changed();
     render();
+    reveal(nodes.get(id));
   }
 
   function removeDecor(id) {
-    if (!editing || !decorKind(id) || !work.has(id)) return;
+    if (!canEdit() || !decorKind(id) || !work.has(id)) return;
     const order = readingOrder(work);
     const next = order[order.indexOf(id) + 1] ?? order[order.indexOf(id) - 1];
     work.delete(id);
@@ -570,17 +614,18 @@ export async function mount(root, api) {
   }
 
   function rotate(id) {
-    if (!editing || decorKind(id) !== 'line' || !work.has(id)) return;
+    if (!canEdit() || decorKind(id) !== 'line' || !work.has(id)) return;
     const next = rotateLine(work.get(id));
     if (!canPlace(work, id, next)) return hint('Drehen geht hier nicht: Die Linie würde etwas überdecken oder über den Rand ragen.');
     work.set(id, next);
     changed();
     render();
+    reveal(nodes.get(id));
     nodes.get(id)?.focus({ preventScroll: true });
   }
 
   function fitToWidth() {
-    if (!editing) return;
+    if (!canEdit()) return;
     const c = cols();
     const next = fitWidth(work, kindOf, c);
     const same = [...next].every(([id, p]) => {
@@ -595,7 +640,7 @@ export async function mount(root, api) {
   }
 
   async function resetLayout() {
-    if (!editing) return;
+    if (!canEdit()) return;
     const ok = await confirmDialog(
       'Anordnung zurücksetzen?',
       'Dieses Gerät bekommt wieder die automatische Anordnung, die sich nach der Fensterbreite richtet. Überschriften und Trennlinien werden entfernt. Gespeichert wird erst mit „Fertig“; „Abbrechen“ behält die bisherige Anordnung.',
@@ -610,7 +655,7 @@ export async function mount(root, api) {
   }
 
   async function renameDevice() {
-    if (!editing) return;
+    if (!canEdit()) return;
     const name = await askText('Gerät umbenennen', 'Name dieses Geräts', workName, NAME_MAX);
     if (name === null || !editing) return;
     workName = name;
@@ -619,7 +664,7 @@ export async function mount(root, api) {
   }
 
   async function openDevices() {
-    if (!editing) return;
+    if (!canEdit()) return;
     let list;
     try {
       list = (await api.get(`${CANVAS_API}/devices`)).devices ?? [];
@@ -690,7 +735,19 @@ export async function mount(root, api) {
   }
 
   // ---- Ziehen und Größe ändern (Maus, Stift, Touch) ----
+  /**
+   * Touch und schmale Fenster: Was in die Fensterbreite passte, bleibt darin (Verschieben stoppt am rechten Rand,
+   * Größe wächst nicht darüber hinaus). Was schon breiter war (z. B. übernommen), lässt sich frei bewegen.
+   */
+  function keepInside(rect) {
+    const c = cols();
+    const o = drag.orig;
+    if (!limitToWindow() || o.x + o.w > c || rect.x + rect.w <= c) return rect;
+    return drag.edge ? { ...rect, w: c - rect.x } : { ...rect, x: Math.max(0, c - rect.w) };
+  }
+
   function preview(rect) {
+    rect = keepInside(rect);
     const ok = canPlace(work, drag.id, rect);
     drag.rect = rect;
     drag.ok = ok;
@@ -700,40 +757,58 @@ export async function mount(root, api) {
     sizeCanvas(new Map(work).set(drag.id, rect));
   }
 
+  /** Zeigerposition relativ zur Fläche (unabhängig davon, ob Seite oder Fläche gescrollt sind). */
+  function onCanvas(clientX, clientY) {
+    const r = canvas.getBoundingClientRect();
+    return { x: clientX - r.left, y: clientY - r.top };
+  }
+
   /** Vorschau aus der letzten Zeigerposition (auch nach automatischem Scrollen). */
   function follow() {
-    const dx = drag.cx + window.scrollX - drag.x0;
-    const dy = drag.cy + window.scrollY - drag.y0;
+    const p = onCanvas(drag.cx, drag.cy);
+    const dx = p.x - drag.px0;
+    const dy = p.y - drag.py0;
     preview(drag.edge ? resizeRect(drag.orig, drag.kind, drag.edge, dx, dy) : moveRect(drag.orig, dx, dy));
   }
 
   let scrollFrame = 0;
-  /** Nahe am Rand des sichtbaren Bereichs scrollt die Seite mit, je näher, desto schneller; endet beim Loslassen. */
+  /**
+   * Nahe am Rand des sichtbaren Bereichs scrollt es mit, je näher, desto schneller; endet beim Loslassen.
+   * Senkrecht scrollt die Seite, seitlich der Scrollbereich der Fläche. Jeder Rand erst, wenn er scharf ist
+   * (siehe SCROLL_ARM).
+   */
   function autoScroll() {
     scrollFrame = 0;
     if (!drag) return;
     const b = viewBounds();
-    const speed = (d) => (d < SCROLL_ZONE ? Math.ceil(((SCROLL_ZONE - Math.max(0, d)) / SCROLL_ZONE) * SCROLL_MAX) : 0);
-    const up = speed(drag.cy - b.top);
-    const down = speed(b.bottom - drag.cy);
-    const left = speed(drag.cx - b.left);
-    const right = speed(b.right - drag.cx);
-    const sx = left ? -left : right;
-    const sy = up ? -up : down;
+    const dist = { up: drag.cy - b.top, down: b.bottom - drag.cy, left: drag.cx - b.left, right: b.right - drag.cx };
+    const moved = { up: drag.sy - drag.cy, down: drag.cy - drag.sy, left: drag.sx - drag.cx, right: drag.cx - drag.sx };
+    drag.dist0 ??= dist; // Abstand zu den Rändern beim Greifen
+    const speed = {};
+    for (const k of Object.keys(dist)) {
+      // Nahe am Rand gegriffen: Bis zum Rand ist es nicht weit, dann reicht entsprechend weniger Weg
+      if (dist[k] >= SCROLL_ZONE || moved[k] >= Math.min(SCROLL_ARM, Math.max(2, drag.dist0[k] / 2))) drag.armed[k] = true;
+      speed[k] = drag.armed[k] && dist[k] < SCROLL_ZONE ? Math.ceil(((SCROLL_ZONE - Math.max(0, dist[k])) / SCROLL_ZONE) * SCROLL_MAX) : 0;
+    }
+    const sx = speed.left ? -speed.left : speed.right;
+    const sy = speed.up ? -speed.up : speed.down;
     if (sx || sy) {
-      const x = window.scrollX;
+      const x = wrap.scrollLeft;
       const y = window.scrollY;
-      window.scrollBy(sx, sy);
-      if (window.scrollX !== x || window.scrollY !== y) follow();
+      if (sx) wrap.scrollLeft += sx;
+      if (sy) window.scrollBy(0, sy);
+      if (wrap.scrollLeft !== x || window.scrollY !== y) follow();
     }
     scrollFrame = requestAnimationFrame(autoScroll);
   }
 
   function startDrag(node, edge, pointerId, clientX, clientY) {
     const id = node.dataset.id;
+    const p = onCanvas(clientX, clientY);
     drag = {
       id, node, edge, kind: kindOf(id), pointerId,
-      x0: clientX + window.scrollX, y0: clientY + window.scrollY, cx: clientX, cy: clientY,
+      px0: p.x, py0: p.y, sx: clientX, sy: clientY, cx: clientX, cy: clientY,
+      armed: { up: false, down: false, left: false, right: false },
       orig: { ...work.get(id) }, rect: work.get(id), ok: true,
     };
     try {
@@ -777,14 +852,16 @@ export async function mount(root, api) {
   const cancelDrag = () => endDrag(false);
 
   canvas.addEventListener('pointerdown', (e) => {
-    if (!editing || drag || press || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (!canEdit() || drag || press || (e.pointerType === 'mouse' && e.button !== 0)) return;
     if (e.target.closest?.('.cv-tool')) return; // Stift/Papierkorb an Überschrift und Linie: eigener Klick
     const node = e.target.closest?.('.cv-item');
     if (!node || !canvas.contains(node)) return;
     closeMenu();
     const edge = e.target.closest('.cv-h')?.dataset.edge ?? null;
     if (e.pointerType === 'touch' && !edge && !e.target.closest('.cv-grip')) {
-      // Touch auf der Fläche des Elements: erst nach langem Drücken ziehen, sonst scrollt die Seite wie gewohnt
+      // Touch auf der Fläche des Elements: auswählen (zeigt seine Größen-Griffe), erst nach langem Drücken ziehen,
+      // sonst scrollt die Seite wie gewohnt
+      node.focus({ preventScroll: true });
       node.classList.add('is-pressing');
       press = {
         pointerId: e.pointerId, node, x: e.clientX, y: e.clientY,
@@ -792,7 +869,7 @@ export async function mount(root, api) {
           const p = press;
           press = null;
           p.node.classList.remove('is-pressing');
-          if (!editing) return;
+          if (!canEdit()) return;
           try {
             navigator.vibrate?.(15);
           } catch { /* ohne Vibration */ }
@@ -836,7 +913,7 @@ export async function mount(root, api) {
   });
   canvas.addEventListener('click', (e) => {
     const tool = e.target.closest?.('.cv-tool');
-    if (!tool || !editing) return;
+    if (!tool || !canEdit()) return;
     const id = tool.closest('.cv-item')?.dataset.id;
     if (tool.dataset.act === 'edit') void editHeading(id);
     else if (tool.dataset.act === 'rotate') rotate(id);
@@ -844,10 +921,10 @@ export async function mount(root, api) {
   });
   canvas.addEventListener('dblclick', (e) => {
     const node = e.target.closest?.('.cv-heading');
-    if (editing && node) void editHeading(node.dataset.id);
+    if (canEdit() && node) void editHeading(node.dataset.id);
   });
   canvas.addEventListener('keydown', (e) => {
-    if (!editing) return;
+    if (!canEdit()) return;
     if (e.key === 'Escape' && drag) return cancelDrag();
     const node = e.target.closest?.('.cv-item');
     if (!node || drag || e.target !== node) return;
@@ -873,7 +950,8 @@ export async function mount(root, api) {
     work.set(id, next);
     changed();
     render();
-    node.focus();
+    reveal(node);
+    node.focus({ preventScroll: true });
   });
 
   // Fenstergröße: automatische Anordnung passt sich der Breite an (gespeicherte bleibt, wie sie ist)
@@ -902,12 +980,32 @@ export async function mount(root, api) {
     log(b?.label ?? 'Eingabe', logSpec(b), false);
   });
 
+  // ---- Sperre für Finger und Mausknöpfe, die beim Anordnen aufgesetzt wurden (siehe LOCK_AFTER_MS) ----
+  const lockedPointers = new Map(); // pointerId -> Zeitpunkt des Aufsetzens
+  let lockUntil = 0;
+  const onLockDown = (e) => {
+    if (editing || saving) lockedPointers.set(e.pointerId, performance.now());
+    else lockedPointers.delete(e.pointerId); // derselbe Zeiger kann nicht zweimal unten sein: alter Eintrag ist erledigt
+  };
+  const onLockUp = (e) => {
+    if (lockedPointers.delete(e.pointerId)) lockUntil = performance.now() + LOCK_AFTER_MS;
+  };
+  window.addEventListener('pointerdown', onLockDown, true);
+  window.addEventListener('pointerup', onLockUp, true);
+  window.addEventListener('pointercancel', onLockUp, true);
+  function gestureLocked() {
+    const now = performance.now();
+    for (const [id, t] of lockedPointers) if (now - t > LOCK_STALE_MS) lockedPointers.delete(id);
+    return lockedPointers.size > 0 || now < lockUntil;
+  }
+
   /**
    * Einziger Weg zu einem Tastendruck. Im Anordnen-Modus (und solange gespeichert wird) wird nie gesendet,
-   * egal wie der Klick zustande kommt (nicht nur per CSS gesperrt).
+   * egal wie der Klick zustande kommt (nicht nur per CSS gesperrt); auch nicht durch einen Finger, der noch beim
+   * Anordnen aufgesetzt wurde und erst danach losgelassen wird.
    */
   function pressButton(b) {
-    if (editing || saving || drag || press) return;
+    if (editing || saving || drag || press || gestureLocked()) return;
     if (availability.get(b.id) === false) {
       showAlert('Diese Aktion ist im Spiel gerade nicht verfügbar', { title: b.label });
       blink(b.id, 'failed', FAILED_MS);
@@ -1042,6 +1140,9 @@ export async function mount(root, api) {
     closeDialog?.(null);
     window.removeEventListener('resize', onResize);
     document.removeEventListener('pointerdown', onDocPointer);
+    window.removeEventListener('pointerdown', onLockDown, true);
+    window.removeEventListener('pointerup', onLockUp, true);
+    window.removeEventListener('pointercancel', onLockUp, true);
     cancelAnimationFrame(resizeFrame);
     cancelAnimationFrame(scrollFrame);
     clearTimeout(alertTimer);
