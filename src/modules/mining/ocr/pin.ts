@@ -20,7 +20,7 @@
  * Sicherheit gegen falsche Werte kommt aus Lexikon-Lesung und Schild-Schrift. Die Grenzen unten liegen deutlich außerhalb dessen,
  * was an echten Pins gemessen wurde (Werte in Klammern).
  */
-import type { Rgb } from './image.js';
+import { inkThreshold, type Rgb } from './image.js';
 import type { Box } from './layout.js';
 
 export interface PinMatch {
@@ -217,8 +217,7 @@ function digitTrack(L: Float32Array, C: Float32Array, W: number, H: number, c: C
   for (let y = ly0; y <= Math.min(H - 1, ly1); y++) for (let x = c.x1 + 1; x < W; x++) vals.push(L[y * W + x]);
   if (!vals.length) return null;
   vals.sort((a, b) => a - b);
-  const lo = quantile(vals, 0.3);
-  const lth = Math.max(80, lo + 0.45 * (quantile(vals, 0.98) - lo));
+  const lth = inkThreshold(vals).th;
   const ya = Math.max(0, c.y0 - 2);
   const yb = Math.min(H - 1, c.y1);
   let start = -1;

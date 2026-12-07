@@ -11,7 +11,7 @@
  * liegt. Gezählt werden die Zeilen von oben, bis ein Platz leer ist. Alle Maße gelten für Maßstab 1 (pipeline.ts
  * rechnet ein Panel in anderer Größe vorher um) und sind an den bestätigten Scans gemessen.
  */
-import type { Rgb } from './image.js';
+import { rankFilter, type Rgb } from './image.js';
 import type { Box } from './layout.js';
 
 /** Höhe der Schrift einer Zeile (px). */
@@ -41,33 +41,11 @@ const QUALITY_MAX_W = 31;
 /** Ab dieser Lücke (px) endet beim Gang von rechts die Qualität (Ziffern untereinander: 1 bis 2 px). */
 const QUALITY_GAP = 3;
 
-export interface RowBoxes {
+interface RowBoxes {
   /** Anteil und Name (ohne Qualität, wenn sie abgeteilt werden konnte). */
   left: Box;
   /** Qualität; null: nicht sicher abzuteilen (dann teilt pipeline.ts sie über die gelesene Zeile ab). */
   quality: Box | null;
-}
-
-/** Kleinster bzw. größter Wert in einem Fenster von n (ungerade) je Achse, Rand: nur vorhandene Pixel. */
-function rank(src: Uint8Array, w: number, h: number, n: number, pick: (a: number, b: number) => number): Uint8Array {
-  const r = n >> 1;
-  const tmp = new Uint8Array(w * h);
-  const out = new Uint8Array(w * h);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      let v = src[y * w + x];
-      for (let k = Math.max(0, x - r); k <= Math.min(w - 1, x + r); k++) v = pick(v, src[y * w + k]);
-      tmp[y * w + x] = v;
-    }
-  }
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      let v = tmp[y * w + x];
-      for (let k = Math.max(0, y - r); k <= Math.min(h - 1, y + r); k++) v = pick(v, tmp[k * w + x]);
-      out[y * w + x] = v;
-    }
-  }
-  return out;
 }
 
 /**
@@ -91,7 +69,7 @@ export function findRows(img: Rgb, comp: Box, max: number, panelRight: number): 
       g[y * w + x] = Math.max(img.data[o], img.data[o + 1], img.data[o + 2]);
     }
   }
-  const opened = rank(rank(g, w, h, HAT, Math.min), w, h, HAT, Math.max);
+  const opened = rankFilter(rankFilter(g, w, h, HAT, Math.min), w, h, HAT, Math.max);
   const ink = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i++) ink[i] = g[i] - opened[i] > INK ? 1 : 0;
 

@@ -73,7 +73,6 @@ export interface OcrResult {
 }
 
 interface ReadScanOptions {
-  layout?: HudLayout;
   /** Findet das Panel, auch wenn es verschoben ist. Ohne: feste Lage (nur für Tests und als Notbehelf). */
   detector?: TextDetector;
   /** Mitschnitt jeder Lesung (Ausschnitt + Ergebnis), z. B. um Trainingsdaten für eine Ziffernerkennung zu sammeln. */
@@ -142,7 +141,7 @@ interface PanelFit {
  * Das HUD wird mit dem Sichtfeld (FOV) kleiner oder größer. near: nur Kästen höchstens so weit (px) von der
  * Standard-Lage einer Beschriftung betrachten.
  */
-export async function locatePanel(
+async function locatePanel(
   img: Rgb,
   layout: HudLayout,
   reader: LineReader,
@@ -259,8 +258,10 @@ export async function readScan(
   input: Buffer,
   reader: LineReader,
   ores: Ore[],
-  { layout = PROSPECTOR_1080, detector = noDetector, trace, glyphs }: ReadScanOptions = {},
+  { detector = noDetector, trace, glyphs }: ReadScanOptions = {},
 ): Promise<{ result: OcrResult; panelPng: Buffer; nativePng?: Buffer }> {
+  // Es gibt nur ein Layout (Prospector-Panel bei 1920x1080)
+  const layout = PROSPECTOR_1080;
   const t0 = Date.now();
   const screen = await loadScreen(input, layout);
   /**
@@ -807,7 +808,7 @@ export async function readScan(
       let fixed = -1;
       let how = '';
       // 1. Eine Zeile hat zwei Lesungen (mit und ohne Blaufilter): Geht die Summe mit der anderen auf, gilt die.
-      const second = rows.map((r, i) => i).filter((i) => rows[i].pctOther != null && tight(withValue(i, rows[i].pctOther!)));
+      const second = rows.map((_, i) => i).filter((i) => rows[i].pctOther != null && tight(withValue(i, rows[i].pctOther!)));
       if (second.length === 1) {
         fixed = second[0];
         values[fixed] = rows[fixed].pctOther;

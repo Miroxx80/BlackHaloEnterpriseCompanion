@@ -51,7 +51,8 @@ export interface LexiconResult {
 
 /** Endet der Wert auf ",000"? Das sind genau die Bodenfamilien (ROC 4000, FPS 3000, Bergung/Pflanzen 2000) mal Anzahl und das Wrack 3000; kein Erz. */
 export const isKiloValue = (v: number) => v >= 1000 && v % 1000 === 0;
-const kiloDigits = (d: string) => d.length >= 4 && d.endsWith('000');
+/** Endet die Ziffernfolge (mindestens 4 Ziffern) auf "000"? */
+export const kiloDigits = (d: string) => d.length >= 4 && d.endsWith('000');
 
 /** "11,565", "11.565", "11565" (Werte unter 1000 nur als Ziffern). */
 export function signatureFormats(v: number): string[] {

@@ -16,8 +16,8 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { READ_CHARSETS, renormLogProbs, type LineReader, type ReadKind, type ReadOptions } from './engine.js';
-import type { Rgb } from './image.js';
+import { BRIGHT_FROM, charsetIndices, READ_CHARSETS, renormLogProbs, type LineReader, type ReadKind, type ReadOptions } from './engine.js';
+import { inkThreshold, type Rgb } from './image.js';
 
 export const BLACKHALO_NAME = 'BlackHaloOCR';
 export const BLACKHALO_MODEL = 'blackhalo-ocr-v4.onnx';
@@ -124,9 +124,6 @@ export function resizeCubic(img: Rgb, width: number, height: number): Uint8Array
   return out;
 }
 
-/** Ab dieser Helligkeit zählt ein Pixel in der Variante 'bright' als Schrift (wie paddle.ts). */
-const BRIGHT_FROM = 220;
-
 /**
  * Ausschnitt -> Eingabetensor. steps: gültige Zeitschritte (floor(nw / 4), mindestens 1). Variante 'bright': jeder
  * Kanal (v - 220) / 35 auf 0..255 gestreckt (nur übersteuerte Pixel bleiben hell), dann wie normal.
@@ -175,12 +172,8 @@ export function inkBounds(img: Rgb): { x0: number; y0: number; x1: number; y1: n
   if (!validSize(img) || w < 4 || h < 4) return null;
   const m = new Uint8Array(w * h);
   for (let i = 0, k = 0; k < w * h; i += 3, k++) m[k] = Math.max(data[i], data[i + 1], data[i + 2]);
-  const sorted = Uint8Array.from(m).sort();
-  const q = (p: number) => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
-  const lo = q(0.3);
-  const hi = q(0.98);
+  const { lo, hi, th } = inkThreshold(Uint8Array.from(m).sort());
   if (hi - lo < 40) return null;
-  const th = Math.max(80, lo + 0.45 * (hi - lo));
   const rowN = new Array<number>(h).fill(0);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (m[y * w + x] >= th) rowN[y]++;
   // Blöcke von Zeilen mit Schrift (eine leere Zeile dazwischen erlaubt)
@@ -245,10 +238,6 @@ export class BlackHaloLoadError extends Error {
 }
 
 interface BlackHaloOptions {
-  /** Ausschnitt auf die Schrift zuschneiden (Standard: ja, FIT_MARGIN). Nur für Messungen abschaltbar. */
-  fit?: boolean;
-  /** Fehlersuche: Wahrscheinlichkeiten je Zeitschritt mitliefern. */
-  debug?: boolean;
   /**
    * Leser für die Beschriftungen des Panels ('label': "MASS:", "RESISTANCE:", ...), die das Modell nie gelernt hat (es
    * kennt nur Werte, Erznamen, Zeilen und Signaturen). Gemessen: Mit BlackHaloOCR auch für die Beschriftungen fand die
@@ -264,8 +253,6 @@ interface BlackHaloOptions {
    * PaddleOCR sie auch allein nicht markiert hätte. Kostet eine Lesung mehr je Feld mit einer solchen Ziffer.
    */
   confirm?: LineReader;
-  /** Nur für Messungen: statt AT_SHIFT. */
-  atShift?: number;
 }
 
 /**
@@ -275,7 +262,7 @@ interface BlackHaloOptions {
  * Ziffernerkennung (glyphs.ts) und das Teilen einer Zeile (pipeline.ts, splitPercent) erwarten die Lage wie bei
  * PaddleOCR. Gewählt an den HUD-Scans (docs/research/mining-companion.md, "BlackHaloOCR").
  */
-export const AT_SHIFT = 1;
+const AT_SHIFT = 1;
 
 /** Arten, die das Modell nicht gelernt hat: gehen an BlackHaloOptions.fallback, wenn gesetzt. */
 const UNTRAINED: ReadonlySet<ReadKind> = new Set(['label']);
@@ -318,9 +305,8 @@ async function loadModel(modelDir: string): Promise<Loaded> {
       `BlackHaloOCR kann nicht laden: Modell und charset.txt passen nicht zusammen (${dims[2] ?? '?'} Klassen, ${charset.length} Zeichen + blank).`,
     );
   }
-  const indices = (set: string) => chars.map((c, i) => (i > 0 && set.includes(c) ? i : -1)).filter((i) => i > 0);
   const lookalike = [...LOOKALIKE_DIGITS].map((c) => chars.indexOf(c)).filter((i) => i > 0);
-  const allow = Object.fromEntries(Object.entries(CHARSETS).map(([k, set]) => [k, indices(set)])) as Record<ReadKind, number[]>;
+  const allow = charsetIndices(chars, CHARSETS);
   return { ort, session, chars, lookalike, allow };
 }
 
@@ -329,7 +315,7 @@ async function loadModel(modelDir: string): Promise<Loaded> {
  * Forschungsnotiz). Scheitert das Laden, wirft jede Lesung BlackHaloLoadError, und der nächste Versuch lädt neu (eine
  * ersetzte Modelldatei hilft also ohne Neustart).
  */
-export function createBlackHaloReader(modelDir: string, { fit = true, debug = false, fallback, confirm, atShift = AT_SHIFT }: BlackHaloOptions = {}): BlackHaloReader {
+export function createBlackHaloReader(modelDir: string, { fallback, confirm }: BlackHaloOptions = {}): BlackHaloReader {
   let ready: Promise<Loaded> | null = null;
   const init = () => {
     if (!ready) {
@@ -345,7 +331,7 @@ export function createBlackHaloReader(modelDir: string, { fit = true, debug = fa
   const run = async (img: Rgb, variant?: ReadOptions['variant']) => {
     const m = await init();
     if (!validSize(img)) return null;
-    const fitted = fit ? fitToInk(img) : { image: img, left: 0 };
+    const fitted = fitToInk(img);
     const { data, width, nw, steps } = blackHaloTensor(fitted.image, variant);
     const result = await m.session.run({ [m.session.inputNames[0]]: new m.ort.Tensor('float32', data, [1, 3, HEIGHT, width]) });
     const out = result[m.session.outputNames[0]];
@@ -374,7 +360,7 @@ export function createBlackHaloReader(modelDir: string, { fit = true, debug = fa
       let conf = 1;
       let ambiguous = false;
       let prev = 0;
-      const pos: { c: string; at: number; p: number; amb?: boolean; frames?: number[][] }[] = [];
+      const pos: { c: string; at: number; p: number; amb?: boolean }[] = [];
       for (let t = 0; t < steps; t++) {
         let best = 0;
         let bestP = probs[t * classes];
@@ -394,14 +380,13 @@ export function createBlackHaloReader(modelDir: string, { fit = true, debug = fa
           const last = pos[pos.length - 1];
           if (bestP > last.p) last.p = bestP;
         }
-        if (debug && best !== 0 && pos.length) (pos[pos.length - 1].frames ??= []).push([t, bestP, probs[t * classes], ...m.lookalike.map((i) => probs[t * classes + i])]);
         prev = best;
       }
       for (const p of pos) {
         conf = Math.min(conf, p.p);
         if (p.amb) ambiguous = true;
         // Zeitschritt -> Lage im übergebenen Ausschnitt (0..1); 4 px je Schritt im auf nw skalierten Bild
-        const xFit = (((p.at + 0.5 + atShift) * 4) / nw) * fitted.image.width;
+        const xFit = (((p.at + 0.5 + AT_SHIFT) * 4) / nw) * fitted.image.width;
         p.at = Math.min(1, (fitted.left + xFit) / img.width);
       }
       // Zweite Meinung (confirm, in der App PaddleOCR): Liest sie im selben Ausschnitt genau denselben Text, gilt eine
