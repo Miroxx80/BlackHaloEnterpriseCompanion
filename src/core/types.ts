@@ -168,13 +168,18 @@ export interface ControlsProfile {
 }
 export interface ProfileSettings {
   languagePack: LanguagePack;
-  /** dev: Menü "Dev" laden (Standard aus). */
-  modules: { controls: ControlsProfile; dev: { enabled: boolean } };
+  modules: { controls: ControlsProfile };
+}
+/** Allgemeine Einstellungen, unabhängig vom Profil. */
+export interface GeneralSettings {
+  /** Menü "Dev" laden (Standard aus). */
+  dev: { enabled: boolean };
 }
 export interface SettingsFile {
   version: 1;
   activeProfile: ProfileId;
   profiles: Record<ProfileId, ProfileSettings>;
+  general: GeneralSettings;
 }
 /** Aufgelöstes Profil, mit dem der Server gerade läuft. */
 export interface ResolvedProfile {
@@ -193,7 +198,6 @@ export interface ProfileView {
   telemetrySources: TelemetrySourceKind[];
   modules: {
     controls: { enabled: boolean; enabledSource: 'profile' | 'local'; driver: ControlsDriver; telemetry: TelemetrySettings };
-    dev: { enabled: boolean; enabledSource: 'profile' | 'local' };
   };
 }
 export interface SettingsView {
@@ -204,16 +208,23 @@ export interface SettingsView {
   restartAvailable: boolean;
   current: ResolvedProfile;
   profiles: ProfileView[];
+  /** Allgemeine Einstellungen (für alle Profile gleich). */
+  general: { dev: { enabled: boolean; enabledSource: 'settings' | 'local' } };
 }
 export interface ProfilePatch {
   languagePack?: unknown;
-  modules?: { controls?: { enabled?: unknown; driver?: unknown; telemetry?: { source?: unknown; grpc?: { port?: unknown } } }; dev?: { enabled?: unknown } };
+  modules?: { controls?: { enabled?: unknown; driver?: unknown; telemetry?: { source?: unknown; grpc?: { port?: unknown } } } };
+}
+export interface GeneralPatch {
+  dev?: { enabled?: unknown };
 }
 export interface CoreSettingsService {
   get(): ResolvedProfile;
   profiles(): SettingsView;
   update(profileId: string, patch: ProfilePatch): { restart: boolean };
   switchProfile(id: string): { restart: boolean };
+  /** Allgemeine Einstellungen ändern (gelten in jedem Profil). */
+  updateGeneral(patch: GeneralPatch): { restart: boolean };
   onChange(fn: (p: ResolvedProfile) => void): () => void;
 }
 export const CORE_SETTINGS_SERVICE = 'core.settings';

@@ -4,7 +4,7 @@ Begleit-App für Star Citizen unter Windows. Läuft im Tray neben dem Spiel, ste
 
 ## Funktionen
 
-- **Einstellungen:** Profil LIVE oder PTU, dazu Sprachpaket, Treiber, Telemetrie (unter LIVE aus) und ob das Menü „Dev“ erscheint.
+- **Einstellungen:** Profil LIVE oder PTU, je Profil Sprachpaket, Treiber und Telemetrie (unter LIVE aus); allgemein (für beide Profile) ob das Menü „Dev“ erscheint.
 - **Controls** (unter LIVE gesperrt): Knöpfe auf Handy oder Tablet lösen Tasten bzw. Befehle im Spiel aus (Fahrwerk, Energie, ...). Frei belegbar. Unter PTU zusätzlich mit Telemetrie: Statuszeile, Instrumente, Zustand am Knopf und Schiffsansicht (nur Anzeige, löst nie etwas aus; die Schnittstelle ist in den neuesten PTU-Builds zur Zeit abgeschaltet).
 - **Mining Companion:** Rechner für die Prospector. Zeigt, ob ein Stein brechbar ist, mit welcher Laserleistung und auf welche Entfernung (z. B. „45 % bei 39 m“), und welche Gadgets passen.
   - **Scan einlesen:** liest das Scan-Panel per Texterkennung vom Bildschirm (Knopf „Am PC einlesen“ am Handy). Unsichere Werte werden gelb markiert. Standard ist BlackHaloOCR, unser eigenes Modell für die HUD-Schrift; PaddleOCR ist wählbar.

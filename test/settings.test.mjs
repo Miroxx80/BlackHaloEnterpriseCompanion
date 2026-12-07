@@ -188,8 +188,12 @@ test('REST: lesen, ändern, ungültige Eingaben abgelehnt, WS settings:changed',
       ['PATCH', '/profiles/ptu', { modules: { controls: { telemetry: { grpc: { port: 'abc' } } } } }],
       ['PATCH', '/profiles/live', { modules: { controls: { driver: 'game-action' } } }],
       ['PATCH', '/profiles/ptu', { modules: { controls: { telemetry: { source: 'mock' } } } }],
-      ['PATCH', '/profiles/live', { modules: { dev: { enabled: 'ja' } } }],
-      ['PATCH', '/profiles/live', { modules: { dev: { visible: true } } }],
+      ['PATCH', '/profiles/live', { modules: { dev: { enabled: true } } }],
+      ['PATCH', '/general', { dev: { enabled: 'ja' } }],
+      ['PATCH', '/general', { dev: { visible: true } }],
+      ['PATCH', '/general', { dev: true }],
+      ['PATCH', '/general', { modules: { dev: { enabled: true } } }],
+      ['PATCH', '/general', undefined, '[]'],
       ['PATCH', '/profiles/live', { foo: 1 }],
       ['PATCH', '/profiles/pu', {}],
       ['PATCH', '/profiles/live', undefined, '[]'],
@@ -229,7 +233,7 @@ test('local.json-Schalter auf der Seite als gesperrt gemeldet', async () => {
     const c = view.profiles.find((p) => p.id === 'live').modules.controls;
     assert.equal(c.enabledSource, 'local');
     assert.equal(c.enabled, true);
-    assert.equal(view.profiles.find((p) => p.id === 'live').modules.dev.enabledSource, 'profile');
+    assert.deepEqual(view.general.dev, { enabled: false, enabledSource: 'settings' });
   });
 });
 
@@ -239,7 +243,25 @@ test('Dev-Modul: local.json gewinnt und wird als gesperrt gemeldet', async () =>
   await withApp(opts(dataRoot), async (app) => {
     assert.equal(dev(await modules(app)).state, 'running');
     const view = await (await send(app, 'GET', '')).json();
-    assert.deepEqual(view.profiles.find((p) => p.id === 'live').modules.dev, { enabled: true, enabledSource: 'local' });
+    assert.deepEqual(view.general.dev, { enabled: true, enabledSource: 'local' });
+    // Speichern geht, wirkt aber nicht, solange local.json den Schalter festlegt
+    const out = await (await send(app, 'PATCH', '/general', { dev: { enabled: false } })).json();
+    assert.equal(out.restart, false);
+    assert.deepEqual(out.general.dev, { enabled: true, enabledSource: 'local' });
+  });
+  await withApp(opts(dataRoot), async (app) => {
+    assert.equal(dev(await modules(app)).state, 'running', 'local.json gewinnt weiter');
+  });
+});
+
+test('Dev-Modul: früherer Schalter je Profil in settings.json wird allgemein übernommen', async () => {
+  const dataRoot = newRoot();
+  writeSettings(dataRoot, { version: 1, activeProfile: 'live', profiles: { live: { modules: { dev: { enabled: false } } }, ptu: { modules: { dev: { enabled: true } } } } });
+  await withApp(opts(dataRoot), async (app) => {
+    assert.equal(dev(await modules(app)).state, 'running', 'an, weil er unter PTU an war');
+    const view = await (await send(app, 'GET', '')).json();
+    assert.deepEqual(view.general.dev, { enabled: true, enabledSource: 'settings' });
+    assert.equal('dev' in view.profiles[0].modules, false);
   });
 });
 
@@ -249,9 +271,14 @@ test('Dev-Modul ohne Neustart-Zugang: Schalter gilt nach dem nächsten Start', a
     assert.equal(dev(await modules(app)).state, 'disabled');
     assert.equal(dev(await modules(app)).nav.hideWhenDisabled, true, 'aus = nicht in der Navigation');
     assert.equal((await fetch(`http://127.0.0.1:${app.port}/api/dev`)).status, 404);
-    const out = await (await send(app, 'PATCH', '/profiles/live', { modules: { dev: { enabled: true } } })).json();
+    const ws = await openWs(app.port);
+    await ws.next('core:hello');
+    const out = await (await send(app, 'PATCH', '/general', { dev: { enabled: true } })).json();
     assert.equal(out.restart, false);
-    assert.deepEqual(out.profiles.find((p) => p.id === 'live').modules.dev, { enabled: true, enabledSource: 'profile' });
+    assert.deepEqual(out.general.dev, { enabled: true, enabledSource: 'settings' });
+    assert.deepEqual((await ws.next('settings:changed')).payload.general.dev, { enabled: true, enabledSource: 'settings' });
+    ws.close();
+    assert.deepEqual(JSON.parse(readFileSync(join(dataRoot, 'core', 'settings.json'), 'utf8')).general, { dev: { enabled: true } });
     assert.equal(dev(await modules(app)).state, 'disabled', 'erst nach dem nächsten Start');
   });
   await withApp(opts(dataRoot), async (app) => {
@@ -259,10 +286,20 @@ test('Dev-Modul ohne Neustart-Zugang: Schalter gilt nach dem nächsten Start', a
     assert.equal((await fetch(`http://127.0.0.1:${app.port}/api/dev`)).status, 200);
     assert.equal((await fetch(`http://127.0.0.1:${app.port}/modules/dev/index.js`)).status, 200);
     // wieder aus
-    await send(app, 'PATCH', '/profiles/live', { modules: { dev: { enabled: false } } });
+    assert.equal((await send(app, 'PATCH', '/general', { dev: { enabled: false } })).status, 200);
   });
   await withApp(opts(dataRoot), async (app) => {
     assert.equal(dev(await modules(app)).state, 'disabled');
+  });
+  // allgemein: gilt auch nach dem Wechsel auf PTU
+  await withApp(opts(dataRoot), async (app) => {
+    await send(app, 'PATCH', '/general', { dev: { enabled: true } });
+    await send(app, 'POST', '/active', { profile: 'ptu' });
+  });
+  await withApp(opts(dataRoot), async (app) => {
+    const mods = await modules(app);
+    assert.equal(mods.profile.profile, 'ptu');
+    assert.equal(dev(mods).state, 'running');
   });
 });
 
@@ -274,7 +311,7 @@ test('Änderung mit Neustart am laufenden Profil fordert den Neustart genau einm
     assert.equal((await r.json()).restart, true);
     const r2 = await send(app, 'PATCH', '/profiles/live', { modules: { controls: { enabled: false } } });
     assert.equal((await r2.json()).restart, true);
-    const r3 = await send(app, 'PATCH', '/profiles/live', { modules: { dev: { enabled: true } } });
+    const r3 = await send(app, 'PATCH', '/general', { dev: { enabled: true } });
     assert.equal((await r3.json()).restart, true);
     await sleep(300);
     assert.equal(calls, 1);
@@ -296,7 +333,7 @@ test('Änderung am anderen Profil oder am Sprachpaket startet nicht neu', async 
   let calls = 0;
   await withApp({ ...opts(dataRoot), requestRestart: () => calls++ }, async (app) => {
     assert.equal((await (await send(app, 'PATCH', '/profiles/ptu', { modules: { controls: { enabled: false } } })).json()).restart, false);
-    assert.equal((await (await send(app, 'PATCH', '/profiles/ptu', { modules: { dev: { enabled: true } } })).json()).restart, false);
+    assert.equal((await (await send(app, 'PATCH', '/general', { dev: { enabled: false } })).json()).restart, false, 'Dev bleibt aus: kein Neustart');
     assert.equal((await (await send(app, 'PATCH', '/profiles/live', { languagePack: 'starstrings' })).json()).restart, false);
     await sleep(300);
     assert.equal(calls, 0);

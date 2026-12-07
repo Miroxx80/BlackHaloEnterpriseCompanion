@@ -2,14 +2,15 @@ import {
   CORE_SETTINGS_SERVICE,
   type BhModule,
   type CoreSettingsService,
+  type GeneralPatch,
   type ProfilePatch,
 } from '../../core/types.js';
 import { isObject } from '../../core/json.js';
 import { SettingsError } from '../../core/settings.js';
 
 /**
- * Seite "Einstellungen": Profil (LIVE/PTU) und Optionen. Die Werte hält der Core-Dienst "core.settings";
- * dieses Modul macht daraus REST und einen WS-Broadcast. Schreibt nie in local.json.
+ * Seite "Einstellungen": Profil (LIVE/PTU), allgemeine Optionen und Optionen je Profil. Die Werte hält der
+ * Core-Dienst "core.settings"; dieses Modul macht daraus REST und einen WS-Broadcast. Schreibt nie in local.json.
  */
 let off: (() => void) | undefined;
 
@@ -42,6 +43,12 @@ const mod: BhModule = {
       if (!isObject(body)) return reply.code(400).send({ error: 'Erwartet ein Objekt mit Einstellungen' });
       const { id } = req.params as { id: string };
       return run(reply, () => service.update(id, body as ProfilePatch));
+    });
+
+    ctx.http.patch('/general', async (req, reply) => {
+      const body = req.body;
+      if (!isObject(body)) return reply.code(400).send({ error: 'Erwartet ein Objekt mit Einstellungen' });
+      return run(reply, () => service.updateGeneral(body as GeneralPatch));
     });
 
     ctx.http.post('/active', async (req, reply) => {

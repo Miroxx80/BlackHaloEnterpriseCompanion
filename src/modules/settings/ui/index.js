@@ -1,4 +1,4 @@
-// Seite "Einstellungen": Profil (LIVE/PTU) und die Optionen des gewählten Profils.
+// Seite "Einstellungen": Profil (LIVE/PTU), allgemeine Optionen (für alle Profile) und die Optionen je Profil.
 // Erlaubte Werte stehen im Server fest; nicht erlaubte Werte erscheinen gesperrt mit Grund.
 // Aussehen: gemeinsame Bausteine aus shell.css (u. a. Optionsliste opt-), hier nur wenige Ergänzungen mit Präfix "st-".
 import { el, pageHead, panel, notice } from '/ui.js';
@@ -101,6 +101,37 @@ export function mount(root, api) {
     );
   }
 
+  /** Allgemeine Optionen: gelten in jedem Profil (LIVE und PTU). */
+  function generalPanel() {
+    const dev = view.general.dev;
+    const devLocal = dev.enabledSource === 'local';
+    return panel(
+      { idx: '02', title: 'Allgemein', id: 'st-h-general', tag: 'alle Profile' },
+      el(
+        'div',
+        { class: 'panel-body' },
+        el(
+          'ul',
+          { class: 'opt-list' },
+          row(
+            'Dev-Modul anzeigen',
+            'Menü „Dev“ mit Entwickler-Einstellungen, z. B. Scans als Trainingsdaten speichern. Für normale Nutzung aus.',
+            seg(
+              'Dev-Modul',
+              [
+                { value: false, label: 'Aus', disabled: devLocal, reason: 'festgelegt in local.json' },
+                { value: true, label: 'An', disabled: devLocal, reason: 'festgelegt in local.json' },
+              ],
+              dev.enabled,
+              (v) => saveGeneral({ dev: { enabled: v } }),
+            ),
+            devLocal ? 'festgelegt in local.json' : null,
+          ),
+        ),
+      ),
+    );
+  }
+
   /** Ein Profil als ein- und aufklappbarer Kasten. Bearbeitbar, egal welches Profil gerade aktiv ist. */
   function profileSection(p) {
     const c = p.modules.controls;
@@ -139,25 +170,6 @@ export function mount(root, api) {
           (v) => saveTo({ modules: { controls: { enabled: v } } }),
         ),
         local ? 'festgelegt in local.json' : null,
-      ),
-    );
-
-    const dev = p.modules.dev;
-    const devLocal = dev.enabledSource === 'local';
-    rows.push(
-      row(
-        'Dev-Modul anzeigen',
-        'Menü „Dev“ mit Entwickler-Einstellungen, z. B. Scans als Trainingsdaten speichern. Für normale Nutzung aus.',
-        seg(
-          `Dev-Modul ${PROFILE_NAMES[p.id]}`,
-          [
-            { value: false, label: 'Aus', disabled: devLocal, reason: 'festgelegt in local.json' },
-            { value: true, label: 'An', disabled: devLocal, reason: 'festgelegt in local.json' },
-          ],
-          dev.enabled,
-          (v) => saveTo({ modules: { dev: { enabled: v } } }),
-        ),
-        devLocal ? 'festgelegt in local.json' : null,
       ),
     );
 
@@ -226,7 +238,7 @@ export function mount(root, api) {
         el(
           'h2',
           { id: headId },
-          el('span', { class: 'idx' }, p.id === 'live' ? '02' : '03'),
+          el('span', { class: 'idx' }, p.id === 'live' ? '03' : '04'),
           PROFILE_NAMES[p.id],
           el('span', { class: 'tag' }, `Daten ${p.dataVersion}`),
         ),
@@ -247,7 +259,7 @@ export function mount(root, api) {
     const active = document.activeElement;
     const keyOf = (n) => n.closest('[aria-label]')?.getAttribute('aria-label') + '|' + n.textContent;
     const focusKey = active && body.contains(active) && active.matches('button.seg-btn') ? keyOf(active) : null;
-    body.replaceChildren(profilePanel(), ...view.profiles.map(profileSection), msg);
+    body.replaceChildren(profilePanel(), generalPanel(), ...view.profiles.map(profileSection), msg);
     if (focusKey) {
       for (const b of body.querySelectorAll('button.seg-btn')) {
         if (keyOf(b) === focusKey) {
@@ -329,6 +341,11 @@ export function mount(root, api) {
     const ok = await run(() => api.patch(`/api/settings/profiles/${profileId}`, patch));
     // Optionen am laufenden Profil wirken erst nach einem Start; ohne automatischen Neustart sagen wir das
     if (ok && !waiting && patch.modules && profileId === view.running && !view.restartAvailable) msg.textContent = 'Gilt nach dem nächsten Start.';
+  };
+  // Allgemeine Optionen gelten im laufenden Profil: wie eine Modul-Option am laufenden Profil
+  const saveGeneral = async (patch) => {
+    const ok = await run(() => api.patch('/api/settings/general', patch));
+    if (ok && !waiting && !view.restartAvailable) msg.textContent = 'Gilt nach dem nächsten Start.';
   };
   const switchProfile = (id) => run(() => api.post('/api/settings/active', { profile: id }));
 

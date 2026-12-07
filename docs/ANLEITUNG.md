@@ -110,7 +110,7 @@ Tray-Menü, „Overlay über dem Spiel“, oder vom Handy (Mining, „Overlay“
 | `Overlay-Seite: …` | Fehlermeldung aus der Overlay-Seite selbst (gleiche Meldung höchstens einmal pro Minute) | nur Hinweis für die Fehlersuche |
 | `Overlay: … wiederholt; neuer Aufbau in …` / `… Heilungen in 600 s ohne Erfolg …` | Heilung hilft nicht dauerhaft | Fenster höchstens alle 10 s neu; nach 5 Heilungen in 10 Minuten (gleich welcher Art) nur noch alle 5 Minuten ein Versuch |
 
-Der Zugangsschlüssel steht nie im Log (`token=***`). Die Dev-Schalter (Menü „Dev“, sichtbar erst mit „Dev-Modul anzeigen“ unter „Einstellungen“) wirken nicht auf das Overlay: Sie ändern nur, was der Server speichert. Das Ein- oder Ausschalten des Dev-Moduls am laufenden Profil startet den Server kurz neu; das Overlay lädt danach von selbst neu.
+Der Zugangsschlüssel steht nie im Log (`token=***`). Die Dev-Schalter (Menü „Dev“, sichtbar erst mit „Dev-Modul anzeigen“ unter „Einstellungen“) wirken nicht auf das Overlay: Sie ändern nur, was der Server speichert. Das Ein- oder Ausschalten des Dev-Moduls startet den Server kurz neu; das Overlay lädt danach von selbst neu.
 
 ## Sprunghilfen: Aaron Halo
 
@@ -134,12 +134,17 @@ Der Aaron Halo ist der Asteroidengürtel in Stanton (rund 19,7 bis 21,3 Gm vom S
 
 Unter „Einstellungen“ wählst du das Profil: **LIVE** (Spieldaten 4.10) oder **PTU** (Spieldaten 5.0). Welches läuft, zeigt der Kasten „LIVE 4.10“ bzw. „PTU 5.0“ oben in der Seitenleiste. Beim Wechsel startet das Tool kurz neu, die Seite verbindet sich danach von selbst wieder.
 
+Unter **Allgemein** stehen Optionen, die für beide Profile gleich gelten:
+
+- **Dev-Modul anzeigen:** blendet das Menü „Dev“ ein oder aus, egal ob LIVE oder PTU läuft (Standard: Aus, siehe Abschnitt Menü „Dev“). Steht `modules.dev.enabled` in `local.json`, ist der Schalter hier gesperrt („festgelegt in local.json“).
+
+Die Kästen **PU (LIVE)** und **PTU** enthalten die Optionen je Profil:
+
 - **Sprachpaket:** Standard oder StarStrings. StarStrings gibt es nur für LIVE, unter PTU ist es gesperrt.
 - **Controls:** schaltet die Seite „Controls“ je Profil ein oder aus. Steht der Schalter in `local.json`, ist er hier gesperrt („festgelegt in local.json“).
-- **Dev-Modul anzeigen:** blendet das Menü „Dev“ je Profil ein oder aus (Standard: Aus, siehe Abschnitt Menü „Dev“). Steht `modules.dev.enabled` in `local.json`, ist der Schalter hier gesperrt („festgelegt in local.json“).
 - **Treiber, Telemetrie-Quelle und Port:** erscheinen, wenn das Profil mehrere Möglichkeiten hat (PTU). Telemetrie-Quelle ist **Aus** oder **gRPC** (Standard unter PTU); den Port gibt es nur bei gRPC. Die frühere Quelle „Test“ gibt es nicht mehr, wer sie gewählt hatte, bekommt wieder den Standard (gRPC). **Achtung:** Mit dem Treiber „game-action“ gehen Befehle dann wieder ans Spiel statt nur ins Protokoll (das Log sagt es beim Start).
 
-Controls, Dev-Modul, Treiber und Telemetrie wirken erst nach einem Neustart. Ändert man sie am laufenden Profil, startet das Tool dafür kurz von selbst neu.
+Controls, Treiber, Telemetrie und das Dev-Modul wirken erst nach einem Neustart. Ändert man Controls, Treiber oder Telemetrie am laufenden Profil oder schaltet das Dev-Modul ein oder aus, startet das Tool dafür kurz von selbst neu.
 
 Die Einstellungen gelten für alle Geräte und bleiben nach Neustart und Update erhalten (`data\core\settings.json`).
 
@@ -161,7 +166,7 @@ Unter PTU kann das Spiel seinen Zustand (Fahrwerk, Licht, Geschwindigkeit …) �
 
 Schalter für die Entwicklung des Tools. Für normales Spielen alles auf „Aus“ lassen.
 
-Das Menü ist standardmäßig aus und steht dann nicht in der Navigation. Einschalten: unter „Einstellungen“ beim laufenden Profil „Dev-Modul anzeigen“ auf „An“ stellen. Das Tool startet kurz neu, danach steht „Dev“ ganz unten in der Navigation. Der Schalter gilt je Profil (LIVE und PTU getrennt). Ist das Dev-Modul aus, speichert das Tool keine Bilder, auch wenn darin vorher ein Schalter an war; die Schalter bleiben gespeichert und gelten wieder, sobald das Menü an ist.
+Das Menü ist standardmäßig aus und steht dann nicht in der Navigation. Einschalten: unter „Einstellungen“, Abschnitt „Allgemein“, „Dev-Modul anzeigen“ auf „An“ stellen. Das Tool startet kurz neu, danach steht „Dev“ ganz unten in der Navigation. Der Schalter gilt allgemein, für LIVE und PTU gleich. Ist das Dev-Modul aus, speichert das Tool keine Bilder, auch wenn darin vorher ein Schalter an war; die Schalter bleiben gespeichert und gelten wieder, sobald das Menü an ist.
 
 - **OCR-Scans als Bild speichern:** Trainingsdaten für die Texterkennung (siehe Mining).
 - **Radar-Bilder speichern:** Bilder vom Live-Lesen der Radar-Signaturen, wenn ein Schild neu erscheint oder eine Zahl neu bestätigt wird (die letzten 120).

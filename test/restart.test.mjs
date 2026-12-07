@@ -75,7 +75,7 @@ test('Profilwechsel startet die App im selben Prozess neu', async () => {
   }
 });
 
-test('Dev-Schalter am laufenden Profil: Neustart, danach läuft das Dev-Modul', async () => {
+test('Dev-Schalter (allgemein): Neustart, danach läuft das Dev-Modul', async () => {
   let started = 0;
   const runner = newRunner({ onStarted: () => started++ });
   const first = await runner.start();
@@ -83,10 +83,10 @@ test('Dev-Schalter am laufenden Profil: Neustart, danach läuft das Dev-Modul', 
     const base = (app) => `http://127.0.0.1:${app.port}`;
     const devState = async (app) => (await (await fetch(`${base(app)}/api/modules`)).json()).modules.find((m) => m.id === 'dev').state;
     assert.equal(await devState(first), 'disabled');
-    const res = await fetch(`${base(first)}/api/settings/profiles/live`, {
+    const res = await fetch(`${base(first)}/api/settings/general`, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ modules: { dev: { enabled: true } } }),
+      body: JSON.stringify({ dev: { enabled: true } }),
     });
     assert.equal((await res.json()).restart, true);
     await waitFor(() => runner.current() && runner.current() !== first, 10000);
