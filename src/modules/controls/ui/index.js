@@ -1,11 +1,13 @@
 import { el, icon, chip, pageHead, panel, button, fmtDec } from '/ui.js';
 import { createShipView } from './shipView.js';
 import { applyMessage, buttonState, statusLine, instrumentRows } from './telemetryView.js';
+import { completeLayout, moveItem, nextSize, usedRows } from './gridLayout.js';
 
 const ALERT_MS = 6000;
 const FLASH_MS = 220;
 const FAILED_MS = 700;
 const LOG_MAX = 12;
+const HINT_MS = 4000;
 
 export async function mount(root, api) {
   const els = new Map(); // id -> Knopf
@@ -15,7 +17,12 @@ export async function mount(root, api) {
   let driverName = '';
 
   // ---- Grundgerüst ----
-  const head = pageHead(api, { title: 'Controls' });
+  // Anordnen (Testversion): Bearbeiten-Modus für das Raster
+  const arrangeBtn = button('Anordnen', { iconName: 'swap', onclick: () => setEditing(true) });
+  const doneBtn = button('Fertig', { variant: 'primary', iconName: 'check', onclick: saveGrid });
+  const cancelBtn = button('Abbrechen', { variant: 'ghost', iconName: 'x', onclick: () => setEditing(false) });
+  arrangeBtn.hidden = doneBtn.hidden = cancelBtn.hidden = true;
+  const head = pageHead(api, { title: 'Controls', actions: [arrangeBtn, cancelBtn, doneBtn] });
   const meta = el('div', { class: 'page-meta' });
 
   const alertText = el('p');
@@ -39,7 +46,14 @@ export async function mount(root, api) {
   const logPanel = panel({ idx: 'LOG', title: 'Rückmeldung', id: 'h-controls-log' }, logList, logEmpty);
 
   const grid0 = el('div', { class: 'controls-grid' }, keys, logPanel);
-  root.append(head, alertEl, grid0);
+  const barHint = el('span', { class: 'grid-hint' });
+  const editBar = el(
+    'div',
+    { class: 'note grid-bar', hidden: true },
+    icon('info'),
+    el('p', {}, el('b', {}, 'Anordnen'), ' Buttons mit der Maus auf ein Feld ziehen, Größe mit dem Knopf oben rechts. Drücken ist gesperrt. ', barHint),
+  );
+  root.append(head, alertEl, editBar, grid0);
 
   function later(fn, ms) {
     const t = setTimeout(() => {
@@ -92,6 +106,132 @@ export async function mount(root, api) {
     logList.hidden = false;
     logEmpty.hidden = true;
   }
+
+  // ---- Raster (Testversion) ----
+  const order = []; // Button-IDs in Config-Reihenfolge
+  const items = new Map(); // id -> .grid-item
+  const sizeEls = new Map(); // id -> Größen-Knopf
+  let cols = 6;
+  let saved = {}; // gespeicherte Positionen vom Server
+  let work = null; // Layout im Bearbeiten-Modus
+  let editing = false;
+  let saving = false;
+  let dragId = null;
+  let hintTimer = null;
+
+  function hint(text, { sticky = false } = {}) {
+    clearTimeout(hintTimer);
+    barHint.textContent = text;
+    hintTimer = sticky || !text ? null : setTimeout(() => (barHint.textContent = ''), HINT_MS);
+  }
+
+  function renderGrid() {
+    if (!order.length) return;
+    const layout = editing ? work : completeLayout(order, saved, cols);
+    keys.style.setProperty('--cols', cols);
+    keys.querySelectorAll('.grid-cell').forEach((c) => c.remove());
+    // DOM in Lesereihenfolge, damit die Tab-Reihenfolge zum Bild passt
+    const sorted = [...layout].sort(([, a], [, b]) => a.y - b.y || a.x - b.x);
+    for (const [id, p] of sorted) {
+      const node = items.get(id);
+      node.style.gridColumn = `${p.x + 1} / span ${p.w}`;
+      node.style.gridRow = `${p.y + 1} / span ${p.h}`;
+      node.draggable = editing;
+      sizeEls.get(id).textContent = `${p.w}×${p.h}`;
+      keys.append(node);
+    }
+    if (!editing) return;
+    const rows = usedRows(layout) + 2;
+    const taken = new Set();
+    for (const p of layout.values()) for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) taken.add(`${x},${y}`);
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        if (taken.has(`${x},${y}`)) continue;
+        keys.append(el('div', { class: 'grid-cell', 'data-x': x, 'data-y': y, style: { gridColumn: `${x + 1}`, gridRow: `${y + 1}` } }));
+      }
+    }
+  }
+
+  function setEditing(on) {
+    if (on && !order.length) return;
+    editing = on;
+    work = on ? completeLayout(order, saved, cols) : null;
+    keys.classList.toggle('is-editing', on);
+    arrangeBtn.hidden = on;
+    doneBtn.hidden = cancelBtn.hidden = !on;
+    editBar.hidden = !on;
+    hint('');
+    renderGrid();
+  }
+
+  async function saveGrid() {
+    if (!editing || saving) return;
+    saving = true;
+    doneBtn.disabled = cancelBtn.disabled = true;
+    try {
+      const res = await api.put('/api/controls/grid', { cols, items: Object.fromEntries(work) });
+      saved = res.items ?? {};
+      setEditing(false);
+    } catch (err) {
+      showAlert(err.message || String(err), { title: 'Anordnung', autoHide: false });
+    } finally {
+      saving = false;
+      doneBtn.disabled = cancelBtn.disabled = false;
+    }
+  }
+
+  function dropTarget(e) {
+    const t = e.target.closest?.('.grid-cell, .grid-item');
+    return t && keys.contains(t) ? t : null;
+  }
+  keys.addEventListener('dragstart', (e) => {
+    const node = e.target.closest?.('.grid-item');
+    if (!editing || !node) return e.preventDefault();
+    dragId = node.dataset.id;
+    e.dataTransfer.setData('text/plain', dragId);
+    e.dataTransfer.effectAllowed = 'move';
+    node.classList.add('dragging');
+  });
+  keys.addEventListener('dragend', () => {
+    dragId = null;
+    keys.querySelectorAll('.dragging, .over').forEach((n) => n.classList.remove('dragging', 'over'));
+  });
+  keys.addEventListener('dragover', (e) => {
+    if (!editing || !dragId || !dropTarget(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    keys.querySelectorAll('.over').forEach((n) => n.classList.remove('over'));
+    dropTarget(e).classList.add('over');
+  });
+  keys.addEventListener('drop', (e) => {
+    const t = dropTarget(e);
+    if (!editing || !dragId || !t) return;
+    e.preventDefault();
+    const p = t.classList.contains('grid-cell') ? { x: Number(t.dataset.x), y: Number(t.dataset.y) } : work.get(t.dataset.id);
+    const id = dragId;
+    dragId = null;
+    if (!p || t.dataset.id === id) return renderGrid();
+    const r = moveItem(work, id, p.x, p.y, cols);
+    if (r.error) hint(r.error);
+    else work = r.layout;
+    renderGrid();
+  });
+
+  function cycleSize(id) {
+    if (!editing) return;
+    const r = nextSize(work, id, cols);
+    if (r.error) hint(r.error);
+    else work = r.layout;
+    renderGrid();
+  }
+
+  api.on('grid', (g) => {
+    if (!g || typeof g.items !== 'object') return;
+    saved = g.items;
+    if (saving) return;
+    if (editing) return hint('Ein anderes Gerät hat die Anordnung geändert. „Abbrechen“ übernimmt sie, „Fertig“ überschreibt sie.', { sticky: true });
+    renderGrid();
+  });
 
   // ---- Rückmeldung vom PC ----
   const logSpec = (b) => (b?.action && driverName === 'game-action' ? b.action : b?.keys);
@@ -190,6 +330,8 @@ export async function mount(root, api) {
           'data-id': b.id,
           'aria-label': `${b.label}, ${gameAction ? `Aktion ${b.action}` : `Taste ${b.keys}`}${b.hold ? ', wird gehalten' : ''}`,
           onclick: () => {
+            // Im Anordnen-Modus wird nie gesendet (nicht nur per CSS gesperrt)
+            if (editing) return;
             if (availability.get(b.id) === false) {
               showAlert('Diese Aktion ist im Spiel gerade nicht verfügbar', { title: b.label });
               blink(b.id, 'failed', FAILED_MS);
@@ -207,9 +349,26 @@ export async function mount(root, api) {
         (metaEls.set(b.id, el('span', { class: `key-meta${b.hold ? ' hold' : ''}` }, holdText)), metaEls.get(b.id)),
       );
       key.dataset.hold = holdText;
-      keys.append(key);
+      const size = el('button', { type: 'button', class: 'grid-size', title: 'Größe ändern', 'aria-label': `Größe von ${b.label} ändern`, onclick: () => cycleSize(b.id) });
+      const item = el('div', { class: 'grid-item', 'data-id': b.id }, key, size);
+      keys.append(item);
+      items.set(b.id, item);
+      sizeEls.set(b.id, size);
+      order.push(b.id);
       els.set(b.id, key);
       byId.set(b.id, b);
+    }
+    if (order.length) {
+      try {
+        const g = await api.get('/api/controls/grid');
+        cols = g.cols ?? cols;
+        saved = g.items ?? {};
+      } catch (err) {
+        showAlert(`Anordnung nicht geladen, Buttons stehen in Standard-Reihenfolge (${err.message || err})`, { title: 'Anordnung' });
+      }
+      keys.classList.add('is-grid');
+      arrangeBtn.hidden = false;
+      renderGrid();
     }
     if (telemetryOn) await setupTelemetry(data);
     refreshAvailability();
@@ -221,6 +380,7 @@ export async function mount(root, api) {
 
   return () => {
     clearTimeout(alertTimer);
+    clearTimeout(hintTimer);
     for (const t of timers) clearTimeout(t);
     timers.clear();
   };

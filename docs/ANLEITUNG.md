@@ -46,6 +46,14 @@ Die Buttons stehen unter `modules.controls` in der Config. Eigene Buttons gehör
 
 Ein Knopfdruck ist genau eine Tastenaktion bzw. ein Befehl, wie bei einem Stream Deck. Keine Automatik, keine Wiederholungen, keine Verbindung zwischen Texterkennung und Tastendrücken. Das Tool liest keinen Spielspeicher, schleust nichts ins Spiel ein und ändert keine Spieldateien. Tasten gehen über die normale Windows-Schnittstelle (`SendInput`).
 
+### Buttons anordnen (Testversion)
+
+Auf der Seite „Controls“ öffnet **Anordnen** (oben rechts) den Bearbeiten-Modus. Die Buttons liegen in einem Raster mit 6 Spalten; freie Felder sind gestrichelt. Einen Button mit der Maus auf ein Feld ziehen; landet er auf einem anderen Button, tauschen beide die Plätze (wenn die Größen passen, sonst kommt ein kurzer Hinweis). Der kleine Knopf oben rechts am Button schaltet die Größe um: 1×1 → 2×1 → 2×2 → 1×1 (Größen ohne Platz werden übersprungen). **Fertig** speichert, **Abbrechen** verwirft. Im Bearbeiten-Modus wird nichts gesendet.
+
+- Gespeichert wird je Profil in `%APPDATA%\BlackHalo\data\controls\grid-live.json` bzw. `grid-ptu.json` (bei `npm start` unter `data\controls\`), getrennt von der Button-Liste in der Config. Buttons ohne gespeicherten Platz (z. B. neu in der Config) rücken automatisch in die ersten freien Felder; Einträge zu gelöschten Buttons werden ignoriert.
+- Ändert ein anderes Gerät die Anordnung, übernehmen alle offenen Seiten sie sofort (während des Bearbeitens nur mit Hinweis).
+- **Testversion:** nur mit der Maus am PC. Auf dem Handy erscheinen die Buttons weiter als einfache Liste (in Lesereihenfolge der Anordnung), Anordnen per Touch geht noch nicht.
+
 ## Mining Companion
 
 Rechner für die Prospector: Steinwerte eingeben (oder einlesen), Loadout wählen. Das Tool sagt, ob der Stein brechbar ist, mit wie viel Laserleistung, und auf welche Entfernung (z. B. „45 % bei 39 m“). Reicht der Laser nur mit Gadget, steht dort „Machbar mit Gadget“. Der aktuelle Scan ist zwischen PC, Handy und zweitem Bildschirm synchron.

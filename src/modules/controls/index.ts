@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CONTROLS_TELEMETRY_SERVICE, type BhModule, type ControlsTelemetryService, type Logger } from '../../core/types.js';
+import { CONTROLS_TELEMETRY_SERVICE, CORE_SETTINGS_SERVICE, type BhModule, type ControlsTelemetryService, type CoreSettingsService, type Logger } from '../../core/types.js';
+import { createGridStore, GridError } from './grid.js';
 import { createGameClient, type GameClient } from './game/client.js';
 import { createGrpcActionTransport } from './input/actionTransport.js';
 import { isBlockedAction } from './input/blocklist.js';
@@ -232,6 +233,28 @@ const mod: BhModule = {
       telemetry: telemetry.source,
       buttons: buttons.map(({ id, label, combo, hold, icon, state, action }) => ({ id, label, keys: combo.spec, hold, icon, state, action, available: availableOf(action) })),
     }));
+
+    // Freie Anordnung (Testversion): Positionen je Profil, getrennt von den Button-Definitionen
+    const settings = ctx.services.get<CoreSettingsService>(CORE_SETTINGS_SERVICE);
+    const grid = createGridStore({
+      dataDir: ctx.dataDir,
+      profile: () => settings?.get().profile ?? 'live',
+      knownIds: new Set(buttons.map((b) => b.id)),
+      warn: (m) => ctx.log.warn(m),
+    });
+    ctx.http.get('/grid', async () => grid.get());
+    ctx.http.put('/grid', { bodyLimit: 64 * 1024 }, async (req, reply) => {
+      let layout;
+      try {
+        layout = grid.put(req.body);
+      } catch (err) {
+        if (err instanceof GridError) return reply.code(400).send({ error: err.message });
+        ctx.log.error('Anordnung nicht gespeichert:', err);
+        return reply.code(500).send({ error: `Anordnung nicht gespeichert: ${(err as Error).message}` });
+      }
+      ctx.ws.broadcast('grid', layout);
+      return layout;
+    });
 
     ctx.http.post<{ Params: { id: string } }>('/press/:id', async (req, reply) => {
       const button = buttons.find((b) => b.id === req.params.id);
