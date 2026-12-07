@@ -6,7 +6,6 @@ import { el, icon, chip, hintChip, pageHead, button, notice, fmtInt, fmtDec } fr
 const STYLE = `
 .mn-dist { margin: 10px 0 0; font-size: var(--fs-s); color: var(--text-dim); line-height: 1.6; }
 .mn-dist b { color: var(--text); font-family: var(--font-mono, monospace); font-weight: 600; white-space: nowrap; }
-.mn-sig { margin-bottom: 20px; }
 .mn-sig-list { display: grid; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }
 .mn-sig-item { display: grid; grid-template-columns: 52px 1fr; gap: 10px; align-items: start; padding: 8px 10px; border: 1px solid var(--line); background: var(--bg-2, transparent); }
 .mn-sig-item.out { opacity: .55; }
@@ -24,7 +23,7 @@ const STYLE = `
 .mn-live-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); cursor: pointer; }
 .mn-live-item:hover, .mn-live-item:focus-visible { border-color: var(--accent, currentColor); }
 .mn-live-item > span { min-width: 0; }
-.mn-sig .fields { grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); }
+.mn-sig .fields { grid-template-columns: repeat(auto-fill, minmax(min(160px, 100%), 1fr)); }
 .mn-sig .field, .mn-sig .select { min-width: 0; max-width: 100%; }
 .mn-live-item b, .mn-live-item .mn-sig-notes { overflow-wrap: anywhere; }
 .mn-live-item .val { font-family: var(--font-mono, monospace); font-size: 18px; }
@@ -46,10 +45,8 @@ const STYLE = `
 .mn-alt.minor { padding: 2px 5px; opacity: .8; }
 .mn-alt.minor b { font-size: 12px; }
 .mn-alt.minor small { font-size: 10px; }
-.mn .page-actions .select { min-width: 220px; }
 .mn .verdict { cursor: default; }
 .mn .result { scroll-margin-top: 20px; }
-.mn-editor { margin-bottom: 20px; scroll-margin-top: 20px; }
 .mn-editor .panel-body { display: grid; gap: 16px; }
 .mn-editor .fields { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
 .mn-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -60,12 +57,12 @@ const STYLE = `
 .mn-sync { margin-left: auto; font-size: var(--fs-xs); color: var(--text-faint); }
 .mn-sync.bad { color: var(--bad); }
 .mn .mn-check { border-color: var(--warn) !important; box-shadow: 0 0 0 1px var(--warn), 0 0 0 4px color-mix(in srgb, var(--warn) 18%, transparent); }
-.mn-checkbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 16px; padding: 10px 12px; border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 10%, var(--s1)); font-size: 14px; }
+.mn-checkbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 14px; padding: 6px 6px 6px 12px; border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 10%, var(--s1)); font-size: 14px; }
 .mn-checkbar b { color: var(--warn); font-family: var(--font-head); letter-spacing: .08em; text-transform: uppercase; }
-.mn-checkbar .grow { flex: 1; min-width: 160px; }
+.mn-checkbar .grow { flex: 1; min-width: 160px; font-size: 13px; line-height: 1.35; }
+.mn-checkbar .btn { min-height: 34px; padding: 0 12px; }
 .mn-ocr-notes { display: grid; gap: 8px; margin: 0 0 16px; }
-.mn-engine { margin: 0 0 16px; align-items: end; }
-.mn-engine .mn-dim { align-self: center; }
+.mn-ocr-notes:empty { display: none; }
 .mn-variants { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: var(--fs-s); color: var(--text-dim); }
 .mn-variants b { font-family: var(--font-head); letter-spacing: .06em; text-transform: uppercase; font-weight: 700; }
 .mn-c-ok { color: var(--ok); }
@@ -78,7 +75,209 @@ const STYLE = `
 .mn-inert { --oc: repeating-linear-gradient(-45deg, var(--line-strong) 0 3px, var(--s3) 3px 6px); }
 @media (max-width: 520px) {
   .mn .page-actions .select { min-width: 0; }
-  .mn .result, .mn-editor { scroll-margin-top: 72px; }
+  .mn .result { scroll-margin-top: 72px; }
+}
+
+/* ===================== Mining-Cockpit: Anordnung =====================
+   ab 1500 px: drei Spalten Radar | Scan | Ergebnis, jede scrollt für sich, die Seite nicht.
+   900–1499 px: links Reiter Radar | Scan, rechts "Radar live" (kurz) und das Ergebnis, immer sichtbar.
+   unter 900 px: Reiter Radar | Scan | Ergebnis (bleiben oben stehen), Ergebnis-Leiste unten. */
+
+/* Seitenkopf in einer Zeile: Titel, Chips, Loadout */
+.mn .page-head { align-items: center; gap: 10px 20px; margin-bottom: 14px; padding-bottom: 12px; }
+.mn .page-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-width: 0; }
+.mn .page-title .eyebrow { margin: 0; }
+.mn .page-title h1 { font-size: 30px; }
+.mn .page-meta { margin: 0; }
+.mn .page-actions { align-self: center; }
+.mn .page-actions .select { width: 300px; min-width: 200px; }
+/* Texterkennung: kleine Auswahl im Stil eines Chips */
+.mn-engine { display: contents; }
+.mn-engine-chip { padding-right: 4px; cursor: pointer; }
+.mn-engine-chip:hover { border-color: var(--line-strong); }
+.mn-engine-chip:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.mn-chip-select {
+  appearance: none; -webkit-appearance: none; height: 100%; margin: 0; padding: 0 20px 0 0; border: 0; border-radius: 0; cursor: pointer;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23aeb2b5' stroke-width='3' stroke-linecap='square'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 3px center / 12px;
+  color: var(--text); font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+}
+.mn-chip-select:focus { outline: none; }
+.mn-chip-select:disabled { opacity: .6; cursor: progress; }
+.mn-chip-select option { background: var(--s1); color: var(--text); }
+.mn-engine-note { height: auto; min-height: 26px; padding: 3px 10px; white-space: normal; font-family: var(--font-body); font-size: var(--fs-xs); }
+
+/* Reiter (nur unter 1500 px) */
+.mn-tabs { display: none; }
+.mn-tab {
+  appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; min-height: 48px; padding: 0 10px;
+  border: 0; border-radius: 1px; background: transparent; color: var(--text-dim); cursor: pointer; touch-action: manipulation;
+  font-family: var(--font-head); font-stretch: 87.5%; font-weight: 700; font-size: 15px; letter-spacing: .1em; text-transform: uppercase;
+}
+.mn-tab:hover { color: var(--text); }
+.mn-tab .idx { font-family: var(--font-mono); font-size: 12px; font-weight: 500; letter-spacing: 0; color: var(--amber); }
+.mn-badge { padding: 1px 6px; font-family: var(--font-mono); font-size: 11px; font-weight: 600; letter-spacing: 0; background: var(--ok); color: var(--on-signal); }
+.mn-dot { display: inline-block; width: 8px; height: 8px; flex: none; background: var(--warn); }
+
+/* Spalten */
+.mn-cockpit { display: grid; grid-template-columns: minmax(340px, .8fr) minmax(0, 1.2fr) minmax(380px, .9fr); gap: 16px; align-items: stretch; }
+.mn-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; container-type: inline-size; }
+.mn-col > .panel { display: flex; flex-direction: column; }
+.mn-col > .panel:last-child { flex: 1 0 auto; }
+.mn-col > .panel > .panel-body:last-child { flex: 1 0 auto; }
+.mn-sig > .panel-body { display: flex; flex-direction: column; }
+.mn-sig details { margin-top: auto; padding-top: 12px; }
+.mn-sig .mn-live { justify-content: space-between; margin: 0 0 10px; }
+.mn-sig .mn-live:not(:has(> :not(:empty))) { display: none; }
+.mn-live-hint { margin: -4px 0 12px; font-size: var(--fs-xs); color: var(--text-faint); }
+.mn-sig-sep { margin: 4px 0 14px; }
+
+/* Knöpfe im Kopf der Kästen: Live, Overlay; Am PC einlesen, Screenshot, Zurücksetzen */
+.mn-head-actions { display: flex; align-items: center; gap: 6px; }
+.mn-sig > .panel-head h2 { white-space: nowrap; }
+.mn-sig > .panel-head .tag { display: none; }
+.mn-head-actions:not(:has(> .btn:not([hidden]))) { display: none; }
+.mn-head-actions .btn[aria-pressed="true"] { background: var(--amber); border-color: var(--amber); color: var(--on-amber); }
+.mn-scanhead .mn-sync { margin-left: 0; text-align: right; }
+.mn-scan-fields .field { align-content: start; }
+.mn-scan-fields .seg { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@container (min-width: 320px) { .mn .mn-scan-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (min-width: 600px) { .mn .mn-scan-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 12px; } }
+/* Schmale Felder (2 Spalten am Handy, 4 Spalten am PC): Farbschalter kompakt */
+@container (max-width: 459px) or (min-width: 600px) {
+  .mn-scan-fields .seg-btn { gap: 4px; padding: 0 2px; font-size: 12px; letter-spacing: .04em; }
+  .mn-scan-fields .swatch { width: 7px; height: 7px; }
+}
+/* Schmale Spalten: Zusatztexte im Kopf weg, Erz-Tabelle ohne Balken */
+@container (max-width: 560px) { .mn-scanhead .tag { display: none; } }
+@container (max-width: 470px) {
+  .mn .ores .q .bar, .mn .ores tr.main td:first-child::after { display: none; }
+  .mn .ores th, .mn .ores td { padding-left: 4px; padding-right: 4px; }
+  .mn .ores th:first-child, .mn .ores td:first-child { padding-left: 14px; }
+  .mn .ores th:last-child, .mn .ores td:last-child { padding-right: 14px; }
+}
+
+/* Zusammensetzung: am Handy einklappbar */
+.mn-comp-toggle { display: none; }
+
+/* "Radar live" kurz (nur 900–1499 px, solange der Reiter Scan offen ist) */
+.mn-col > .panel.mn-mini { display: none; flex: none; }
+.mn-mini > .panel-head { min-height: 40px; }
+.mn-mini > .panel-head h2 { font-size: 14px; }
+.mn-mini-state { font-family: var(--font-mono); font-size: 11px; color: var(--text-faint); }
+.mn-mini-state.on { color: var(--ok); }
+.mn-mini-list { display: grid; gap: 2px; margin: 0; padding: 6px 8px; list-style: none; }
+.mn-mini-item {
+  display: grid; grid-template-columns: 64px minmax(0, 1fr) 8px; gap: 10px; align-items: center; width: 100%; min-height: 34px; padding: 2px 8px;
+  border: var(--bw) solid transparent; background: transparent; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer;
+}
+.mn-mini-item:hover { border-color: var(--line-strong); }
+.mn-mini-item .val { font-family: var(--font-mono); font-size: 13px; color: var(--text-dim); }
+.mn-mini-item .lab { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mn-mini-item > i { width: 8px; height: 8px; background: var(--ok); }
+.mn-mini-item.unsure .lab { font-style: italic; color: var(--warn); }
+.mn-mini-item.unsure > i { background: var(--warn); }
+.mn-mini-item.old { opacity: .55; }
+
+/* Ergebnis-Leiste (nur unter 900 px, solange der Reiter Ergebnis zu ist) */
+.mn-rbar { display: none; }
+
+/* Loadout-Editor: Schublade über den Spalten */
+.mn-editor {
+  position: fixed; z-index: 50; top: 0; right: 0; bottom: 0; width: min(560px, 100%); overflow-y: auto; overscroll-behavior: contain;
+  border-width: 0 0 0 var(--bw); border-radius: 0; box-shadow: -24px 0 48px rgb(0 0 0 / .55);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.mn-editor > .panel-head { position: sticky; top: 0; z-index: 2; background: var(--s1); padding-top: env(safe-area-inset-top); }
+.mn-backdrop { position: fixed; inset: 0; z-index: 45; background: rgb(10 11 13 / .62); }
+
+/* Ab 900 px: Seite so hoch wie das Fenster, die Spalten scrollen einzeln */
+@media (min-width: 900px) {
+  body[data-view="mining"] main { display: flex; flex-direction: column; height: 100vh; height: 100dvh; padding: 18px 24px 20px; }
+  body[data-view="mining"] #view { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .view.mn { display: flex; flex-direction: column; flex: 1; min-height: 0; width: 100%; max-width: none; }
+  .mn-cockpit { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  .mn-col { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 1px; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+  .mn-col > .panel::before { z-index: 3; }
+  .mn-col > .panel > .panel-head:first-child { position: sticky; top: 0; z-index: 2; background: var(--s1); }
+  .mn .panel-head .btn { min-height: 36px; padding: 0 12px; }
+  .mn .panel-head .btn-icon { width: 36px; padding: 0; }
+}
+
+/* 900–1499 px: Tablet quer */
+@media (min-width: 900px) and (max-width: 1499px) {
+  .mn .page-title .eyebrow, .mn-chip-model { display: none; }
+  .mn .page-actions .select { width: 240px; min-width: 0; }
+  .mn .page-actions .btn .lbl { display: none; }
+  .mn .page-actions .btn { width: var(--field-h); padding: 0; }
+  .mn-cockpit { grid-template-columns: minmax(0, 1fr) minmax(340px, 420px); grid-template-rows: auto minmax(0, 1fr); row-gap: 0; }
+  .mn-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-column: 1; grid-row: 1; background: var(--s1); border: var(--bw) solid var(--line); border-bottom: 0; }
+  .mn-tab[aria-selected="true"] { background: var(--s2); color: var(--text); box-shadow: inset 0 -3px 0 var(--amber); }
+  .mn-tab-result { display: none; }
+  .mn-col-radar, .mn-col-scan { grid-column: 1; grid-row: 2; }
+  .mn-col-res { grid-column: 2; grid-row: 1 / span 2; }
+  .mn[data-tab="radar"] .mn-col-scan, .mn:not([data-tab="radar"]) .mn-col-radar { display: none; }
+  .mn-col-radar > .panel:first-child::before, .mn-col-scan > .panel:first-child::before { display: none; }
+  .mn-col > .panel.mn-mini { display: flex; }
+  .mn[data-tab="radar"] .mn-col > .panel.mn-mini { display: none; }
+}
+
+/* Unter 900 px: Reiter Radar | Scan | Ergebnis, die Seite scrollt */
+@media (max-width: 899px) {
+  .mn .page-head { flex-wrap: wrap; }
+  .mn .page-title { display: contents; }
+  .mn .page-title .eyebrow, .mn-chip-model { display: none; }
+  .mn .page-title h1 { flex: none; font-size: 28px; }
+  .mn .page-actions { flex: 1 1 200px; width: auto; min-width: 0; margin-left: 0; }
+  .mn .page-actions .select { flex: 1; width: auto; min-width: 0; }
+  .mn .page-meta { order: 3; flex-basis: 100%; }
+  .mn-engine-chip { height: var(--field-h); }
+  .mn-cockpit { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .mn-tabs {
+    position: sticky; top: 0; z-index: 15; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 2px;
+    background: var(--bg); border: var(--bw) solid var(--line-strong); border-radius: var(--r-1); box-shadow: 0 -12px 0 var(--bg);
+  }
+  .mn-tab { min-height: 44px; font-size: 14px; gap: 6px; padding: 0 6px; }
+  .mn-tab .idx { display: none; }
+  .mn-tab[aria-selected="true"] { background: var(--amber); color: var(--on-amber); }
+  .mn-tab[aria-selected="true"] .mn-badge { background: var(--bg-deep); color: var(--ok); }
+  .mn:not([data-tab="radar"]) .mn-col-radar, .mn:not([data-tab="scan"]) .mn-col-scan, .mn:not([data-tab="result"]) .mn-col-res { display: none; }
+  /* Knöpfe in eigener Zeile unter dem Titel des Kastens */
+  .mn-sig > .panel-head, .mn-scanhead { flex-wrap: wrap; row-gap: 0; }
+  .mn-head-actions { flex: 1 1 100%; padding-bottom: 10px; }
+  .mn-head-actions .btn:not(.btn-icon) { flex: 1 1 0; min-width: 0; }
+  .mn-scanhead .mn-sync { margin-left: auto; }
+  /* Zusammensetzung einklappbar */
+  .mn-comp-head > h2 { display: none; }
+  .mn-comp-toggle {
+    display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; min-height: 48px; padding: 0; border: 0; background: transparent;
+    color: var(--text); font: inherit; text-align: left; cursor: pointer;
+  }
+  .mn-comp-toggle .idx { font-family: var(--font-mono); font-size: 12px; color: var(--amber); }
+  .mn-comp-toggle .t { font-family: var(--font-head); font-stretch: 87.5%; font-weight: 700; font-size: 15px; letter-spacing: .1em; text-transform: uppercase; }
+  .mn-comp-toggle .s { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-s); color: var(--text-dim); white-space: nowrap; }
+  .mn-comp-toggle[aria-expanded="true"] .s { visibility: hidden; }
+  .mn-comp-toggle .ic { transform: rotate(180deg); color: var(--text-dim); }
+  .mn-comp-toggle[aria-expanded="true"] .ic { transform: none; }
+  .mn-comp-closed .mn-comp-body, .mn-comp-closed .mn-comp-add { display: none; }
+  .mn-comp-closed .mn-comp-head { border-bottom: 0; }
+  /* Ergebnis-Leiste: Urteil und Kernzahlen, Tippen öffnet den Reiter Ergebnis */
+  .mn-rbar {
+    position: fixed; z-index: 25; left: calc(var(--rail-w) + 16px); right: 16px; bottom: calc(8px + env(safe-area-inset-bottom));
+    display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 12px 6px 22px;
+    background: color-mix(in srgb, var(--pc, var(--ok)) 13%, var(--bg)); border: var(--bw) solid color-mix(in srgb, var(--pc, var(--ok)) 55%, transparent);
+    box-shadow: 0 6px 18px rgb(0 0 0 / .55); color: var(--text); font-size: 14px; text-align: left; cursor: pointer; touch-action: manipulation;
+  }
+  .mn-rbar::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 10px; background: repeating-linear-gradient(-45deg, var(--pc, var(--ok)) 0 4px, var(--bg) 4px 8px); }
+  .mn-rbar b { flex: none; font-family: var(--font-head); font-stretch: 87.5%; font-weight: 800; font-size: 16px; letter-spacing: .08em; text-transform: uppercase; color: var(--pc, var(--ok)); }
+  .mn-rbar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); font-size: 13px; }
+  .mn-rbar .ic { transform: rotate(90deg); color: var(--text-dim); }
+  .mn[data-tab="result"] .mn-rbar { display: none; }
+  .mn:not([data-tab="result"]):has(.mn-rbar:not([hidden])) .mn-cockpit { padding-bottom: 68px; }
+}
+@media (max-width: 520px) {
+  .mn-chip-build { display: none; }
+  .mn-tabs { top: calc(var(--mn-topbar, 53px) + env(safe-area-inset-top)); }
+  .mn-rbar { left: 16px; bottom: calc(var(--tabbar-h) + 8px + env(safe-area-inset-bottom)); }
 }
 `;
 
@@ -99,6 +298,9 @@ const LEGACY_SCAN_KEY = 'bh-mining-scan';
 const OPTIONS_KEY = 'bh-mining-options';
 /** Ort für die Signatur-Suche: lokale Kopie des Orts am PC (für alle Geräte gleich); ältere Versionen hatten ihn nur hier. */
 const SIG_LOCATION_KEY = 'bh-mining-sig-location';
+/** Zuletzt gewählter Reiter (Radar, Scan, Ergebnis) auf Handy und Tablet, je Gerät. */
+const TAB_KEY = 'bh-mining-tab';
+const TABS = ['radar', 'scan', 'result'];
 
 const storage = {
   load(key, fallback) {
@@ -208,6 +410,8 @@ export async function mount(root, api) {
   let timer = null;
   let seq = 0;
   let ignoredParts = 0;
+  /** Handy: Zusammensetzung aufgeklappt? Anfangs nur, wenn schon etwas drinsteht. */
+  let compOpen = scan.parts.some((p) => p.ore || p.pct !== '' || p.quality !== '');
   let lastSpoken = '';
 
   const byId = (list, id) => list.find((x) => x.id === id);
@@ -226,12 +430,25 @@ export async function mount(root, api) {
     icon('wrench', 's'),
     el('span', { class: 'lbl' }, 'Loadout bearbeiten'),
   );
+  const buildChip = chip('Spieldaten', data.build.replace(/-LIVE.*/, ''));
+  buildChip.classList.add('mn-chip-build');
   const modelChip = chip('Modell', modelName());
+  modelChip.classList.add('mn-chip-model');
   const hintBox = el('span', { class: 'hint-chips' });
   const renderHints = (profile) => hintBox.replaceChildren(...profileHints(profile, { dataBuild: data.build, ocr: true }).map(hintChip));
+  // Texterkennung wählen (für alle Geräte, am PC gespeichert): BlackHaloOCR (eigenes Modell, Standard) oder PaddleOCR.
+  // Wirkt sofort für Screenshot und Live-Lesen der Radar-Signaturen. Klein im Seitenkopf, im Stil eines Chips.
+  const engineSelect = el('select', { class: 'mn-chip-select', 'aria-label': 'Texterkennung' });
+  const engineNote = el('span', { class: 'chip is-warn mn-engine-note', role: 'note', hidden: true });
+  const engineField = el(
+    'span',
+    { class: 'mn-engine', hidden: true },
+    el('label', { class: 'chip mn-engine-chip' }, 'Texterkennung', engineSelect),
+    engineNote,
+  );
   const head = pageHead(api, {
     title: 'Mining',
-    meta: [chip('Spieldaten', data.build.replace(/-LIVE.*/, '')), modelChip, hintBox],
+    meta: [buildChip, engineField, modelChip, hintBox],
     actions: [loadoutSelect, editButton],
   });
   renderHints(api.profile());
@@ -239,52 +456,127 @@ export async function mount(root, api) {
 
   const scanPanel = el('div', { class: 'panel' });
   const resultContent = el('div', {});
-  // Nur das Urteil vorlesen lassen (feste Live-Region, nicht das ganze Ergebnis nach jedem Tastendruck)
+  // Nur das Urteil vorlesen lassen (feste Live-Region, nicht das ganze Ergebnis nach jedem Tastendruck). Liegt außerhalb
+  // der Spalten: Ein ausgeblendeter Reiter würde sonst nichts vorlesen.
   const spoken = el('div', { class: 'sr-only', 'aria-live': 'polite' });
   const resultPanel = el(
     'section',
     { class: 'panel result', 'aria-labelledby': 'mn-h-res' },
     el('div', { class: 'panel-head' }, el('h2', { id: 'mn-h-res' }, el('span', { class: 'idx' }, '03'), 'Ergebnis'), el('span', { class: 'live' }, el('i', {}), 'LIVE')),
     resultContent,
-    spoken,
   );
+  // Loadout-Editor: Schublade über den Spalten (Klick daneben oder Esc schließt)
   const editorPanel = el('section', { class: 'panel mn-editor', 'aria-labelledby': 'mn-h-editor', hidden: true });
+  const editorBackdrop = el('div', { class: 'mn-backdrop', hidden: true, onclick: () => closeEditor() });
+  editorPanel.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeEditor();
+    }
+  });
 
-  // Handy: Kurz-Urteil unten, solange das Urteil nicht im Bild ist
-  const peekWord = el('b', {});
-  const peekText = el('span', {});
-  const peek = el(
+  // ---------- Reiter (Handy und Tablet) ----------
+  // Unter 1500 px stehen Radar und Scan auf Reitern, unter 900 px auch das Ergebnis. Der zuletzt gewählte Reiter bleibt
+  // je Gerät gespeichert. Ab 1500 px sind die Reiter ausgeblendet, alle drei Spalten stehen nebeneinander.
+  const phoneMq = window.matchMedia('(max-width: 899px)');
+  const wideMq = window.matchMedia('(min-width: 1500px)');
+  let tab = TABS.includes(storage.load(TAB_KEY, 'scan')) ? storage.load(TAB_KEY, 'scan') : 'scan';
+  const radarCount = el('span', { class: 'mn-badge', hidden: true });
+  const scanDot = el('span', { class: 'mn-dot', hidden: true, title: 'Werte bitte prüfen' });
+  const tabButton = (id, ...label) =>
+    el('button', { type: 'button', role: 'tab', id: `mn-tab-${id}`, class: `mn-tab mn-tab-${id}`, 'aria-controls': `mn-col-${id}`, 'data-tab': id, onclick: () => selectTab(id, true) }, ...label);
+  const tabButtons = [
+    tabButton('radar', 'Radar', radarCount),
+    tabButton('scan', el('span', { class: 'idx' }, '01'), 'Scan', scanDot),
+    tabButton('result', el('span', { class: 'idx' }, '03'), 'Ergebnis'),
+  ];
+  const tabList = el('div', { class: 'mn-tabs', role: 'tablist', 'aria-label': 'Mining-Bereiche' }, ...tabButtons);
+  // Pfeiltasten wechseln den Reiter (wie bei Reitern üblich), Tab springt in den Inhalt
+  tabList.addEventListener('keydown', (e) => {
+    const shown = tabButtons.filter((b) => b.offsetParent !== null);
+    const i = shown.indexOf(document.activeElement);
+    if (i < 0) return;
+    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: shown.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    const next = shown[(to + shown.length) % shown.length];
+    selectTab(next.dataset.tab, true);
+    next.focus();
+  });
+  const radarCol = el('div', { class: 'mn-col mn-col-radar', id: 'mn-col-radar' });
+  const scanCol = el('div', { class: 'mn-col mn-col-scan', id: 'mn-col-scan' }, scanPanel);
+  const resultCol = el('div', { class: 'mn-col mn-col-res', id: 'mn-col-result' });
+  const cockpit = el('div', { class: 'mn-cockpit' }, tabList, radarCol, scanCol, resultCol);
+
+  /** Sichtbarer Reiter: Auf dem Tablet steht das Ergebnis immer rechts, dort gilt "Ergebnis" als "Scan". */
+  const shownTab = () => (tab === 'result' && !phoneMq.matches ? 'scan' : tab);
+  function applyTab() {
+    const shown = shownTab();
+    root.dataset.tab = shown;
+    const tabs = !wideMq.matches;
+    for (const b of tabButtons) {
+      const on = b.dataset.tab === shown;
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
+    }
+    // Reiter-Bereiche nur auszeichnen, solange es Reiter gibt (das Ergebnis auf dem Tablet ist immer sichtbar)
+    for (const [col, id] of [[radarCol, 'radar'], [scanCol, 'scan'], [resultCol, 'result']]) {
+      const panel = tabs && (id !== 'result' || phoneMq.matches);
+      if (panel) {
+        col.setAttribute('role', 'tabpanel');
+        col.setAttribute('aria-labelledby', `mn-tab-${id}`);
+      } else {
+        col.removeAttribute('role');
+        col.removeAttribute('aria-labelledby');
+      }
+    }
+  }
+  /** Reiter wählen; user: vom Nutzer gewählt (merken). Ist die Leiste oben angeheftet, beginnt der neue Inhalt unter ihr. */
+  function selectTab(id, user = false) {
+    if (!TABS.includes(id)) return;
+    tab = id;
+    if (user) storage.save(TAB_KEY, id);
+    applyTab();
+    if (phoneMq.matches) {
+      const bar = tabList.getBoundingClientRect();
+      const top = cockpit.getBoundingClientRect().top;
+      // Leiste angeheftet (Inhalt darüber weggescrollt): so weit zurück, dass sie wieder an ihrem Platz steht
+      if (top < bar.top - 1) window.scrollTo({ top: window.scrollY + top - bar.top });
+    }
+  }
+  phoneMq.addEventListener('change', applyTab);
+  wideMq.addEventListener('change', applyTab);
+
+  // Handy: Ergebnis-Leiste unten (Urteil und Kernzahlen), Tippen öffnet den Reiter Ergebnis. Ersetzt das frühere Kurz-Urteil.
+  const resultBarWord = el('b', {});
+  const resultBarText = el('span', {});
+  const resultBar = el(
     'button',
-    {
-      type: 'button',
-      class: 'peek hide',
-      'aria-label': 'Zum Ergebnis springen',
-      hidden: true,
-      onclick: () => resultPanel.scrollIntoView({ behavior: 'smooth', block: 'start' }),
-    },
-    peekWord,
-    peekText,
+    { type: 'button', class: 'mn-rbar', hidden: true, onclick: () => selectTab('result', true) },
+    resultBarWord,
+    resultBarText,
     icon('up', 's'),
   );
-  const observer = 'IntersectionObserver' in window ? new IntersectionObserver(([e]) => peek.classList.toggle('hide', e.isIntersecting), { threshold: 0.15 }) : null;
 
   let liveClock = null;
   // Was die Texterkennung kann (Aufnahme am PC, Erkennungen): einmal holen, Overlay und OCR-Bereich lesen es beide
   const ocrInfo = api.get('/api/mining/ocr');
 
   // ---------- Overlay über dem Spiel ----------
-  // Fenster einschalten: Tray-Menü der Desktop-App. Hier: was es zeigt (für alle Geräte gleich).
-  function overlayPanel() {
-    const section = el('section', { class: 'panel mn-sig', hidden: true, 'aria-labelledby': 'mn-h-ov' });
+  // Fenster einschalten: Tray-Menü der Desktop-App. Hier: Schalter im Kopf des Kastens Radar-Signatur, neben "Live"
+  // (für alle Geräte gleich). Nur sichtbar, wenn Black Halo als Desktop-App läuft. info: nur für Fehler.
+  function overlayToggle() {
     const visible = button('Overlay an', { iconName: 'target', onclick: () => set({ visible: !state?.visible }) });
-    const info = el('p', { class: 'mn-dim' });
+    visible.hidden = true;
+    visible.title = 'Zeigt beim Live-Lesen die Deutung jeder Radar-Signatur direkt neben dem Marker im Spiel (Fenster im Tray-Menü einschalten)';
+    const info = el('span', { class: 'mn-dim', role: 'status' });
     let state = null;
     const render = () => {
       if (!state) return;
       visible.querySelector('.lbl').textContent = state.visible ? 'Overlay aus' : 'Overlay an';
       visible.setAttribute('aria-label', state.visible ? 'Overlay aus' : 'Overlay an');
       visible.setAttribute('aria-pressed', String(state.visible));
-      info.textContent = 'Zeigt beim Live-Lesen die Deutung jeder Radar-Signatur direkt neben dem Marker im Spiel.';
+      info.textContent = '';
     };
     const set = async (patch) => {
       try {
@@ -297,7 +589,7 @@ export async function mount(root, api) {
     Promise.all([api.get('/api/mining/overlay'), ocrInfo])
       .then(([s, o]) => {
         state = s;
-        section.hidden = !o.capture;
+        visible.hidden = !o.capture;
         render();
       })
       .catch(() => {});
@@ -305,11 +597,7 @@ export async function mount(root, api) {
       state = s;
       render();
     });
-    section.append(
-      el('div', { class: 'panel-head' }, el('h2', { id: 'mn-h-ov' }, 'Overlay', el('span', { class: 'tag' }, 'Fenster im Tray-Menü einschalten'))),
-      el('div', { class: 'panel-body' }, el('div', { class: 'mn-live' }, visible), info),
-    );
-    return section;
+    return { button: visible, info };
   }
   // ---------- Radar-Signatur deuten ----------
   // Zahl vom Radar eingeben -> mögliche Vorkommen (Erz x Steine, Bodenfelder, Wracks). Rechnet der PC.
@@ -382,6 +670,20 @@ export async function mount(root, api) {
     liveButton.hidden = true;
     const liveStatus = el('span', { class: 'mn-dim', role: 'status' });
     const liveList = el('ul', { class: 'mn-live-list', 'aria-label': 'Live gelesene Signaturen' });
+    const liveHint = el('p', { class: 'mn-live-hint', hidden: true }, 'Tippen übernimmt den Wert ins Feld Signatur.');
+    const overlay = overlayToggle();
+    // Tablet: "Radar live" kurz neben dem Scan (rechte Spalte über dem Ergebnis). Tippen öffnet den Reiter Radar
+    // (ein sicherer Eintrag übernimmt dabei seinen Wert ins Feld Signatur).
+    const miniState = el('span', { class: 'mn-mini-state' });
+    const miniList = el('ul', { class: 'mn-mini-list', 'aria-label': 'Live gelesene Signaturen, kurz' });
+    const mini = el(
+      'section',
+      { class: 'panel mn-mini', 'aria-labelledby': 'mn-h-mini', hidden: true },
+      el('div', { class: 'panel-head' }, el('h2', { id: 'mn-h-mini' }, 'Radar live'), miniState),
+      miniList,
+    );
+    /** Live war beim letzten Stand an? (null: noch kein Stand) Wird Live eingeschaltet, geht der Reiter Radar auf. */
+    let liveWasOn = null;
     let liveState = null;
     /** Texterkennung gewechselt (anderes Gerät oder hier): kurz sagen, warum die Liste leer ist. */
     let liveEngineSwitch = 0;
@@ -409,6 +711,50 @@ export async function mount(root, api) {
         ? `Live: ${liveState.status}${engine}${switched}${liveState.ms ? ` · ${liveState.ms} ms pro Bild (Aufnahme ${liveState.captureMs}${how}${why}, Erkennung ${liveState.readMs})${fps}` : ''}`
         : '';
       liveList.replaceChildren(...liveState.contacts.map((c) => (c.state === 'uncertain' ? uncertainItem(c) : confirmedItem(c))));
+      const n = liveState.contacts.length;
+      radarCount.textContent = String(n);
+      radarCount.hidden = n === 0;
+      liveHint.hidden = n === 0;
+      renderMini();
+      // Live gerade eingeschaltet (hier oder an einem anderen Gerät): Handy und Tablet zeigen den Reiter Radar
+      if (liveWasOn === false && liveState.on) selectTab('radar', true);
+      liveWasOn = Boolean(liveState.on);
+    };
+    const renderMini = () => {
+      mini.hidden = !liveState.on && !liveState.contacts.length;
+      miniState.textContent = liveState.on ? `● ${liveState.fps ? `${String(liveState.fps).replace('.', ',')} Bilder/s` : liveState.status}` : 'aus';
+      miniState.classList.toggle('on', Boolean(liveState.on));
+      miniList.replaceChildren(
+        ...liveState.contacts.map((c) => {
+          const unsure = c.state === 'uncertain';
+          const lead = unsure ? c.alternatives[0] : null;
+          const cls = !unsure && c.kind === 'class' ? c.alternatives[0] : null;
+          const value = unsure ? lead?.value : c.value;
+          const label = unsure
+            ? `${lead?.label ?? 'unsicher'}${c.alternatives.length > 1 || c.more ? ' oder …' : ''}`
+            : cls?.label ?? c.candidates?.[0]?.short ?? 'unbekannt';
+          const num = value === null || value === undefined ? '…,000' : fmtInt(value);
+          return el(
+            'li',
+            {},
+            el(
+              'button',
+              {
+                type: 'button',
+                class: `mn-mini-item${unsure ? ' unsure' : ''}${Date.now() - c.lastSeen > 15000 ? ' old' : ''}`,
+                'aria-label': `${num} ${label}${unsure ? ' (unsicher)' : ''}: im Radar zeigen`,
+                onclick: () => {
+                  if (!unsure) takeOver(c.value, cls);
+                  selectTab('radar', true);
+                },
+              },
+              el('span', { class: 'val' }, num),
+              el('span', { class: 'lab' }, label),
+              el('i', { 'aria-hidden': 'true' }),
+            ),
+          );
+        }),
+      );
     };
     /**
      * Wert oben übernehmen; die Klasse (Signatur auf ,000, Zahl nicht sicher) setzt keine Zahl und lässt das Feld, wie es
@@ -534,23 +880,35 @@ export async function mount(root, api) {
         ),
       ),
     );
-    return el(
+    const panel = el(
       'section',
       { class: 'panel mn-sig', 'aria-labelledby': 'mn-h-sig' },
-      el('div', { class: 'panel-head' }, el('h2', { id: 'mn-h-sig' }, 'Radar-Signatur', el('span', { class: 'tag' }, 'Vorkommen aus der Ferne erkennen'))),
+      el(
+        'div',
+        { class: 'panel-head' },
+        el('h2', { id: 'mn-h-sig' }, 'Radar-Signatur', el('span', { class: 'tag' }, 'Vorkommen aus der Ferne erkennen')),
+        el('div', { class: 'mn-head-actions' }, liveButton, overlay.button),
+      ),
       el(
         'div',
         { class: 'panel-body' },
-        el('div', { class: 'mn-live' }, liveButton, liveStatus),
+        el('div', { class: 'mn-live' }, liveStatus, overlay.info),
         liveList,
+        liveHint,
         el('div', { class: 'fields' }, el('label', { class: 'field' }, el('span', { class: 'field-label' }, 'Signatur'), input), el('label', { class: 'field' }, el('span', { class: 'field-label' }, 'Ort', el('small', {}, 'optional')), place)),
         out,
         table,
       ),
     );
+    return { panel, mini };
   }
 
-  root.append(head, editorPanel, signaturePanel(), overlayPanel(), el('div', { class: 'mining-grid' }, scanPanel, resultPanel), peek);
+  // Aufbau: Kopf, Reiter und Spalten (Radar | Scan | Ergebnis), Ergebnis-Leiste fürs Handy, Editor als Schublade
+  const radar = signaturePanel();
+  radarCol.append(radar.panel);
+  resultCol.append(radar.mini, resultPanel);
+  root.append(head, cockpit, resultBar, spoken, editorBackdrop, editorPanel);
+  applyTab();
 
   loadoutSelect.addEventListener('change', async () => {
     const previous = store.activeId;
@@ -630,7 +988,7 @@ export async function mount(root, api) {
     // Farbschalter stehen außerhalb des Labels, damit Screenreader sauber vorlesen
     const fields = el(
       'div',
-      { class: 'fields' },
+      { class: 'fields mn-scan-fields' },
       el('label', { class: 'field' }, fieldLabel('Masse'), withUnit('kg', num('mass', 'z. B. 4627', 'numeric'))),
       el(
         'div',
@@ -661,7 +1019,32 @@ export async function mount(root, api) {
       sumBox.classList.toggle('off', values.length > 0 && (s < PCT_SUM[0] || s > PCT_SUM[1]));
       sumFill.style.setProperty('--w', `${Math.min(100, s)}%`);
       sumVal.textContent = `${fmtDec(s, 1)} %`;
+      const rows = scan.parts.filter((p) => p.ore || p.pct !== '' || p.quality !== '').length;
+      compSummary.textContent = rows ? `${rows} Zeile${rows === 1 ? '' : 'n'} · ${fmtDec(s, 1)} %` : 'leer';
     };
+    // Handy: Zusammensetzung einklappbar (Kopf als Knopf); gelber Punkt, wenn darin Felder zu prüfen sind
+    const compSummary = el('span', { class: 's' });
+    const compMarked = Object.keys(scan.marks ?? {}).some((k) => k.startsWith('parts.'));
+    const compToggle = el(
+      'button',
+      {
+        type: 'button',
+        class: 'mn-comp-toggle',
+        'aria-expanded': String(compOpen),
+        'aria-controls': 'mn-comp-body',
+        onclick: () => {
+          compOpen = !compOpen;
+          compToggle.setAttribute('aria-expanded', String(compOpen));
+          scanPanel.classList.toggle('mn-comp-closed', !compOpen);
+        },
+      },
+      el('span', { class: 'idx' }, '02'),
+      el('span', { class: 't' }, 'Zusammensetzung'),
+      compMarked ? el('span', { class: 'mn-dot', title: 'Werte bitte prüfen' }) : null,
+      compSummary,
+      icon('up', 's'),
+    );
+    scanPanel.classList.toggle('mn-comp-closed', !compOpen);
 
     const addButton = button('Zeile', {
       variant: 'ghost',
@@ -675,6 +1058,7 @@ export async function mount(root, api) {
       },
     });
     addButton.setAttribute('aria-label', 'Zeile hinzufügen');
+    addButton.classList.add('mn-comp-add');
 
     const comp = el(
       'div',
@@ -735,6 +1119,7 @@ export async function mount(root, api) {
     const resetButton = button('Zurücksetzen', {
       variant: 'ghost',
       iconName: 'reset',
+      iconOnly: true,
       onclick: () => {
         scan = emptyScan();
         queue({ op: 'reset' });
@@ -745,13 +1130,20 @@ export async function mount(root, api) {
     });
 
     scanPanel.replaceChildren(
-      el('div', { class: 'panel-head' }, el('h2', {}, el('span', { class: 'idx' }, '01'), 'Scan', el('span', { class: 'tag' }, 'auf allen Geräten gleich')), syncState, resetButton),
-      el('div', { class: 'panel-body' }, el('div', { class: 'mn-actions', style: { marginBottom: '16px' } }, captureButton, ocrButton, fileInput), engineField, ocrNotes, checkBar, fields),
-      el('hr', { class: 'panel-sep' }),
-      el('div', { class: 'panel-head' }, el('h2', {}, el('span', { class: 'idx' }, '02'), 'Zusammensetzung', el('span', { class: 'tag' }, 'optional')), addButton),
       el(
         'div',
-        { class: 'panel-body' },
+        { class: 'panel-head mn-scanhead' },
+        el('h2', {}, el('span', { class: 'idx' }, '01'), 'Scan', el('span', { class: 'tag' }, 'auf allen Geräten gleich')),
+        syncState,
+        el('div', { class: 'mn-head-actions' }, captureButton, ocrButton, resetButton),
+        fileInput,
+      ),
+      el('div', { class: 'panel-body' }, ocrNotes, checkBar, fields),
+      el('hr', { class: 'panel-sep' }),
+      el('div', { class: 'panel-head mn-comp-head' }, el('h2', {}, el('span', { class: 'idx' }, '02'), 'Zusammensetzung', el('span', { class: 'tag' }, 'optional')), compToggle, addButton),
+      el(
+        'div',
+        { class: 'panel-body mn-comp-body', id: 'mn-comp-body' },
         comp,
         sumBox,
         el(
@@ -802,6 +1194,7 @@ export async function mount(root, api) {
   const fileInput = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true });
   const ocrButton = button('Screenshot einlesen', { iconName: 'scan', onclick: () => fileInput.click() });
   ocrButton.title = 'Screenshot (1920x1080) auswählen oder mit Strg+V einfügen';
+  ocrButton.querySelector('.lbl').textContent = 'Screenshot';
   const ocrNotes = el('div', { class: 'mn-ocr-notes' });
   fileInput.addEventListener('change', () => {
     const f = fileInput.files?.[0];
@@ -825,16 +1218,7 @@ export async function mount(root, api) {
   });
   captureButton.title = 'Nimmt den Hauptbildschirm des Spiel-PCs auf und liest den Scan (z. B. vom Handy aus, während du im Spiel bist)';
   captureButton.hidden = true;
-  // Texterkennung wählen (für alle Geräte, am PC gespeichert): BlackHaloOCR (eigenes Modell, Standard) oder PaddleOCR.
-  // Wirkt sofort für Screenshot und Live-Lesen der Radar-Signaturen.
-  const engineSelect = el('select', { class: 'select', 'aria-label': 'Texterkennung' });
-  const engineNote = el('small', { class: 'mn-dim' });
-  const engineField = el(
-    'div',
-    { class: 'fields mn-engine', hidden: true },
-    el('label', { class: 'field' }, el('span', { class: 'field-label' }, 'Texterkennung'), engineSelect),
-    engineNote,
-  );
+  // Texterkennung wählen: Auswahl steht im Seitenkopf (engineSelect, siehe Grundgerüst)
   /** "OCR-Scans als Bild speichern" (Menü Dev) an? Nur dann bittet die Leiste auch ohne gelbe Felder ums Bestätigen. */
   let keepSamples = false;
   const showEngine = (info) => {
@@ -945,6 +1329,7 @@ export async function mount(root, api) {
   function updateCheckBar() {
     const n = Object.keys(scan.marks ?? {}).length;
     checkBar.hidden = n === 0 && !(keepSamples && scan.ocrSample);
+    scanDot.hidden = n === 0; // gelber Punkt am Reiter Scan
     const confirm = keepSamples ? ', dann bestätigen' : '';
     checkCount.textContent = n
       ? `${n} Feld${n === 1 ? '' : 'er'} unsicher gelesen (gelb markiert). Falsche Werte korrigieren${confirm}.`
@@ -1148,10 +1533,9 @@ export async function mount(root, api) {
     }
   }
 
-  /** Ergebnisbereich ohne Urteil (Hinweis oder Fehler): Kurz-Urteil auf dem Handy ausblenden. */
+  /** Ergebnisbereich ohne Urteil (Hinweis oder Fehler): Ergebnis-Leiste auf dem Handy ausblenden. */
   function showResultMessage(node) {
-    observer?.disconnect();
-    peek.hidden = true;
+    resultBar.hidden = true;
     resultContent.replaceChildren(node.classList.contains('alert') ? el('div', { class: 'result-body' }, node) : node);
   }
 
@@ -1436,14 +1820,12 @@ export async function mount(root, api) {
       spoken.textContent = said;
     }
 
-    peekWord.textContent = v.text;
-    peekText.textContent = peekInfo;
-    peek.style.setProperty('--pc', `var(--${v.cls})`);
-    peek.hidden = false;
-    if (observer) {
-      observer.disconnect();
-      observer.observe(verdictEl);
-    } else peek.classList.remove('hide');
+    // Ergebnis-Leiste (Handy): Urteil, Leistung, Masse, Haupterz
+    resultBarWord.textContent = v.text;
+    resultBarText.textContent = [peekInfo, `${fmtInt(r.rock.mass)} kg`, mainOre?.name].filter(Boolean).join(' · ');
+    resultBar.setAttribute('aria-label', `Ergebnis öffnen: ${v.long}. ${resultBarText.textContent}`);
+    resultBar.style.setProperty('--pc', `var(--${v.cls})`);
+    resultBar.hidden = false;
   }
 
   // ---------- Loadout-Editor ----------
@@ -1469,12 +1851,14 @@ export async function mount(root, api) {
     editing = structuredClone(loadout);
     renderEditor();
     editorPanel.hidden = false;
-    editorPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    editorBackdrop.hidden = false;
+    editorPanel.scrollTop = 0;
     editorPanel.querySelector('input')?.focus({ preventScroll: true });
   }
 
   function closeEditor() {
     editorPanel.hidden = true;
+    editorBackdrop.hidden = true;
     editButton.focus({ preventScroll: true });
   }
 
@@ -1665,7 +2049,8 @@ export async function mount(root, api) {
     document.removeEventListener('visibilitychange', onVisible);
     document.removeEventListener('paste', onPaste);
     seq++; // späte Antworten nicht mehr anzeigen
-    observer?.disconnect();
+    phoneMq.removeEventListener('change', applyTab);
+    wideMq.removeEventListener('change', applyTab);
     style.remove();
   };
 }
