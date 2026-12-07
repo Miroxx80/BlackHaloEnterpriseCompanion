@@ -130,7 +130,6 @@ const STYLE = `
 .mn-sig .mn-live { justify-content: space-between; margin: 0 0 10px; }
 .mn-sig .mn-live:not(:has(> :not(:empty))) { display: none; }
 .mn-live-hint { margin: -4px 0 12px; font-size: var(--fs-xs); color: var(--text-faint); }
-.mn-sig-sep { margin: 4px 0 14px; }
 
 /* Knöpfe im Kopf der Kästen: Live, Overlay; Am PC einlesen, Screenshot, Zurücksetzen */
 .mn-head-actions { display: flex; align-items: center; gap: 6px; }
