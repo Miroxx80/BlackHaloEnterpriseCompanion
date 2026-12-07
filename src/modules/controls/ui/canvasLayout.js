@@ -14,7 +14,7 @@ export const CELL = 24;
 /** Größte Ausdehnung in Zellen (x + w und y + h). */
 export const CANVAS_MAX = 400;
 /** Kleinste und größte Größe je Elementart. Panels: Rückmeldung, Telemetrie, Schiff. */
-export const LIMITS = {
+const LIMITS = {
   button: { minW: 4, minH: 3, maxW: 80, maxH: 60 },
   panel: { minW: 8, minH: 6, maxW: 80, maxH: 60 },
   heading: { minW: 3, minH: 1, maxW: 80, maxH: 4 },
@@ -27,14 +27,14 @@ export const DECOR_TEXT_MAX = 60;
 export const NAME_MAX = 40;
 /** Standardgröße neuer Gestaltungselemente. */
 const DECOR_SIZE = { heading: { w: 12, h: 2 }, line: { w: 12, h: 1 } };
-/** Standardgröße eines Buttons (etwa so groß wie bisher: 192 × 144 px). */
-export const TILE = { w: 8, h: 6 };
-/** Breite der Rückmeldung, wenn sie rechts neben den Buttons steht (312 px, wie bisher 300 px). */
-export const LOG_W = 13;
+/** Standardgröße eines Buttons (192 × 144 px). */
+const TILE = { w: 8, h: 6 };
+/** Breite der Rückmeldung, wenn sie rechts neben den Buttons steht (312 px). */
+const LOG_W = 13;
 /** Abstand zwischen Elementen der automatischen Anordnung. */
 export const GAP = 1;
 
-export const limitsOf = (kind) => LIMITS[kind] ?? LIMITS.panel;
+const limitsOf = (kind) => LIMITS[kind] ?? LIMITS.panel;
 
 /** Art eines Gestaltungselements aus seiner ID ('heading' | 'line') oder null. */
 export function decorKind(id) {
@@ -59,13 +59,13 @@ const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u;
 /** Mehr als drei Akzente hintereinander auf einem Zeichen: Text würde über seine Zeile hinaus wachsen. */
 const MARK_PILE = /\p{M}{4,}/u;
 /** Kurzer Text (Überschrift, Gerätename): getrimmt, ohne Steuerzeichen; Fehlermeldung als { error }. */
-export function cleanText(v, max, { allowEmpty = false } = {}) {
+export function cleanText(v, max) {
   if (typeof v !== 'string') return { error: 'Bitte einen Text eingeben.' };
   const pasted = v.replace(/[\r\n\t]+/g, ' ');
   if (BAD_CHARS.test(pasted)) return { error: 'Steuerzeichen und unsichtbare Zeichen sind nicht erlaubt.' };
   const t = pasted.trim(); // wie im Server erst nach der Prüfung (trim entfernt auch ein BOM am Anfang)
-  if (!t && !allowEmpty) return { error: 'Bitte einen Text eingeben.' };
-  if (t && !VISIBLE.test(t)) return { error: 'Bitte mindestens ein sichtbares Zeichen eingeben.' };
+  if (!t) return { error: 'Bitte einen Text eingeben.' };
+  if (!VISIBLE.test(t)) return { error: 'Bitte mindestens ein sichtbares Zeichen eingeben.' };
   if (MARK_PILE.test(t)) return { error: 'Zu viele Akzente auf einem Zeichen.' };
   if ([...t].length > max) return { error: `Höchstens ${max} Zeichen.` };
   return t;
@@ -80,7 +80,7 @@ export function snap(px) {
 export const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 /** Innerhalb der Fläche: nicht links/oberhalb, nicht über CANVAS_MAX hinaus. */
-export const inCanvas = (r) => r.x >= 0 && r.y >= 0 && r.x + r.w <= CANVAS_MAX && r.y + r.h <= CANVAS_MAX;
+const inCanvas = (r) => r.x >= 0 && r.y >= 0 && r.x + r.w <= CANVAS_MAX && r.y + r.h <= CANVAS_MAX;
 
 /** IDs, deren Fläche rect berührt (ohne exceptId). */
 export function collisions(layout, rect, exceptId) {
@@ -107,7 +107,7 @@ export function clampSize(kind, w, h) {
 }
 
 /** Gültiger Eintrag für diese Elementart (ganze Zahlen, Größe in den Grenzen, in der Fläche)? */
-export function isValidRect(r, kind) {
+function isValidRect(r, kind) {
   if (!r || typeof r !== 'object' || ![r.x, r.y, r.w, r.h].every(Number.isInteger)) return false;
   const l = limitsOf(kind);
   if (kind === 'line' && (Math.min(r.w, r.h) !== 1 || Math.max(r.w, r.h) < 2)) return false;
@@ -192,7 +192,7 @@ export function defaultSize(kind, cols) {
 }
 
 /** Instrumente und Schiff nebeneinander, wenn jedes mindestens so viele Zellen breit wird. */
-export const SIDE_BY_SIDE_W = 20;
+const SIDE_BY_SIDE_W = 20;
 
 /**
  * Automatische Anordnung für eine Fläche mit cols Spalten: oben links die Buttons in Reihen (TILE, 1 Zelle

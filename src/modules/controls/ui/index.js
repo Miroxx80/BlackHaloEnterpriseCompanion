@@ -394,7 +394,8 @@ export async function mount(root, api) {
   }
 
   /** Fläche mindestens so groß wie die Anordnung (plus Spielraum beim Bearbeiten); sonst füllt sie das Fenster. */
-  function sizeCanvas(layout, room = editing ? EDIT_ROOM : 0) {
+  function sizeCanvas(layout) {
+    const room = editing ? EDIT_ROOM : 0;
     const ext = extent(layout);
     // Nach rechts nur so breit wie nötig; 2 Zellen Spielraum erst, wenn beim Ziehen etwas den rechten Rand erreicht
     // (sonst wäre der Bereich sofort seitlich scrollbar). Nach unten beim Bearbeiten etwas Platz.

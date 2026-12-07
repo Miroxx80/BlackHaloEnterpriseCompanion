@@ -348,7 +348,7 @@ test('UI: gespeicherte Anordnung + fehlende Elemente auf freie Plätze', () => {
   const saved = {
     b1: { x: 0, y: 0, w: 8, h: 6 },
     '@log': { x: 30, y: 0, w: 13, h: 20 },
-    log: { x: 50, y: 0, w: 13, h: 20 }, // alte ID ohne @ (Testversion): unbekannt
+    log: { x: 50, y: 0, w: 13, h: 20 }, // ID ohne @ (kein Button dieses Namens): unbekannt
     alt: { x: 9, y: 0, w: 8, h: 6 },
     b2: { x: 0, y: 0, w: 8, h: 6 }, // überlappt b1
   };
@@ -682,7 +682,6 @@ test('UI: Gestaltungselemente (IDs, Texte, Linie drehen und verlängern)', () =>
   assert.deepEqual(cleanText('\u0301', 60), { error: 'Bitte mindestens ein sichtbares Zeichen eingeben.' });
   assert.deepEqual(cleanText('a' + '\u0301'.repeat(4), 60), { error: 'Zu viele Akzente auf einem Zeichen.' });
   assert.equal(cleanText('Ặ Tiếng Việt · ★ 1', 60), 'Ặ Tiếng Việt · ★ 1', 'normale Akzente und Zeichen bleiben');
-  assert.equal(cleanText('', 40, { allowEmpty: true }), '', 'leerer Name erlaubt');
   assert.equal(cleanText('😀'.repeat(60), 60), '😀'.repeat(60), 'Zeichen, nicht UTF-16-Einheiten');
   // Linie: Richtung bleibt beim Verlängern, Drehen tauscht
   const hl = { x: 2, y: 3, w: 10, h: 1 };

@@ -15,11 +15,11 @@ import type { ProfileId } from '../../core/types.js';
  */
 
 /** Dateiformat-Version. */
-export const LAYOUT_VERSION = 1;
+const LAYOUT_VERSION = 1;
 /** Kantenlänge einer Rasterzelle in Pixeln (nur Information für die Oberfläche). */
-export const CANVAS_CELL = 24;
+const CANVAS_CELL = 24;
 /** Größte Ausdehnung der Fläche in Zellen (x + w und y + h). */
-export const CANVAS_MAX = 400;
+const CANVAS_MAX = 400;
 /**
  * Feste Elemente neben den Buttons. Ihre IDs beginnen mit "@"; Buttons behalten ihre ID aus der Config
  * (siehe buttonKey), deshalb kann keine Button-ID mit einem Panel zusammenfallen.
@@ -45,7 +45,7 @@ export const NAME_MAX = 40;
 export type ElementType = 'button' | 'panel';
 export type DecorType = 'heading' | 'line';
 /** Kleinste und größte Größe je Elementart in Zellen. Trennlinie: zusätzlich genau 1 Zelle dick (siehe checkRect). */
-export const SIZE_LIMITS: Record<ElementType | DecorType, { minW: number; minH: number; maxW: number; maxH: number }> = {
+const SIZE_LIMITS: Record<ElementType | DecorType, { minW: number; minH: number; maxW: number; maxH: number }> = {
   button: { minW: 4, minH: 3, maxW: 80, maxH: 60 },
   panel: { minW: 8, minH: 6, maxW: 80, maxH: 60 },
   heading: { minW: 3, minH: 1, maxW: 80, maxH: 4 },
@@ -54,7 +54,7 @@ export const SIZE_LIMITS: Record<ElementType | DecorType, { minW: number; minH: 
 
 /** ID eines Gestaltungselements: "#h-" (Überschrift) oder "#l-" (Trennlinie) und 8 Zeichen a-z/0-9. */
 const DECOR_ID_RE = /^#([hl])-[a-z0-9]{8}$/;
-export function decorTypeOf(id: string): DecorType | null {
+function decorTypeOf(id: string): DecorType | null {
   const m = DECOR_ID_RE.exec(id);
   return m ? (m[1] === 'h' ? 'heading' : 'line') : null;
 }
@@ -81,7 +81,7 @@ const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const DEVICE_RE = new RegExp(`^${UUID}$`);
 /** Anordnung oder (falls nur die noch da ist) ihre Sicherung. */
 const FILE_RE = new RegExp(`^(${UUID})-(live|ptu)\\.json(?:\\.bak)?$`);
-export function isDeviceId(v: unknown): v is string {
+function isDeviceId(v: unknown): v is string {
   return typeof v === 'string' && DEVICE_RE.test(v);
 }
 
@@ -104,7 +104,7 @@ const MARK_PILE = /\p{M}{4,}/u;
  * Prüft einen kurzen Text (Überschrift, Gerätename): String, ohne Steuerzeichen, getrimmt höchstens max Zeichen.
  * Gibt den getrimmten Text oder eine Fehlermeldung ({ error }) zurück.
  */
-export function checkText(v: unknown, max: number, { allowEmpty = false } = {}): string | { error: string } {
+function checkText(v: unknown, max: number, { allowEmpty = false } = {}): string | { error: string } {
   if (typeof v !== 'string') return { error: 'muss Text sein' };
   if (BAD_CHARS.test(v)) return { error: 'darf keine Steuerzeichen, unsichtbaren Zeichen oder Zeilenumbrüche enthalten' };
   const t = v.trim();
@@ -136,7 +136,7 @@ function checkRect(v: unknown, type: ElementType | DecorType, keys = ITEM_KEYS):
  * lenient (beim Laden der Datei): unbekannte, ungültige oder überlappende Einträge still weglassen.
  * Sonst (beim Speichern) führt jeder Fehler zu CanvasError.
  */
-export function parseCanvas(raw: unknown, known: ReadonlyMap<string, ElementType>, { lenient = false } = {}): CanvasLayout {
+function parseCanvas(raw: unknown, known: ReadonlyMap<string, ElementType>, { lenient = false } = {}): CanvasLayout {
   if (!isObject(raw)) throw new CanvasError('Anordnung muss ein Objekt sein');
   const extra = Object.keys(raw).filter((k) => !(lenient ? FILE_KEYS : PUT_KEYS).includes(k));
   if (extra.length) throw new CanvasError(`Unbekannte Felder: ${extra.slice(0, 5).join(', ')}`);
