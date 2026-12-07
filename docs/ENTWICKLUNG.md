@@ -176,10 +176,44 @@ Unter dem Profil LIVE aus, unter PTU an (Standardwerte der Profile in `src/core/
 - `telemetry/`: lesen. `config.ts` (Config prüfen), `model.ts` (Normfelder, Fieldmap-Auswertung, Diff), `source.ts` (Schnittstelle einer Quelle, Status-Automat), `grpc.ts` (Quelle `grpc`; `off` = keine Quelle), `hub.ts` (Zustand, Status, WS `controls:telemetry`), `throttle.ts`, `ships.ts` (Schiff -> Bild).
 - `game/`: Verbindung zum Spiel. `client.ts` (gRPC-Client), `schema.ts` (sucht `<dataDir>/proto/**/*.proto`), `loopback.ts` (nur lokale Adressen), `backoff.ts`.
 - `input/`: drücken. Treiber `mock`, `windows`, `game-action` (`gameActionDriver.ts`, `actionTransport.ts`), `blocklist.ts` (feste Sperrliste), `sequence.ts`, `keys.ts`.
-- `ui/`: Knöpfe, `telemetryView.js` (Statuszeile, Instrumente), `shipView.js` (Schiffsansicht), `ships/` (Umrisse).
+- `ui/`: Knöpfe und freie Fläche (`index.js`), `canvasLayout.js` (reine Rechenfunktionen der Anordnung, in Node getestet), `telemetryView.js` (Statuszeile, Instrumente), `shipView.js` (Schiffsansicht), `ships/` (Umrisse).
+- `canvas.ts`: gespeicherte Anordnung je Gerät und Profil (siehe unten).
 - `data/`: `fieldmap.json`, `ships/index.json`, `ships/QUELLEN.md`.
 
 Regel: `input/**` importiert nichts aus `telemetry/**` und umgekehrt (Regeltest). Telemetrie löst nie einen Druck aus. `dataDir` von Controls ist `<dataRoot>/controls`. Eine Änderung an `controls.telemetry` braucht einen Neustart.
+
+### Freie Anordnung (`canvas.ts`, `ui/canvasLayout.js`)
+
+Bedienung: [Anleitung, Controls-Seite frei anordnen](ANLEITUNG.md#controls-seite-frei-anordnen-je-gerät). Die Anordnung ändert nur Lage und Aussehen; Tasten und Aktionen kommen ausschließlich aus der Config. Die Grenzen in `canvas.ts` und `ui/canvasLayout.js` müssen zusammenpassen (Tests in `test/controls-canvas.test.mjs`).
+
+**API** (Präfix `/api/controls`, Token wie überall):
+
+- `GET /canvas?device=<uuid>`: Anordnung des Geräts im laufenden Profil; ohne Datei `{ version: 1, cell: 24, name: "", updatedAt: null, items: {}, decor: {} }`.
+- `PUT /canvas?device=<uuid>`: Body `{ version: 1, name?, items, decor? }` (höchstens 64 KB), Antwort ist der gespeicherte Stand mit `updatedAt` vom Server. `items: {}` heißt automatische Anordnung (so speichert „Zurücksetzen“).
+- `DELETE /canvas?device=<uuid>`: löscht Datei und Sicherung im laufenden Profil; 404, wenn es keine gibt.
+- `GET /canvas/devices`: `{ devices: [{ device, name, updatedAt, items }] }` aller gespeicherten Anordnungen im laufenden Profil, neueste zuerst; `items` ist die Anzahl der Einträge (Elemente und Gestaltung), sonst nichts. Liest still (keine Warnung je Aufruf) und listet auch Geräte, von denen nur noch die `.bak` da ist (lassen sich so löschen); unlesbare mit `items: 0`.
+
+Fehler kommen als `400 { error }` mit deutscher Meldung (auch kaputtes JSON, `__proto__`, 413 bei zu großem Body).
+
+**Datei** `<dataDir>/layouts/<uuid>-<live|ptu>.json` (`dataDir` = `<dataRoot>/controls`), atomar geschrieben (`.tmp`, umbenennen), vorheriger lesbarer Stand als `.bak`:
+
+```json
+{ "version": 1, "cell": 24, "name": "PC links", "updatedAt": "2026-12-07T17:38:00.000Z",
+  "items": { "lights": { "x": 0, "y": 2, "w": 8, "h": 6 }, "@log": { "x": 55, "y": 0, "w": 13, "h": 16 } },
+  "decor": { "#h-start123": { "x": 0, "y": 0, "w": 12, "h": 2, "text": "Start & Landung" }, "#l-ab12cd34": { "x": 0, "y": 9, "w": 20, "h": 1 } } }
+```
+
+- Einheiten sind Rasterzellen (24 px), `x + w` und `y + h` höchstens 400. `items`: Buttons unter ihrer ID (beginnt sie mit `@` oder `#`, mit vorangestelltem `@`, `buttonKey`), feste Elemente `@log`, `@telemetry`, `@ship` (die beiden letzten nur mit Telemetrie).
+- `decor`: Überschrift `#h-` bzw. Trennlinie `#l-` plus 8 Zeichen `a-z0-9`. Überschrift mit `text` (getrimmt 1 bis 60 Zeichen, reiner Text mit mindestens einem sichtbaren Zeichen; keine Steuerzeichen, Zeilenumbrüche, unsichtbaren Zeichen wie Nullbreite/BOM/Wortverbinder, Schreibrichtungszeichen inkl. U+200E/U+200F/U+061C, einzelnen Surrogate oder mehr als drei Akzente hintereinander; gilt auch für `name`; die Oberfläche setzt ihn nur als Text), Größe 3×1 bis 80×4. Linie ohne `text`, genau 1 Zelle dick und mindestens 2 lang (`w = 1`: senkrecht). Höchstens 100.
+- `name`: getrimmt höchstens 40 Zeichen, gleiche Zeichenregeln, leer erlaubt. `updatedAt` setzt nur der Server (im PUT ein unbekanntes Feld).
+
+**Prüfung beim Speichern** (`parseCanvas`): nur bekannte Felder und IDs, ganze Zahlen, Grenzen je Art, keine Überlappung zwischen allen Einträgen (Elemente und Gestaltung), sonst 400 und nichts geschrieben. Beim **Laden** fallen ungültige, unbekannte oder überlappende Einträge still weg; ist die Datei unlesbar, gilt `.bak`, sonst die automatische Anordnung. Höchstens 200 Dateien (`MAX_LAYOUT_FILES`); vorhandene Geräte speichern weiter.
+
+**Pfade** entstehen nur aus der geprüften UUID (`isDeviceId`, kleingeschrieben) und der Profil-ID des Servers, nie aus anderen Eingaben. Die Geräteliste liest nur Dateinamen, die genau `<uuid>-<profil>.json` entsprechen.
+
+**Geräte-Kennung:** Browser und Handy erzeugen sie einmal und halten sie im `localStorage` (`bh-device-id`, UUID v4 auch ohne `crypto.randomUUID` per http). Die Desktop-App erzeugt sie einmal in `desktop.json` (`deviceId`, `src/desktop/settings.ts`) und lädt die Oberfläche mit `?token=…&device=…` (`shellUrl`); `web/shell.js` entfernt beide aus der Adresszeile. Die Kennung nimmt es nur im Desktop-Fenster an (User-Agent mit `Electron/`), hält sie dort unter eigenem Schlüssel (`bh-desktop-device-id`, für Neuladen ohne Parameter) und gibt sie als `api.deviceId` an die Module; Browser und Handy ignorieren `?device=`, sonst könnte ein Link ihre eigene Kennung durch die eines anderen Geräts ersetzen. Grund für die feste Kennung: Der `localStorage` hängt am Origin (inkl. Port), ein Portwechsel würde sonst eine neue Kennung erzeugen.
+
+**Oberfläche:** Nur `pressButton` sendet, und nie im Bearbeiten-Modus oder während des Speicherns (Inhalt der Elemente ist dann zusätzlich `inert`). Ein Zeiger (Finger, Mausknopf), der beim Anordnen oder Speichern aufgesetzt wurde, sendet auch nach dem Ende des Modus nicht; nach seinem Loslassen bleibt `pressButton` noch 600 ms gesperrt (`gestureLocked`, der Klick kommt erst nach `pointerup`). Die Fläche liegt in einem eigenen seitlichen Scrollbereich (`.cv-wrap`), die Seite wird nie breiter als das Fenster; Auto-Scroll scrollt seitlich diesen Bereich, senkrecht die Seite, und jeder Rand ist erst scharf, wenn der Zeiger auf ihn zu bewegt wurde (`SCROLL_ARM`). Touch und Fenster bis 520 px: Ziehen und Größe bleiben in der Fensterbreite (`keepInside`); die großen Touch-Griffe nur am gewählten Element. `fitWidth` skaliert samt Abstand (`GAP` bleibt) und ordnet bei starkem Stauchen neu an (`REFLOW_FACTOR`, `reflow`). Ziehen über Pointer-Events; Touch zieht am Griff sofort, sonst erst nach 400 ms langem Drücken (bis dahin scrollt der Finger, `touch-action` nur an den Griffen `none`). Auto-Scroll per `requestAnimationFrame` am Rand des sichtbaren Bereichs (unter der festen Kopfleiste, über der Tab-Leiste am Handy). Reine Funktionen in `canvasLayout.js`: `autoLayout` (am Handy zwei Buttons je Reihe, `tileFor`), `completeLayout` (gespeichert + fehlende + Gestaltung), `fitWidth` und `pushDown` („An Breite anpassen“), `resizeBy`/`rotateLine` (Linien behalten ihre Richtung), `defaultDeviceName`.
 
 ### Fieldmap aktualisieren
 
