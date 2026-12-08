@@ -320,10 +320,30 @@ export async function mount(root, api) {
   /** Offene Button-Dialoge, die ihre Formen-Auswahl bei Änderungen neu aufbauen (Argument: Schalter geändert). */
   const shapeWatchers = new Set();
 
-  /** Editor öffnen (shape: vorhandene Form oder null = neu). Gibt die gespeicherte Form oder null zurück. */
-  async function editShape(shape, usedBy = []) {
+  /** Beispiel für die Vorschau im Formen-Editor aus einem Button (Beschriftung, Symbol, Taste, Halten, Größe in Zellen). */
+  const sampleOf = (b, size) => {
+    const gameAction = driverName === 'game-action' && b.action;
+    return {
+      label: b.label,
+      iconName: b.icon ?? 'key',
+      keyText: gameAction ? b.action : b.keys,
+      isAction: !!gameAction,
+      holdText: b.hold ? `Halten · ${fmtDec(b.hold / 1000, 1)} s` : '',
+      w: size?.w,
+      h: size?.h,
+    };
+  };
+  /**
+   * Editor öffnen (shape: vorhandene Form oder null = neu). Gibt die gespeicherte Form oder null zurück. Vorschau:
+   * sample, sonst der erste Nutzer der Form im laufenden Profil (mit seiner Größe), sonst nur dessen Beschriftung.
+   */
+  async function editShape(shape, usedBy = [], sample = null) {
     if (activeEditor || !shapeOn()) return null;
-    activeEditor = openShapeEditor({ host: root, api, shape, usedBy });
+    if (!sample && usedBy.length) {
+      const mine = usedBy.find((u) => u.profile === (info.profile ?? 'live') && byId.has(u.id));
+      sample = mine ? sampleOf(byId.get(mine.id), (editing ? work : shown)?.get(mine.id)) : { label: usedBy[0].label };
+    }
+    activeEditor = openShapeEditor({ host: root, api, shape, usedBy, sample });
     try {
       return await activeEditor.done;
     } finally {
@@ -385,7 +405,7 @@ export async function mount(root, api) {
         if (choice.act === 'new') await editShape(null);
         else if (!x) continue;
         else if (choice.act === 'edit') await editShape(x, x.usedBy ?? []);
-        else if (choice.act === 'copy') await api.post(SHAPES_API, { name: copyName(x.name, list.map((s) => s.name)), points: x.points, label: x.label ?? null });
+        else if (choice.act === 'copy') await api.post(SHAPES_API, { name: copyName(x.name, list.map((s) => s.name)), points: x.points, label: x.label ?? null, parts: x.parts ?? null });
         else if (choice.act === 'rename') {
           const name = await askText('Form umbenennen', 'Name der Form', x.name, SHAPE_NAME_MAX);
           if (name !== null && name !== x.name && shapeOn()) await api.patch(shapeUrl(x.id), { name });
@@ -1188,7 +1208,16 @@ export async function mount(root, api) {
       shapeField.replaceChildren(el('span', { class: 'field-label', id: 'cv-b-shape-l' }, 'Form', el('small', {}, 'eigene Formen experimentell')), row, panel);
     };
     const newShapeFromDialog = async () => {
-      const saved = await editShape(null);
+      // Vorschau mit den aktuellen Feldern des Button-Dialogs (Beschriftung, Symbol, Taste, Halten)
+      const hold = Number(holdIn.value);
+      const sample = sampleOf({
+        label: labelIn.value.trim(),
+        icon: iconPick.querySelector('input:checked')?.value ?? 'key',
+        keys: keyIn.value.trim(),
+        action: actionIn.value.trim(),
+        hold: Number.isFinite(hold) && hold > 0 ? hold : 0,
+      });
+      const saved = await editShape(null, [], sample);
       if (!saved || !shapeField.isConnected) return;
       shapeLib.set(saved.id, saved);
       customOpen = true;
