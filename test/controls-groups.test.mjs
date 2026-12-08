@@ -39,7 +39,7 @@ const E = (x, y, w, h, mask = null) => ({ rect: { x, y, w, h }, mask, group: fal
 // ---- Unabhängige Prüfung der Regeln (nicht über groupGeometry.js) ----
 const meets = (p, q) => p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h;
 const inBody = (e, g) => e.x >= g.x && e.y >= g.y + 2 && e.x + e.w <= g.x + g.w && e.y + e.h <= g.y + g.h;
-/** Alle Regelverstöße (I1 Zellen nach Masken, I3 Rahmen, I4 Rahmen untereinander, I5 Fläche und Rahmengröße). */
+/** Alle Regelverstöße (I1 Zellen nach Masken, I2 Rahmen, I3 Rahmen untereinander, I4 Fläche und Rahmengröße). */
 function violations(layout, occ = null, { sizes = true } = {}) {
   const out = [];
   const all = [...layout];
@@ -54,9 +54,9 @@ function violations(layout, occ = null, { sizes = true } = {}) {
       if (!meets(p, q)) continue;
       const ga = /^#g-/.test(a);
       const gb = /^#g-/.test(b);
-      if (ga && gb) out.push(`${a}/${b}: I4`);
+      if (ga && gb) out.push(`${a}/${b}: I3`);
       else if (ga || gb) {
-        if (!(ga ? inBody(q, p) : inBody(p, q))) out.push(`${a}/${b}: I3`);
+        if (!(ga ? inBody(q, p) : inBody(p, q))) out.push(`${a}/${b}: I2`);
       } else {
         const ma = occ?.(a, p.w, p.h) ?? null;
         const mb = occ?.(b, q.w, q.h) ?? null;
@@ -236,8 +236,8 @@ test('completeLayout: Rahmen zuletzt geprüft, ungültige fallen weg (Inhalt ble
 });
 
 test('completeLayout: keine gespeicherten Elemente, aber Überschrift/Linie/Rahmen -> automatische Anordnung darunter, nichts geht verloren', () => {
-  // Bugtest-Fund: nach „Alles löschen“ nur Überschrift und Rahmen angelegt, dann taucht ein neuer Button (oder mit
-  // Telemetrie Instrumente/Schiff) auf. Früher legte sich die automatische Anordnung ab (0,0) darüber und decor fiel weg.
+  // Fall: nach „Alles löschen“ nur Überschrift und Rahmen angelegt, dann taucht ein neuer Button (oder mit Telemetrie
+  // Instrumente/Schiff) auf. Die automatische Anordnung darf sich nicht ab (0,0) darüberlegen, sonst fiele decor weg.
   const decor = {
     [hid(0)]: { x: 0, y: 0, w: 12, h: 2, text: 'Flug' },
     [lid(0)]: { x: 20, y: 1, w: 1, h: 6 },
@@ -328,7 +328,7 @@ test('Rahmen verschieben (mit Inhalt) und Größe ändern', () => {
 // ---- Einklappen ----
 
 test('keyStep (Pfeiltasten): über die Rahmengrenze ganz hinein/hinaus, Rahmen wächst bis angeschnittene Elemente ganz drin liegen', () => {
-  // Bugtest-Fund: in Einzelzellen-Schritten ging es nie in einen Rahmen hinein oder heraus (halb darin ist ungültig)
+  // In Einzelzellen-Schritten käme man nie in einen Rahmen hinein oder heraus (halb darin ist ungültig)
   const base = () => new Map([
     [gid(0), { x: 0, y: 0, w: 13, h: 10 }],
     ['gear', { x: 1, y: 3, w: 6, h: 4 }], // Mitglied
@@ -413,7 +413,7 @@ test('keyStep (Pfeiltasten): über die Rahmengrenze ganz hinein/hinaus, Rahmen w
 });
 
 test('groupGrips (Finger): Größen-Griffe außen nur auf freien Zellen, sonst innen auf freiem Rand, sonst schmal', () => {
-  // Bugtest-Fund: am Handy lagen die Griffe immer außen und fingen Berührungen des Nachbarn darunter ab
+  // Lägen die Griffe am Handy immer außen, fingen sie Berührungen des Nachbarn darunter ab
   const l = new Map([[gid(0), { x: 0, y: 0, w: 13, h: 10 }]]);
   assert.deepEqual(L.groupGrips(l, gid(0)), { s: 'out', e: 'out', se: 'out' });
   l.set('scan', { x: 7, y: 10, w: 6, h: 4 }); // direkt darunter

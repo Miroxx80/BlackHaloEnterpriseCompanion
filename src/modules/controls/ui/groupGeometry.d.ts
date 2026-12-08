@@ -11,7 +11,6 @@ export const GROUP_LIMITS: { minW: number; minH: number; maxW: number; maxH: num
 export const MAX_GROUPS: number;
 export const GROUP_TEXT_MAX: number;
 export const GROUP_STYLES: readonly GroupStyle[];
-export const GROUP_ID_RE: RegExp;
 
 export function isGroupId(id: unknown): boolean;
 export function isGroupStyle(v: unknown): v is GroupStyle;

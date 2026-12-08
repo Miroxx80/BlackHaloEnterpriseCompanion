@@ -56,9 +56,9 @@ const BUTTONS_API = '/api/controls/buttons';
 const SHAPES_API = '/api/controls/shapes';
 const shapeUrl = (id) => `${SHAPES_API}/${encodeURIComponent(id)}`;
 const buttonUrl = (id) => `${BUTTONS_API}/${encodeURIComponent(id)}`;
-/** Namen der Zustandsfelder für die Auswahl im Button-Dialog (nur Anzeige). */
 /** Namen der Panels (Arten wie in elements), z. B. im Dialog „Ausgeblendete Elemente“. */
 const PANEL_NAMES = { log: 'Rückmeldung', telemetry: 'Instrumente', ship: 'Schiff' };
+/** Namen der Zustandsfelder für die Auswahl im Button-Dialog (nur Anzeige). */
 const STATE_NAMES = {
   'vehicle.lights': 'Lichter', 'vehicle.landed': 'Gelandet', 'vehicle.gear': 'Fahrwerk', 'vehicle.vtol': 'VTOL',
   'vehicle.doors': 'Türen', 'vehicle.doorsLocked': 'Türen verriegelt', 'vehicle.masterMode': 'Modus (NAV/SCM)',

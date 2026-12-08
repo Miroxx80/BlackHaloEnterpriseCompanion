@@ -728,7 +728,7 @@ test('UI: Gestaltungselemente (IDs, Texte, Linie drehen und verlängern)', () =>
   assert.equal(layout.has(L1), false);
   assert.ok(layout.has('b1') && layout.has('@log'));
   // nur Gestaltungselemente gespeichert (z. B. nach „Alles löschen“): Sie bleiben alle, die automatische Anordnung rückt
-  // als Block so weit nach unten, bis sie mit Abstand frei liegt (früher fiel die Überschrift auf b0 weg)
+  // als Block so weit nach unten, bis sie mit Abstand frei liegt (die Überschrift fällt nicht auf b0 weg)
   const deco = { [H1]: { x: 0, y: 0, w: 4, h: 1, text: 'A' }, [L1]: { x: 0, y: 30, w: 4, h: 1 } };
   const auto = completeLayout(elements, {}, 40, deco).layout;
   assert.ok(noOverlap(auto));
@@ -954,7 +954,7 @@ test('UI: Werkzeugleiste – innen, außen auf freien Zellen, sonst kompakt inne
   assert.equal(spot(big, 'gibtsnicht'), null);
 });
 
-test('UI: Werkzeugleiste – Bugtest-Fall „Lichter“ in der Aussparung einer eigenen Form über „Scan-Modus“', () => {
+test('UI: Werkzeugleiste – Fall „Lichter“ in der Aussparung einer eigenen Form über „Scan-Modus“', () => {
   // Haus 14 × 10: Aussparung unten links 4 × 4 Zellen; „Lichter“ (4 × 3) liegt darin, „Scan-Modus“ direkt darunter.
   // Früher stand die Leiste unter „Lichter“ auf „Scan-Modus“ (Klick dort hätte das falsche Element getroffen).
   const occ = (id, w, h) => (id === 'house' ? shapeMask(HOUSE, w, h) : null);

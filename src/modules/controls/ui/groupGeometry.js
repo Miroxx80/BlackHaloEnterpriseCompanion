@@ -14,9 +14,9 @@
 //
 // Belegungsregeln (paarweise, symmetrisch, siehe pairConflict):
 //   I1 zwei Nicht-Gruppen-Elemente teilen keine belegte Zelle (Masken eigener Formen zählen, occupiedOverlap);
-//   I3 ein Nicht-Gruppen-Element liegt ganz im Körper einer Gruppe oder schneidet ihr Rechteck nicht (Titelleiste und
+//   I2 ein Nicht-Gruppen-Element liegt ganz im Körper einer Gruppe oder schneidet ihr Rechteck nicht (Titelleiste und
 //      Überstehen sind damit ausgeschlossen; eigene Formen zählen hier mit ihrem Rechteck, nicht mit der Maske);
-//   I4 zwei Gruppen schneiden sich nicht (Berühren ist erlaubt, keine Verschachtelung).
+//   I3 zwei Gruppen schneiden sich nicht (Berühren ist erlaubt, keine Verschachtelung).
 // Solid-Modus (automatische Platzierung): Gruppen belegen ihr ganzes Rechteck; so legt die Automatik nie etwas in
 // eine fremde Gruppe.
 import { occupiedOverlap } from './shapeGeometry.js';
@@ -32,7 +32,7 @@ export const GROUP_TEXT_MAX = 40;
 /** Rahmenstile: durchgezogen, gestrichelt, Warnstreifen. */
 export const GROUP_STYLES = ['solid', 'dashed', 'hazard'];
 /** ID eines Gruppenrahmens. */
-export const GROUP_ID_RE = /^#g-[a-z0-9]{8}$/;
+const GROUP_ID_RE = /^#g-[a-z0-9]{8}$/;
 
 /** Ist id die ID eines Gruppenrahmens? */
 export const isGroupId = (id) => typeof id === 'string' && GROUP_ID_RE.test(id);
@@ -50,7 +50,7 @@ export const titleRect = (g) => ({ x: g.x, y: g.y, w: g.w, h: Math.min(GROUP_TIT
 export const bodyRect = (g) => ({ x: g.x, y: g.y + GROUP_TITLE_H, w: g.w, h: Math.max(0, g.h - GROUP_TITLE_H) });
 
 /**
- * Regelmodus: Verletzen a und b eine der Regeln I1, I3, I4? a, b: { rect, mask, group } (mask: Belegung eines
+ * Regelmodus: Verletzen a und b eine der Regeln I1, I2, I3? a, b: { rect, mask, group } (mask: Belegung eines
  * Nicht-Gruppen-Elements oder null = ganzes Rechteck; bei Gruppen ignoriert).
  */
 export function pairConflict(a, b) {

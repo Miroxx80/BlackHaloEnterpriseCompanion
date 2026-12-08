@@ -1,7 +1,7 @@
 // Freie Anordnung der Controls-Seite: reine Rechenfunktionen ohne DOM (in Node testbar).
 // Ein Layout ist eine Map id -> { x, y, w, h } in Rasterzellen (0-basiert, Zelle = CELL Pixel im Quadrat).
 // Elemente: [{ id, kind }] mit kind 'button' | 'log' | 'telemetry' | 'ship'. IDs: buttonKey(Button-ID) bzw. PANEL_IDS.
-// Gestaltungselemente (kind 'heading' | 'line') gibt es nur in der Anordnung, IDs "#h-..." bzw. "#l-...".
+// Gestaltungselemente (kind 'heading' | 'line' | 'group') gibt es nur in der Anordnung, IDs "#h-...", "#l-..." bzw. "#g-...".
 // Die Grenzen müssen zu src/modules/controls/canvas.ts passen (der Server prüft genauso).
 //
 // Belegung (occ): Zwei Elemente dürfen keine Rasterzelle teilen. Ohne occ belegt jedes Element sein ganzes Rechteck.
@@ -14,13 +14,13 @@
 // genauso im Server). Prüfen (canPlace, collisions) gilt im Regelmodus; jede automatische Platzierung (findFree,
 // placeNewButtons, fehlende Elemente, Ausweichen) im Solid-Modus: Rahmen belegen ihr ganzes Rechteck, die Automatik legt
 // so nie etwas in einen fremden Rahmen. Algorithmen, die Elemente verschieben, behandeln Rahmen und Inhalt als Block.
-// Ohne Gruppenrahmen rechnet alles genau wie vorher.
+// Ohne Gruppenrahmen gelten nur die Zellregeln oben.
 import { growMask, occupiedOverlap } from './shapeGeometry.js';
 import {
   GROUP_LIMITS, GROUP_TEXT_MAX, GROUP_TITLE_H, MAX_GROUPS, bodyRect, isGroupId, isGroupStyle, membership, pairConflict, rectsIntersect, solidConflict, titleRect,
 } from './groupGeometry.js';
 
-export { GROUP_STYLES, GROUP_TEXT_MAX, GROUP_TITLE_H, MAX_GROUPS, groupOf, isGroupId, membersOf } from './groupGeometry.js';
+export { GROUP_STYLES, GROUP_TEXT_MAX, MAX_GROUPS, groupOf, isGroupId, membersOf } from './groupGeometry.js';
 
 /** IDs der festen Elemente; beginnen mit "@", damit keine Button-ID mit ihnen zusammenfällt (wie im Server). */
 export const PANEL_IDS = { log: '@log', telemetry: '@telemetry', ship: '@ship' };
@@ -99,7 +99,8 @@ export function snap(px) {
   return n === 0 ? 0 : n; // kein -0
 }
 
-export const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+/** Schneiden sich zwei Rechtecke (gemeinsame Fläche)? Dieselbe Funktion wie rectsIntersect in groupGeometry.js. */
+export const overlaps = rectsIntersect;
 
 /** Maske eines Elements nach occ (null: ganzes Rechteck, auch ohne occ, ohne ID und bei Gruppenrahmen). */
 const maskOf = (occ, id, r) => (occ && id != null && !isGroupId(id) ? occ(id, r.w, r.h) : null);

@@ -50,7 +50,6 @@ export const buttonKey = (id: string): string => (id.startsWith('@') || id.start
 export const MAX_LAYOUT_FILES = 200;
 /** Höchstzahl Überschriften und Trennlinien je Anordnung (Gruppenrahmen zählen getrennt, MAX_GROUPS). */
 export const MAX_DECOR = 100;
-export { GROUP_TEXT_MAX, MAX_GROUPS };
 /** Höchstlänge des Texts einer Überschrift (Zeichen). */
 export const DECOR_TEXT_MAX = 60;
 /** Höchstlänge des Gerätenamens (Zeichen). */
@@ -379,7 +378,7 @@ const shifted = (e: Placed, dx: number, dy: number): Placed => ({ ...e, rect: { 
  *    Rechteck: Was nicht frei ist, bekommt in Lesereihenfolge den ersten freien Platz ab seiner Zeile (1 Zelle Abstand,
  *    innerhalb der bisher genutzten Breite), sonst ab oben, sonst ohne Abstand irgendwo auf der Fläche. Ein Rahmen
  *    nimmt dabei seinen Inhalt mit.
- * Größen bleiben. Ohne Gruppenrahmen genau wie bisher (nur Stufe 2). Gibt die neue Anordnung, die verschobenen IDs
+ * Größen bleiben. Ohne Gruppenrahmen gibt es nur Stufe 2. Gibt die neue Anordnung, die verschobenen IDs
  * und die IDs ohne freien Platz zurück. Ist unplaced nicht leer, bleiben diese Elemente an ihrem alten Platz und die
  * Anordnung passt weiter nicht: dann darf sie nicht gespeichert werden.
  */
