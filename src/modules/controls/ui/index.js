@@ -44,6 +44,8 @@ const LOCK_STALE_MS = 15000;
 const CANVAS_API = '/api/controls/canvas';
 /** Experimentelle Funktion: eigene Button-Formen (src/core/experimental.ts). */
 const SHAPE_FEATURE = 'controls.shapeEditor';
+/** Experimentelle Funktion: Gruppenrahmen anlegen und Titel/Stil ändern (vorhandene gehen immer). */
+const GROUP_FEATURE = 'controls.groups';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BUTTONS_API = '/api/controls/buttons';
 const SHAPES_API = '/api/controls/shapes';
@@ -301,6 +303,7 @@ export async function mount(root, api) {
   // ---- Eigene Formen (experimentell): Editor, Bibliothek, Schalter ----
   /** Experimentelle Funktion „eigene Button-Formen“ frei? (Schalter unter Einstellungen → Allgemein, ohne Neustart) */
   const shapeOn = () => api.experimental?.(SHAPE_FEATURE) === true;
+  const groupsOn = () => api.experimental?.(GROUP_FEATURE) === true;
   /** Offener Formen-Editor ({ done, close }) oder null. Solange er offen ist, sendet pressButton nichts. */
   let activeEditor = null;
   /** „Formen verwalten“ ist gerade offen (wird beim Ausschalten geschlossen). */
@@ -445,8 +448,10 @@ export async function mount(root, api) {
   let workHidden = null; // im Bearbeiten-Modus: auf diesem Gerät ausgeblendete Buttons (Schlüssel wie im Layout)
   let shown = new Map(); // zuletzt gezeigtes Layout
   let shownTexts = new Map(); // Texte der gezeigten Überschriften
+  let shownGroups = new Map(); // Titel und Stil der gezeigten Gruppenrahmen (id -> { text, style })
   let work = null; // Layout im Bearbeiten-Modus (Elemente und Gestaltungselemente)
   let workTexts = null; // Texte der Überschriften im Bearbeiten-Modus
+  let workGroups = null; // Titel und Stil der Gruppenrahmen im Bearbeiten-Modus
   let workName = '';
   /** true: beim Speichern keine Positionen schicken, die Seite ordnet weiter automatisch nach der Fensterbreite an. */
   let autoMode = false;
@@ -559,7 +564,7 @@ export async function mount(root, api) {
     }
     for (const id of layout.keys()) {
       const kind = decorKind(id);
-      if (!kind) continue;
+      if (!kind || kind === 'group') continue; // Gruppenrahmen: noch ohne Knoten, nur im Layout
       let node = nodes.get(id);
       if (!node) canvas.append((node = makeDecorNode(id, kind)));
       if (kind === 'heading') {
@@ -642,9 +647,11 @@ export async function mount(root, api) {
   function render() {
     let layout = work;
     let texts = workTexts;
-    if (!editing) ({ layout, texts } = completeLayout(elements, saved.items, cols(), saved.decor, occ));
+    let groups = workGroups;
+    if (!editing) ({ layout, texts, groups } = completeLayout(elements, saved.items, cols(), saved.decor, occ));
     shown = layout;
     shownTexts = texts;
+    shownGroups = groups;
     syncDecor(layout, texts);
     for (const [id, node] of nodes) node.hidden = !layout.has(id); // ausgeblendete Buttons
     for (const [id, p] of layout) place(id, p);
@@ -652,7 +659,7 @@ export async function mount(root, api) {
     // DOM in Lesereihenfolge: Tab-Reihenfolge und Vorlesen passen zum Bild. Nur die sichtbaren Knoten vergleichen
     // (ausgeblendete Buttons fehlen in der Lesereihenfolge, sonst würde bei jedem render() alles neu angehängt), und
     // nur umhängen, wenn sich die Reihenfolge wirklich geändert hat. Umhängen nimmt den Fokus weg: zurückgeben.
-    const ids = readingOrder(layout);
+    const ids = readingOrder(layout).filter((id) => nodes.has(id));
     const current = [...canvas.children].filter((n) => !n.hidden).map((n) => n.dataset.id);
     if (ids.join('\n') !== current.join('\n')) {
       const focused = canvas.contains(document.activeElement) ? document.activeElement : null;
@@ -699,13 +706,14 @@ export async function mount(root, api) {
     if (on) {
       work = new Map([...shown].map(([id, p]) => [id, { ...p }]));
       workTexts = new Map(shownTexts);
+      workGroups = new Map([...shownGroups].map(([id, g]) => [id, { ...g }]));
       workName = saved.name || defaultName;
       nameText.textContent = workName;
       // Ohne gespeicherte Positionen bleibt die Anordnung automatisch, solange nichts verschoben wird
       autoMode = !Object.keys(saved.items).length && !Object.keys(saved.decor).length;
       placeMissing(); // z. B. ein Button, der gerade auf einem anderen Gerät angelegt wurde
     } else {
-      work = workTexts = null;
+      work = workTexts = workGroups = null;
     }
     canvas.classList.toggle('is-editing', on);
     top.classList.toggle('is-editing', on);
@@ -741,6 +749,7 @@ export async function mount(root, api) {
         for (const [id, p] of work) {
           const kind = decorKind(id);
           if (kind === 'heading') decor[id] = { ...p, text: workTexts.get(id) ?? '' };
+          else if (kind === 'group') decor[id] = { ...p, ...workGroups.get(id) };
           else if (kind) decor[id] = { ...p };
           else items[id] = p;
         }
@@ -833,7 +842,7 @@ export async function mount(root, api) {
   async function addDecor(kind) {
     closeMenu();
     if (!canEdit()) return;
-    const count = [...work.keys()].filter((id) => decorKind(id)).length;
+    const count = [...work.keys()].filter((id) => decorKind(id) && decorKind(id) !== 'group').length;
     if (count >= MAX_DECOR) return hint(`Höchstens ${MAX_DECOR} Überschriften und Trennlinien.`);
     let text = '';
     if (kind === 'heading') {
@@ -875,6 +884,7 @@ export async function mount(root, api) {
     const next = order[order.indexOf(id) + 1] ?? order[order.indexOf(id) - 1];
     work.delete(id);
     workTexts.delete(id);
+    workGroups.delete(id);
     changed();
     render();
     nodes.get(next)?.focus({ preventScroll: true });
@@ -1323,7 +1333,7 @@ export async function mount(root, api) {
     if (!canEdit()) return;
     const ok = await confirmDialog(
       'Anordnung zurücksetzen?',
-      'Dieses Gerät bekommt wieder die automatische Anordnung, die sich nach der Fensterbreite richtet. Überschriften und Trennlinien werden entfernt, ausgeblendete Buttons und Panels wieder gezeigt. Gespeichert wird erst mit „Fertig“; „Abbrechen“ behält die bisherige Anordnung.',
+      'Dieses Gerät bekommt wieder die automatische Anordnung, die sich nach der Fensterbreite richtet. Überschriften, Trennlinien und Gruppenrahmen werden entfernt, ausgeblendete Buttons und Panels wieder gezeigt. Gespeichert wird erst mit „Fertig“; „Abbrechen“ behält die bisherige Anordnung.',
       'Zurücksetzen',
     );
     if (!ok || !editing) return;
@@ -1331,6 +1341,7 @@ export async function mount(root, api) {
     rebuildElements();
     work = autoLayout(elements, cols(), occ);
     workTexts = new Map();
+    workGroups = new Map();
     autoMode = true;
     render();
     hint('Automatische Anordnung. Mit „Fertig“ speichern.', { sticky: true });
@@ -1353,6 +1364,7 @@ export async function mount(root, api) {
     workHidden = new Set([...buttons.map((b) => buttonKey(b.id)), ...panels.map((p) => p.id)]);
     work = new Map();
     workTexts = new Map();
+    workGroups = new Map();
     changed();
     rebuildElements();
     render();
@@ -1432,13 +1444,19 @@ export async function mount(root, api) {
     if (!editing) return;
     workHidden = new Set((other.hidden ?? []).filter(isElementKey));
     rebuildElements();
-    const { layout, texts } = completeLayout(elements, other.items, cols(), other.decor, occ);
+    // Gruppenrahmen eines anderen Geräts sind hier neu: ohne die experimentelle Funktion lehnt der Server sie ab
+    const decor = { ...(other.decor ?? {}) };
+    const dropped = groupsOn() ? [] : Object.keys(decor).filter((id) => decorKind(id) === 'group');
+    for (const id of dropped) delete decor[id];
+    const { layout, texts, groups } = completeLayout(elements, other.items, cols(), decor, occ);
     work = layout;
     workTexts = texts;
-    autoMode = !Object.keys(other.items ?? {}).length && !Object.keys(other.decor ?? {}).length;
+    workGroups = groups;
+    autoMode = !Object.keys(other.items ?? {}).length && !Object.keys(decor).length;
     render();
     const wide = extent(work).w > cols() ? ' Breiter als dieses Fenster: „An Breite anpassen“ holt alles herein.' : '';
-    hint(`Anordnung von „${d.name || 'Unbenanntes Gerät'}“ übernommen, mit „Fertig“ speichern.${wide}`, { sticky: true });
+    const noGroups = dropped.length ? ' Gruppenrahmen nicht übernommen (experimentelle Funktion aus).' : '';
+    hint(`Anordnung von „${d.name || 'Unbenanntes Gerät'}“ übernommen, mit „Fertig“ speichern.${noGroups}${wide}`, { sticky: true });
   }
 
   // ---- Ziehen und Größe ändern (Maus, Stift, Touch) ----

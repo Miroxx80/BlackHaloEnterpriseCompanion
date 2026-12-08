@@ -14,9 +14,9 @@ beforeEach(() => {
   file = join(mkdtempSync(join(tmpdir(), 'bh-exp-')), 'core', 'settings.json');
 });
 const make = (extra = {}) => createCoreSettings({ role: 'companion', file, localSwitches: {}, log, ...extra });
-const FEATURE_IDS = ['controls.shapeEditor'];
+const FEATURE_IDS = ['controls.shapeEditor', 'controls.groups'];
 
-test('Registry: IDs eindeutig, Formen-Editor als einzige Funktion, mit Name und Beschreibung', () => {
+test('Registry: IDs eindeutig (Formen-Editor, Gruppenrahmen), mit Name und Beschreibung', () => {
   assert.deepEqual(EXPERIMENTAL_FEATURES.map((f) => f.id), FEATURE_IDS);
   for (const f of EXPERIMENTAL_FEATURES) {
     assert.match(f.id, /^[a-z]+\.[A-Za-z]+$/);
@@ -24,6 +24,8 @@ test('Registry: IDs eindeutig, Formen-Editor als einzige Funktion, mit Name und 
   }
   assert.equal(new Set(EXPERIMENTAL_FEATURES.map((f) => f.id)).size, EXPERIMENTAL_FEATURES.length);
   assert.equal(isExperimentalFeature('controls.shapeEditor'), true);
+  assert.equal(isExperimentalFeature('controls.groups'), true);
+  assert.match(EXPERIMENTAL_FEATURES.find((f) => f.id === 'controls.groups').description, /Warnstreifen.*einklappen/);
   assert.equal(isExperimentalFeature('controls.gibtsnicht'), false);
 });
 
@@ -35,6 +37,7 @@ test('Standard: aus, Funktionen gelistet, nichts geschrieben', () => {
   assert.deepEqual(view.features.map((f) => f.id), FEATURE_IDS);
   assert.equal(experimental.enabled(), false);
   assert.equal(experimental.isOn('controls.shapeEditor'), false);
+  assert.equal(experimental.isOn('controls.groups'), false);
   assert.equal(existsSync(file), false);
 });
 
@@ -48,6 +51,7 @@ test('Einschalten: gespeichert, kein Neustart, Listener nur bei Änderung, Modul
   restarts = 0;
   assert.deepEqual(service.updateGeneral({ experimental: { enabled: true } }), { restart: false });
   assert.equal(experimental.isOn('controls.shapeEditor'), true);
+  assert.equal(experimental.isOn('controls.groups'), true);
   assert.equal(experimental.isOn('gibtsnicht'), false, 'unbekannte ID nie frei');
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).general, { modules: { dev: { enabled: true } }, experimental: { enabled: true } });
   // gleicher Wert: kein weiterer Aufruf; andere Änderungen behalten den Schalter

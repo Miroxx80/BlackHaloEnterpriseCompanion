@@ -8,7 +8,19 @@
 // occ(id, w, h) liefert für ein Element die Maske seiner belegten Zellen (Uint8Array w*h, siehe
 // shapeMask in shapeGeometry.js) oder null (ganzes Rechteck); so passt ein anderes Element in die Aussparung eines
 // Buttons mit eigener Form. Alle Funktionen, die Plätze prüfen oder suchen, nehmen occ als letzten Parameter.
+//
+// Gruppenrahmen ("#g-...", kind 'group', experimentell): Rahmen mit Titelleiste im Hintergrund; Mitglied ist, was ganz
+// im Körper unter der Titelleiste liegt (abgeleitet, nicht gespeichert). Regeln, Mitgliedschaft: groupGeometry.js (rechnet
+// genauso im Server). Prüfen (canPlace, collisions) gilt im Regelmodus; jede automatische Platzierung (findFree,
+// placeNewButtons, fehlende Elemente, Ausweichen) im Solid-Modus: Rahmen belegen ihr ganzes Rechteck, die Automatik legt
+// so nie etwas in einen fremden Rahmen. Algorithmen, die Elemente verschieben, behandeln Rahmen und Inhalt als Block.
+// Ohne Gruppenrahmen rechnet alles genau wie vorher.
 import { growMask, occupiedOverlap } from './shapeGeometry.js';
+import {
+  GROUP_LIMITS, GROUP_TEXT_MAX, GROUP_TITLE_H, MAX_GROUPS, bodyRect, isGroupId, isGroupStyle, membership, pairConflict, rectsIntersect, solidConflict, titleRect,
+} from './groupGeometry.js';
+
+export { GROUP_STYLES, GROUP_TEXT_MAX, GROUP_TITLE_H, MAX_GROUPS, groupOf, isGroupId, membersOf } from './groupGeometry.js';
 
 /** IDs der festen Elemente; beginnen mit "@", damit keine Button-ID mit ihnen zusammenfällt (wie im Server). */
 export const PANEL_IDS = { log: '@log', telemetry: '@telemetry', ship: '@ship' };
@@ -26,13 +38,14 @@ const LIMITS = {
   heading: { minW: 3, minH: 1, maxW: 80, maxH: 4 },
   // Trennlinie: genau 1 Zelle dick, waagerecht oder senkrecht je nach Größe (siehe clampSize)
   line: { minW: 1, minH: 1, maxW: 80, maxH: 60 },
+  group: GROUP_LIMITS,
 };
-/** Höchstzahl Überschriften und Trennlinien, Textlängen (wie im Server). */
+/** Höchstzahl Überschriften und Trennlinien (Gruppenrahmen zählen getrennt, MAX_GROUPS), Textlängen (wie im Server). */
 export const MAX_DECOR = 100;
 export const DECOR_TEXT_MAX = 60;
 export const NAME_MAX = 40;
 /** Standardgröße neuer Gestaltungselemente. */
-const DECOR_SIZE = { heading: { w: 12, h: 2 }, line: { w: 12, h: 1 } };
+const DECOR_SIZE = { heading: { w: 12, h: 2 }, line: { w: 12, h: 1 }, group: { w: 16, h: 8 } };
 /** Standardgröße eines Buttons (192 × 144 px). */
 const TILE = { w: 8, h: 6 };
 /** Breite der Rückmeldung, wenn sie rechts neben den Buttons steht (312 px). */
@@ -42,17 +55,17 @@ export const GAP = 1;
 
 const limitsOf = (kind) => LIMITS[kind] ?? LIMITS.panel;
 
-/** Art eines Gestaltungselements aus seiner ID ('heading' | 'line') oder null. */
+/** Art eines Gestaltungselements aus seiner ID ('heading' | 'line' | 'group') oder null. */
 export function decorKind(id) {
-  const m = /^#([hl])-[a-z0-9]{8}$/.exec(id);
-  return m ? (m[1] === 'h' ? 'heading' : 'line') : null;
+  const m = /^#([hlg])-[a-z0-9]{8}$/.exec(id);
+  return m ? (m[1] === 'h' ? 'heading' : m[1] === 'l' ? 'line' : 'group') : null;
 }
 
-/** Neue ID für ein Gestaltungselement: "#h-" bzw. "#l-" und 8 zufällige Zeichen a-z/0-9. */
+/** Neue ID für ein Gestaltungselement: "#h-", "#l-" bzw. "#g-" und 8 zufällige Zeichen a-z/0-9. */
 export function newDecorId(kind, c = globalThis.crypto) {
   const abc = 'abcdefghijklmnopqrstuvwxyz0123456789';
   const b = c.getRandomValues(new Uint8Array(8));
-  return `#${kind === 'heading' ? 'h' : 'l'}-${[...b].map((v) => abc[v % abc.length]).join('')}`;
+  return `#${kind === 'heading' ? 'h' : kind === 'group' ? 'g' : 'l'}-${[...b].map((v) => abc[v % abc.length]).join('')}`;
 }
 
 /**
@@ -88,25 +101,36 @@ export function snap(px) {
 
 export const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
-/** Maske eines Elements nach occ (null: ganzes Rechteck, auch ohne occ oder ohne ID). */
-const maskOf = (occ, id, r) => (occ && id != null ? occ(id, r.w, r.h) : null);
+/** Maske eines Elements nach occ (null: ganzes Rechteck, auch ohne occ, ohne ID und bei Gruppenrahmen). */
+const maskOf = (occ, id, r) => (occ && id != null && !isGroupId(id) ? occ(id, r.w, r.h) : null);
 
 /** Innerhalb der Fläche: nicht links/oberhalb, nicht über CANVAS_MAX hinaus. */
 const inCanvas = (r) => r.x >= 0 && r.y >= 0 && r.x + r.w <= CANVAS_MAX && r.y + r.h <= CANVAS_MAX;
 
 /**
- * IDs, die eine Zelle mit rect teilen (ohne exceptId). self: ID, deren Belegung für rect gilt (Standard exceptId;
- * ohne: ganzes Rechteck); gap: rect samt Belegung um so viele Zellen vergrößert (Abstand); occ: siehe oben.
+ * IDs, die mit rect nicht zusammenpassen (ohne exceptId): gemeinsame belegte Zelle, bei Gruppenrahmen die Regeln aus
+ * groupGeometry.js (pairConflict). self: ID, deren Belegung und Art für rect gilt (Standard exceptId; ohne: ganzes
+ * Rechteck, kein Rahmen); gap: rect samt Belegung um so viele Zellen vergrößert (Abstand, dieselben Regeln); occ: siehe
+ * oben; groupsSolid: Rahmen belegen ihr ganzes Rechteck (automatische Platzierung).
  */
-export function collisions(layout, rect, exceptId, { occ = null, self = exceptId, gap = 0 } = {}) {
+export function collisions(layout, rect, exceptId, { occ = null, self = exceptId, gap = 0, groupsSolid = false } = {}) {
   const cand = gap ? grow(rect, gap) : rect;
   const mask = growMask(maskOf(occ, self, rect), rect.w, rect.h, gap);
+  const selfGroup = isGroupId(self);
+  const test = groupsSolid ? solidConflict : pairConflict;
   const out = [];
-  for (const [id, p] of layout) if (id !== exceptId && occupiedOverlap(p, maskOf(occ, id, p), cand, mask)) out.push(id);
+  for (const [id, p] of layout) {
+    if (id === exceptId) continue;
+    const group = isGroupId(id);
+    const hit = group || selfGroup
+      ? test({ rect: p, mask: null, group }, { rect: cand, mask, group: selfGroup })
+      : occupiedOverlap(p, maskOf(occ, id, p), cand, mask);
+    if (hit) out.push(id);
+  }
   return out;
 }
 
-/** true, wenn rect für id an dieser Stelle erlaubt ist (in der Fläche, keine Überlappung). */
+/** true, wenn rect für id an dieser Stelle erlaubt ist (in der Fläche, keine Überlappung, Regeln der Gruppenrahmen). */
 export function canPlace(layout, id, rect, occ = null) {
   return inCanvas(rect) && collisions(layout, rect, id, { occ }).length === 0;
 }
@@ -176,18 +200,23 @@ export function extent(layout) {
  * Erster freier Platz für ein w×h-Rechteck, zeilenweise von oben links (ab Zeile fromY), innerhalb von cols
  * Spalten (ist das Rechteck breiter als cols, dann ganz links). gap: so viele Zellen Abstand zu anderen
  * Elementen. id: Element, das dorthin soll (seine Belegung nach occ; ohne: ganzes Rechteck). null, wenn die
- * Fläche voll ist.
+ * Fläche voll ist. Optionen: groupsSolid (Standard: an, automatische Platzierung legt nie etwas in einen Rahmen),
+ * x0/y0/maxY: kleinerer Suchbereich (Spalten x0 bis cols - w, Zeilen y0 bis maxY - h, z. B. Körper eines Rahmens).
  */
-export function findFree(layout, w, h, cols, fromY = 0, gap = 0, occ = null, id = null) {
-  const lastX = Math.max(0, Math.min(cols, CANVAS_MAX) - w);
+export function findFree(layout, w, h, cols, fromY = 0, gap = 0, occ = null, id = null, { groupsSolid = true, x0 = 0, y0 = 0, maxY = CANVAS_MAX } = {}) {
+  const lastX = Math.max(x0, Math.min(cols, CANVAS_MAX) - w);
   const own = maskOf(occ, id, { w, h });
-  for (let y = Math.max(0, fromY); y + h <= CANVAS_MAX; y++) {
-    for (let x = 0; x <= lastX; x++) {
-      const hit = collisions(layout, { x, y, w, h }, id ?? undefined, { occ, self: id, gap });
+  // Überspringen ist nur sicher, wo jede Lage bis hinter das störende Element ebenfalls stört: nicht bei Masken und im
+  // Regelmodus nicht bei Rahmen (weiter rechts kann ein Element ganz im Körper liegen)
+  const skip = !own && (groupsSolid || !isGroupId(id));
+  const bottom = Math.min(maxY, CANVAS_MAX);
+  for (let y = Math.max(y0, fromY); y + h <= bottom; y++) {
+    for (let x = x0; x <= lastX; x++) {
+      const hit = collisions(layout, { x, y, w, h }, id ?? undefined, { occ, self: id, gap, groupsSolid });
       if (hit.length === 0) return { x, y, w, h };
       // Hinter das störende Element springen (spart Prüfungen); nur über Rechtecke, eine Aussparung könnte frei sein
-      if (own) continue;
-      const rects = hit.filter((o) => !maskOf(occ, o, layout.get(o)));
+      if (!skip) continue;
+      const rects = hit.filter((o) => !maskOf(occ, o, layout.get(o)) && (groupsSolid || !isGroupId(o)));
       if (rects.length) x = Math.max(x, Math.max(...rects.map((o) => layout.get(o).x + layout.get(o).w + gap)) - 1);
     }
   }
@@ -230,7 +259,7 @@ export function placeNewButtons(layout, elements, missing, cols, fromY = 0, gap 
   if (missing.length === elements.filter((e) => e.kind === 'button').length) {
     const auto = autoLayout(elements, cols, occ);
     const rects = missing.map((e) => auto.get(e.id));
-    if (rects.every((r) => r && inCanvas(r) && collisions(layout, r, undefined, { occ, gap }).length === 0)) return rects;
+    if (rects.every((r) => r && inCanvas(r) && collisions(layout, r, undefined, { occ, gap, groupsSolid: true }).length === 0)) return rects;
   }
   const tile = defaultSize('button', cols);
   return findFreeBlock(layout, missing.length, tile, cols, fromY, gap, occ) ?? findFreeBlock(layout, missing.length, tile, cols, 0, gap, occ);
@@ -248,7 +277,7 @@ export function tileFor(cols) {
 export function defaultSize(kind, cols) {
   const wide = Math.max(LIMITS.panel.minW, Math.min(cols, 48));
   if (kind === 'button') return tileFor(cols);
-  if (kind === 'heading' || kind === 'line') return clampSize(kind, Math.min(cols, DECOR_SIZE[kind].w), DECOR_SIZE[kind].h);
+  if (kind === 'heading' || kind === 'line' || kind === 'group') return clampSize(kind, Math.min(cols, DECOR_SIZE[kind].w), DECOR_SIZE[kind].h);
   if (kind === 'log') return clampSize('log', LOG_W, 16);
   if (kind === 'telemetry') return clampSize(kind, wide, wide >= 40 ? 14 : 20);
   return clampSize(kind, wide, 16); // ship
@@ -321,15 +350,18 @@ export function autoLayout(elements, cols, occ = null) {
 }
 
 /**
- * Gültige Gestaltungselemente aus decor ({ id: { x, y, w, h, text? } }), die nichts in layout überdecken,
- * in layout eintragen. Gibt die Texte der übernommenen Überschriften zurück (Map id -> Text).
+ * Gültige Gestaltungselemente aus decor ({ id: { x, y, w, h, text?, style? } }) in layout eintragen, sofern sie dort
+ * passen: erst Überschriften und Trennlinien, Gruppenrahmen zuletzt (wie der Server; ein ungültiger Rahmen fällt weg,
+ * sein Inhalt bleibt). Gibt { texts, groups } zurück (Map id -> Text der Überschriften, Map id -> { text, style }).
  */
 function addDecor(layout, decor, occ) {
   const texts = new Map();
+  const groups = new Map();
+  const entries = Object.entries(decor ?? {});
   let count = 0;
-  for (const [id, p] of Object.entries(decor ?? {})) {
+  for (const [id, p] of entries) {
     const kind = decorKind(id);
-    if (!kind || count >= MAX_DECOR || !isValidRect(p, kind)) continue;
+    if (!kind || kind === 'group' || count >= MAX_DECOR || !isValidRect(p, kind)) continue;
     let text = '';
     if (kind === 'heading') {
       text = cleanText(p.text, DECOR_TEXT_MAX);
@@ -341,14 +373,23 @@ function addDecor(layout, decor, occ) {
     if (kind === 'heading') texts.set(id, text);
     count++;
   }
-  return texts;
+  for (const [id, p] of entries) {
+    if (decorKind(id) !== 'group' || groups.size >= MAX_GROUPS || !isValidRect(p, 'group') || !isGroupStyle(p.style)) continue;
+    const text = cleanText(p.text, GROUP_TEXT_MAX);
+    if (typeof text !== 'string') continue;
+    const r = { x: p.x, y: p.y, w: p.w, h: p.h };
+    if (collisions(layout, r, undefined, { occ, self: id }).length) continue;
+    layout.set(id, r);
+    groups.set(id, { text, style: p.style });
+  }
+  return { texts, groups };
 }
 
 /**
- * Vollständiges Layout: gespeicherte Positionen (sofern gültig und frei), Überschriften und Trennlinien aus
- * decor, fehlende Elemente (z. B. ein neuer Button nach einem Update) auf den ersten freien Platz. Ist für
- * kein Element etwas gespeichert, gilt die automatische Anordnung. Unbekannte IDs werden ignoriert.
- * Gibt { layout, texts } zurück (texts: Map id -> Text der Überschriften).
+ * Vollständiges Layout: gespeicherte Positionen (sofern gültig und frei), Überschriften, Trennlinien und Gruppenrahmen
+ * aus decor, fehlende Elemente (z. B. ein neuer Button nach einem Update) auf den ersten freien Platz (nie in einen
+ * Rahmen). Ist für kein Element etwas gespeichert, gilt die automatische Anordnung. Unbekannte IDs werden ignoriert.
+ * Gibt { layout, texts, groups } zurück (texts: Map id -> Text der Überschriften; groups: Map id -> { text, style }).
  */
 export function completeLayout(elements, saved, cols, decor = {}, occ = null) {
   const layout = new Map();
@@ -361,9 +402,9 @@ export function completeLayout(elements, saved, cols, decor = {}, occ = null) {
   }
   if (layout.size === 0) {
     const auto = autoLayout(elements, cols, occ);
-    return { layout: auto, texts: addDecor(auto, decor, occ) };
+    return { layout: auto, ...addDecor(auto, decor, occ) };
   }
-  const texts = addDecor(layout, decor, occ);
+  const { texts, groups } = addDecor(layout, decor, occ);
   // Fehlende Buttons (z. B. nach einer Vorlage auf einem anderen Gerät) als Block, wie in autoLayout
   const missing = elements.filter((e) => e.kind === 'button' && !layout.has(e.id));
   const block = placeNewButtons(layout, elements, missing, Math.max(cols, extent(layout).w), 0, 0, occ);
@@ -374,43 +415,62 @@ export function completeLayout(elements, saved, cols, decor = {}, occ = null) {
     const free = findFree(layout, s.w, s.h, Math.max(cols, extent(layout).w), 0, 0, occ, e.id);
     if (free) layout.set(e.id, free);
   }
-  return { layout, texts };
+  return { layout, texts, groups };
 }
 
 /** Rechteck um gap Zellen nach allen Seiten vergrößert (für Abstandsprüfungen). */
 const grow = (r, gap) => ({ x: r.x - gap, y: r.y - gap, w: r.w + 2 * gap, h: r.h + 2 * gap });
+/** Rechteck um dx/dy versetzt. */
+const shift = (p, dx, dy) => ({ ...p, x: p.x + dx, y: p.y + dy });
+/** Mitglieder (ids) eines Rahmens in Körper-Koordinaten (Ursprung: linke obere Ecke des Körpers). */
+const toBody = (layout, g, ids) => new Map(ids.map((id) => [id, shift(layout.get(id), -g.x, -(g.y + GROUP_TITLE_H))]));
 
 /**
  * Überlappungen auflösen: in Lesereihenfolge bleibt jedes Element, wo es ist, wenn dort frei ist; sonst rutscht
  * es unter das störende Element (so oft wie nötig), mit gap Zellen Abstand zu allem um es herum. Passt es unten
  * nicht mehr in die Fläche, bekommt es den ersten freien Platz. Gibt ein neues Layout zurück.
+ * Gruppenrahmen: Es zählt nur die oberste Ebene (Rahmen als ganzes Rechteck, freie Elemente mit Maske); verschiebt sich
+ * ein Rahmen, wandert sein Inhalt mit. members: Map Rahmen-ID -> Mitglieder (ohne: aus der Lage abgeleitet).
  */
-export function pushDown(layout, cols = CANVAS_MAX, gap = 0, occ = null) {
+export function pushDown(layout, cols = CANVAS_MAX, gap = 0, occ = null, members = null) {
+  const own = members ?? membership(layout).members;
+  const inGroup = new Set([...own.values()].flat());
   const out = new Map();
+  const top = new Map(); // oberste Ebene von out (Rahmen decken ihren Inhalt ab)
   const moved = new Set();
   // Abstand gilt für verschobene Elemente (zu allen) und zu verschobenen; was vorher schon (auch ohne Abstand)
   // nebeneinander lag, bleibt so
+  // Rahmen gegen alles: ganzes Rechteck (auch gegen die leeren Zellen einer eigenen Form, wie in den Regeln)
   const hits = (id, r) => {
+    const group = isGroupId(id);
     const mask = maskOf(occ, id, r);
     const near = grow(r, gap);
     const nearMask = growMask(mask, r.w, r.h, gap);
     const mine = moved.has(id);
-    return [...out]
-      .filter(([o, p]) => (mine || moved.has(o) ? occupiedOverlap(p, maskOf(occ, o, p), near, nearMask) : occupiedOverlap(p, maskOf(occ, o, p), r, mask)))
+    return [...top]
+      .filter(([o, p]) => {
+        const rectOnly = group || isGroupId(o);
+        const other = rectOnly ? null : maskOf(occ, o, p);
+        return mine || moved.has(o) ? occupiedOverlap(p, other, near, rectOnly ? null : nearMask) : occupiedOverlap(p, other, r, rectOnly ? null : mask);
+      })
       .map(([o]) => o);
   };
   for (const id of readingOrder(layout)) {
-    const r = { ...layout.get(id) };
+    if (inGroup.has(id)) continue;
+    const orig = layout.get(id);
+    const r = { ...orig };
     for (let hit = hits(id, r); hit.length; hit = hits(id, r)) {
-      r.y = Math.max(...hit.map((h) => out.get(h).y + out.get(h).h)) + gap;
+      r.y = Math.max(...hit.map((h) => top.get(h).y + top.get(h).h)) + gap;
       moved.add(id);
     }
     if (!inCanvas(r)) {
-      const free = findFree(out, r.w, r.h, cols, 0, gap, occ, id) ?? findFree(out, r.w, r.h, cols, 0, 0, occ, id);
+      const free = findFree(top, r.w, r.h, cols, 0, gap, occ, id) ?? findFree(top, r.w, r.h, cols, 0, 0, occ, id);
       if (!free) continue; // Fläche voll: kann praktisch nicht vorkommen (400 × 400 Zellen)
       Object.assign(r, free);
     }
     out.set(id, r);
+    top.set(id, r);
+    for (const m of own.get(id) ?? []) if (layout.has(m)) out.set(m, shift(layout.get(m), r.x - orig.x, r.y - orig.y));
   }
   return out;
 }
@@ -418,24 +478,36 @@ export function pushDown(layout, cols = CANVAS_MAX, gap = 0, occ = null) {
 /** Unter diesem Faktor wird bei „An Breite anpassen“ neu angeordnet statt gestaucht (z. B. PC-Anordnung aufs Handy). */
 const REFLOW_FACTOR = 0.6;
 
+/** Inhalt eines Rahmens (Körper-Koordinaten) als Rahmengröße: Breite mindestens w, Höhe Titel + Inhalt (mindestens minH). */
+function groupSize(inner, w, minH) {
+  const ext = extent(inner);
+  return { w: Math.max(w, ext.w), h: Math.max(minH, GROUP_LIMITS.minH, GROUP_TITLE_H + ext.h) };
+}
+/** Passt ein Rahmen dieser Größe noch in die Grenzen? Sonst wird er aufgelöst (Inhalt wird frei). */
+const groupFits = (s) => s.w <= GROUP_LIMITS.maxW && s.h <= GROUP_LIMITS.maxH;
+
 /**
  * Neu anordnen für eine viel schmalere Fläche: etwa in Lesereihenfolge nacheinander auf den ersten freien Platz (ab
  * der Zeile des vorigen Elements, damit die Reihenfolge bleibt), mit GAP Abstand. Buttons in der Größe der
  * automatischen Anordnung (am Handy zwei je Reihe), Panels in ihrer Standardgröße, Überschriften und waagerechte
- * Linien über die ganze Breite (Höhe bleibt), senkrechte Linien behalten ihre Länge.
+ * Linien über die ganze Breite (Höhe bleibt), senkrechte Linien behalten ihre Länge. Ein Gruppenrahmen wird so breit
+ * wie die Fläche (in seinen Grenzen), sein Inhalt darin genauso neu angeordnet und die Höhe angepasst; der Rahmen kommt
+ * samt Inhalt als Block auf den ersten freien Platz. Würde er höher als erlaubt, wird er aufgelöst.
  */
 function reflow(layout, kindOf, cols, occ) {
+  const { members } = membership(layout);
+  const inGroup = new Set([...members.values()].flat());
   const out = new Map();
   let fromY = 0;
   // Panels zählen mit ihrer unteren Kante: Buttons und Überschriften neben einem hohen Panel (z. B. der
   // Rückmeldung rechts) kommen vor ihm, statt einzeln unter ihm zu landen
-  const isPanel = (id) => !['button', 'heading', 'line'].includes(kindOf(id));
+  const isPanel = (id) => !isGroupId(id) && !['button', 'heading', 'line'].includes(kindOf(id));
   const key = (id) => {
     const p = layout.get(id);
     return isPanel(id) ? p.y + p.h - 1 : p.y;
   };
-  const order = [...layout.keys()].sort((a, b) => key(a) - key(b) || layout.get(a).x - layout.get(b).x);
-  for (const id of order) {
+  const spotFor = (id, w, h) => findFree(out, w, h, cols, fromY, GAP, occ, id) ?? findFree(out, w, h, cols, 0, GAP, occ, id) ?? findFree(out, w, h, cols, 0, 0, occ, id);
+  const placeOne = (id) => {
     const p = layout.get(id);
     const kind = kindOf(id);
     let size;
@@ -446,31 +518,51 @@ function reflow(layout, kindOf, cols, occ) {
       const d = defaultSize(kind, cols);
       size = { w: Math.min(d.w, Math.max(limitsOf(kind).minW, cols)), h: d.h };
     }
-    const spot = findFree(out, size.w, size.h, cols, fromY, GAP, occ, id) ?? findFree(out, size.w, size.h, cols, 0, GAP, occ, id) ?? findFree(out, size.w, size.h, cols, 0, 0, occ, id);
-    if (!spot) continue; // Fläche voll: kann praktisch nicht vorkommen
+    const spot = spotFor(id, size.w, size.h);
+    if (!spot) return; // Fläche voll: kann praktisch nicht vorkommen
     out.set(id, spot);
+    fromY = spot.y;
+  };
+  const order = [...layout.keys()].filter((id) => !inGroup.has(id)).sort((a, b) => key(a) - key(b) || layout.get(a).x - layout.get(b).x);
+  for (const id of order) {
+    if (!isGroupId(id)) {
+      placeOne(id);
+      continue;
+    }
+    const g = layout.get(id);
+    const ids = members.get(id);
+    const w = clampSize('group', cols, g.h).w;
+    const inner = ids.length ? reflow(toBody(layout, g, ids), kindOf, w, occ) : new Map();
+    const size = groupSize(inner, w, 0);
+    if (!groupFits(size)) {
+      // Zu hoch: Rahmen fällt weg, sein Inhalt wird einzeln angeordnet
+      for (const m of readingOrder(new Map(ids.map((m) => [m, layout.get(m)])))) placeOne(m);
+      continue;
+    }
+    const spot = spotFor(id, size.w, size.h);
+    if (!spot) continue;
+    out.set(id, spot);
+    for (const [m, p] of inner) out.set(m, shift(p, spot.x, spot.y + GROUP_TITLE_H));
     fromY = spot.y;
   }
   return out;
 }
 
 /**
- * „An Breite anpassen“: x und Breite aller Elemente im Verhältnis cols / genutzte Breite strecken bzw. stauchen
- * (eingerastet, Grenzen je Art), Höhen bleiben. Abstände von mindestens GAP zwischen Elementen bleiben erhalten
- * (Buttons berühren sich danach nicht). Was danach überlappt, rutscht mit Abstand nach unten (pushDown). Wird
- * stark gestaucht (Faktor unter REFLOW_FACTOR oder so schmal, dass keine zwei normalen Buttons nebeneinander
- * passen), wird neu angeordnet (reflow). kindOf(id) liefert die Art eines Elements.
+ * Strecken bzw. stauchen auf cols Spalten, used: bisher genutzte Breite (siehe fitWidth). Rahmen skalieren wie andere
+ * Elemente; ihr Inhalt wird in Körper-Koordinaten genauso an die neue Rahmenbreite angepasst (bei gleicher Breite
+ * bleibt er), die Höhe wächst bei Bedarf mit. Würde ein Rahmen zu groß, wird er aufgelöst (Inhalt wird frei).
  */
-export function fitWidth(layout, kindOf, cols, occ = null) {
-  cols = Math.max(1, Math.min(CANVAS_MAX, Math.floor(cols) || 0));
-  const used = extent(layout).w;
-  if (!used) return new Map(layout);
+function fitTo(layout, kindOf, cols, used, occ) {
   if (cols < used && (cols / used < REFLOW_FACTOR || cols < 2 * TILE.w + GAP)) return reflow(layout, kindOf, cols, occ);
+  const { members } = membership(layout);
+  const inGroup = new Set([...members.values()].flat());
   // Jedes Element samt Abstand rechts davon skalieren: Was vorher GAP Abstand hatte, behält ihn
   const f = (cols + GAP) / (used + GAP);
   const scaled = new Map();
   for (const [id, p] of layout) {
-    const kind = kindOf(id);
+    if (inGroup.has(id)) continue;
+    const kind = isGroupId(id) ? 'group' : kindOf(id);
     let x = Math.round(p.x * f);
     const right = Math.round((p.x + p.w + GAP) * f) - GAP;
     let size;
@@ -479,36 +571,167 @@ export function fitWidth(layout, kindOf, cols, occ = null) {
     if (x + size.w > cols) x = Math.max(0, cols - size.w);
     scaled.set(id, { x, y: p.y, ...size });
   }
-  return pushDown(scaled, cols, GAP, occ);
+  const carried = new Map();
+  for (const [gid, ids] of members) {
+    const g = layout.get(gid);
+    const ng = scaled.get(gid);
+    const inner = toBody(layout, g, ids);
+    const fitted = ng.w === g.w || !inner.size ? inner : fitTo(inner, kindOf, ng.w, Math.max(g.w, extent(inner).w), occ);
+    const size = groupSize(fitted, ng.w, g.h);
+    if (groupFits(size)) {
+      Object.assign(ng, size);
+      if (ng.x + ng.w > cols) ng.x = Math.max(0, cols - ng.w);
+      carried.set(gid, [...fitted.keys()]);
+    } else scaled.delete(gid); // Rahmen aufgelöst, Inhalt bleibt als freie Elemente
+    for (const [id, p] of fitted) scaled.set(id, shift(p, ng.x, ng.y + GROUP_TITLE_H));
+  }
+  return pushDown(scaled, cols, GAP, occ, carried);
 }
 
 /**
- * Überlappungen nach occ auflösen (wie relocateLayout im Server): Erst bleiben die Elemente aus fixed, dann alle
- * anderen in Lesereihenfolge, solange ihr Platz frei ist. Die übrigen bekommen in Lesereihenfolge den ersten freien
- * Platz ab ihrer Zeile (GAP Abstand, innerhalb von cols bzw. der genutzten Breite), sonst ab oben, sonst ohne Abstand.
+ * „An Breite anpassen“: x und Breite aller Elemente im Verhältnis cols / genutzte Breite strecken bzw. stauchen
+ * (eingerastet, Grenzen je Art), Höhen bleiben. Abstände von mindestens GAP zwischen Elementen bleiben erhalten
+ * (Buttons berühren sich danach nicht). Was danach überlappt, rutscht mit Abstand nach unten (pushDown). Wird
+ * stark gestaucht (Faktor unter REFLOW_FACTOR oder so schmal, dass keine zwei normalen Buttons nebeneinander
+ * passen), wird neu angeordnet (reflow). kindOf(id) liefert die Art eines Elements. Gruppenrahmen samt Inhalt siehe
+ * fitTo und reflow.
+ */
+export function fitWidth(layout, kindOf, cols, occ = null) {
+  cols = Math.max(1, Math.min(CANVAS_MAX, Math.floor(cols) || 0));
+  const used = extent(layout).w;
+  if (!used) return new Map(layout);
+  return fitTo(layout, kindOf, cols, used, occ);
+}
+
+/**
+ * Überlappungen nach occ auflösen (wie relocateLayout im Server, zwei Stufen):
+ * 1. Je Gruppenrahmen dessen Mitglieder unter sich: Erst bleiben die Elemente aus fixed, dann die anderen in
+ *    Lesereihenfolge, solange ihr Platz frei ist; die übrigen bekommen den ersten freien Platz im Körper (GAP Abstand
+ *    ab ihrer Zeile, sonst ab oben, sonst ohne Abstand). Ohne Platz im Körper wandern sie auf die oberste Ebene.
+ * 2. Oberste Ebene (Rahmen als ganzes Rechteck samt Inhalt, freie Elemente, Wanderer) genauso, mit Platz ab ihrer Zeile
+ *    innerhalb von cols bzw. der genutzten Breite, sonst ab oben, sonst ohne Abstand. Ein Rahmen nimmt seinen Inhalt mit.
  * Größen bleiben. Gibt { layout, moved } zurück (neues Layout, verschobene IDs); ohne Überlappung dasselbe Layout.
  */
 export function resolveOverlaps(layout, cols, occ = null, fixed = []) {
   const order = readingOrder(layout);
-  const first = order.filter((id) => fixed.includes(id));
+  const fixedFirst = (ids) => [...ids.filter((id) => fixed.includes(id)), ...ids.filter((id) => !fixed.includes(id))];
+  const { members, owner } = membership(layout);
+  const movedIn = [];
+  const wanderers = [];
+  const inner = new Map();
+  for (const [gid, ids] of members) {
+    const g = layout.get(gid);
+    const body = bodyRect(g);
+    const kept = new Map();
+    const moving = [];
+    for (const id of fixedFirst(readingOrder(new Map(ids.map((id) => [id, layout.get(id)]))))) {
+      const r = layout.get(id);
+      if (collisions(kept, r, id, { occ }).length) moving.push(id);
+      else kept.set(id, r);
+    }
+    for (const id of moving) {
+      const r = layout.get(id);
+      // Der Rahmen gehört zur Prüfung (Regelmodus): Abstand heißt auch Abstand zum Rahmenrand
+      const around = new Map([[gid, g], ...kept]);
+      const area = { groupsSolid: false, x0: body.x, y0: body.y, maxY: body.y + body.h };
+      const right = body.x + body.w;
+      const spot = findFree(around, r.w, r.h, right, r.y, GAP, occ, id, area)
+        ?? findFree(around, r.w, r.h, right, body.y, GAP, occ, id, area)
+        ?? findFree(around, r.w, r.h, right, body.y, 0, occ, id, area);
+      if (spot) {
+        kept.set(id, spot);
+        movedIn.push(id);
+      } else wanderers.push(id);
+    }
+    inner.set(gid, kept);
+  }
   const kept = new Map();
   const moving = [];
-  for (const id of [...first, ...order.filter((id) => !fixed.includes(id))]) {
+  for (const id of fixedFirst(order.filter((id) => !owner.has(id)))) {
     const r = layout.get(id);
-    if (collisions(kept, r, id, { occ }).length) moving.push(id);
+    if (collisions(kept, r, id, { occ, groupsSolid: true }).length) moving.push(id);
     else kept.set(id, r);
   }
-  if (!moving.length) return { layout, moved: [] };
+  if (!moving.length && !wanderers.length && !movedIn.length) return { layout, moved: [] };
   const width = Math.max(cols, extent(layout).w);
-  for (const id of moving) {
+  const carried = [];
+  for (const id of [...moving, ...wanderers]) {
     const r = layout.get(id);
     const c = Math.max(width, r.w);
     const spot = findFree(kept, r.w, r.h, c, r.y, GAP, occ, id) ?? findFree(kept, r.w, r.h, c, 0, GAP, occ, id) ?? findFree(kept, r.w, r.h, CANVAS_MAX, 0, 0, occ, id);
-    if (spot) kept.set(id, spot);
+    if (!spot) {
+      inner.delete(id); // Fläche voll (praktisch nie): Rahmen fällt samt Inhalt weg wie jedes andere Element
+      continue;
+    }
+    kept.set(id, spot);
+    const content = inner.get(id);
+    if (content && (spot.x !== r.x || spot.y !== r.y)) {
+      for (const [m, p] of content) content.set(m, shift(p, spot.x - r.x, spot.y - r.y));
+      carried.push(...content.keys());
+    }
   }
+  for (const content of inner.values()) for (const [m, p] of content) kept.set(m, p);
   const out = new Map();
   for (const id of layout.keys()) if (kept.has(id)) out.set(id, kept.get(id));
-  return { layout: out, moved: moving };
+  return { layout: out, moved: [...new Set([...movedIn, ...moving, ...wanderers, ...carried])] };
+}
+
+// ---- Gruppenrahmen: verschieben, Einklappen ----
+
+/** Rahmen gid samt Inhalt (Mitglieder) um dx/dy Zellen versetzt (neues Layout). Prüft nichts, siehe canMoveGroup. */
+export function moveGroupBy(layout, gid, dx, dy) {
+  const g = layout.get(gid);
+  if (!g) return new Map(layout);
+  const carried = new Set([gid, ...(membership(layout).members.get(gid) ?? [])]);
+  return new Map([...layout].map(([id, p]) => [id, carried.has(id) ? shift(p, dx, dy) : p]));
+}
+
+/**
+ * Darf der Rahmen gid samt Inhalt nach rect (gleiche Größe oder neue Lage)? Ja, wenn rect in der Fläche liegt und kein
+ * anderes Element außer seinen Mitgliedern und keinen anderen Rahmen schneidet (strenger als die Regeln: Beim
+ * Verschieben schluckt ein Rahmen nie ungewollt fremde Elemente).
+ */
+export function canMoveGroup(layout, gid, rect) {
+  if (!layout.has(gid) || !inCanvas(rect)) return false;
+  const carried = new Set([gid, ...(membership(layout).members.get(gid) ?? [])]);
+  for (const [id, p] of layout) if (!carried.has(id) && rectsIntersect(p, rect)) return false;
+  return true;
+}
+
+/**
+ * Ansicht mit eingeklappten Rahmen (nur Anzeige, nie gespeichert): Ein eingeklappter Rahmen zeigt nur seine Titelleiste,
+ * sein Inhalt ist verborgen (hiddenIds). Was darunter liegt, rückt nur nach oben, wenn dabei garantiert nichts
+ * überlappt: Kein anderes sichtbares Element (auch kein anderer Rahmen) schneidet die frei werdenden Zeilen
+ * [y + GROUP_TITLE_H, y + h) irgendwo über die ganze Breite. Dann rücken alle sichtbaren Elemente ab y + h (Rahmen samt
+ * Inhalt) um h - GROUP_TITLE_H nach oben; sonst bleibt der Platz frei.
+ * Beweis: Unter der Bedingung liegt jedes sichtbare Element ganz über y + 2 oder ganz ab y + h. Die untere Menge wird
+ * gleichmäßig verschoben (ihre Lage untereinander bleibt) und landet in Zeilen ab y + 2, die obere liegt in Zeilen
+ * darüber: getrennte Zeilenbereiche, also keine Überlappung, unabhängig von Masken. Jeder Schritt startet von einer
+ * überlappungsfreien Ansicht, das gilt also auch für mehrere Rahmen (in Lesereihenfolge des vollen Layouts).
+ * collapsed: IDs eingeklappter Rahmen (Unbekanntes wird ignoriert). Gibt { view, hiddenIds } zurück (neues Layout, Set).
+ */
+export function collapseView(layout, collapsed) {
+  const { members } = membership(layout);
+  const view = new Map([...layout].map(([id, p]) => [id, { ...p }]));
+  const hiddenIds = new Set();
+  const list = [...new Set(collapsed)]
+    .filter((gid) => members.has(gid))
+    .sort((a, b) => layout.get(a).y - layout.get(b).y || layout.get(a).x - layout.get(b).x || (a < b ? -1 : a > b ? 1 : 0));
+  for (const gid of list) {
+    const g = view.get(gid);
+    for (const m of members.get(gid)) hiddenIds.add(m);
+    const { y, h } = g;
+    const d = h - GROUP_TITLE_H;
+    g.h = GROUP_TITLE_H;
+    if (d <= 0) continue;
+    const visible = [...view].filter(([id]) => id !== gid && !hiddenIds.has(id));
+    if (visible.some(([, p]) => p.y < y + h && p.y + p.h > y + GROUP_TITLE_H)) continue;
+    const up = visible.filter(([, p]) => p.y >= y + h).map(([id]) => id);
+    // Verborgener Inhalt eingeklappter Rahmen wandert mit seinem Rahmen
+    for (const id of up) for (const m of members.get(id) ?? []) if (hiddenIds.has(m)) view.get(m).y -= d;
+    for (const id of up) view.get(id).y -= d;
+  }
+  return { view, hiddenIds };
 }
 
 // ---- Schwebende Werkzeugleiste eines gewählten Elements (Anordnen-Modus) ----
@@ -533,6 +756,8 @@ export const TOOLBAR_IN_W = 6;
  *      senkrechte Linie: 1 × 2 unter dem Griff (Länge ≥ 3).
  *   4. sonst 'compact' innen über dem Griff (Ziehen dann per Langdruck oder Pfeiltasten); bei einer eigenen Form mit
  *      sehr kleinem Beschriftungsfeld auf zwei benachbarten eigenen Zellen.
+ * Gruppenrahmen: Von ihnen zählt nur die Titelleiste, der Körper ist Hintergrund. Ein Rahmen selbst bekommt seine Leiste
+ * immer innen in der Titelleiste ('in', mindestens 6 Zellen breit).
  * Gibt { mode, dir, x, y, w, h } zurück: dir 'h' (nebeneinander) oder 'v' (untereinander), x/y/w/h das Rechteck der
  * Leiste in Zellen der Fläche (bei eigener Form auch Bruchteile), oder null ohne Element.
  */
@@ -541,6 +766,15 @@ export function toolbarSpot(layout, id, occ = null, { cols = CANVAS_MAX, inner =
   if (!r) return null;
   const box = inner ?? { x: 0, y: 0, w: r.w, h: r.h };
   const at = (mode, dir, x, y, w, h) => ({ mode, dir, x, y, w, h });
+  if (isGroupId(id)) return at('in', 'h', r.x + r.w - TOOLBAR.w, r.y, TOOLBAR.w, TOOLBAR.h);
+  /** Schneidet t eine belegte Zelle eines anderen Elements (bei Rahmen: ihre Titelleiste)? */
+  const covers = (t) => {
+    for (const [o, p] of layout) {
+      if (o === id) continue;
+      if (isGroupId(o) ? rectsIntersect(titleRect(p), t) : occupiedOverlap(p, maskOf(occ, o, p), t, null)) return true;
+    }
+    return false;
+  };
   const right = r.x + box.x + box.w;
   const top = r.y + box.y;
   if (box.w >= TOOLBAR_IN_W && box.h >= TOOLBAR.h) return at('in', 'h', right - TOOLBAR.w, top, TOOLBAR.w, TOOLBAR.h);
@@ -548,7 +782,7 @@ export function toolbarSpot(layout, id, occ = null, { cols = CANVAS_MAX, inner =
   const { w, h } = TOOLBAR;
   for (const [mode, x, y] of [['below', r.x + r.w - w, r.y + r.h], ['above', r.x + r.w - w, r.y - h], ['right', r.x + r.w, r.y], ['left', r.x - w, r.y]]) {
     const t = { x, y, w, h };
-    if (x >= 0 && y >= 0 && x + w <= maxX && y + h <= CANVAS_MAX && collisions(layout, t, id, { occ, self: null }).length === 0) return at(mode, 'h', x, y, w, h);
+    if (x >= 0 && y >= 0 && x + w <= maxX && y + h <= CANVAS_MAX && !covers(t)) return at(mode, 'h', x, y, w, h);
   }
   const vertical = decorKind(id) === 'line' && r.w === 1 && r.h > 1;
   if (vertical) return r.h >= 3 ? at('compact', 'v', r.x, r.y + 1, 1, 2) : at('compact', 'v', r.x, r.y, 1, 2);

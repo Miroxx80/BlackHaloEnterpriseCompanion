@@ -13,6 +13,12 @@ export const EXPERIMENTAL_FEATURES = [
     label: 'Formen-Editor für Controls-Buttons',
     description: 'Eigene Button-Formen auf der Controls-Seite zeichnen und bearbeiten.',
   },
+  {
+    id: 'controls.groups',
+    label: 'Gruppenrahmen für die Controls-Seite',
+    description:
+      'Rahmen mit Titel um Buttons, Panels, Überschriften und Linien legen (Stile: durchgezogen, gestrichelt, Warnstreifen) und im normalen Modus einklappen, vor allem am Handy. Ist der Schalter aus, bleiben vorhandene Rahmen sichtbar, lassen sich einklappen, verschieben, in der Größe ändern und löschen.',
+  },
 ] as const satisfies readonly ExperimentalFeature[];
 
 export interface ExperimentalFeature {

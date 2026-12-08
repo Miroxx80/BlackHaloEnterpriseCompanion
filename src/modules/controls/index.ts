@@ -217,7 +217,7 @@ const mod: BhModule = {
   manifest: {
     id: 'controls',
     name: 'Controls',
-    version: '0.6.0',
+    version: '0.7.0',
     roles: ['companion'],
     nav: { label: 'Controls', icon: 'controls', description: 'Fernbedienung' },
     ui: true,
@@ -273,6 +273,8 @@ const mod: BhModule = {
     // Schalter, vorhandene Buttons mit eigener Form bleiben immer sichtbar und belegen ihre Zellen
     const experimental = ctx.services.get<ExperimentalService>(EXPERIMENTAL_SERVICE);
     const shapeEditorOn = () => experimental?.isOn('controls.shapeEditor') === true;
+    /** Gruppenrahmen anlegen und Titel/Stil ändern (experimentell); vorhandene verschieben, Größe, löschen geht immer. */
+    const groupsOn = () => experimental?.isOn('controls.groups') === true;
     const shapes = createShapeStore({ dataDir: ctx.dataDir, warn: (m) => ctx.log.warn(m) });
     const shapeOf = (id: string) => shapes.get(id);
     const store = createButtonStore({
@@ -432,6 +434,7 @@ const mod: BhModule = {
       if (id === PANEL_IDS.ship) return 'Schiff';
       if (id.startsWith('#h-')) return 'eine Überschrift';
       if (id.startsWith('#l-')) return 'eine Trennlinie';
+      if (id.startsWith('#g-')) return 'ein Gruppenrahmen';
       const b = store.listOf(p).find((x) => buttonKey(x.id) === id);
       return b ? `„${b.label}“` : id;
     }
@@ -584,9 +587,9 @@ const mod: BhModule = {
     // Fehler beim Einlesen des Körpers (kein JSON, __proto__, zu groß) mit deutscher Meldung statt der von Fastify
     ctx.http.put('/canvas', { bodyLimit: 64 * 1024, errorHandler: bodyErrorHandler('Anordnung', '64 KB', ctx.log) }, async (req, reply) => {
       try {
-        return canvas.put(deviceOf(req), req.body);
+        return canvas.put(deviceOf(req), req.body, { groupEdits: groupsOn() });
       } catch (err) {
-        if (err instanceof CanvasError) return reply.code(400).send({ error: err.message });
+        if (err instanceof CanvasError) return reply.code(err.status ?? 400).send({ error: err.message });
         ctx.log.error('Anordnung nicht gespeichert:', err);
         return reply.code(500).send({ error: `Anordnung nicht gespeichert: ${(err as Error).message}` });
       }

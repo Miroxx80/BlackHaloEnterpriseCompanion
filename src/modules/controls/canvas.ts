@@ -2,7 +2,10 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { join } from 'node:path';
 import { isObject } from '../../core/json.js';
 import type { ProfileId } from '../../core/types.js';
-import { growMask, occupiedOverlap, type CellMask } from './ui/shapeGeometry.js';
+import { growMask, type CellMask } from './ui/shapeGeometry.js';
+import {
+  bodyRect, GROUP_LIMITS, GROUP_STYLES, GROUP_TEXT_MAX, isGroupId, isGroupStyle, MAX_GROUPS, membership, pairConflict, solidConflict, type GroupStyle,
+} from './ui/groupGeometry.js';
 
 /**
  * Freie Anordnung der Controls-Seite: jedes Element (Button, Rückmeldung, Telemetrie, Schiff) ist ein Rechteck
@@ -18,6 +21,10 @@ import { growMask, occupiedOverlap, type CellMask } from './ui/shapeGeometry.js'
  * Überlappung: Zwei Elemente dürfen keine Rasterzelle teilen. Ein Element belegt sein ganzes Rechteck, ein Button mit
  * eigener Form (shapes.ts) nur die Zellen seiner Maske (ui/shapeGeometry.js, shapeMask); welche Maske gilt, liefert
  * occupancy je Profil. Ein anderes Element darf so in eine Aussparung der Form.
+ *
+ * Gruppenrahmen ("#g-...", experimentell): Rahmen mit Titelleiste im Hintergrund. Ein anderes Element liegt ganz in
+ * seinem Körper (dann ist es Mitglied) oder ganz außerhalb des Rahmens; Rahmen schneiden sich nicht. Die Regeln und die
+ * abgeleitete Mitgliedschaft stehen in ui/groupGeometry.js (dieselbe Datei prüft in der Oberfläche).
  */
 
 /** Dateiformat-Version. */
@@ -41,32 +48,36 @@ export const buttonKey = (id: string): string => (id.startsWith('@') || id.start
 
 /** Höchstzahl gespeicherter Anordnungen (Geräte × Profile); schützt den Datenordner vor beliebig vielen Dateien. */
 export const MAX_LAYOUT_FILES = 200;
-/** Höchstzahl Gestaltungselemente (Überschriften und Trennlinien) je Anordnung. */
+/** Höchstzahl Überschriften und Trennlinien je Anordnung (Gruppenrahmen zählen getrennt, MAX_GROUPS). */
 export const MAX_DECOR = 100;
+export { GROUP_TEXT_MAX, MAX_GROUPS };
 /** Höchstlänge des Texts einer Überschrift (Zeichen). */
 export const DECOR_TEXT_MAX = 60;
 /** Höchstlänge des Gerätenamens (Zeichen). */
 export const NAME_MAX = 40;
 
 export type ElementType = 'button' | 'panel';
-export type DecorType = 'heading' | 'line';
+export type DecorType = 'heading' | 'line' | 'group';
 /** Kleinste und größte Größe je Elementart in Zellen. Trennlinie: zusätzlich genau 1 Zelle dick (siehe checkRect). */
 const SIZE_LIMITS: Record<ElementType | DecorType, { minW: number; minH: number; maxW: number; maxH: number }> = {
   button: { minW: 4, minH: 3, maxW: 80, maxH: 60 },
   panel: { minW: 8, minH: 6, maxW: 80, maxH: 60 },
   heading: { minW: 3, minH: 1, maxW: 80, maxH: 4 },
   line: { minW: 1, minH: 1, maxW: 80, maxH: 60 },
+  group: GROUP_LIMITS,
 };
 
-/** ID eines Gestaltungselements: "#h-" (Überschrift) oder "#l-" (Trennlinie) und 8 Zeichen a-z/0-9. */
-const DECOR_ID_RE = /^#([hl])-[a-z0-9]{8}$/;
+/** ID eines Gestaltungselements: "#h-" (Überschrift), "#l-" (Trennlinie) oder "#g-" (Gruppenrahmen) und 8 Zeichen a-z/0-9. */
+const DECOR_ID_RE = /^#([hlg])-[a-z0-9]{8}$/;
 function decorTypeOf(id: string): DecorType | null {
   const m = DECOR_ID_RE.exec(id);
-  return m ? (m[1] === 'h' ? 'heading' : 'line') : null;
+  return m ? (m[1] === 'h' ? 'heading' : m[1] === 'l' ? 'line' : 'group') : null;
 }
+const DECOR_NAME: Record<DecorType, string> = { heading: 'Überschrift', line: 'Trennlinie', group: 'Gruppenrahmen' };
 
 export interface CanvasRect { x: number; y: number; w: number; h: number }
-export interface DecorItem extends CanvasRect { text?: string }
+/** Gestaltungselement: Überschrift mit text, Trennlinie, Gruppenrahmen mit text (Titel) und style. */
+export interface DecorItem extends CanvasRect { text?: string; style?: GroupStyle }
 export interface CanvasLayout {
   version: number;
   cell: number;
@@ -85,7 +96,17 @@ export interface CanvasLayout {
 /** Eintrag der Geräteliste (nur diese Angaben, keine Positionen). */
 export interface CanvasDevice { device: string; name: string; updatedAt: string | null; items: number }
 
-export class CanvasError extends Error {}
+/** Ungültige Anordnung (status 400) oder gesperrte Änderung (status 403, z. B. Gruppenrahmen bei ausgeschaltetem Schalter). */
+export class CanvasError extends Error {
+  status?: number;
+  constructor(message: string, status?: number) {
+    super(message);
+    if (status !== undefined) this.status = status;
+  }
+}
+/** Meldung, wenn Gruppenrahmen angelegt oder in Titel/Stil geändert werden, obwohl die experimentelle Funktion aus ist. */
+export const GROUP_GATE_MESSAGE =
+  'Gruppenrahmen sind eine experimentelle Funktion: Neue Rahmen anlegen und Titel oder Stil ändern geht nur mit eingeschaltetem Schalter „Experimentelle Funktionen“ (Einstellungen → Allgemein). Verschieben, Größe ändern und Löschen gehen immer.';
 
 /**
  * Belegung je Element: Maske (Uint8Array w*h, 1 = belegt) für ein Element mit dieser ID und Größe, oder null (ganzes
@@ -107,9 +128,16 @@ const ITEM_KEYS = ['x', 'y', 'w', 'h'];
 const PUT_KEYS = ['version', 'items', 'cell', 'decor', 'name', 'hidden'];
 const FILE_KEYS = [...PUT_KEYS, 'updatedAt'];
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
-/** Platziertes Element mit seiner Belegung. */
-interface Placed { id: string; rect: CanvasRect; mask: CellMask | null }
-const hits = (placed: Placed[], rect: CanvasRect, mask: CellMask | null) => placed.find((p) => occupiedOverlap(p.rect, p.mask, rect, mask));
+/** Platziertes Element mit seiner Belegung; group: Gruppenrahmen (Regeln siehe ui/groupGeometry.js). */
+interface Placed { id: string; rect: CanvasRect; mask: CellMask | null; group: boolean }
+/**
+ * Erstes Element in placed, mit dem rect (Belegung mask, Gruppenrahmen wenn group) nicht zusammenpasst. solid:
+ * Gruppenrahmen belegen ihr ganzes Rechteck (automatische Platzierung), sonst gelten die Regeln (pairConflict).
+ */
+const hits = (placed: Placed[], rect: CanvasRect, mask: CellMask | null, group = false, solid = false) => {
+  const cand = { rect, mask, group };
+  return placed.find((p) => (solid ? solidConflict(p, cand) : pairConflict(p, cand)));
+};
 /**
  * Nicht in Texten: Steuerzeichen, Zeilenumbrüche, unsichtbare Zeichen (Nullbreite, Wortverbinder, BOM), Zeichen, die
  * wie Leerraum aussehen (Hangul-Füllzeichen U+115F/U+1160/U+3164/U+FFA0, leeres Braille U+2800), Tag-Zeichen und
@@ -184,7 +212,12 @@ function parseCanvas(raw: unknown, known: ReadonlyMap<string, ElementType>, { le
   const entries = Object.entries(raw.items);
   if (!lenient && entries.length > known.size) throw new CanvasError('Mehr Einträge als Elemente');
   const decorEntries = Object.entries(raw.decor ?? {});
-  if (!lenient && decorEntries.length > MAX_DECOR) throw new CanvasError(`Höchstens ${MAX_DECOR} Überschriften und Trennlinien`);
+  if (!lenient) {
+    if (decorEntries.length > MAX_DECOR + MAX_GROUPS) throw new CanvasError(`Höchstens ${MAX_DECOR} Überschriften und Trennlinien und ${MAX_GROUPS} Gruppenrahmen`);
+    const groupCount = decorEntries.filter(([id]) => decorTypeOf(id) === 'group').length;
+    if (decorEntries.length - groupCount > MAX_DECOR) throw new CanvasError(`Höchstens ${MAX_DECOR} Überschriften und Trennlinien`);
+    if (groupCount > MAX_GROUPS) throw new CanvasError(`Höchstens ${MAX_GROUPS} Gruppenrahmen`);
+  }
 
   // Ausgeblendete Buttons und Panels („Alles löschen“): nur bekannte Elemente, jedes einmal; beim Laden fällt
   // Unbekanntes still weg (z. B. ein Telemetrie-Panel, wenn die Telemetrie aus ist)
@@ -231,42 +264,58 @@ function parseCanvas(raw: unknown, known: ReadonlyMap<string, ElementType>, { le
       fail(where, `überlappt "${other.id.slice(0, 64)}"`);
       continue;
     }
-    placed.push({ id, rect, mask });
+    placed.push({ id, rect, mask, group: false });
     items[id] = rect;
   }
-  let decorCount = 0;
-  for (const [id, v] of decorEntries) {
-    const type = decorTypeOf(id);
-    if (!type) {
-      if (lenient) continue;
-      throw new CanvasError(`Ungültige ID "${id.slice(0, 64)}" für Überschrift oder Trennlinie`);
-    }
-    const where = type === 'heading' ? `Überschrift "${id}"` : `Trennlinie "${id}"`;
-    if (decorCount >= MAX_DECOR) break; // nur beim Laden möglich, beim Speichern oben abgelehnt
-    const problem = checkRect(v, type, type === 'heading' ? [...ITEM_KEYS, 'text'] : ITEM_KEYS);
-    if (problem) {
-      fail(where, problem);
-      continue;
-    }
-    const { x, y, w, h, text } = v as unknown as DecorItem;
-    const item: DecorItem = { x, y, w, h };
-    if (type === 'heading') {
-      const t = checkText(text, DECOR_TEXT_MAX);
-      if (typeof t !== 'string') {
-        fail(where, `Text ${t.error}`);
+  // Erst Überschriften und Trennlinien, Gruppenrahmen zuletzt: Ein ungültiger Rahmen fällt beim Laden weg, sein Inhalt
+  // ist dann schon platziert und bleibt (ein Element verliert seinen Platz nie wegen eines Rahmens)
+  const counts = { deco: 0, group: 0 };
+  for (const pass of ['deco', 'group'] as const) {
+    for (const [id, v] of decorEntries) {
+      const type = decorTypeOf(id);
+      if (!type) {
+        if (lenient) continue;
+        throw new CanvasError(`Ungültige ID "${id.slice(0, 64)}" für Überschrift, Trennlinie oder Gruppenrahmen`);
+      }
+      const isGroup = type === 'group';
+      if (isGroup !== (pass === 'group')) continue;
+      // Höchstzahl: nur beim Laden möglich, beim Speichern oben abgelehnt
+      if (isGroup ? counts.group >= MAX_GROUPS : counts.deco >= MAX_DECOR) continue;
+      const where = `${DECOR_NAME[type]} "${id}"`;
+      const keys = type === 'line' ? ITEM_KEYS : isGroup ? [...ITEM_KEYS, 'text', 'style'] : [...ITEM_KEYS, 'text'];
+      const problem = checkRect(v, type, keys);
+      if (problem) {
+        fail(where, problem);
         continue;
       }
-      item.text = t;
+      const { x, y, w, h, text, style } = v as unknown as DecorItem;
+      const item: DecorItem = { x, y, w, h };
+      if (type !== 'line') {
+        const t = checkText(text, isGroup ? GROUP_TEXT_MAX : DECOR_TEXT_MAX);
+        if (typeof t !== 'string') {
+          fail(where, `${isGroup ? 'Titel' : 'Text'} ${t.error}`);
+          continue;
+        }
+        item.text = t;
+      }
+      if (isGroup) {
+        if (!isGroupStyle(style)) {
+          fail(where, `Stil muss ${GROUP_STYLES.join(', ').replace(/, (?=[^,]*$)/, ' oder ')} sein`);
+          continue;
+        }
+        item.style = style;
+      }
+      const rect = { x, y, w, h };
+      const other = hits(placed, rect, null, isGroup);
+      if (other) {
+        if (!isGroup) fail(where, `überlappt "${other.id.slice(0, 64)}"`);
+        else fail(where, other.group ? `überlappt Gruppenrahmen "${other.id}"` : `"${other.id.slice(0, 64)}" ragt in den Rahmen (ein Element liegt ganz im Rahmen unter der Titelleiste oder ganz außerhalb)`);
+        continue;
+      }
+      placed.push({ id, rect, mask: null, group: isGroup });
+      decor[id] = item;
+      counts[pass]++;
     }
-    const rect = { x, y, w, h };
-    const other = hits(placed, rect, null);
-    if (other) {
-      fail(where, `überlappt "${other.id.slice(0, 64)}"`);
-      continue;
-    }
-    placed.push({ id, rect, mask: null });
-    decor[id] = item;
-    decorCount++;
   }
   return { version: LAYOUT_VERSION, cell: CANVAS_CELL, name, updatedAt, items: { ...items }, decor: { ...decor }, hidden };
 }
@@ -279,69 +328,123 @@ function readingOrder(entries: Placed[]): Placed[] {
 /** Alle Elemente einer Anordnung mit Belegung nach occ (Buttons und Panels), Gestaltungselemente als Rechteck. */
 function placedOf(layout: CanvasLayout, occ: Occupancy): Placed[] {
   return [
-    ...Object.entries(layout.items).map(([id, r]) => ({ id, rect: { x: r.x, y: r.y, w: r.w, h: r.h }, mask: occ(id, r.w, r.h) })),
-    ...Object.entries(layout.decor).map(([id, r]) => ({ id, rect: { x: r.x, y: r.y, w: r.w, h: r.h }, mask: null })),
+    ...Object.entries(layout.items).map(([id, r]) => ({ id, rect: { x: r.x, y: r.y, w: r.w, h: r.h }, mask: occ(id, r.w, r.h), group: false })),
+    ...Object.entries(layout.decor).map(([id, r]) => ({ id, rect: { x: r.x, y: r.y, w: r.w, h: r.h }, mask: null, group: isGroupId(id) })),
   ];
 }
 
-/** Paare von Elementen, die sich nach occ eine Zelle teilen (leer: Anordnung passt). */
+/** Paare von Elementen, die nach occ nicht zusammenpassen (gemeinsame Zelle, Element ragt in einen Rahmen; leer: Anordnung passt). */
 export function layoutConflicts(layout: CanvasLayout, occ: Occupancy): [string, string][] {
   const all = placedOf(layout, occ);
   const pairs: [string, string][] = [];
   for (let i = 0; i < all.length; i++) {
     for (let j = i + 1; j < all.length; j++) {
-      if (occupiedOverlap(all[i].rect, all[i].mask, all[j].rect, all[j].mask)) pairs.push([all[i].id, all[j].id]);
+      if (pairConflict(all[i], all[j])) pairs.push([all[i].id, all[j].id]);
     }
   }
   return pairs;
 }
 
+/** Suchbereich von findSpot: Spalten x0 bis cols - w, Zeilen y0 bzw. fromY bis maxY - h; solid siehe hits. */
+interface SpotArea { x0?: number; y0?: number; maxY?: number; solid?: boolean }
+
 /**
  * Erster freier Platz (zeilenweise ab fromY, Spalten 0 bis cols - w) für ein Element mit dieser Belegung, mit gap Zellen
- * Abstand zu allem in placed. null, wenn nichts frei ist.
+ * Abstand zu allem in placed (das vergrößerte Rechteck wird mit denselben Regeln geprüft). area: kleinerer Suchbereich
+ * (z. B. der Körper eines Gruppenrahmens) und Solid-Modus. null, wenn nichts frei ist.
  */
-function findSpot(placed: Placed[], rect: CanvasRect, mask: CellMask | null, cols: number, fromY: number, gap: number): CanvasRect | null {
+function findSpot(placed: Placed[], rect: CanvasRect, mask: CellMask | null, cols: number, fromY: number, gap: number, area: SpotArea = {}): CanvasRect | null {
   const { w, h } = rect;
   const grown = growMask(mask, w, h, gap);
+  const { x0 = 0, y0 = 0, maxY = CANVAS_MAX, solid = false } = area;
   const lastX = Math.min(cols, CANVAS_MAX) - w;
-  for (let y = Math.max(0, fromY); y + h <= CANVAS_MAX; y++) {
-    for (let x = 0; x <= lastX; x++) {
-      if (!hits(placed, { x: x - gap, y: y - gap, w: w + 2 * gap, h: h + 2 * gap }, grown)) return { x, y, w, h };
+  for (let y = Math.max(y0, fromY); y + h <= Math.min(maxY, CANVAS_MAX); y++) {
+    for (let x = x0; x <= lastX; x++) {
+      if (!hits(placed, { x: x - gap, y: y - gap, w: w + 2 * gap, h: h + 2 * gap }, grown, false, solid)) return { x, y, w, h };
     }
   }
   return null;
 }
 
+/** Element samt Belegung um dx/dy versetzt. */
+const shifted = (e: Placed, dx: number, dy: number): Placed => ({ ...e, rect: { ...e.rect, x: e.rect.x + dx, y: e.rect.y + dy } });
+
 /**
- * Überlappungen nach occ auflösen, immer gleich (deterministisch): Erst bleiben die Elemente aus fixed (z. B. der
- * Button mit der neuen Form), dann alle anderen in Lesereihenfolge an ihrem Platz, solange dort frei ist. Was nicht
- * frei ist, bekommt in Lesereihenfolge den ersten freien Platz ab seiner Zeile (1 Zelle Abstand, innerhalb der
- * bisher genutzten Breite), sonst ab oben, sonst ohne Abstand irgendwo auf der Fläche. Größen bleiben.
- * Gibt die neue Anordnung, die verschobenen IDs und die IDs ohne freien Platz zurück. Ist unplaced nicht leer, bleiben
- * diese Elemente an ihrem alten Platz und die Anordnung überlappt weiter: dann darf sie nicht gespeichert werden.
+ * Überlappungen nach occ auflösen, immer gleich (deterministisch), in zwei Stufen:
+ * 1. Je Gruppenrahmen dessen Mitglieder unter sich: Erst bleiben die Elemente aus fixed (z. B. der Button mit der neuen
+ *    Form), dann die anderen in Lesereihenfolge an ihrem Platz, solange dort frei ist. Was nicht frei ist, bekommt den
+ *    ersten freien Platz im Körper des Rahmens (1 Zelle Abstand ab seiner Zeile, sonst ab oben, sonst ohne Abstand);
+ *    gibt es dort keinen, wandert es auf die oberste Ebene.
+ * 2. Oberste Ebene (Rahmen samt Inhalt als Block, freie Elemente, Wanderer) genauso, Rahmen belegen dabei ihr ganzes
+ *    Rechteck: Was nicht frei ist, bekommt in Lesereihenfolge den ersten freien Platz ab seiner Zeile (1 Zelle Abstand,
+ *    innerhalb der bisher genutzten Breite), sonst ab oben, sonst ohne Abstand irgendwo auf der Fläche. Ein Rahmen
+ *    nimmt dabei seinen Inhalt mit.
+ * Größen bleiben. Ohne Gruppenrahmen genau wie bisher (nur Stufe 2). Gibt die neue Anordnung, die verschobenen IDs
+ * und die IDs ohne freien Platz zurück. Ist unplaced nicht leer, bleiben diese Elemente an ihrem alten Platz und die
+ * Anordnung passt weiter nicht: dann darf sie nicht gespeichert werden.
  */
 export function relocateLayout(layout: CanvasLayout, occ: Occupancy, fixed: ReadonlySet<string> = new Set()): { layout: CanvasLayout; moved: string[]; unplaced: string[] } {
   const all = readingOrder(placedOf(layout, occ));
-  const order = [...all.filter((e) => fixed.has(e.id)), ...all.filter((e) => !fixed.has(e.id))];
-  const kept: Placed[] = [];
-  const moving: Placed[] = [];
-  for (const e of order) (hits(kept, e.rect, e.mask) ? moving : kept).push(e);
+  const fixedFirst = (list: Placed[]) => [...list.filter((e) => fixed.has(e.id)), ...list.filter((e) => !fixed.has(e.id))];
   const cols = Math.max(1, ...all.map((e) => e.rect.x + e.rect.w));
+  const { members, owner } = membership(new Map(all.map((e) => [e.id, e.rect])));
+  const byId = new Map(all.map((e) => [e.id, e]));
   const moved: string[] = [];
   const unplaced: Placed[] = [];
-  for (const e of moving) {
-    const spot = findSpot(kept, e.rect, e.mask, Math.max(cols, e.rect.w), e.rect.y, 1)
-      ?? findSpot(kept, e.rect, e.mask, Math.max(cols, e.rect.w), 0, 1)
-      ?? findSpot(kept, e.rect, e.mask, CANVAS_MAX, 0, 0);
+  /** Endgültige Lage der Mitglieder je Rahmen (relativ zur alten Lage des Rahmens). */
+  const inner = new Map<string, Placed[]>();
+  const wanderers: Placed[] = [];
+  // Stufe 1: Mitglieder je Rahmen
+  for (const [gid, ids] of members) {
+    const g = byId.get(gid)!;
+    const body = bodyRect(g.rect);
+    const kept: Placed[] = [];
+    const moving: Placed[] = [];
+    for (const e of fixedFirst(readingOrder(ids.map((id) => byId.get(id)!)))) (hits(kept, e.rect, e.mask) ? moving : kept).push(e);
+    for (const e of moving) {
+      // Der Rahmen selbst gehört zur Prüfung: Abstand heißt auch Abstand zum Rahmenrand
+      const around = [g, ...kept];
+      const area = { x0: body.x, y0: body.y, maxY: body.y + body.h };
+      const right = body.x + body.w;
+      const spot = findSpot(around, e.rect, e.mask, right, e.rect.y, 1, area) ?? findSpot(around, e.rect, e.mask, right, body.y, 1, area) ?? findSpot(around, e.rect, e.mask, right, body.y, 0, area);
+      if (!spot) {
+        wanderers.push(e);
+        continue;
+      }
+      kept.push({ ...e, rect: spot });
+      moved.push(e.id);
+    }
+    inner.set(gid, kept);
+  }
+  // Stufe 2: oberste Ebene, Rahmen als Block (belegen ihr Rechteck)
+  const top = all.filter((e) => !owner.has(e.id));
+  const kept: Placed[] = [];
+  const moving: Placed[] = [];
+  for (const e of fixedFirst(top)) (hits(kept, e.rect, e.mask, e.group, true) ? moving : kept).push(e);
+  const done: Placed[] = [];
+  for (const e of [...moving, ...wanderers]) {
+    const c = Math.max(cols, e.rect.w);
+    const spot = findSpot(kept, e.rect, e.mask, c, e.rect.y, 1, { solid: true })
+      ?? findSpot(kept, e.rect, e.mask, c, 0, 1, { solid: true })
+      ?? findSpot(kept, e.rect, e.mask, CANVAS_MAX, 0, 0, { solid: true });
     // 400 × 400 Zellen: nur bei extrem dichten, ineinander verschachtelten Anordnungen
     if (!spot) {
-      unplaced.push(e);
+      unplaced.push(e, ...(inner.get(e.id) ?? []));
+      inner.delete(e.id);
       continue;
     }
     kept.push({ ...e, rect: spot });
-    moved.push(e.id);
+    if (!moved.includes(e.id)) moved.push(e.id);
+    const dx = spot.x - e.rect.x;
+    const dy = spot.y - e.rect.y;
+    const content = inner.get(e.id);
+    if (content && (dx || dy)) {
+      inner.set(e.id, content.map((m) => shifted(m, dx, dy)));
+      for (const m of content) if (!moved.includes(m.id)) moved.push(m.id);
+    }
   }
-  const rectOf = new Map([...unplaced, ...kept].map((e) => [e.id, e.rect]));
+  for (const list of inner.values()) done.push(...list);
+  const rectOf = new Map([...unplaced, ...done, ...kept].map((e) => [e.id, e.rect]));
   const items: Record<string, CanvasRect> = {};
   for (const id of Object.keys(layout.items)) items[id] = { ...rectOf.get(id)! };
   const decor: Record<string, DecorItem> = {};
@@ -375,8 +478,12 @@ export interface OccupancyPlan {
 export interface CanvasStore {
   /** Gespeicherte Anordnung des Geräts im laufenden Profil (leer, wenn keine). Wirft CanvasError bei ungültiger ID. */
   get(device: unknown): CanvasLayout;
-  /** Prüft und speichert. Wirft CanvasError bei ungültiger Geräte-ID oder ungültigen Daten. */
-  put(device: unknown, raw: unknown): CanvasLayout;
+  /**
+   * Prüft und speichert. Wirft CanvasError bei ungültiger Geräte-ID oder ungültigen Daten (status 400). groupEdits false
+   * (experimentelle Funktion aus): Gruppenrahmen dürfen nicht neu sein und Titel und Stil nicht ändern, sonst
+   * CanvasError mit status 403; Verschieben, Größe ändern und Löschen gehen immer.
+   */
+  put(device: unknown, raw: unknown, opts?: { groupEdits?: boolean }): CanvasLayout;
   /** Löscht die Anordnung des Geräts im laufenden Profil (mit Sicherung). false, wenn es keine gab. */
   remove(device: unknown): boolean;
   /** Gespeicherte Anordnungen im laufenden Profil, neueste zuerst (nur Name, Zeit, Anzahl). */
@@ -475,10 +582,19 @@ export function createCanvasStore(opts: {
       const p = profileId();
       return load(fileOf(device, p), p);
     },
-    put(device, raw) {
+    put(device, raw, { groupEdits = true } = {}) {
       const p = profileId();
       const file = fileOf(device, p);
       const layout = { ...parseCanvas(raw, known(p), { occ: occupancy(p) }), updatedAt: now().toISOString() };
+      // Erst gültig (400), dann erlaubt (403): Mit ausgeschaltetem Schalter nur Rahmen, die gespeichert schon so da sind
+      if (!groupEdits) {
+        const before = load(file, p, () => {});
+        for (const [id, d] of Object.entries(layout.decor)) {
+          if (!isGroupId(id)) continue;
+          const b = before.decor[id];
+          if (!b || b.text !== d.text || b.style !== d.style) throw new CanvasError(GROUP_GATE_MESSAGE, 403);
+        }
+      }
       mkdirSync(dir, { recursive: true });
       if (!existsSync(file) && readdirSync(dir).filter((n) => n.endsWith('.json')).length >= MAX_LAYOUT_FILES) {
         throw new CanvasError(`Zu viele gespeicherte Anordnungen (höchstens ${MAX_LAYOUT_FILES}); unter „Von Gerät übernehmen …“ alte Geräte löschen`);
