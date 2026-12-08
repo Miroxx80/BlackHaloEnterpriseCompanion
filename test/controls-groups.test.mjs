@@ -235,6 +235,64 @@ test('completeLayout: Rahmen zuletzt geprüft, ungültige fallen weg (Inhalt ble
   assert.deepEqual([...empty.layout.keys()], [gid(0)]);
 });
 
+test('completeLayout: keine gespeicherten Elemente, aber Überschrift/Linie/Rahmen -> automatische Anordnung darunter, nichts geht verloren', () => {
+  // Bugtest-Fund: nach „Alles löschen“ nur Überschrift und Rahmen angelegt, dann taucht ein neuer Button (oder mit
+  // Telemetrie Instrumente/Schiff) auf. Früher legte sich die automatische Anordnung ab (0,0) darüber und decor fiel weg.
+  const decor = {
+    [hid(0)]: { x: 0, y: 0, w: 12, h: 2, text: 'Flug' },
+    [lid(0)]: { x: 20, y: 1, w: 1, h: 6 },
+    [gid(0)]: { x: 0, y: 3, w: 16, h: 8, text: 'Landung', style: 'hazard' },
+  };
+  const cases = [
+    [{ id: 'vtol', kind: 'button' }],
+    [{ id: '@telemetry', kind: 'telemetry' }, { id: '@ship', kind: 'ship' }],
+    [{ id: 'a', kind: 'button' }, { id: 'b', kind: 'button' }, { id: 'c', kind: 'button' }, { id: '@log', kind: 'log' }],
+  ];
+  for (const elements of cases) {
+    for (const cols of [16, 40, 56, 80, 200]) {
+      // items leer bzw. nur mit Einträgen gelöschter Buttons
+      for (const saved of [{}, { weg: { x: 0, y: 0, w: 8, h: 6 } }]) {
+        const { layout, texts, groups } = L.completeLayout(elements, saved, cols, decor);
+        for (const id of Object.keys(decor)) assert.deepEqual(layout.get(id), { x: decor[id].x, y: decor[id].y, w: decor[id].w, h: decor[id].h }, `${id} bleibt (cols ${cols})`);
+        assert.equal(texts.get(hid(0)), 'Flug');
+        assert.deepEqual(groups.get(gid(0)), { text: 'Landung', style: 'hazard' });
+        for (const e of elements) {
+          assert.ok(layout.has(e.id), `${e.id} platziert`);
+          assert.equal(groupOf(layout, e.id), null, `${e.id} nicht im Rahmen`);
+          assert.ok(layout.get(e.id).y >= 12, `${e.id} unter den Gestaltungselementen`);
+        }
+        assert.deepEqual(violations(layout), []);
+        // Gleiche Gestalt wie die automatische Anordnung, nur nach unten versetzt
+        const auto = L.autoLayout(elements, cols);
+        for (const [id, p] of auto) assert.deepEqual(layout.get(id), { ...p, y: p.y + 12 });
+      }
+    }
+  }
+  // Ohne decor: unverändert die automatische Anordnung ab (0,0)
+  const plain = L.completeLayout(cases[2], {}, 56, {});
+  assert.deepEqual([...plain.layout], [...L.autoLayout(cases[2], 56)]);
+  // Server: GET nach neuem Button liefert decor unverändert; strenges Speichern der Oberflächen-Ansicht behält alles
+  const known = new Map([['gear', 'button'], ['@log', 'panel']]);
+  const store = createCanvasStore({ dataDir: newRoot(), profile: () => 'live', known, warn: () => {} });
+  const dev = '11111111-2222-4333-8444-555555555555';
+  store.put(dev, { version: 1, items: {}, hidden: ['gear', '@log'], decor });
+  known.set('vtol', 'button');
+  const saved = store.get(dev);
+  const { layout, texts, groups } = L.completeLayout([{ id: 'vtol', kind: 'button' }], saved.items, 56, saved.decor);
+  const items = {};
+  const out = {};
+  for (const [id, p] of layout) {
+    const kind = L.decorKind(id);
+    if (kind === 'group') out[id] = { ...p, ...groups.get(id) };
+    else if (kind === 'heading') out[id] = { ...p, text: texts.get(id) };
+    else if (kind) out[id] = { ...p };
+    else items[id] = p;
+  }
+  const after = store.put(dev, { version: 1, items, decor: out, hidden: ['gear', '@log'] }, { groupEdits: false });
+  assert.deepEqual(Object.keys(after.decor).sort(), Object.keys(decor).sort());
+  assert.deepEqual(Object.keys(after.items), ['vtol']);
+});
+
 test('Rahmen verschieben (mit Inhalt) und Größe ändern', () => {
   const layout = new Map([
     [gid(0), { x: 0, y: 0, w: 12, h: 10 }],
@@ -268,6 +326,145 @@ test('Rahmen verschieben (mit Inhalt) und Größe ändern', () => {
 });
 
 // ---- Einklappen ----
+
+test('keyStep (Pfeiltasten): über die Rahmengrenze ganz hinein/hinaus, Rahmen wächst bis angeschnittene Elemente ganz drin liegen', () => {
+  // Bugtest-Fund: in Einzelzellen-Schritten ging es nie in einen Rahmen hinein oder heraus (halb darin ist ungültig)
+  const base = () => new Map([
+    [gid(0), { x: 0, y: 0, w: 13, h: 10 }],
+    ['gear', { x: 1, y: 3, w: 6, h: 4 }], // Mitglied
+    ['lights', { x: 8, y: 13, w: 4, h: 3 }], // außen, unter dem Rahmen
+  ]);
+  const kind = (id) => kindOf(id);
+  // Lichter per Pfeil hoch: 12, 11, 10, dann Sprung ganz hinein (Körper Zeilen 2..9, Lichter 3 hoch -> y 7)
+  let l = base();
+  const ys = [];
+  for (let i = 0; i < 4; i++) {
+    const to = L.keyStep(l, 'lights', kind('lights'), 0, -1, false);
+    assert.ok(to, `Schritt ${i}`);
+    l.set('lights', to);
+    ys.push(to.y);
+  }
+  assert.deepEqual(ys, [12, 11, 10, 7]);
+  assert.equal(groupOf(l, 'lights'), gid(0));
+  assert.deepEqual(violations(l), []);
+  // Weiter hoch bis an die Titelleiste, dann ganz hinaus geht nicht (oben ist der Rand der Fläche) -> null
+  for (let i = 0; i < 5; i++) l.set('lights', L.keyStep(l, 'lights', 'button', 0, -1, false) ?? l.get('lights'));
+  assert.equal(l.get('lights').y, 2);
+  assert.equal(L.keyStep(l, 'lights', 'button', 0, -1, false), null);
+  // Fahrwerk per Pfeil rechts: bis zum Körperrand, dann Sprung ganz hinaus (x 13)
+  l = base();
+  const xs = [];
+  for (let i = 0; i < 7; i++) {
+    const to = L.keyStep(l, 'gear', 'button', 1, 0, false);
+    assert.ok(to);
+    l.set('gear', to);
+    xs.push(to.x);
+  }
+  assert.deepEqual(xs, [2, 3, 4, 5, 6, 7, 13]);
+  assert.equal(groupOf(l, 'gear'), null);
+  assert.deepEqual(violations(l), []);
+  // Nie über ein gewöhnliches Element hinweg: direkt neben dem Rahmen liegt etwas -> null
+  l = base();
+  l.set('gear', { x: 7, y: 3, w: 6, h: 4 });
+  l.set('scan', { x: 13, y: 3, w: 6, h: 4 });
+  assert.equal(L.keyStep(l, 'gear', 'button', 1, 0, false), null);
+  // Rahmen per Umschalt+runter: wächst, bis Lichter (bei y 10) ganz im Körper liegt
+  l = base();
+  l.set('lights', { x: 0, y: 10, w: 4, h: 3 });
+  const g = L.keyStep(l, gid(0), 'group', 0, 1, true);
+  assert.deepEqual(g, { x: 0, y: 0, w: 13, h: 13 });
+  l.set(gid(0), g);
+  assert.equal(groupOf(l, 'lights'), gid(0));
+  assert.deepEqual(violations(l), []);
+  // Schrumpfen schneidet Inhalt an -> null (kein Sprung)
+  l = base();
+  l.set(gid(0), { x: 0, y: 0, w: 13, h: 7 });
+  assert.equal(L.keyStep(l, gid(0), 'group', 0, -1, true), null);
+  // Wachsen in einen anderen Rahmen -> null; Wachsen über die Größengrenze -> null
+  l = base();
+  l.set(gid(1), { x: 0, y: 11, w: 10, h: 6 });
+  l.delete('lights');
+  assert.deepEqual(L.keyStep(l, gid(0), 'group', 0, 1, true), { x: 0, y: 0, w: 13, h: 11 });
+  l.set(gid(0), { x: 0, y: 0, w: 13, h: 11 });
+  assert.equal(L.keyStep(l, gid(0), 'group', 0, 1, true), null);
+  l = new Map([[gid(0), { x: 0, y: 0, w: 80, h: 10 }], ['x', { x: 79, y: 3, w: 4, h: 3 }]]);
+  assert.equal(L.keyStep(l, gid(0), 'group', 1, 0, true), null);
+  // Element auf Titelhöhe rechts neben dem Rahmen: Wachsen nach rechts löst es nie auf -> null
+  l = new Map([[gid(0), { x: 0, y: 0, w: 10, h: 10 }], ['x', { x: 10, y: 0, w: 4, h: 3 }]]);
+  assert.equal(L.keyStep(l, gid(0), 'group', 1, 0, true), null);
+  // Zufallstest: jedes Ergebnis hält alle Regeln
+  const r = rng(5);
+  let jumps = 0;
+  for (let n = 0; n < 300; n++) {
+    const { layout, occ } = randomLayout(r, { cols: 40, maxGroups: 3, n: 8 });
+    for (const id of layout.keys()) {
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        for (const resize of isGroupId(id) ? [true] : [false, true]) {
+          const to = L.keyStep(layout, id, kindOf(id), dx, dy, resize, occ);
+          if (!to) continue;
+          const t = new Map(layout).set(id, to);
+          assert.deepEqual(violations(t, occ), [], `Fall ${n}: ${id} ${dx},${dy} ${resize}`);
+          if (Math.abs(to.x - layout.get(id).x) + Math.abs(to.y - layout.get(id).y) + Math.abs(to.w - layout.get(id).w) + Math.abs(to.h - layout.get(id).h) > 1) jumps++;
+        }
+      }
+    }
+  }
+  assert.ok(jumps > 50, `${jumps} Sprünge`);
+});
+
+test('groupGrips (Finger): Größen-Griffe außen nur auf freien Zellen, sonst innen auf freiem Rand, sonst schmal', () => {
+  // Bugtest-Fund: am Handy lagen die Griffe immer außen und fingen Berührungen des Nachbarn darunter ab
+  const l = new Map([[gid(0), { x: 0, y: 0, w: 13, h: 10 }]]);
+  assert.deepEqual(L.groupGrips(l, gid(0)), { s: 'out', e: 'out', se: 'out' });
+  l.set('scan', { x: 7, y: 10, w: 6, h: 4 }); // direkt darunter
+  assert.deepEqual(L.groupGrips(l, gid(0)), { s: 'in', e: 'out', se: 'out' }); // Ecke (13,10) ist frei
+  l.set('gear', { x: 1, y: 6, w: 6, h: 4 }); // Inhalt am unteren Rand
+  assert.deepEqual(L.groupGrips(l, gid(0)), { s: 'thin', e: 'out', se: 'out' });
+  l.set('vtol', { x: 13, y: 3, w: 8, h: 6 }); // rechts daneben
+  assert.deepEqual(L.groupGrips(l, gid(0)), { s: 'thin', e: 'in', se: 'out' });
+  l.set('boost', { x: 13, y: 10, w: 4, h: 3 }); // Ecke belegt, letzte Körperzelle frei
+  assert.equal(L.groupGrips(l, gid(0)).se, 'in');
+  l.set('scan', { x: 7, y: 6, w: 6, h: 4 }); // Inhalt in der Ecke
+  assert.equal(L.groupGrips(l, gid(0)).se, 'thin');
+  // Rechts am Fensterrand: außen nur innerhalb der sichtbaren Breite
+  const m = new Map([[gid(0), { x: 2, y: 0, w: 14, h: 8 }]]);
+  assert.equal(L.groupGrips(m, gid(0), null, { cols: 16 }).e, 'in');
+  assert.equal(L.groupGrips(m, gid(0), null, { cols: 17 }).e, 'out');
+  // Fremder Rahmen: nur seine Titelleiste zählt, Körper ist Hintergrund
+  const n = new Map([[gid(0), { x: 0, y: 0, w: 10, h: 8 }], [gid(1), { x: 0, y: 8, w: 10, h: 6 }]]);
+  assert.equal(L.groupGrips(n, gid(0)).s, 'in');
+  n.set(gid(1), { x: 10, y: 0, w: 10, h: 6 });
+  assert.equal(L.groupGrips(n, gid(0)).e, 'out'); // rechts daneben: dessen Titelleiste in Zeilen 0..1, Griff ab Zeile 2 liegt über dessen Körper
+  n.set(gid(1), { x: 10, y: 2, w: 10, h: 6 });
+  assert.equal(L.groupGrips(n, gid(0)).e, 'in');
+  n.set(gid(1), { x: 10, y: 3, w: 10, h: 8 });
+  n.set('lights', { x: 0, y: 4, w: 9, h: 4 }); // Inhalt verdeckt auch die rechte Spalte nicht (x bis 8)
+  assert.equal(L.groupGrips(n, gid(0)).e, 'in');
+  // Zufallstest: ein Griff "out" schneidet nie eine belegte Zelle eines anderen Elements, "in" nie Inhalt
+  const r = rng(17);
+  const cell = (x, y, w, h) => ({ x, y, w, h });
+  for (let k = 0; k < 300; k++) {
+    const { layout, occ } = randomLayout(r, { cols: 50, maxGroups: 4, n: 12 });
+    for (const [g, p] of layout) {
+      if (!isGroupId(g)) continue;
+      const grips = L.groupGrips(layout, g, occ, { cols: 50 });
+      const strips = {
+        s: { out: cell(p.x + 1, p.y + p.h, p.w - 2, 1), in: cell(p.x + 1, p.y + p.h - 1, p.w - 2, 1) },
+        e: { out: cell(p.x + p.w, p.y + 2, 1, p.h - 3), in: cell(p.x + p.w - 1, p.y + 2, 1, p.h - 3) },
+        se: { out: cell(p.x + p.w, p.y + p.h, 1, 1), in: cell(p.x + p.w - 1, p.y + p.h - 1, 1, 1) },
+      };
+      for (const side of ['s', 'e', 'se']) {
+        const t = strips[side][grips[side]];
+        if (!t) continue; // thin
+        for (const [o, q] of layout) {
+          if (o === g) continue;
+          const hit = isGroupId(o) ? meets({ x: q.x, y: q.y, w: q.w, h: 2 }, t) : L.collisions(new Map([[o, q]]), t, null, { occ, self: null }).length > 0;
+          assert.ok(!hit, `Fall ${k}: ${g} ${side}=${grips[side]} trifft ${o}`);
+        }
+      }
+    }
+  }
+});
 
 test('collapseView: Rahmen zeigt nur die Titelleiste, Darunterliegendes rückt nur bei freiem Band nach', () => {
   const layout = new Map([
@@ -428,7 +625,6 @@ test('Gleichheit: nachsichtiges Laden im Server = completeLayout der Oberfläche
     mkdirSync(join(dir, 'layouts'), { recursive: true });
     writeFileSync(join(dir, 'layouts', `${dev}-live.json`), JSON.stringify(raw));
     const server = store.get(dev);
-    if (!Object.keys(server.items).length) continue; // Oberfläche ordnet dann automatisch an (eigener Fall)
     // Oberfläche (Elemente in derselben Reihenfolge wie in der Datei)
     const elements = Object.keys(raw.items).map((id) => ({ id, kind: id === '@log' ? 'log' : id === '@telemetry' ? 'telemetry' : 'button' }));
     const client = L.completeLayout(elements, raw.items, 50, raw.decor, occ);

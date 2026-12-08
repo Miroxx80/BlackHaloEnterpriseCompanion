@@ -175,6 +175,31 @@ export function resizeBy(orig, kind, dw, dh) {
   return { x: orig.x, y: orig.y, ...clampSize(kind, orig.w + dw, orig.h + dh) };
 }
 
+/**
+ * Pfeiltaste beim Anordnen: Lage (resize: Größe) von id einen Schritt in Richtung dx/dy. Ist der Schritt nur wegen der
+ * Rahmenregel ungültig (Element halb in einem Rahmen bzw. auf der Titelleiste), geht es in derselben Richtung weiter bis
+ * zur ersten gültigen Lage: ganz hinein unter die Titelleiste oder ganz hinaus. Ein wachsender Rahmen wächst weiter, bis
+ * angeschnittene Elemente ganz im Körper liegen. Nie über ein gewöhnliches Element oder einen anderen Rahmen hinweg.
+ * Gibt das Rechteck oder null zurück. Rahmen verschieben: canMoveGroup (hier nicht).
+ */
+export function keyStep(layout, id, kind, dx, dy, resize = false, occ = null) {
+  const p = layout.get(id);
+  if (!p) return null;
+  const group = isGroupId(id);
+  const grows = resize && group && (dx > 0 || dy > 0);
+  let prev = p;
+  for (let i = 1; ; i++) {
+    const next = resize ? resizeBy(p, kind, dx * i, dy * i) : { x: p.x + dx * i, y: p.y + dy * i, w: p.w, h: p.h };
+    if (next.x === prev.x && next.y === prev.y && next.w === prev.w && next.h === prev.h) return null; // Größengrenze
+    if (!inCanvas(next)) return null;
+    const hit = collisions(layout, next, id, { occ });
+    if (!hit.length) return next;
+    const acrossFrame = resize ? grows && !hit.some(isGroupId) : !group && hit.some(isGroupId);
+    if (!acrossFrame) return null;
+    prev = next;
+  }
+}
+
 /** Größe ändern an Kante 'e' (rechts), 's' (unten) oder 'se' (Ecke); auf die Grenzen der Art begrenzt. */
 export function resizeRect(orig, kind, edge, dx, dy) {
   return resizeBy(orig, kind, edge.includes('e') ? snap(dx) : 0, edge.includes('s') ? snap(dy) : 0);
@@ -388,7 +413,8 @@ function addDecor(layout, decor, occ) {
 /**
  * Vollständiges Layout: gespeicherte Positionen (sofern gültig und frei), Überschriften, Trennlinien und Gruppenrahmen
  * aus decor, fehlende Elemente (z. B. ein neuer Button nach einem Update) auf den ersten freien Platz (nie in einen
- * Rahmen). Ist für kein Element etwas gespeichert, gilt die automatische Anordnung. Unbekannte IDs werden ignoriert.
+ * Rahmen). Ist für kein Element etwas gespeichert, gilt die automatische Anordnung (unter vorhandenen
+ * Gestaltungselementen). Unbekannte IDs werden ignoriert.
  * Gibt { layout, texts, groups } zurück (texts: Map id -> Text der Überschriften; groups: Map id -> { text, style }).
  */
 export function completeLayout(elements, saved, cols, decor = {}, occ = null) {
@@ -400,11 +426,22 @@ export function completeLayout(elements, saved, cols, decor = {}, occ = null) {
     // Überlappt es (alte Datei, Form auf einem anderen Gerät geändert): weglassen, bekommt unten einen freien Platz
     if (collisions(layout, r, e.id, { occ }).length === 0) layout.set(e.id, r);
   }
-  if (layout.size === 0) {
-    const auto = autoLayout(elements, cols, occ);
-    return { layout: auto, ...addDecor(auto, decor, occ) };
-  }
+  const placed = layout.size;
   const { texts, groups } = addDecor(layout, decor, occ);
+  if (placed === 0) {
+    // Kein Element gespeichert (neues Gerät, „Alles löschen“): automatische Anordnung als geschlossener Block, bei
+    // vorhandenen Überschriften, Linien oder Rahmen so weit nach unten versetzt, dass er mit GAP Abstand frei liegt
+    // (nie darüber, sonst fielen sie weg; nie in einen Rahmen). Spätestens unter allen Gestaltungselementen ist frei.
+    const auto = [...autoLayout(elements, cols, occ)];
+    const last = layout.size ? extent(layout).h + GAP : 0;
+    for (let dy = 0; dy <= last; dy++) {
+      const moved = auto.map(([id, r]) => [id, shift(r, 0, dy)]);
+      const free = moved.every(([id, r]) => inCanvas(r) && (dy === last || collisions(layout, r, id, { occ, gap: GAP, groupsSolid: true }).length === 0));
+      if (!free) continue;
+      for (const [id, r] of moved) layout.set(id, r);
+      return { layout, texts, groups };
+    }
+  }
   // Fehlende Buttons (z. B. nach einer Vorlage auf einem anderen Gerät) als Block, wie in autoLayout
   const missing = elements.filter((e) => e.kind === 'button' && !layout.has(e.id));
   const block = placeNewButtons(layout, elements, missing, Math.max(cols, extent(layout).w), 0, 0, occ);
@@ -767,14 +804,7 @@ export function toolbarSpot(layout, id, occ = null, { cols = CANVAS_MAX, inner =
   const box = inner ?? { x: 0, y: 0, w: r.w, h: r.h };
   const at = (mode, dir, x, y, w, h) => ({ mode, dir, x, y, w, h });
   if (isGroupId(id)) return at('in', 'h', r.x + r.w - TOOLBAR.w, r.y, TOOLBAR.w, TOOLBAR.h);
-  /** Schneidet t eine belegte Zelle eines anderen Elements (bei Rahmen: ihre Titelleiste)? */
-  const covers = (t) => {
-    for (const [o, p] of layout) {
-      if (o === id) continue;
-      if (isGroupId(o) ? rectsIntersect(titleRect(p), t) : occupiedOverlap(p, maskOf(occ, o, p), t, null)) return true;
-    }
-    return false;
-  };
+  const covers = (t) => coversOther(layout, id, t, occ);
   const right = r.x + box.x + box.w;
   const top = r.y + box.y;
   if (box.w >= TOOLBAR_IN_W && box.h >= TOOLBAR.h) return at('in', 'h', right - TOOLBAR.w, top, TOOLBAR.w, TOOLBAR.h);
@@ -798,6 +828,38 @@ export function toolbarSpot(layout, id, occ = null, { cols = CANVAS_MAX, inner =
     }
   }
   return at('compact', 'h', r.x + Math.max(0, r.w - 2), r.y, Math.min(2, r.w), 1);
+}
+
+/** Schneidet das Zellrechteck t eine belegte Zelle eines anderen Elements als id (bei Rahmen: nur ihre Titelleiste)? */
+function coversOther(layout, id, t, occ) {
+  for (const [o, p] of layout) {
+    if (o === id) continue;
+    if (isGroupId(o) ? rectsIntersect(titleRect(p), t) : occupiedOverlap(p, maskOf(occ, o, p), t, null)) return true;
+  }
+  return false;
+}
+
+/**
+ * Lage der großen Größen-Griffe eines gewählten Rahmens am Finger (je Seite s = unten, e = rechts, se = Ecke):
+ * 'out' eine Zelle außen am Rand, wenn dort keine belegte Zelle eines anderen Elements liegt (Rahmen: Titelleiste);
+ * sonst 'in' in der untersten Zeile bzw. rechten Spalte des Körpers, wenn dort kein Inhalt liegt; sonst 'thin' (schmaler
+ * Streifen innen am Rand). So fängt ein Griff nie die Berührung eines Nachbarn ab, höchstens einen schmalen Rand des
+ * eigenen Inhalts. cols: sichtbare Breite in Zellen (außen rechts nur innerhalb, keine seitliche Überbreite).
+ */
+export function groupGrips(layout, gid, occ = null, { cols = CANVAS_MAX } = {}) {
+  const g = layout.get(gid);
+  if (!g) return null;
+  const maxX = Math.min(CANVAS_MAX, Math.max(cols, extent(layout).w));
+  const free = (t) => t.w > 0 && t.h > 0 && t.x >= 0 && t.y >= 0 && t.x + t.w <= maxX && t.y + t.h <= CANVAS_MAX && !coversOther(layout, gid, t, occ);
+  const pick = (out, inner) => (free(out) ? 'out' : free(inner) ? 'in' : 'thin');
+  const right = g.x + g.w;
+  const bottom = g.y + g.h;
+  const sideH = g.h - GROUP_TITLE_H - 1; // rechter Griff: unter der Titelleiste bis vor die Ecke
+  return {
+    s: pick({ x: g.x + 1, y: bottom, w: g.w - 2, h: 1 }, { x: g.x + 1, y: bottom - 1, w: g.w - 2, h: 1 }),
+    e: pick({ x: right, y: g.y + GROUP_TITLE_H, w: 1, h: sideH }, { x: right - 1, y: g.y + GROUP_TITLE_H, w: 1, h: sideH }),
+    se: pick({ x: right, y: bottom, w: 1, h: 1 }, { x: right - 1, y: bottom - 1, w: 1, h: 1 }),
+  };
 }
 
 /** Element-IDs in Lesereihenfolge (oben nach unten, links nach rechts). */

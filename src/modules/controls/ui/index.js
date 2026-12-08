@@ -4,8 +4,8 @@ import { createShipView } from './shipView.js';
 import { applyMessage, buttonState, statusLine, instrumentRows } from './telemetryView.js';
 import {
   CELL, CANVAS_MAX, DECOR_TEXT_MAX, GAP, GROUP_STYLES, GROUP_TEXT_MAX, MAX_DECOR, MAX_GROUPS, NAME_MAX, PANEL_IDS, autoLayout, buttonKey, canMoveGroup,
-  canPlace, cleanText, collapseView, collisions, completeLayout, decorKind, defaultDeviceName, defaultSize, extent, findFree, fitWidth, groupOf, isDeviceId,
-  isGroupId, membersOf, moveGroupBy, moveRect, newDecorId, newDeviceId, placeNewButtons, readingOrder, resizeBy, resizeRect, resolveOverlaps, rotateLine,
+  canPlace, cleanText, collapseView, collisions, completeLayout, decorKind, defaultDeviceName, defaultSize, extent, findFree, fitWidth, groupGrips, groupOf, isDeviceId,
+  isGroupId, keyStep, membersOf, moveGroupBy, moveRect, newDecorId, newDeviceId, placeNewButtons, readingOrder, resizeBy, resizeRect, resolveOverlaps, rotateLine,
   toolbarSpot,
 } from './canvasLayout.js';
 import { SHAPE_NAME_MAX, clipPathOf, customShapeId, customShapeRef, geometryKey, labelBox, shapeMask, svgPathOf } from './shapeGeometry.js';
@@ -669,6 +669,8 @@ export async function mount(root, api) {
         if (node.dataset.style !== g.style) node.dataset.style = g.style;
         const t = node.querySelector('.cv-group-label');
         if (t.textContent !== g.text) t.textContent = g.text;
+        const tb = node.querySelector('.cv-group-title');
+        if (tb.title !== g.text) tb.title = g.text; // voller Titel, wenn er gekürzt ist (schmaler Rahmen)
         node.dataset.label = `Gruppenrahmen „${g.text}“`;
         if (editing) node.setAttribute('aria-label', `${node.dataset.label} verschieben (mit Inhalt)`);
         continue;
@@ -741,6 +743,10 @@ export async function mount(root, api) {
     for (const [id, node] of nodes) {
       const p = layout.get(id);
       if (!p || !node.querySelector(':scope > .cv-deco-tools')) continue;
+      if (isGroupId(id)) {
+        const grips = groupGrips(layout, id, occ, { cols: c });
+        for (const side of ['s', 'e', 'se']) node.setAttribute(`data-grip-${side}`, grips[side]);
+      }
       const shape = shapeOfKey.get(id);
       const spot = toolbarSpot(layout, id, occ, { cols: c, inner: shape ? labelBox(shape, p.w, p.h) : null });
       node.dataset.tools = spot.mode;
@@ -1922,8 +1928,10 @@ export async function mount(root, api) {
       if (!canMoveGroup(work, id, next)) return hint(failText(id, next, false));
       work = moveGroupBy(work, id, step[0], step[1]);
     } else {
-      if (!canPlace(work, id, next, occ)) return hint(failText(id, next, e.shiftKey));
-      work.set(id, next);
+      // Über eine Rahmengrenze springt der Schritt ganz hinein bzw. hinaus (halb darin ist nie erlaubt)
+      const to = keyStep(work, id, kindOf(id), step[0], step[1], e.shiftKey, occ);
+      if (!to) return hint(failText(id, next, e.shiftKey));
+      work.set(id, to);
     }
     changed();
     render();
