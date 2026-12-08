@@ -5,7 +5,7 @@
 //
 // Entwurf (alles in Zellen, y nach unten, Rasterlinien = ganze Zahlen):
 //   { w, h, points: [{ x, y, bulge? }], label: { x, y, w, h } | null }
-// w × h ist die Zeichenfläche (Rahmen). Punkte liegen immer darin (0..w, 0..h). Gespeichert wird die Form, wie der
+// w × h ist die Zeichenfläche (Rahmen). Punkte und Bögen liegen immer darin (0..w, 0..h). Gespeichert wird die Form, wie der
 // Server sie normalisiert (engster Rahmen ab 0,0); offset sagt, wo dieser im Entwurf liegt.
 import { BULGE_STEP, FRAME_MAX, FRAME_MIN, POINTS_MAX, POINTS_MIN, SHAPE_NAME_MAX, checkShapeGeometry, labelBox, shapeMask, shapePolygon } from './shapeGeometry.js';
 
@@ -126,15 +126,39 @@ export function snapToGrid(state, x, y) {
   return { x: clamp(Math.round(x), 0, state.w), y: clamp(Math.round(y), 0, state.h) };
 }
 
-/** Wölbungen der Kanten an Punkt i auf ihren Halbkreis begrenzen (nach dem Verschieben eines Punkts). */
-function fitBulges(points, indices) {
-  const n = points.length;
-  for (const j of indices) {
-    const p = points[(j + n) % n];
+const EPS = 1e-9;
+/** Liegt der Bogen der Kante i mit dieser Wölbung im Rahmen w × h? (Die anderen Kanten zählen gerade, ihre Punkte liegen im Rahmen.) */
+function arcInFrame(points, i, bulge, w, h) {
+  const b = outlineBounds({ points: points.map((p, j) => ({ x: p.x, y: p.y, ...(j === i && bulge ? { bulge } : {}) })) });
+  return b.minX >= -EPS && b.minY >= -EPS && b.maxX <= w + EPS && b.maxY <= h + EPS;
+}
+/**
+ * Wölbung für Kante i: eingerastet, höchstens Halbkreis, und so, dass der Bogen im Rahmen bleibt (sonst ragte er
+ * über die Zeichenfläche hinaus und der gespeicherte Rahmen wäre ein anderer als der angezeigte). Gibt die erlaubte
+ * Wölbung zurück (0 = auf dieser Seite passt kein Bogen) und atFrame: der Rahmen hat sie begrenzt.
+ */
+export function bulgeLimit(state, i, bulge) {
+  const n = state.points.length;
+  const p = state.points[i];
+  if (!p) return { bulge: 0, atFrame: false };
+  const m = maxBulge(p, state.points[(i + 1) % n]);
+  let b = clamp(snapBulge(bulge), -m, m);
+  const want = b;
+  // Schritt für Schritt zur Sehne hin, bis der Bogen in den Rahmen passt (der Umfang wächst mit der Wölbung)
+  while (b && !arcInFrame(state.points, i, b, state.w, state.h)) b = snapBulge(b - Math.sign(b) * BULGE_STEP);
+  return { bulge: b, atFrame: b !== want };
+}
+
+/**
+ * Wölbungen auf Halbkreis und Rahmen begrenzen (nach dem Verschieben, Einfügen oder Löschen eines Punkts). Alle
+ * Kanten: Kippt der Umlaufsinn, liegt „außen“ bei jedem Bogen auf der anderen Seite.
+ */
+function fitBulges(state) {
+  for (const [k, p] of state.points.entries()) {
     if (!p.bulge) continue;
-    const m = maxBulge(p, points[(j + n + 1) % n]);
-    if (m < BULGE_STEP) delete p.bulge;
-    else p.bulge = clamp(p.bulge, -m, m);
+    const b = bulgeLimit(state, k, p.bulge).bulge;
+    if (Math.abs(b) < BULGE_STEP) delete p.bulge;
+    else p.bulge = b;
   }
 }
 
@@ -147,7 +171,7 @@ export function movePoint(state, i, x, y) {
   const next = copyState(state);
   next.points[i].x = q.x;
   next.points[i].y = q.y;
-  fitBulges(next.points, [i - 1, i]);
+  fitBulges(next);
   return next;
 }
 
@@ -169,6 +193,7 @@ export function insertPoint(state, i, x, y) {
   const next = copyState(state);
   delete next.points[i].bulge;
   next.points.splice(i + 1, 0, q);
+  fitBulges(next);
   return { state: next, index: i + 1 };
 }
 
@@ -179,16 +204,20 @@ export function deletePoint(state, i) {
   const next = copyState(state);
   next.points.splice(i, 1);
   delete next.points[(i - 1 + n - 1) % (n - 1)].bulge;
+  fitBulges(next);
   return next;
 }
 
-/** Wölbung der Kante i setzen (eingerastet, höchstens Halbkreis); 0 = Linie. */
+/**
+ * Wölbung der Kante i setzen (eingerastet, höchstens Halbkreis, nie über den Rahmen hinaus, siehe bulgeLimit);
+ * 0 = Linie. Passt auf der gewünschten Seite kein Bogen in den Rahmen, bleibt der Entwurf unverändert (ein Bogen
+ * wird so nie stillschweigend zur Linie).
+ */
 export function setBulge(state, i, bulge) {
-  const n = state.points.length;
   const p = state.points[i];
   if (!p) return state;
-  const m = maxBulge(p, state.points[(i + 1) % n]);
-  const b = clamp(snapBulge(bulge), -m, m);
+  const b = bulgeLimit(state, i, bulge).bulge;
+  if (!b && snapBulge(bulge)) return state;
   if ((p.bulge ?? 0) === b) return state;
   const next = copyState(state);
   if (b) next.points[i].bulge = b;
@@ -196,14 +225,47 @@ export function setBulge(state, i, bulge) {
   return next;
 }
 
-/** Linie <-> Bogen an Kante i. Neuer Bogen: Viertel der Sehne nach außen (mindestens ein Rasterschritt). */
+/**
+ * Rahmen so vergrößern, dass der Bogen der Kante i mit dieser Wölbung hineinpasst (rechts und unten wachsen; ragt
+ * er links oder oben hinaus, rückt der Entwurf nach rechts bzw. unten). null, wenn der Rahmen dafür zu groß würde.
+ */
+function growFrameForArc(state, i, bulge) {
+  const next = copyState(state);
+  next.points[i].bulge = bulge;
+  const b = outlineBounds(next);
+  const sx = Math.max(0, Math.ceil(-b.minX - EPS));
+  const sy = Math.max(0, Math.ceil(-b.minY - EPS));
+  const w = Math.max(state.w + sx, Math.ceil(b.maxX + sx - EPS));
+  const h = Math.max(state.h + sy, Math.ceil(b.maxY + sy - EPS));
+  if (w > FRAME_MAX || h > FRAME_MAX) return null;
+  for (const p of next.points) {
+    p.x += sx;
+    p.y += sy;
+  }
+  if (next.label) {
+    next.label.x += sx;
+    next.label.y += sy;
+  }
+  next.w = w;
+  next.h = h;
+  return next;
+}
+
+/**
+ * Linie <-> Bogen an Kante i. Neuer Bogen: Viertel der Sehne nach außen (mindestens ein Rasterschritt), soweit er in
+ * den Rahmen passt. Liegt die Kante am Rahmen, wächst der Rahmen um den Bogen (einmaliger Schritt, nie beim Ziehen);
+ * geht auch das nicht (größter Rahmen), wird nach innen gewölbt.
+ */
 export function toggleArc(state, i) {
   const p = state.points[i];
   if (!p) return state;
   if (p.bulge) return setBulge(state, i, 0);
   const q = state.points[(i + 1) % state.points.length];
   if (maxBulge(p, q) < BULGE_STEP) return state;
-  return setBulge(state, i, Math.max(BULGE_STEP, snapBulge(chordOf(p, q) / 4)));
+  const want = Math.max(BULGE_STEP, snapBulge(chordOf(p, q) / 4));
+  const inside = setBulge(state, i, want);
+  if (inside !== state) return inside;
+  return growFrameForArc(state, i, want) ?? setBulge(state, i, -want);
 }
 
 /**
@@ -235,7 +297,6 @@ export function outlineBounds(state) {
   return { minX, minY, maxX, maxY };
 }
 
-const EPS = 1e-9;
 /** Kleinster Rahmen, in den der Entwurf an seiner Stelle passt (Umriss samt Bögen und Beschriftungsfeld). */
 export function minFrame(state) {
   const b = outlineBounds(state);

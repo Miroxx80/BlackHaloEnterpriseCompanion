@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startApp } from '../dist/core/app.js';
-import { layoutConflicts } from '../dist/modules/controls/canvas.js';
+import { layoutConflicts, relocateLayout } from '../dist/modules/controls/canvas.js';
 import { createShapeStore } from '../dist/modules/controls/shapes.js';
 import * as L from '../dist/modules/controls/ui/canvasLayout.js';
 import {
@@ -567,6 +567,60 @@ test('Geänderte Form: prüft gespeicherte Anordnungen beider Profile, Neu-Platz
   assert.notDeepEqual(live.items.lights, { x: 0, y: 3, w: 4, h: 3 });
   const shapeNow = JSON.parse(readFileSync(join(dataRoot, 'controls', 'shapes.json'), 'utf8')).shapes[0];
   assert.deepEqual(conflictsOf(live, { gear: shapeNow }), []);
+});
+
+test('relocateLayout: kein freier Platz -> unplaced statt Ausnahme, Element bleibt an seinem Platz', () => {
+  const layout = { version: 1, cell: 24, name: '', updatedAt: null, items: { a: { x: 0, y: 0, w: 400, h: 400 }, b: { x: 0, y: 0, w: 4, h: 3 } }, decor: {}, hidden: [] };
+  const r = relocateLayout(layout, () => null, new Set(['a']));
+  assert.deepEqual(r.moved, []);
+  assert.deepEqual(r.unplaced, ['b']);
+  assert.deepEqual(r.layout.items.b, { x: 0, y: 0, w: 4, h: 3 });
+});
+
+test('Neue Form ohne freien Platz zum Neu-Platzieren: verständliche 409 ohne relocate (Beschriftung statt ID), nichts gespeichert', async () => {
+  const dataRoot = root(true);
+  await withApp(dataRoot, async (base) => {
+    // Dünne Diagonale: große Buttons lassen sich ineinander verschachteln, als Rechteck passt dann keiner mehr hin
+    const s = (await send(base, 'POST', '/shapes', { name: 'Diagonale', points: [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 32, y: 28 }, { x: 32, y: 32 }, { x: 28, y: 32 }, { x: 0, y: 4 }] })).body;
+    const ref = `custom:${s.id}`;
+    const ids = [];
+    for (let i = 0; ids.length < 60; i++) {
+      const r = await send(base, 'POST', '/buttons', { label: `Diagonale ${i}`, key: 'f1', shape: ref });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      ids.push(r.body.id);
+    }
+    const occ = (id, w, h) => (ids.includes(id) ? shapeMask(s, w, h) : null);
+    const items = {};
+    let n = 0;
+    for (let y = 0; y + 60 <= 400 && n < ids.length; y += 30) {
+      for (let x = 0; x + 80 <= 400 && n < ids.length; x += 40) {
+        const rect = { x, y, w: 80, h: 60 };
+        if (layoutConflicts({ items: { ...items, [ids[n]]: rect }, decor: {} }, occ).length === 0) items[ids[n++]] = rect;
+      }
+    }
+    assert.equal(n, 60);
+    assert.equal((await send(base, 'PUT', `/canvas?device=${DEV_A}`, { version: 1, name: 'PC', items })).status, 200);
+    const file = join(dataRoot, 'controls', 'layouts', `${DEV_A}-live.json`);
+    const before = readFileSync(file, 'utf8');
+    for (const query of ['', '?relocate=1']) {
+      const r = await send(base, 'PATCH', `/buttons/${ids[0]}${query}`, { shape: 'eckig' });
+      assert.equal(r.status, 409, query);
+      assert.equal(r.body.relocate, undefined, 'Neu-Platzieren wird nicht angeboten');
+      assert.match(r.body.error, /Neu platzieren geht nicht: Auf der Fläche ist kein freier Platz für „Diagonale \d+“/);
+      assert.match(r.body.error, /\(„PC“\)/);
+      assert.doesNotMatch(r.body.error, /b-[a-z0-9]{6,}/, 'keine interne ID');
+      assert.ok(r.body.conflicts[0].unplaced.length > 0);
+    }
+    const geo2 = { points: [{ x: 0, y: 0 }, { x: 32, y: 0 }, { x: 32, y: 32 }, { x: 0, y: 32 }] };
+    for (const query of ['', '?relocate=1']) {
+      const r = await send(base, 'PATCH', `/shapes/${s.id}${query}`, geo2);
+      assert.equal(r.status, 409, query);
+      assert.equal(r.body.relocate, undefined);
+      assert.match(r.body.error, /Die geänderte Form überdeckt .* Neu platzieren geht nicht/);
+    }
+    assert.equal(readFileSync(file, 'utf8'), before, 'Anordnung unverändert');
+    assert.equal((await send(base, 'GET', '/buttons')).body.buttons.find((x) => x.id === ids[0]).shape, ref);
+  });
 });
 
 test('Experimentell aus: anlegen, ändern, löschen und eigene Form wählen -> 403; Darstellung und Belegung bleiben', async () => {

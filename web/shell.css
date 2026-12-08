@@ -551,7 +551,7 @@ body.offline .key { opacity: .55; }
   .cv-shapelist .cv-dev-actions { flex: 1 1 100%; justify-content: flex-start; }
 }
 /* Formen-Editor: großer Dialog am Desktop/Tablet, ganzer Bildschirm am Handy */
-.se-dialog { width: min(1180px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
+.se-dialog { width: min(1180px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); margin-top: 16px; margin-bottom: auto; } /* oben verankert: Die Zeichenfläche springt nicht, wenn sich die Höhe ändert */
 .se { display: grid; gap: 12px; padding: 16px 20px 20px; }
 .se-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .se-head h2 { margin: 0; padding-left: 12px; border-left: 3px solid var(--amber); font-family: var(--font-head); font-stretch: 87.5%; font-weight: 700; font-size: 19px; letter-spacing: .1em; text-transform: uppercase; }
@@ -572,7 +572,7 @@ body.offline .key { opacity: .55; }
 .se-seg-btn[aria-pressed="true"] { background: color-mix(in srgb, var(--amber) 18%, var(--s2)); color: var(--amber); }
 .se-stage { position: relative; flex: none; background: var(--bg-deep); border: var(--bw) solid var(--line); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .se-stage.is-dragging { cursor: grabbing; }
-.se-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.se-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; } /* Zeichnung fängt nie Klicks ab, nur die Griffe */
 .se-svg :is(path, rect) { vector-effect: non-scaling-stroke; }
 .se-grid path { fill: none; stroke: color-mix(in srgb, var(--line) 80%, transparent); stroke-width: 1px; }
 .se-frame { fill: none; stroke: var(--line-strong); stroke-width: 1.5px; }
@@ -627,7 +627,7 @@ body.offline .key { opacity: .55; }
 .se-ok { color: var(--ok); }
 .se-bad { color: var(--bad); }
 .se-hint { color: var(--warn); font-weight: 400; }
-.se-foot { display: grid; gap: 10px; border-top: var(--bw) solid var(--line); padding-top: 12px; }
+.se-foot { position: sticky; bottom: 0; z-index: 5; display: grid; gap: 10px; margin: 0 -20px -20px; padding: 12px 20px 20px; background: var(--s1); border-top: var(--bw) solid var(--line); } /* Speichern immer sichtbar */
 .se-actions, .se-confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .se-actions[hidden], .se-confirm[hidden] { display: none; }
 .se-confirm { display: grid; gap: 10px; padding: 12px 14px; background: color-mix(in srgb, var(--bad) 10%, var(--s1)); border: var(--bw) solid var(--bad); }
@@ -764,6 +764,13 @@ body.offline .key { opacity: .55; }
   padding: calc(var(--lb-y, 0) * var(--cell) + 8px) calc((var(--w) - var(--lb-x, 0) - var(--lb-w, var(--w))) * var(--cell) + 8px)
     calc((var(--h) - var(--lb-y, 0) - var(--lb-h, var(--h))) * var(--cell) + 8px) calc(var(--lb-x, 0) * var(--cell) + 8px);
 }
+/* Größenstufen (@container oben) richten sich bei eigener Form nach dem Beschriftungsfeld (Inhaltsbox des Knopfs), nicht
+   nach dem ganzen Rechteck. Wird es knapp, fallen erst Zeile darunter, Taste und Symbol weg, nie die Beschriftung. */
+.cv-item.is-custom > .key[data-shape="custom"] { container-type: size; }
+.key[data-shape="custom"] .key-label { grid-row: 2; }
+.key[data-shape="custom"] .key-meta { grid-row: 3; }
+@container (max-height: 60px) { .key[data-shape="custom"] .key-top { display: none; } .key[data-shape="custom"] .key-label { grid-row: 1 / -1; align-self: center; } }
+@container (max-height: 44px) { .key[data-shape="custom"] .key-label { font-size: 12px; -webkit-line-clamp: 2; line-clamp: 2; } }
 .cv.is-editing .cv-item.is-custom::after { pointer-events: auto; clip-path: var(--shape-clip); }
 .cv.is-editing .cv-item.is-custom :is(.cv-grip, .cv-h, .cv-deco-tools) { pointer-events: auto; }
 .cv.is-editing .cv-item.is-custom, .cv-item.is-custom:is(.is-pressing, .is-dragging, .is-invalid) { outline: none !important; }

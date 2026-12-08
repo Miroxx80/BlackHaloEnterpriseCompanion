@@ -8,8 +8,8 @@ import { el, icon } from '/ui.js';
 import { BULGE_STEP, FRAME_MAX, FRAME_MIN, POINTS_MAX, POINTS_MIN, SHAPE_NAME_MAX, clipPathOf, svgPathOf } from './shapeGeometry.js';
 import { cleanText } from './canvasLayout.js';
 import {
-  NEW_FRAME, TEMPLATES, autoLabel, bulgeAt, createHistory, deletePoint, edgeHandle, editorKey, evaluate, fitFrame, historyPush,
-  historyRedo, historyUndo, insertPoint, maskOutline, movePoint, nudgePoint, sameState, setBulge, setFrame, setLabel, stateFromShape,
+  NEW_FRAME, TEMPLATES, autoLabel, bulgeAt, bulgeLimit, createHistory, deletePoint, edgeHandle, editorKey, evaluate, fitFrame, historyPush,
+  historyRedo, historyUndo, insertPoint, maskOutline, minFrame, movePoint, nudgePoint, sameState, setBulge, setFrame, setLabel, stateFromShape,
   templateState, toPayload, toggleArc,
 } from './shapeEditor.js';
 
@@ -95,6 +95,7 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [] }) {
   let lastGrid = '';
   let lastStatus = null;
   let saveError = ''; // Antwort des Servers beim letzten Speichern (bis zur nächsten Änderung sichtbar)
+  let notice = ''; // kurzer Hinweis (flash), bleibt ein paar Sekunden stehen, auch wenn neu gezeichnet wird
   const cur = () => live ?? hist.present;
 
   // ---- Aufbau ----
@@ -135,11 +136,27 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [] }) {
   const wIn = numIn('se-w', 'Breite in Zellen');
   const hIn = numIn('se-h', 'Höhe in Zellen');
   const fitBtn = el('button', { type: 'button', class: 'btn se-small', onclick: () => commit(fitFrame(cur())), title: 'Rahmen eng um die Form legen' }, icon('width', 's'), el('span', { class: 'lbl' }, 'Einpassen'));
+  /** Rahmen aus den Eingabefeldern; was nicht übernommen wird, sagt ein Hinweis (statt still zurückzuspringen). */
   const onFrame = () => {
+    const s = cur();
     const w = Number(wIn.value);
     const h = Number(hIn.value);
-    if (!Number.isFinite(w) || !Number.isFinite(h)) return render();
-    commit(setFrame(cur(), w, h));
+    const range = `${FRAME_MIN} bis ${FRAME_MAX} Zellen, ganze Zahl`;
+    if (!wIn.value.trim() || !hIn.value.trim() || !Number.isInteger(w) || !Number.isInteger(h)) {
+      flash(`Rahmen nicht übernommen: ${range}.`);
+    } else {
+      const next = setFrame(s, w, h);
+      if (next.w !== w || next.h !== h) {
+        const m = minFrame(s);
+        flash(w > FRAME_MAX || h > FRAME_MAX || w < FRAME_MIN || h < FRAME_MIN
+          ? `Rahmen: ${range}. Übernommen: ${next.w} × ${next.h}.`
+          : `Rahmen mindestens ${m.w} × ${m.h} Zellen, so viel braucht die Form. Kleiner: erst Punkte verschieben oder „Einpassen“.`);
+      }
+      commit(next);
+    }
+    wIn.value = String(cur().w);
+    hIn.value = String(cur().h);
+    render();
   };
   wIn.addEventListener('change', onFrame);
   hIn.addEventListener('change', onFrame);
@@ -322,13 +339,13 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [] }) {
     if (!ev.ok) problems.push(ev.error);
     if (typeof name !== 'string') problems.push(nameIn.value.trim() ? `Name: ${name.error}` : 'Bitte einen Namen eingeben.');
     // Meldung nur bei Änderung neu setzen (Vorlesen nicht bei jeder Zeigerbewegung)
-    const statusKey = `${ev.ok ? '' : ev.error}|${typeof name === 'string' ? '' : problems[problems.length - 1]}|${saveError}`;
+    const statusKey = `${ev.ok ? '' : ev.error}|${typeof name === 'string' ? '' : problems[problems.length - 1]}|${saveError}|${notice}`;
     if (statusKey !== lastStatus) {
       lastStatus = statusKey;
-      status.classList.toggle('is-bad', !ev.ok || !!saveError);
-      status.classList.toggle('is-ok', problems.length === 0 && !saveError);
+      status.classList.toggle('is-bad', !notice && (!ev.ok || !!saveError));
+      status.classList.toggle('is-ok', !notice && problems.length === 0 && !saveError);
       status.replaceChildren(
-        saveError
+        notice ? el('span', { class: 'se-hint' }, notice) : saveError
           ? el('span', { class: 'se-bad' }, icon('edge', 's'), `Nicht gespeichert: ${saveError}`)
           : ev.ok ? el('span', { class: 'se-ok' }, icon('check', 's'), 'Form ist gültig.') : el('span', { class: 'se-bad' }, icon('edge', 's'), `Ungültig: ${ev.error}`),
         ...(typeof name !== 'string' && ev.ok ? [' ', el('span', { class: 'se-hint' }, problems[problems.length - 1])] : []),
@@ -392,10 +409,14 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [] }) {
   let flashTimer = 0;
   function flash(text) {
     clearTimeout(flashTimer);
-    lastStatus = null;
-    status.replaceChildren(el('span', { class: 'se-hint' }, text));
-    flashTimer = setTimeout(render, 3000);
+    notice = text;
+    render();
+    flashTimer = setTimeout(() => {
+      notice = '';
+      render();
+    }, 4000);
   }
+  const FRAME_HINT = 'Der Bogen reicht bis an den Rahmen. Für mehr Wölbung den Rahmen vergrößern.';
 
   // ---- Zeiger (Maus, Stift, Finger) ----
   const toCells = (e) => {
@@ -439,7 +460,12 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [] }) {
       sel = { type: 'pt', index: r.index };
     }
     if (drag.kind === 'pt') live = movePoint(drag.base, drag.index, c.x, c.y);
-    else if (drag.kind === 'mid') live = setBulge(base, drag.index, bulgeAt(base, drag.index, c.x, c.y));
+    else if (drag.kind === 'mid') {
+      // Nie über den Rahmen hinaus (sonst läge die Zeichnung auf der Seitenleiste); passt nichts, bleibt der letzte Stand
+      const want = bulgeAt(base, drag.index, c.x, c.y);
+      live = setBulge(cur(), drag.index, want);
+      if (bulgeLimit(base, drag.index, want).atFrame && notice !== FRAME_HINT) flash(FRAME_HINT);
+    }
     else if (drag.kind === 'lbl' && base.label) {
       const dx = Math.round(c.x - drag.c0.x);
       const dy = Math.round(c.y - drag.c0.y);
@@ -472,6 +498,19 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [] }) {
       } else lastTap = { index: d.index, t: now };
     } else if (d.moved) lastTap = null;
   };
+  /** Esc während eines Zugs: Zug verwerfen (nichts in den Verlauf), Zeiger loslassen. */
+  function cancelDrag() {
+    const id = drag.pointerId;
+    drag = null;
+    live = null;
+    lastTap = null;
+    stage.classList.remove('is-dragging');
+    try {
+      if (stage.hasPointerCapture?.(id)) stage.releasePointerCapture(id);
+    } catch { /* Zeiger schon weg */ }
+    render();
+    if (sel) select(sel);
+  }
   let lastTap = null;
   stage.addEventListener('pointerup', (e) => endDrag(e, true));
   stage.addEventListener('pointercancel', (e) => endDrag(e, false));
@@ -491,7 +530,7 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [] }) {
     if (e.key === 'Escape') {
       // Esc selbst behandeln (preventDefault verhindert das Schließen des Dialogs durch den Browser)
       e.preventDefault();
-      if (drag) return;
+      if (drag) return cancelDrag();
       if (confirmKind) return hideConfirm();
       return requestCancel();
     }
@@ -519,7 +558,9 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [] }) {
       e.preventDefault();
       const s = cur();
       const dir = act.move[0] + -act.move[1];
-      commit(setBulge(s, sel.index, (s.points[sel.index].bulge ?? 0) + dir * BULGE_STEP || dir * BULGE_STEP));
+      const want = (s.points[sel.index].bulge ?? 0) + dir * BULGE_STEP || dir * BULGE_STEP;
+      if (bulgeLimit(s, sel.index, want).atFrame) flash(FRAME_HINT);
+      commit(setBulge(s, sel.index, want));
       return select(sel);
     }
   });
@@ -580,7 +621,7 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [] }) {
     } catch (err) {
       busy = false;
       const msg = err.message || String(err);
-      if (err.status === 409 && Array.isArray(err.body?.conflicts) && !query) {
+      if (err.status === 409 && err.body?.relocate && !query) {
         pendingQuery = '?relocate=1';
         render();
         return showConfirm('relocate', `Form überdeckt andere Elemente: ${msg}`, 'Betroffene Elemente neu platzieren');

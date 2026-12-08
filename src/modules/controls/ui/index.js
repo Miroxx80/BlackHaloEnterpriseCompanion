@@ -1058,7 +1058,7 @@ export async function mount(root, api) {
 
   /**
    * Dialog, bis der Server den Button annimmt (Fehler vom Server stehen im wieder geöffneten Dialog). send(fields, query).
-   * Überdeckt eine neue Form in gespeicherten Anordnungen andere Elemente (409 mit conflicts), fragt ein Dialog, ob
+   * Überdeckt eine neue Form in gespeicherten Anordnungen andere Elemente (409 mit relocate), fragt ein Dialog, ob
    * diese neu platziert werden sollen (?relocate=1); sonst geht es zurück in den Button-Dialog.
    */
   async function submitButton(title, init, send) {
@@ -1072,7 +1072,7 @@ export async function mount(root, api) {
         return await send(res.fields, '');
       } catch (err) {
         errorText = err.message || String(err);
-        if (err.status !== 409 || !Array.isArray(err.body?.conflicts)) continue;
+        if (err.status !== 409 || !err.body?.relocate) continue;
         const ok = await confirmDialog('Form überdeckt andere Elemente', errorText, 'Betroffene Elemente neu platzieren');
         if (!ok || !canEdit()) continue;
         try {

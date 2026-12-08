@@ -313,9 +313,10 @@ function findSpot(placed: Placed[], rect: CanvasRect, mask: CellMask | null, col
  * Button mit der neuen Form), dann alle anderen in Lesereihenfolge an ihrem Platz, solange dort frei ist. Was nicht
  * frei ist, bekommt in Lesereihenfolge den ersten freien Platz ab seiner Zeile (1 Zelle Abstand, innerhalb der
  * bisher genutzten Breite), sonst ab oben, sonst ohne Abstand irgendwo auf der Fläche. Größen bleiben.
- * Gibt die neue Anordnung und die verschobenen IDs zurück.
+ * Gibt die neue Anordnung, die verschobenen IDs und die IDs ohne freien Platz zurück. Ist unplaced nicht leer, bleiben
+ * diese Elemente an ihrem alten Platz und die Anordnung überlappt weiter: dann darf sie nicht gespeichert werden.
  */
-export function relocateLayout(layout: CanvasLayout, occ: Occupancy, fixed: ReadonlySet<string> = new Set()): { layout: CanvasLayout; moved: string[] } {
+export function relocateLayout(layout: CanvasLayout, occ: Occupancy, fixed: ReadonlySet<string> = new Set()): { layout: CanvasLayout; moved: string[]; unplaced: string[] } {
   const all = readingOrder(placedOf(layout, occ));
   const order = [...all.filter((e) => fixed.has(e.id)), ...all.filter((e) => !fixed.has(e.id))];
   const kept: Placed[] = [];
@@ -323,20 +324,25 @@ export function relocateLayout(layout: CanvasLayout, occ: Occupancy, fixed: Read
   for (const e of order) (hits(kept, e.rect, e.mask) ? moving : kept).push(e);
   const cols = Math.max(1, ...all.map((e) => e.rect.x + e.rect.w));
   const moved: string[] = [];
+  const unplaced: Placed[] = [];
   for (const e of moving) {
     const spot = findSpot(kept, e.rect, e.mask, Math.max(cols, e.rect.w), e.rect.y, 1)
       ?? findSpot(kept, e.rect, e.mask, Math.max(cols, e.rect.w), 0, 1)
       ?? findSpot(kept, e.rect, e.mask, CANVAS_MAX, 0, 0);
-    if (!spot) throw new CanvasError(`Kein freier Platz für "${e.id.slice(0, 64)}"`); // 400 × 400 Zellen: praktisch nie
+    // 400 × 400 Zellen: nur bei extrem dichten, ineinander verschachtelten Anordnungen
+    if (!spot) {
+      unplaced.push(e);
+      continue;
+    }
     kept.push({ ...e, rect: spot });
     moved.push(e.id);
   }
-  const rectOf = new Map(kept.map((e) => [e.id, e.rect]));
+  const rectOf = new Map([...unplaced, ...kept].map((e) => [e.id, e.rect]));
   const items: Record<string, CanvasRect> = {};
   for (const id of Object.keys(layout.items)) items[id] = { ...rectOf.get(id)! };
   const decor: Record<string, DecorItem> = {};
   for (const [id, d] of Object.entries(layout.decor)) decor[id] = { ...d, ...rectOf.get(id)! };
-  return { layout: { ...layout, items, decor, hidden: layout.hidden.slice() }, moved };
+  return { layout: { ...layout, items, decor, hidden: layout.hidden.slice() }, moved, unplaced: unplaced.map((e) => e.id) };
 }
 
 /** Anordnung eines Geräts, die zu einer geplanten Änderung der Belegung nicht mehr passt. */
@@ -349,11 +355,16 @@ export interface LayoutConflict {
   pairs: [string, string][];
   /** Elemente, die „Betroffene Elemente neu platzieren“ verschieben würde. */
   moved: string[];
+  /** Elemente, für die es keinen freien Platz gibt (nicht leer: Neu-Platzieren geht nicht, apply() wirft). */
+  unplaced: string[];
 }
 /** Geplante Änderung der Belegung (siehe planChange). */
 export interface OccupancyPlan {
   conflicts: LayoutConflict[];
-  /** Verschiebt die betroffenen Elemente (geprüft gegen die neue Belegung) und speichert. Gibt die Geräte zurück. */
+  /**
+   * Verschiebt die betroffenen Elemente (geprüft gegen die neue Belegung) und speichert. Gibt die Geräte zurück.
+   * Wirft CanvasError, wenn ein Konflikt Elemente ohne freien Platz hat (dann wird nichts gespeichert).
+   */
   apply(): string[];
 }
 
@@ -496,14 +507,15 @@ export function createCanvasStore(opts: {
         const current = load(join(dir, `${device}-${p}.json`), p, () => {});
         const pairs = layoutConflicts(current, occ);
         if (!pairs.length) continue;
-        const { layout, moved } = relocateLayout(current, occ, fixed);
-        conflicts.push({ profile: p, device, name: current.name, pairs, moved });
+        const { layout, moved, unplaced } = relocateLayout(current, occ, fixed);
+        conflicts.push({ profile: p, device, name: current.name, pairs, moved, unplaced });
         changes.push({ device, layout });
       }
       return {
         conflicts,
         apply() {
           // Erst alle prüfen (streng, gegen die neue Belegung), dann schreiben
+          if (conflicts.some((c) => c.unplaced.length)) throw new CanvasError('Kein freier Platz zum Neu-Platzieren');
           const checked = changes.map(({ device, layout }) => {
             const { version, name, items, decor, hidden } = layout;
             return { device, layout: { ...parseCanvas({ version, name, items, decor, hidden }, known(p), { occ }), updatedAt: now().toISOString() } };

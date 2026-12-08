@@ -12,6 +12,8 @@ const SKETCH = {
   points: [{ x: 0, y: 2 }, { x: 6, y: 0 }, { x: 11, y: 1, bulge: 3 }, { x: 11, y: 10 }, { x: 4, y: 10 }, { x: 4, y: 6 }, { x: 0, y: 6 }],
 };
 const rect = (w, h) => E.templateState('rechteck', w, h);
+/** Rechteck 8 × 6 mit Platz im Rahmen: 4 Zellen über der Oberkante, 2 links neben der linken Kante (für Bögen nach außen). */
+const roomy = () => ({ w: 10, h: 10, label: null, points: [{ x: 2, y: 4 }, { x: 10, y: 4 }, { x: 10, y: 10 }, { x: 2, y: 10 }] });
 const count = (mask) => mask.reduce((s, v) => s + v, 0);
 
 test('Vorlagen: alle gültig, füllen den Rahmen, Rahmen begrenzt', () => {
@@ -47,22 +49,27 @@ test('Punkt verschieben: rastet ein, bleibt im Rahmen, unverändert = dasselbe O
   assert.deepEqual(E.nudgePoint(s, 0, 1, 1).points[0], { x: 1, y: 1 });
   assert.deepEqual(E.nudgePoint(s, 0, -1, 0).points[0], { x: 0, y: 0 }, 'am Rand geklemmt');
   // Halbkreis auf Kante 0 (Sehne 8, Wölbung 4); Punkt 1 näher -> Wölbung auf neue Hälfte der Sehne begrenzt
-  const arc = E.setBulge(s, 0, 4);
+  const arc = E.setBulge(roomy(), 0, 4);
   assert.equal(arc.points[0].bulge, 4);
-  const moved = E.movePoint(arc, 1, 2, 0);
+  const moved = E.movePoint(arc, 1, 4, 4);
   assert.equal(moved.points[0].bulge, 1);
   // Sehne < 2 Rasterschritte: Bogen fällt weg
-  assert.equal(E.movePoint(E.setBulge(s, 0, 1), 1, 0, 0).points[0].bulge, undefined);
+  assert.equal(E.movePoint(E.setBulge(roomy(), 0, 1), 1, 2, 4).points[0].bulge, undefined);
+  // Punkt so verschoben, dass der Bogen über den Rahmen ragen würde: Wölbung auf den Rahmen begrenzt
+  const nearTop = E.movePoint(arc, 0, 2, 2);
+  assert.equal(nearTop.points[0].bulge, E.bulgeLimit(nearTop, 0, 99).bulge);
+  assert.ok(E.outlineBounds(nearTop).minY >= -1e-9, 'Bogen bleibt im Rahmen');
 });
 
 test('Punkt einfügen und löschen', () => {
-  const s = E.setBulge(rect(8, 6), 0, 2);
-  const r = E.insertPoint(s, 0, 4.3, 0.2);
+  const s = E.setBulge(roomy(), 0, 2);
+  assert.equal(s.points[0].bulge, 2);
+  const r = E.insertPoint(s, 0, 6.3, 4.2);
   assert.equal(r.index, 1);
-  assert.deepEqual(r.state.points[1], { x: 4, y: 0 });
+  assert.deepEqual(r.state.points[1], { x: 6, y: 4 });
   assert.equal(r.state.points[0].bulge, undefined, 'Bogen wird beim Einfügen gerade');
   assert.equal(r.state.points.length, 5);
-  assert.equal(E.insertPoint(s, 0, 0, 0), null, 'auf einem Endpunkt');
+  assert.equal(E.insertPoint(s, 0, 2, 4), null, 'auf einem Endpunkt');
   assert.equal(E.insertPoint(s, 7, 1, 1), null);
   let full = rect(8, 6);
   while (full.points.length < POINTS_MAX) full = { ...full, points: [...full.points, { x: 0, y: 6 }] };
@@ -72,7 +79,8 @@ test('Punkt einfügen und löschen', () => {
   assert.equal(d.points.length, 4);
   assert.equal(d.points[0].bulge, undefined, 'Kante davor wird gerade');
   // Löschen von Punkt 0: die letzte Kante wird gerade
-  const s2 = E.setBulge(rect(8, 6), 3, 1);
+  const s2 = E.setBulge(roomy(), 3, 1);
+  assert.equal(s2.points[3].bulge, 1);
   assert.equal(E.deletePoint(s2, 0).points[2].bulge, undefined);
   const tri = { w: 4, h: 4, label: null, points: [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 0, y: 4 }] };
   assert.equal(tri.points.length, POINTS_MIN);
@@ -81,11 +89,13 @@ test('Punkt einfügen und löschen', () => {
 
 test('Bögen: setzen, umschalten, ziehen, Griff am Scheitel nach außen', () => {
   const s = rect(8, 6);
-  assert.equal(E.setBulge(s, 0, 2.1).points[0].bulge, 2);
-  assert.equal(E.setBulge(s, 0, 99).points[0].bulge, 4, 'höchstens Halbkreis');
-  assert.equal(E.setBulge(s, 0, 0), s);
-  const t = E.toggleArc(s, 0);
+  const room = roomy();
+  assert.equal(E.setBulge(room, 0, 2.1).points[0].bulge, 2);
+  assert.equal(E.setBulge(room, 0, 99).points[0].bulge, 4, 'höchstens Halbkreis');
+  assert.equal(E.setBulge(room, 0, 0), room);
+  const t = E.toggleArc(room, 0);
   assert.equal(t.points[0].bulge, 2, 'Viertel der Sehne');
+  assert.equal(t.w, 10, 'passt in den Rahmen');
   assert.equal(E.toggleArc(t, 0).points[0].bulge, undefined);
   assert.equal(E.snapBulge(0.3), 0.25);
   assert.equal(Object.is(E.snapBulge(-0.1), -0), false);
@@ -96,7 +106,7 @@ test('Bögen: setzen, umschalten, ziehen, Griff am Scheitel nach außen', () => 
   assert.equal(f.mx, 4);
   assert.equal(f.my, 0);
   assert.equal(f.ny, -1);
-  assert.deepEqual(E.edgeHandle(E.setBulge(s, 0, 2), 0), { x: 4, y: -2 });
+  assert.deepEqual(E.edgeHandle(E.setBulge(room, 0, 2), 0), { x: 6, y: 2 });
   // Gleiche Richtung bei umgekehrtem Umlaufsinn
   const rev = { ...s, points: [...s.points].reverse() };
   assert.equal(E.edgeFrame(rev, 2).ny, -1);
@@ -104,6 +114,53 @@ test('Bögen: setzen, umschalten, ziehen, Griff am Scheitel nach außen', () => 
   assert.equal(E.bulgeAt(s, 0, 4, 1), -1);
   assert.equal(E.bulgeAt(s, 0, 4, -0.05), BULGE_STEP, 'ein Bogen bleibt ein Bogen');
   assert.equal(E.bulgeAt(s, 0, 4, -50), 4);
+});
+
+test('Bögen bleiben im Rahmen: Ziehen und Pfeiltasten begrenzt, Umschalten an der Rahmenkante vergrößert den Rahmen', () => {
+  const inFrame = (st) => {
+    const b = E.outlineBounds(st);
+    return b.minX >= -1e-9 && b.minY >= -1e-9 && b.maxX <= st.w + 1e-9 && b.maxY <= st.h + 1e-9;
+  };
+  // Haus 11 × 10 (Bugtest): rechte Kante liegt am Rahmen
+  const house = { w: 11, h: 10, label: null, points: [{ x: 0, y: 2 }, { x: 6, y: 0 }, { x: 11, y: 2 }, { x: 11, y: 10 }, { x: 3, y: 10 }, { x: 3, y: 6 }, { x: 0, y: 6 }] };
+  const t = E.toggleArc(house, 2);
+  assert.equal(t.points[2].bulge, 2, 'Viertel der Sehne nach außen');
+  assert.equal(t.w, 13, 'Rahmen wächst um den Bogen');
+  assert.equal(t.h, 10);
+  assert.ok(inFrame(t));
+  // Weiter nach außen ziehen: höchstens bis an den Rahmen, der angezeigte Rahmen bleibt der gespeicherte
+  const pulled = E.setBulge(t, 2, E.bulgeAt(t, 2, 40, 6));
+  assert.equal(pulled, t, 'nichts mehr frei: unverändert');
+  assert.equal(E.bulgeLimit(t, 2, 4).atFrame, true);
+  assert.equal(E.evaluate(t).shape.w, t.w);
+  // Mehr Rahmen -> mehr Wölbung, immer im Rahmen
+  const wide = E.setFrame(t, 16, 10);
+  const more = E.setBulge(wide, 2, 4);
+  assert.equal(more.points[2].bulge, 4);
+  assert.ok(inFrame(more));
+  // Kante links oben am Rahmen: der Entwurf rückt nach rechts/unten
+  const r = rect(8, 6);
+  const top = E.toggleArc(r, 0);
+  assert.equal(top.points[0].bulge, 2);
+  assert.deepEqual([top.w, top.h, top.points[0].y], [8, 8, 2]);
+  assert.ok(inFrame(top));
+  // Größter Rahmen: kein Platz nach außen -> nach innen gewölbt
+  const big = rect(FRAME_MAX, FRAME_MAX);
+  const inward = E.toggleArc(big, 0);
+  assert.ok(inward.points[0].bulge < 0);
+  assert.equal(inward.w, FRAME_MAX);
+  assert.ok(inFrame(inward));
+  // Ein Bogen wird beim Ziehen nie zur Linie, weil der Rahmen begrenzt
+  assert.equal(E.setBulge(top, 0, 3).points[0].bulge, 2);
+  // Viele zufällige Züge: nie außerhalb des Rahmens
+  let st = E.templateState('rund', 9, 7);
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  for (let k = 0; k < 400; k++) {
+    const i = Math.floor(rnd() * st.points.length);
+    st = rnd() < 0.5 ? E.setBulge(st, i, (rnd() - 0.3) * 12) : E.movePoint(st, i, rnd() * st.w, rnd() * st.h);
+    assert.ok(inFrame(st), `Schritt ${k}`);
+  }
 });
 
 test('Rahmen: setzen, nie kleiner als der Entwurf, Einpassen wie der Server', () => {

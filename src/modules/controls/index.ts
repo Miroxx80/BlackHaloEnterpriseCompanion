@@ -342,6 +342,7 @@ const mod: BhModule = {
     const changed = (removed: string[] = []) => ctx.ws.broadcast('buttons', { profile: profile(), removed });
     const buttonFail = (err: unknown, reply: { code(n: number): { send(b: unknown): unknown } }, what: string) => {
       if (err instanceof ButtonError) return reply.code(err.status).send({ error: err.message });
+      if (err instanceof CanvasError) return reply.code(409).send({ error: `${what}: ${err.message}` });
       ctx.log.error(`${what}:`, err);
       return reply.code(500).send({ error: `${what}: ${(err as Error).message}` });
     };
@@ -438,25 +439,32 @@ const mod: BhModule = {
      * Prüft eine geplante Belegung je Profil gegen alle gespeicherten Anordnungen. Ohne Überlappung oder mit relocate:
      * betroffene Elemente verschieben und speichern (erst alle Anordnungen, danach speichert der Aufrufer die Änderung;
      * bricht es dazwischen ab, ist höchstens etwas verschoben, nie überlappend). Sonst { conflict } für eine 409.
+     * Findet ein betroffenes Element keinen freien Platz, gibt es immer die 409, aber ohne relocate (Neu-Platzieren
+     * ginge nicht): Der Nutzer muss erst selbst Platz schaffen.
      */
     function changeOccupancy(plans: { profile: ProfileId; occ: Occupancy; fixed: ReadonlySet<string> }[], relocate: boolean, what: string): OccupancyResult | { conflict: unknown } {
       const planned = plans.map((x) => ({ profile: x.profile, plan: canvas.planChange(x.profile, x.occ, x.fixed) }));
       const conflicts: LayoutConflict[] = planned.flatMap((x) => x.plan.conflicts);
-      if (conflicts.length && !relocate) {
+      const stuck = conflicts.filter((c) => c.unplaced.length);
+      if (conflicts.length && (!relocate || stuck.length)) {
         const both = new Set(conflicts.map((c) => c.profile)).size > 1;
+        const devName = (c: LayoutConflict) => `${c.name ? `„${c.name}“` : 'unbenanntes Gerät'}${both ? ` (${c.profile.toUpperCase()})` : ''}`;
         const where = conflicts.map((c) => {
-          const dev = `${c.name ? `„${c.name}“` : 'unbenanntes Gerät'}${both ? ` (${c.profile.toUpperCase()})` : ''}`;
           const pairs = c.pairs.slice(0, 3).map(([a, b]) => `${elementName(c.profile, a)} und ${elementName(c.profile, b)}`);
-          return `${dev}: ${pairs.join(', ')}${c.pairs.length > 3 ? ' …' : ''}`;
+          return `${devName(c)}: ${pairs.join(', ')}${c.pairs.length > 3 ? ' …' : ''}`;
         });
         const n = conflicts.length;
+        const head = `${what} überdeckt in ${n === 1 ? 'einer gespeicherten Anordnung' : `${n} gespeicherten Anordnungen`} andere Elemente (${where.join('; ')}).`;
+        const tail = stuck.length
+          ? ` Neu platzieren geht nicht: Auf der Fläche ist kein freier Platz für ${stuck.map((c) => `${c.unplaced.slice(0, 3).map((id) => elementName(c.profile, id)).join(', ')}${c.unplaced.length > 3 ? ' …' : ''} (${devName(c)})`).join('; ')}. Erst in der Anordnung Platz schaffen (Elemente ausblenden oder verkleinern) oder eine kleinere Form wählen.`
+          : ' „Betroffene Elemente neu platzieren“ verschiebt sie auf freie Plätze.';
         return {
           conflict: {
-            error: `${what} überdeckt in ${n === 1 ? 'einer gespeicherten Anordnung' : `${n} gespeicherten Anordnungen`} andere Elemente (${where.join('; ')}). „Betroffene Elemente neu platzieren“ verschiebt sie auf freie Plätze.`,
-            relocate: 'relocate=1',
+            error: head + tail,
+            ...(stuck.length ? {} : { relocate: 'relocate=1' }),
             conflicts: conflicts.map((c) => ({
               ...c,
-              names: Object.fromEntries([...new Set([...c.pairs.flat(), ...c.moved])].map((id) => [id, elementName(c.profile, id)])),
+              names: Object.fromEntries([...new Set([...c.pairs.flat(), ...c.moved, ...c.unplaced])].map((id) => [id, elementName(c.profile, id)])),
             })),
           },
         };
