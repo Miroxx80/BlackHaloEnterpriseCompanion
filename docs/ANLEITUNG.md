@@ -60,7 +60,7 @@ Buttons gelten je Profil (LIVE/PTU) für **alle Geräte** gleich: Ein Button, de
 - **Löschen:** Button anwählen und im Werkzeug den **Papierkorb** (oder Entf bzw. Rücktaste). Zwei Wege:
   - **Nur auf diesem Gerät ausblenden:** Der Button verschwindet nur hier (z. B. am Handy, wenn der Platz knapp ist); andere Geräte behalten ihn. Gespeichert mit **Fertig**, **Abbrechen** holt ihn zurück. Wieder zeigen: **Element hinzufügen** → **Ausgeblendete Buttons** → **Einblenden**.
   - **Überall löschen …:** löscht den Button im Profil für alle Geräte, nach einer Rückfrage. Das gilt sofort; **Abbrechen** holt ihn nicht zurück.
-- **Formen:** **Eckig** (Standard, abgeschrägte Ecke), **Schräg** (Parallelogramm), **Rund** (Kreis bei quadratischer Größe, sonst Pille) und **Abgerundet**. Geklickt wird nur innerhalb der sichtbaren Form; außerhalb (z. B. in den Ecken eines runden Buttons) passiert nichts. Platz und Überlappung rechnet die Anordnung weiter mit dem Rechteck um die Form, deshalb können sich zwei Buttons auch mit Formen nie überlagern. Einen Kreis bekommt man, indem man den Button quadratisch zieht (z. B. 6×6 Zellen).
+- **Formen:** **Eckig** (Standard, abgeschrägte Ecke), **Schräg** (Parallelogramm), **Rund** (Kreis bei quadratischer Größe, sonst Pille) und **Abgerundet**. Geklickt wird nur innerhalb der sichtbaren Form; außerhalb (z. B. in den Ecken eines runden Buttons) passiert nichts. Platz und Überlappung rechnet die Anordnung weiter mit dem Rechteck um die Form, deshalb können sich zwei Buttons auch mit Formen nie überlagern. Einen Kreis bekommt man, indem man den Button quadratisch zieht (z. B. 6×6 Zellen). Eigene Formen mit Aussparungen und Bögen: siehe [Eigene Button-Formen (experimentell)](#eigene-button-formen-experimentell).
 - **Höchstens 64 Buttons** je Profil.
 
 **Vorlagen** (**Vorlage laden …** in der Werkzeugzeile): fertige Sätze mit der **Standardbelegung** von Star Citizen (Tastatur):
@@ -110,6 +110,34 @@ Alles aus dieser Liste wird erst mit **Fertig** gespeichert. Ausnahme: Anlegen, 
 - Im Browser geht die Kennung verloren, wenn die Website-Daten gelöscht werden, privat gesurft wird oder die Adresse wechselt (anderer Name, andere IP oder anderer Port, z. B. `http://192.168.…:3000` statt `:3001`). Das Gerät beginnt dann mit der automatischen Anordnung; die alte Anordnung liegt aber noch auf dem PC: **Anordnen**, **Von Gerät übernehmen …**, alten Eintrag wählen, **Fertig**. Danach kann der alte Eintrag gelöscht werden. Erlaubt der Browser gar keinen Speicher, sagt der Bearbeiten-Modus das in einem Hinweis.
 
 **Bleibt über Updates erhalten:** Gespeichert wird auf dem PC im Datenordner, nicht im Programmordner: `%APPDATA%\BlackHalo\data\controls\layouts\<Kennung>-live.json` bzw. `-ptu.json` (bei `npm start` unter `data\controls\layouts\`), je Gerät und Profil eine Datei mit Name, Zeitpunkt, Positionen, Überschriften, Linien und ausgeblendeten Buttons. Die Buttons selbst liegen je Profil in `%APPDATA%\BlackHalo\data\controls\buttons-live.json` bzw. `buttons-ptu.json` (ebenfalls mit `.bak`). Der vorherige Stand bleibt jeweils als `.bak` daneben liegen; ist die Datei beschädigt, gilt die Sicherung, sonst die automatische Anordnung. Kommen neue Buttons hinzu (auf einem anderen Gerät angelegt), rücken sie auf den ersten freien Platz; Einträge zu gelöschten Buttons werden ignoriert. Gespeichert werden höchstens 200 Dateien; ist die Grenze erreicht, kann nur ein neues Gerät nicht mehr speichern (alte Geräte unter „Von Gerät übernehmen …“ löschen). Button-IDs in der Config sind frei wählbar, auch `log` oder `ship`: Die festen Elemente heißen in der Datei `@log`, `@telemetry` und `@ship`.
+
+### Eigene Button-Formen (experimentell)
+
+Nur mit **Einstellungen → Allgemein → Experimentelle Funktionen** an. Damit lassen sich eigene Umrisse zeichnen, z. B. ein Button mit schrägem Dach, rundem Rand rechts und einer Aussparung unten links, in die ein kleinerer Button passt. Die Formen liegen in einer **Bibliothek für LIVE und PTU** (höchstens 50) und gelten auf allen Geräten.
+
+**Wo:** im Bearbeiten-Modus (**Anordnen**) unter **Element hinzufügen** → **Formen verwalten …**, und im Button-Dialog unter **Form** → **Eigene Form …**. Ohne den Schalter sind beide Einträge weg.
+
+**Formen verwalten:** Liste mit Vorschau, Name, Größe und wie viele Buttons die Form benutzen. **Neue Form …**, **Bearbeiten**, **Duplizieren** (Name „… (Kopie)“), **Umbenennen** und **Löschen**. Eine Form, die noch ein Button benutzt, lässt sich nicht löschen; die Liste nennt dann diese Buttons (erst dort eine andere Form wählen).
+
+**Der Editor** (am Handy ganzer Bildschirm, sonst ein großes Fenster):
+
+- **Rahmen** Breite × Höhe in Zellen (2 bis 32), mit Raster. Punkte rasten immer auf den Rasterlinien ein. **Einpassen** legt den Rahmen eng um die Form; gespeichert wird ohnehin der engste Rahmen.
+- **Eckpunkte** (große Quadrate) mit Maus oder Finger ziehen. Mit der Tastatur: Punkt mit Tab wählen, Pfeiltasten verschieben ihn um eine Zelle, **Entf** löscht ihn (mindestens 3 Punkte bleiben, höchstens 32).
+- **Kanten:** Der kleine Griff in der Mitte einer Kante fügt beim Ziehen einen neuen Punkt ein. **Linie / Bogen** in der Werkzeugzeile (oder Doppelklick bzw. zweimal Antippen auf den Griff) macht aus der gewählten Kante einen Bogen; dessen Griff liegt dann am Scheitel und ändert beim Ziehen die Wölbung (nach außen oder innen, höchstens ein Halbkreis). Bei gewähltem Bogen ändern die Pfeiltasten die Wölbung.
+- **Rückgängig / Wiederholen:** Knöpfe in der Werkzeugzeile oder **Strg+Z**, **Strg+Y** bzw. **Strg+Umschalt+Z**.
+- **Vorlage:** Rechteck, Schräg, Rund, Abgerundet, jeweils so groß wie der Rahmen. Ersetzt den Entwurf, Rückgängig holt ihn zurück.
+- **Beschriftungsfeld:** **Automatisch** (größtes Rechteck aus ganzen Zellen in der Form) oder **Eigenes** (verschieben und in der Größe ändern, nur innerhalb der Form). Dort stehen Symbol, Taste und Beschriftung.
+- **Vorschau** mit Beispiel-Beschriftung und Taste. **Rot umrandet** sind die Zellen, die die Form belegt: Dort darf kein anderes Element liegen; in den freien Zellen (z. B. der Aussparung) schon.
+- Ist die Form ungültig (z. B. Kanten kreuzen sich, zu schmal) oder fehlt der Name, steht der Grund unter der Vorschau und **Speichern** ist gesperrt. Ist der Name schon vergeben, sagt das der Editor nach **Speichern** und bleibt offen.
+- **Abbrechen**, das X oder **Esc** schließen; mit ungespeicherten Änderungen kommt vorher „Ungespeicherte Änderungen verwerfen?“.
+
+**Benutzen:** Button bearbeiten → **Form** → **Eigene Form …** → Form wählen (oder **Neue Form …**, die danach gleich gewählt ist) → **Speichern**. Der Button ist so groß wie vorher; die Form wird auf seine Größe gestreckt. Größe ändern geht wie immer am Rand; die belegten Zellen werden dabei neu berechnet, und wo sie auf ein anderes Element träfen, kommt „Geht nicht“. Einen anderen Button zieht man einfach in die Aussparung; neue Buttons nutzen freie Aussparungen auch beim automatischen Platzieren. Beim gewählten Button mit eigener Form zeigt eine rote Linie, welche Zellen er belegt. Geklickt wird nur innerhalb der Form: Ein Tipp in die Aussparung trifft den Button, der dort liegt, nie beide.
+
+**Änderungen an einer benutzten Form** gelten sofort für alle Buttons damit, auf allen Geräten. Würde die geänderte Form in einer gespeicherten Anordnung (irgendeines Geräts) ein anderes Element überdecken, fragt der Editor „Form überdeckt andere Elemente“; **Betroffene Elemente neu platzieren** schiebt nur diese Elemente an einen freien Platz, die Buttons mit der Form bleiben liegen.
+
+**Schalter aus:** Die Einträge verschwinden sofort, ohne neu zu laden. Buttons mit eigener Form behalten sie und werden weiter so gezeigt und bedient; im Button-Dialog bleibt die aktuelle eigene Form wählbar, eine andere aber nicht. Ist der Editor beim Ausschalten offen, schließt er sich mit einem Hinweis, **ungespeicherte Änderungen gehen dabei verloren**.
+
+Solange der Editor oder ein Dialog offen ist, wird nie etwas ans Spiel gesendet, und Tasten im Editor gehen nicht an die Arbeitsfläche. Gespeichert wird in `%APPDATA%\BlackHalo\data\controls\shapes.json` (mit `.bak`).
 
 ## Mining Companion
 

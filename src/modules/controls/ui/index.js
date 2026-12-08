@@ -7,7 +7,9 @@ import {
   decorKind, defaultDeviceName, defaultSize, extent, findFree, fitWidth, isDeviceId, moveRect, newDecorId, newDeviceId, placeNewButtons, readingOrder, resizeBy,
   resizeRect, resolveOverlaps, rotateLine,
 } from './canvasLayout.js';
-import { clipPathOf, customShapeId, customShapeRef, labelBox, shapeMask, svgPathOf } from './shapeGeometry.js';
+import { SHAPE_NAME_MAX, clipPathOf, customShapeId, customShapeRef, labelBox, shapeMask, svgPathOf } from './shapeGeometry.js';
+import { copyName, maskOutline } from './shapeEditor.js';
+import { openShapeEditor, shapeThumb } from './shapeEditorView.js';
 import { DEFAULT_SHAPE, LABEL_MAX, MODIFIERS, SHAPES, comboOf, idOfKey, keyFromCode, normalizeKeySpec, parseAction, parseHold } from './buttonDefs.js';
 
 const ALERT_MS = 6000;
@@ -44,6 +46,8 @@ const CANVAS_API = '/api/controls/canvas';
 const SHAPE_FEATURE = 'controls.shapeEditor';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BUTTONS_API = '/api/controls/buttons';
+const SHAPES_API = '/api/controls/shapes';
+const shapeUrl = (id) => `${SHAPES_API}/${encodeURIComponent(id)}`;
 const buttonUrl = (id) => `${BUTTONS_API}/${encodeURIComponent(id)}`;
 /** Namen der Zustandsfelder für die Auswahl im Button-Dialog (nur Anzeige). */
 const STATE_NAMES = {
@@ -109,6 +113,9 @@ export async function mount(root, api) {
     el('button', { type: 'button', role: 'menuitem', class: 'cv-menu-item', onclick }, el('b', {}, label), el('small', {}, hint));
   const hiddenItemHint = el('small', {}, 'keine');
   const hiddenItem = el('button', { type: 'button', role: 'menuitem', class: 'cv-menu-item', onclick: () => openHidden() }, el('b', {}, 'Ausgeblendete Buttons'), hiddenItemHint);
+  // Nur mit eingeschalteten experimentellen Funktionen sichtbar (siehe onShapeSwitch)
+  const shapesItem = menuItem(() => void openShapeLibrary(), 'Formen verwalten …', 'Eigene Button-Formen (experimentell), für alle Profile');
+  shapesItem.hidden = true;
   const addMenu = el(
     'div',
     { class: 'cv-menu', role: 'menu', 'aria-label': 'Element hinzufügen', hidden: true },
@@ -116,6 +123,7 @@ export async function mount(root, api) {
     menuItem(() => addDecor('heading'), 'Überschrift', 'Text, z. B. „Start & Landung“'),
     menuItem(() => addDecor('line'), 'Trennlinie', 'waagerecht oder senkrecht'),
     hiddenItem,
+    shapesItem,
   );
   const nameText = el('b', { class: 'cv-device-name' });
   const tools = el(
@@ -287,6 +295,112 @@ export async function mount(root, api) {
 
   const confirmDialog = (title, text, okLabel) => openDialog(title, [el('p', { class: 'cv-dlg-text' }, text)], { okLabel, danger: true });
 
+  // ---- Eigene Formen (experimentell): Editor, Bibliothek, Schalter ----
+  /** Experimentelle Funktion „eigene Button-Formen“ frei? (Schalter unter Einstellungen → Allgemein, ohne Neustart) */
+  const shapeOn = () => api.experimental?.(SHAPE_FEATURE) === true;
+  /** Offener Formen-Editor ({ done, close }) oder null. Solange er offen ist, sendet pressButton nichts. */
+  let activeEditor = null;
+  /** „Formen verwalten“ ist gerade offen (wird beim Ausschalten geschlossen). */
+  let libraryOpen = false;
+  /** Offene Button-Dialoge, die ihre Formen-Auswahl bei Änderungen neu aufbauen (Argument: Schalter geändert). */
+  const shapeWatchers = new Set();
+
+  /** Editor öffnen (shape: vorhandene Form oder null = neu). Gibt die gespeicherte Form oder null zurück. */
+  async function editShape(shape, usedBy = []) {
+    if (activeEditor || !shapeOn()) return null;
+    activeEditor = openShapeEditor({ host: root, api, shape, usedBy });
+    try {
+      return await activeEditor.done;
+    } finally {
+      activeEditor = null;
+    }
+  }
+
+  /** Formen verwalten: Liste mit Vorschau und Verwendung; neu, bearbeiten, duplizieren, umbenennen, löschen. */
+  async function openShapeLibrary() {
+    closeMenu();
+    let errorText = '';
+    let errorButtons = [];
+    for (;;) {
+      if (!canEdit() || !shapeOn()) return;
+      let data;
+      try {
+        data = await api.get(SHAPES_API);
+      } catch (err) {
+        return showAlert(err.message || String(err), { title: 'Formen' });
+      }
+      if (!canEdit() || !shapeOn()) return;
+      const list = data.shapes ?? [];
+      const max = data.limits?.shapes ?? 50;
+      const act = (a, x, label, iconName, cls = '') =>
+        el('button', { type: 'button', class: `btn ${cls}`.trim(), 'aria-label': `${label}: ${x.name}`, title: label, onclick: () => closeDialog?.({ act: a, id: x.id }) },
+          icon(iconName, 's'), el('span', { class: 'lbl' }, label));
+      const ul = el('ul', { class: 'cv-devlist cv-shapelist' });
+      for (const x of list) {
+        const users = x.usedBy ?? [];
+        const usage = users.length ? `von ${users.length === 1 ? 'einem Button' : `${users.length} Buttons`} benutzt` : 'nicht benutzt';
+        const who = users.map((u) => `${u.label} (${String(u.profile).toUpperCase()})`).join(', ');
+        ul.append(el('li', {},
+          shapeThumb(x),
+          el('div', { class: 'cv-dev-text' }, el('b', {}, x.name), el('small', { title: who || null }, `${x.w} × ${x.h} Zellen · ${usage}`)),
+          el('div', { class: 'cv-dev-actions' },
+            act('edit', x, 'Bearbeiten', 'pen'),
+            act('copy', x, 'Duplizieren', 'copy'),
+            act('rename', x, 'Umbenennen', 'swap'),
+            act('delete', x, 'Löschen', 'trash', 'btn-ghost'))));
+      }
+      const newBtn = el('button', { type: 'button', class: 'btn btn-primary', disabled: list.length >= max, onclick: () => closeDialog?.({ act: 'new' }) },
+        icon('plus', 's'), el('span', { class: 'lbl' }, 'Neue Form …'));
+      const error = el('div', { class: 'cv-dlg-error', role: 'alert', hidden: !errorText },
+        el('p', { class: 'cv-dlg-error' }, errorText),
+        errorButtons.length ? el('ul', {}, errorButtons.map((b) => el('li', {}, `„${b.label}“ (${String(b.profile).toUpperCase()})`))) : null);
+      libraryOpen = true;
+      const choice = await openDialog('Formen verwalten', [
+        el('p', { class: 'cv-dlg-text' }, 'Eigene Button-Formen (experimentell), gemeinsam für LIVE und PTU. Zuweisen: Button bearbeiten → „Form“ → „Eigene Form …“.'),
+        el('div', { class: 'cv-shapelist-head' }, newBtn, el('small', { class: 'cv-small' }, `${list.length} von ${max} Formen`)),
+        list.length ? ul : el('p', { class: 'cv-dlg-text empty' }, 'Noch keine eigenen Formen.'),
+        error,
+      ]);
+      libraryOpen = false;
+      errorText = '';
+      errorButtons = [];
+      if (!choice || !canEdit() || !shapeOn()) return;
+      const x = list.find((s) => s.id === choice.id);
+      try {
+        if (choice.act === 'new') await editShape(null);
+        else if (!x) continue;
+        else if (choice.act === 'edit') await editShape(x, x.usedBy ?? []);
+        else if (choice.act === 'copy') await api.post(SHAPES_API, { name: copyName(x.name, list.map((s) => s.name)), points: x.points, label: x.label ?? null });
+        else if (choice.act === 'rename') {
+          const name = await askText('Form umbenennen', 'Name der Form', x.name, SHAPE_NAME_MAX);
+          if (name !== null && name !== x.name && shapeOn()) await api.patch(shapeUrl(x.id), { name });
+        } else if (choice.act === 'delete') {
+          // Benutzt: nicht erst fragen, der Server lehnt ab und nennt die Buttons
+          const ok = (x.usedBy ?? []).length || await confirmDialog('Form löschen?', `„${x.name}“ wird aus der Bibliothek gelöscht (für LIVE und PTU).`, 'Löschen');
+          if (ok && shapeOn()) await api.del(shapeUrl(x.id));
+        }
+      } catch (err) {
+        errorText = err.message || String(err);
+        errorButtons = Array.isArray(err.body?.buttons) ? err.body.buttons : [];
+      }
+    }
+  }
+
+  /** Schalter geändert (auch auf einem anderen Gerät): Einträge zeigen/verstecken, Editor und Bibliothek schließen. */
+  function onShapeSwitch() {
+    const on = shapeOn();
+    shapesItem.hidden = !on;
+    if (!on && activeEditor) {
+      // Entscheidung: schließen statt nur lesen; Speichern ginge ohnehin nicht mehr (Server antwortet 403)
+      activeEditor.close();
+      showAlert('Experimentelle Funktionen wurden ausgeschaltet: Der Formen-Editor ist geschlossen, ungespeicherte Änderungen sind verworfen. Vorhandene Formen bleiben.', { title: 'Formen', autoHide: false });
+    }
+    if (!on && libraryOpen) closeDialog?.(null);
+    for (const fn of shapeWatchers) fn(true);
+  }
+  api.onExperimental?.(() => onShapeSwitch());
+  onShapeSwitch();
+
   // ---- Rückmeldung (Log) ----
   const logList = el('ul', { class: 'log', hidden: true });
   const logEmpty = el('p', { class: 'panel-body empty' }, 'Noch keine Eingaben.');
@@ -457,6 +571,18 @@ export async function mount(root, api) {
       // Inhalt, Griffe und Größenanzeige liegen im Beschriftungsfeld der Form (ändert sich mit der Größe)
       const lb = labelBox(shape, p.w, p.h);
       for (const k of ['x', 'y', 'w', 'h']) node.style.setProperty(`--lb-${k}`, lb[k]);
+      // Belegte Zellen (im Bearbeiten-Modus am gewählten Element sichtbar, siehe shell.css .cv-mask)
+      let m = node.querySelector(':scope > .cv-mask');
+      if (!m) {
+        m = document.createElementNS(SVG_NS, 'svg');
+        m.setAttribute('class', 'cv-mask');
+        m.setAttribute('preserveAspectRatio', 'none');
+        m.setAttribute('aria-hidden', 'true');
+        m.append(document.createElementNS(SVG_NS, 'path'));
+        node.append(m);
+      }
+      m.setAttribute('viewBox', `0 0 ${p.w} ${p.h}`);
+      m.firstChild.setAttribute('d', maskOutline(shapeMask(shape, p.w, p.h), p.w, p.h));
     }
     if (node.dataset.kind === 'line') {
       const vertical = p.w === 1 && p.h > 1;
@@ -613,14 +739,14 @@ export async function mount(root, api) {
     const t = top.getBoundingClientRect();
     addMenu.style.left = `${Math.max(0, Math.min(b.left - t.left, t.width - addMenu.offsetWidth))}px`;
     addMenu.style.top = `${b.bottom - t.top + 4}px`;
-    addMenu.querySelector('button').focus();
+    addMenu.querySelector('button:not([hidden])').focus();
   }
   const onDocPointer = (e) => {
     if (!addMenu.hidden && !addMenu.contains(e.target) && !addBtn.contains(e.target)) closeMenu();
   };
   document.addEventListener('pointerdown', onDocPointer);
   addMenu.addEventListener('keydown', (e) => {
-    const items = [...addMenu.querySelectorAll('button')];
+    const items = [...addMenu.querySelectorAll('button:not([hidden])')];
     const i = items.indexOf(document.activeElement);
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -749,21 +875,72 @@ export async function mount(root, api) {
     const iconPick = el('div', { class: 'cv-pick cv-icons', role: 'radiogroup', 'aria-labelledby': 'cv-b-icon-l' },
       iconNames.map((n) => el('label', { class: 'cv-pick-opt', title: n }, el('input', { type: 'radio', name: 'cv-b-icon', value: n, checked: n === curIcon, 'aria-label': n }), icon(n))));
     const curShape = init.shape ?? DEFAULT_SHAPE;
-    // Eigene Formen: alle nur mit eingeschalteter experimenteller Funktion; die aktuelle bleibt immer wählbar (sonst würde
-    // „Speichern“ sie still durch „Eckig“ ersetzen), auch wenn sie in der Bibliothek fehlt
-    const shapeOn = api.experimental?.(SHAPE_FEATURE) === true;
-    const curCustom = customShapeId(curShape);
-    const customOpts = [...shapeLib.values()].filter((x) => shapeOn || x.id === curCustom).map((x) => ({ id: customShapeRef(x.id), label: x.name, shape: x }));
-    if (curCustom && !shapeLib.has(curCustom)) customOpts.push({ id: curShape, label: 'Eigene Form (fehlt)', shape: null });
-    const swatch = (x) => {
-      const sw = el('span', { class: 'cv-shape-swatch', 'data-shape': x.shape ? 'custom' : customShapeId(x.id) ? DEFAULT_SHAPE : x.id, 'aria-hidden': 'true' });
-      if (x.shape) sw.style.setProperty('--shape-clip', clipPathOf(x.shape));
-      return sw;
-    };
-    const shapePick = el('div', { class: 'cv-pick cv-shapes', role: 'radiogroup', 'aria-labelledby': 'cv-b-shape-l' },
-      [...SHAPES, ...customOpts].map((x) => el('label', { class: 'cv-pick-opt cv-shape-opt' }, el('input', { type: 'radio', name: 'cv-b-shape', value: x.id, checked: x.id === curShape }),
-        swatch(x), el('span', {}, x.label))));
     const error = el('p', { class: 'cv-dlg-error', role: 'alert', hidden: !errorText }, errorText ?? '');
+    // Form: Standardformen, dazu (nur mit eingeschalteten experimentellen Funktionen) „Eigene Form …“ mit der Bibliothek
+    // und „Neue Form …“. Die aktuelle eigene Form bleibt immer wählbar (sonst würde „Speichern“ sie still durch „Eckig“
+    // ersetzen), auch bei ausgeschalteter Funktion oder wenn sie in der Bibliothek fehlt.
+    const shapeField = el('div', { class: 'field', role: 'radiogroup', 'aria-labelledby': 'cv-b-shape-l' });
+    let customOpen = !!customShapeId(curShape);
+    const shapeOpt = (value, label, visual, checkedValue) =>
+      el('label', { class: 'cv-pick-opt cv-shape-opt' }, el('input', { type: 'radio', name: 'cv-b-shape', value, checked: value === checkedValue }), visual, el('span', {}, label));
+    const stdSwatch = (id) => el('span', { class: 'cv-shape-swatch', 'data-shape': id, 'aria-hidden': 'true' });
+    const customOpt = (value, checkedValue) => {
+      const x = shapeLib.get(customShapeId(value));
+      return shapeOpt(value, x?.name ?? 'Eigene Form (fehlt)', x ? shapeThumb(x) : stdSwatch(DEFAULT_SHAPE), checkedValue);
+    };
+    const buildShapes = () => {
+      const on = shapeOn();
+      let value = shapeField.querySelector('input[name="cv-b-shape"]:checked')?.value ?? curShape;
+      // Ausgeschaltet: eine eben gewählte andere eigene Form nähme der Server nicht an, zurück zur bisherigen Form
+      if (!on && customShapeId(value) && value !== curShape) value = curShape;
+      const row = el('div', { class: 'cv-pick cv-shapes' }, SHAPES.map((x) => shapeOpt(x.id, x.label, stdSwatch(x.id), value)));
+      if (!on) {
+        if (customShapeId(curShape)) row.append(customOpt(curShape, value));
+        shapeField.replaceChildren(el('span', { class: 'field-label', id: 'cv-b-shape-l' }, 'Form'), row);
+        return;
+      }
+      const panelId = 'cv-b-custom';
+      const more = el('button', { type: 'button', class: 'cv-pick-opt cv-shape-opt cv-shape-more', 'aria-expanded': String(customOpen), 'aria-controls': panelId, onclick: () => {
+        customOpen = !customOpen;
+        more.setAttribute('aria-expanded', String(customOpen));
+        panel.hidden = !customOpen;
+      } }, icon('shape', 's'), el('span', {}, 'Eigene Form …'));
+      row.append(more);
+      const opts = [...shapeLib.values()].map((x) => customOpt(customShapeRef(x.id), value));
+      if (customShapeId(curShape) && !shapeLib.has(customShapeId(curShape))) opts.push(customOpt(curShape, value));
+      const newBtn = el('button', { type: 'button', class: 'btn se-small', onclick: () => void newShapeFromDialog() }, icon('plus', 's'), el('span', { class: 'lbl' }, 'Neue Form …'));
+      const panel = el('div', { class: 'cv-custom-shapes', id: panelId, hidden: !customOpen },
+        opts.length ? el('div', { class: 'cv-pick' }, opts) : el('p', { class: 'cv-custom-empty' }, 'Noch keine eigenen Formen.'),
+        el('div', {}, newBtn));
+      shapeField.replaceChildren(el('span', { class: 'field-label', id: 'cv-b-shape-l' }, 'Form', el('small', {}, 'eigene Formen experimentell')), row, panel);
+    };
+    const newShapeFromDialog = async () => {
+      const saved = await editShape(null);
+      if (!saved || !shapeField.isConnected) return;
+      shapeLib.set(saved.id, saved);
+      customOpen = true;
+      shownKey = libKey();
+      buildShapes();
+      const radio = shapeField.querySelector(`input[name="cv-b-shape"][value="${customShapeRef(saved.id)}"]`);
+      if (radio) {
+        radio.checked = true;
+        radio.focus({ preventScroll: true });
+      }
+    };
+    buildShapes();
+    // Schalter oder Bibliothek ändern sich, während der Dialog offen ist (auch auf einem anderen Gerät)
+    const libKey = () => `${shapeOn()}|${JSON.stringify([...shapeLib.values()])}`;
+    let shownKey = libKey();
+    const watchShapes = (switched) => {
+      if (!shapeField.isConnected || libKey() === shownKey) return;
+      shownKey = libKey();
+      buildShapes();
+      if (switched && !shapeOn()) {
+        error.textContent = 'Experimentelle Funktionen wurden ausgeschaltet: Neue eigene Formen sind nicht mehr wählbar.';
+        error.hidden = false;
+      }
+    };
+    shapeWatchers.add(watchShapes);
 
     // Anzeige des Tastennamens, wie er gesendet wird
     let pressedText = '';
@@ -841,7 +1018,7 @@ export async function mount(root, api) {
       return null;
     };
     const checked = (name) => document.querySelector(`.cv-dialog input[name="${name}"]:checked`)?.value;
-    return openDialog(title, [
+    const result = openDialog(title, [
       field('cv-b-label', 'Beschriftung', labelIn, `höchstens ${LABEL_MAX} Zeichen`),
       el('div', { class: 'field' },
         el('label', { class: 'field-label', for: 'cv-b-key' }, 'Taste', el('small', {}, 'Name oder Kombination, z. B. lalt+n')),
@@ -851,7 +1028,7 @@ export async function mount(root, api) {
         field('cv-b-state', 'Zustand anzeigen', stateSel, 'nur Anzeige')),
       field('cv-b-action', 'Spiel-Aktion', el('div', {}, actionIn, actionList), 'optional, nur Treiber game-action'),
       el('div', { class: 'field' }, el('span', { class: 'field-label', id: 'cv-b-icon-l' }, 'Symbol'), iconPick),
-      el('div', { class: 'field' }, el('span', { class: 'field-label', id: 'cv-b-shape-l' }, 'Form'), shapePick),
+      shapeField,
       error,
     ], {
       okLabel: 'Speichern',
@@ -872,6 +1049,11 @@ export async function mount(root, api) {
         return { fields, form: { ...fields, keys: key } };
       },
     });
+    try {
+      return await result;
+    } finally {
+      shapeWatchers.delete(watchShapes);
+    }
   }
 
   /**
@@ -1464,7 +1646,7 @@ export async function mount(root, api) {
    */
   function pressButton(b) {
     // Auch nie, solange ein Dialog offen ist (z. B. beim Erfassen einer Taste im Button-Dialog)
-    if (editing || saving || drag || press || closeDialog || document.querySelector('dialog[open]') || gestureLocked()) return;
+    if (editing || saving || drag || press || closeDialog || activeEditor || document.querySelector('dialog[open]') || gestureLocked()) return;
     if (availability.get(b.id) === false) {
       showAlert('Diese Aktion ist im Spiel gerade nicht verfügbar', { title: b.label });
       blink(b.id, 'failed', FAILED_MS);
@@ -1611,7 +1793,10 @@ export async function mount(root, api) {
     const shape = customShapeOf(b);
     node.classList.toggle('is-custom', !!shape);
     if (shape) node.style.setProperty('--shape-clip', clipPathOf(shape));
-    else for (const k of ['--shape-clip', '--lb-x', '--lb-y', '--lb-w', '--lb-h']) node.style.removeProperty(k);
+    else {
+      for (const k of ['--shape-clip', '--lb-x', '--lb-y', '--lb-w', '--lb-h']) node.style.removeProperty(k);
+      node.querySelector(':scope > .cv-mask')?.remove();
+    }
     editAttrs(node, editing);
     els.set(b.id, key);
     byId.set(b.id, b);
@@ -1634,6 +1819,7 @@ export async function mount(root, api) {
       workHidden?.delete(id);
     }
     buttons = list;
+    const before = new Map(shapeOfKey);
     shapeOfKey.clear();
     for (const b of list) {
       const shape = customShapeOf(b);
@@ -1641,6 +1827,10 @@ export async function mount(root, api) {
       availability.set(b.id, b.available ?? null);
       setButtonNode(b);
     }
+    // Buttons, deren Belegung sich geändert hat (neue oder geänderte eigene Form), bleiben; andere weichen aus
+    const geo = (x) => (x ? JSON.stringify([x.w, x.h, x.points, x.label ?? null]) : '');
+    const reshaped = [...new Set([...before.keys(), ...shapeOfKey.keys()])].filter((k) => geo(before.get(k)) !== geo(shapeOfKey.get(k)));
+    fixed = [...new Set([...fixed, ...reshaped])];
     rebuildElements();
     refreshAvailability();
     renderTelemetry();
@@ -1688,6 +1878,7 @@ export async function mount(root, api) {
         placeMissing();
         render();
         arrangeBtn.hidden = editing || !elements.length;
+        for (const fn of shapeWatchers) fn(false);
       } catch (err) {
         showAlert(`Buttons nicht neu geladen: ${err.message || err}`, { title: 'Buttons' });
       }
@@ -1751,6 +1942,7 @@ export async function mount(root, api) {
 
   return () => {
     cancelDrag();
+    activeEditor?.close();
     closeDialog?.(null);
     window.removeEventListener('resize', onResize);
     document.removeEventListener('pointerdown', onDocPointer);
