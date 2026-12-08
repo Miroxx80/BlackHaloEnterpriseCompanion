@@ -8,9 +8,10 @@ import {
   isGroupId, keyStep, membersOf, moveGroupBy, moveRect, newDecorId, newDeviceId, placeNewButtons, readingOrder, resizeBy, resizeRect, resolveOverlaps, rotateLine,
   toolbarSpot,
 } from './canvasLayout.js';
-import { SHAPE_NAME_MAX, clipPathOf, customShapeId, customShapeRef, geometryKey, labelBox, shapeMask, svgPathOf } from './shapeGeometry.js';
+import { SHAPE_NAME_MAX, clipPathOf, customShapeId, customShapeRef, geometryKey, labelBox, shapeMask } from './shapeGeometry.js';
 import { copyName, maskOutline } from './shapeEditor.js';
 import { openShapeEditor, shapeThumb } from './shapeEditorView.js';
+import { fillKey } from './keyFace.js';
 import { DEFAULT_SHAPE, LABEL_MAX, MODIFIERS, SHAPES, comboOf, idOfKey, keyFromCode, normalizeKeySpec, parseAction, parseHold } from './buttonDefs.js';
 
 const ALERT_MS = 6000;
@@ -2006,7 +2007,7 @@ export async function mount(root, api) {
 
   // ---- Verfügbarkeit (Treiber game-action) ----
   const stateEls = new Map(); // id -> .key-state
-  const metaEls = new Map(); // id -> .key-meta
+  const metaEls = new Map(); // id -> .key-meta bzw. .kp-meta (freie Platzierung)
   const availability = new Map(); // id -> true | false | null
   function refreshAvailability() {
     for (const [id, key] of els) {
@@ -2071,22 +2072,6 @@ export async function mount(root, api) {
   }
 
   // ---- Buttons (je Profil vom Server, für alle Geräte gleich) ----
-  /** Fläche und Rand einer eigenen Form (SVG im Entwurfsrahmen, auf den Button gestreckt; Rand innen, siehe shell.css). */
-  function shapeSvg(shape) {
-    const svg = document.createElementNS(SVG_NS, 'svg');
-    svg.setAttribute('class', 'key-shape');
-    svg.setAttribute('viewBox', `0 0 ${shape.w} ${shape.h}`);
-    svg.setAttribute('preserveAspectRatio', 'none');
-    svg.setAttribute('aria-hidden', 'true');
-    const d = svgPathOf(shape);
-    for (const cls of ['key-shape-fill', 'key-shape-edge']) {
-      const path = document.createElementNS(SVG_NS, 'path');
-      path.setAttribute('class', cls);
-      path.setAttribute('d', d);
-      svg.append(path);
-    }
-    return svg;
-  }
   /** Eigene Form eines Buttons aus der Bibliothek (undefined: Standardform oder Form fehlt, dann eckig). */
   const customShapeOf = (b) => shapeLib.get(customShapeId(b.shape));
 
@@ -2095,8 +2080,6 @@ export async function mount(root, api) {
     const gameAction = driverName === 'game-action' && b.action;
     const shape = customShapeOf(b);
     const holdText = b.hold ? `Halten · ${fmtDec(b.hold / 1000, 1)} s` : '';
-    const stateEl = telemetryOn && b.state ? el('span', { class: 'key-state' }) : null;
-    const metaEl = el('span', { class: `key-meta${b.hold ? ' hold' : ''}` }, holdText);
     const key = el(
       'button',
       {
@@ -2110,11 +2093,17 @@ export async function mount(root, api) {
           if (cur) pressButton(cur);
         },
       },
-      shape ? shapeSvg(shape) : null,
-      el('span', { class: 'key-top' }, icon(b.icon ?? 'key', 'l'), el('span', { class: gameAction ? 'keycap keycap-action' : 'keycap' }, gameAction ? b.action : b.keys)),
-      el('span', { class: 'key-label' }, b.label, stateEl),
-      metaEl,
     );
+    // Inhalt: Standardanordnung oder freie Platzierung (shape.parts), dieselbe Funktion wie die Vorschau im Formen-Editor
+    const { stateEl, metaEl } = fillKey(key, {
+      shape,
+      label: b.label,
+      iconName: b.icon ?? 'key',
+      keyText: gameAction ? b.action : b.keys,
+      isAction: !!gameAction,
+      holdText,
+      withState: !!(telemetryOn && b.state),
+    });
     key.dataset.hold = holdText;
     if (stateEl) stateEls.set(b.id, stateEl);
     else stateEls.delete(b.id);

@@ -16,7 +16,7 @@ import { checkShapeGeometry, MAX_SHAPES, SHAPE_ID_RE, SHAPE_NAME_MAX, type Custo
 
 const FILE_VERSION = 1;
 /** Felder, die der Client setzen darf (ID, w und h vergibt bzw. rechnet der Server). */
-const INPUT_KEYS = ['name', 'points', 'label'];
+const INPUT_KEYS = ['name', 'points', 'label', 'parts'];
 
 export type { CustomShape };
 
@@ -31,7 +31,10 @@ export interface ShapeStore {
   get(id: string): CustomShape | undefined;
   /** Prüft eine neue Form und vergibt die ID; speichert nicht (siehe save). Wirft ShapeError (400, 409). */
   prepareCreate(raw: unknown): CustomShape;
-  /** Prüft eine Änderung (partial: nur angegebene Felder, label null entfernt das Feld); speichert nicht. */
+  /**
+   * Prüft eine Änderung (partial: nur angegebene Felder, label bzw. parts null entfernt das Feld; ein angegebenes
+   * label ersetzt vorhandene parts und umgekehrt); speichert nicht.
+   */
   prepareUpdate(id: string, raw: unknown, opts: { partial: boolean }): CustomShape;
   /** Speichert eine geprüfte Form (neu oder ersetzt). */
   save(shape: CustomShape): void;
@@ -55,8 +58,12 @@ function checkShape(raw: unknown, id: string, others: CustomShape[], existing?: 
   }
   if (others.some((s) => s.id !== id && nameKey(s.name) === nameKey(name!))) throw new ShapeError(`Eine Form „${name}“ gibt es schon`, 409);
   const points = has('points') || !existing ? raw.points : existing.points;
-  const label = has('label') ? raw.label : existing?.label;
-  const geo = checkShapeGeometry({ points, label });
+  let label = has('label') ? raw.label : existing?.label;
+  let parts = has('parts') ? raw.parts : existing?.parts;
+  // PATCH: der angegebene Modus (Eigenes bzw. Frei) ersetzt den anderen
+  if (existing && has('parts') && raw.parts != null && !has('label')) label = undefined;
+  if (existing && has('label') && raw.label != null && !has('parts')) parts = undefined;
+  const geo = checkShapeGeometry({ points, label, parts });
   if (geo.error !== undefined) throw new ShapeError(geo.error);
   return { id, name: name!, ...geo.shape };
 }
@@ -82,8 +89,23 @@ function parseList(raw: unknown, warn: (m: string) => void, where: string): Cust
     }
     try {
       // w und h rechnet die Prüfung selbst (normalisiert); doppelte Namen bekommen beim Laden keinen Fehler
-      const { name: n, points, label } = entry;
-      out.push(checkShape({ name: n, points, label: label ?? undefined }, id, []));
+      const { name: n, points } = entry;
+      const label = entry.label ?? undefined;
+      const parts = entry.parts ?? undefined;
+      let shape: CustomShape;
+      if (parts === undefined) shape = checkShape({ name: n, points, label }, id, []);
+      else {
+        try {
+          // Beides gespeichert (Handarbeit): die freie Platzierung gilt
+          shape = checkShape({ name: n, points, parts }, id, []);
+          if (label !== undefined) warn(`${name} hat Beschriftungsfeld und freie Platzierung, das Beschriftungsfeld wird ignoriert`);
+        } catch (err) {
+          // Eine ungültige freie Platzierung macht die Form nie unbrauchbar: ohne parts erneut prüfen
+          shape = checkShape({ name: n, points, label }, id, []);
+          warn(`${name}: freie Platzierung ungültig (${(err as Error).message}), Symbol, Text und Taste werden automatisch platziert`);
+        }
+      }
+      out.push(shape);
     } catch (err) {
       warn(`${name} wird ignoriert: ${(err as Error).message}`);
     }

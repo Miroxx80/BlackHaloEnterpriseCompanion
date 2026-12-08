@@ -400,17 +400,17 @@ body.offline .live i { background: var(--text-faint); animation: none; }
 .key-shape-edge { fill: none; stroke: var(--edge); stroke-width: 2px; vector-effect: non-scaling-stroke; transition: stroke .1s; }
 .key[data-shape="custom"]:focus-visible .key-shape-edge { stroke-width: 6px; }
 .key-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-.key .ic-l { color: var(--amber); stroke-width: 2; }
+.key .ic-l, .key .kp-ic { color: var(--amber); stroke-width: 2; }
 .keycap { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; height: 30px; padding: 0 8px; font-family: var(--font-mono); font-size: 13px; font-weight: 600; color: var(--cap); border: var(--bw) solid currentColor; border-bottom-width: 3px; border-radius: var(--r-1); text-transform: lowercase; }
 .key-label { align-self: end; font-family: var(--font-head); font-stretch: 87.5%; font-weight: 800; font-size: 20px; line-height: 1.1; letter-spacing: .06em; text-transform: uppercase; }
 .key-meta { font-size: var(--fs-xs); color: var(--text-faint); font-family: var(--font-head); letter-spacing: .14em; text-transform: uppercase; font-weight: 600; min-height: 16px; }
-.key-meta.hold { color: var(--warn); }
+.key-meta.hold, .kp-meta.hold { color: var(--warn); }
 .key:active, .key.flash { --edge: var(--amber); --face: var(--amber); --fg: var(--on-amber); --cap: var(--on-amber); }
-.key:active .ic-l, .key.flash .ic-l { color: var(--on-amber); }
-.key:active .key-meta, .key.flash .key-meta { color: var(--on-amber); opacity: .75; }
+.key:active .ic-l, .key.flash .ic-l, .key:active .kp-ic, .key.flash .kp-ic { color: var(--on-amber); }
+.key:active .key-meta, .key.flash .key-meta, .key:active .kp-meta, .key.flash .kp-meta { color: var(--on-amber); opacity: .75; }
 .key.failed { --edge: var(--bad); --face: color-mix(in srgb, var(--bad) 18%, var(--s1)); }
-.key.failed .ic-l { color: var(--bad); }
-.key.failed .key-meta { color: var(--bad); }
+.key.failed .ic-l, .key.failed .kp-ic { color: var(--bad); }
+.key.failed .key-meta, .key.failed .kp-meta { color: var(--bad); }
 .key.failed { animation: shake .3s; }
 @keyframes shake { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
 body.offline .key { opacity: .55; }
@@ -422,7 +422,7 @@ body.offline .key { opacity: .55; }
 .key-state.tone-unknown { color: var(--text-faint); font-weight: 400; letter-spacing: .04em; text-transform: none; }
 .key:active .key-state, .key.flash .key-state { color: var(--on-amber); }
 .key[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
-.key-meta.na { color: var(--warn); }
+.key-meta.na, .kp-meta.na { color: var(--warn); }
 
 /* Freie Anordnung: die ganze Fläche rechts der Seitenleiste unter dem Seitenkopf, Raster 24 px (wie CELL in canvasLayout.js) */
 .view.is-canvas { max-width: none; display: flex; flex-direction: column; }
@@ -857,6 +857,71 @@ body.offline .key { opacity: .55; }
 .cv-mask path { fill: none; stroke: var(--bad); stroke-width: 2px; vector-effect: non-scaling-stroke; }
 .cv-item.is-custom .cv-h-se { right: calc((var(--w) - var(--lb-x, 0) - var(--lb-w, var(--w))) * var(--cell)); bottom: calc((var(--h) - var(--lb-y, 0) - var(--lb-h, var(--h))) * var(--cell)); }
 .cv-item.is-custom .cv-size { right: calc((var(--w) - var(--lb-x, 0) - var(--lb-w, var(--w))) * var(--cell) + 20px); bottom: calc((var(--h) - var(--lb-y, 0) - var(--lb-h, var(--h))) * var(--cell) + 4px); }
+/* Freie Platzierung (shape.parts, ui/keyFace.js): Symbol, Text und Taste je in einem eigenen Kästchen, Lage in Prozent
+   des Buttons (--kp-x/y/w/h aus partPercent, Bezug: ganzer Knopf, Padding spielt keine Rolle). --kp-cell = gestreckte
+   Zelle (24 px bei 1:1). Größen rechnet nur CSS aus Zelle und Kästchen (Container-Queries), bei jeder Buttongröße und
+   auf jedem Gerät. Nichts ragt aus seinem Kästchen (overflow), was aus dem Umriss ragt, schneidet clip-path am Knopf
+   ab. Keine Klassen der Standardanordnung (key-top, key-label, key-meta, ic-l, keycap): deren Größenstufen greifen nicht. */
+.key[data-layout="free"] { --kp-cell: calc(min(var(--w, 8) / var(--sw), var(--h, 6) / var(--sh)) * var(--cell, 24px)); --kp-char: .63; }
+.kp {
+  position: absolute; left: var(--kp-x); top: var(--kp-y); width: var(--kp-w); height: var(--kp-h);
+  min-width: 0; min-height: 0; overflow: hidden; pointer-events: none; container-type: size;
+}
+/* Symbol: auto füllt die kürzere Seite, S/M/L fest relativ zur Zelle, nie größer als das Kästchen; mittig */
+.kp-icon { display: grid; place-items: center; }
+.kp-ic { width: var(--kp-is); height: var(--kp-is); color: var(--amber); stroke-width: 2; }
+.kp-icon[data-size="auto"] { --kp-is: min(100cqw, 100cqh); }
+.kp-icon[data-size="s"] { --kp-is: min(.75 * var(--kp-cell), 100cqw, 100cqh); }
+.kp-icon[data-size="m"] { --kp-is: min(1 * var(--kp-cell), 100cqw, 100cqh); }
+.kp-icon[data-size="l"] { --kp-is: min(1.5 * var(--kp-cell), 100cqw, 100cqh); }
+/* Text: Beschriftung oben (füllt), Zustandszeile darunter */
+.kp-text { container-name: kp-text; }
+.kp-tgrid { display: grid; width: 100%; height: 100%; grid-template-rows: minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); }
+.kp-lbox { container-type: size; min-width: 0; min-height: 0; overflow: hidden; display: flex; align-items: safe center; }
+.kp-label {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; font-family: var(--font-head); font-stretch: 87.5%; font-weight: 800;
+  line-height: 1.15; letter-spacing: .06em; text-transform: uppercase; text-align: var(--kp-align, left);
+}
+.kp-text[data-align="center"] { --kp-align: center; }
+.kp-text[data-align="right"] { --kp-align: right; }
+.kp-text[data-lines="1"] .kp-label { white-space: nowrap; text-overflow: ellipsis; }
+.kp-text[data-lines="2"] .kp-label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; hyphens: auto; }
+/* auto: so groß, wie Höhe (Zeilen) und Breite (Zeichen je Zeile, --kp-len) erlauben; 9 px bis 2 Zellen */
+.kp-text[data-size="auto"] .kp-label { font-size: clamp(9px, min(100cqh / (var(--kp-lines) * 1.15), 100cqw / (var(--kp-len) * var(--kp-char))), 2 * var(--kp-cell)); }
+.kp-text[data-size="s"] .kp-label { font-size: max(9px, .5 * var(--kp-cell)); }
+.kp-text[data-size="m"] .kp-label { font-size: max(9px, .7 * var(--kp-cell)); }
+.kp-text[data-size="l"] .kp-label { font-size: max(9px, 1 * var(--kp-cell)); }
+.kp-sub {
+  font-family: var(--font-mono); font-size: clamp(9px, .5 * var(--kp-cell), 12px); line-height: 1.2; font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: var(--kp-align, left);
+}
+.kp-sub .key-state { display: inline; margin: 0; font-size: inherit; }
+.kp-meta { color: var(--text-faint); }
+.kp-sub .key-state + .kp-meta:not(:empty)::before { content: " · "; }
+.kp-sub:not(:has(.key-state, .kp-meta:not(:empty))) { display: none; }
+/* Sehr niedriges Textkästchen: Zustandszeile rechts in derselben Zeile statt darunter (bleibt sichtbar, Beschriftung
+   kürzt zuerst). Zweizeilig braucht die Beschriftung mehr Höhe: dort schon ab 36 px nebeneinander (zwei Zeilen links). */
+@container kp-text (max-height: 26px) {
+  /* eine Zeile: Schrift nach der ganzen Länge (--kp-len1) */
+  .kp-tgrid { grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) auto; --kp-lines: 1; --kp-len: var(--kp-len1); }
+  .kp-text[data-lines] .kp-label { white-space: nowrap; text-overflow: ellipsis; display: block; }
+  .kp-sub { align-self: center; max-width: 50cqw; margin-left: 4px; }
+}
+@container kp-text (max-height: 36px) {
+  .kp-text[data-lines="2"] .kp-tgrid { grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) auto; }
+  .kp-text[data-lines="2"] .kp-sub { align-self: center; max-width: 50cqw; margin-left: 4px; }
+}
+/* Taste: Badge wie .keycap, füllt das Kästchen */
+.kp-key { display: grid; place-items: center; }
+.kp-cap {
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; max-width: 100%;
+  height: min(100cqh, 1.25 * var(--kp-cell)); min-width: min(100cqw, 1.4 * var(--kp-cell)); padding: 0 .45em;
+  font-family: var(--font-mono); font-weight: 600; color: var(--cap); border: var(--bw) solid currentColor;
+  border-bottom-width: 3px; border-radius: var(--r-1); text-transform: lowercase;
+  font-size: clamp(8px, min(45cqh, 100cqw / (var(--kp-len) * .62 + 1.2)), .55 * var(--kp-cell));
+}
+.kp-cap-t { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.kp-cap.is-action { text-transform: none; }
 /* Finger: Griffe mindestens 32 px, ragen dafür etwas über den Rand des Elements */
 @media (pointer: coarse) {
   .cv.is-editing .cv-grip { width: 32px; height: 32px; }
