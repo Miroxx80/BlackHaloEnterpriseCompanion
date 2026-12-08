@@ -28,10 +28,36 @@ interface Screen extends Rgb {
 }
 
 /**
+ * Ausschnitt eines verlustfreien Bildschirms in Layout-Größe als RGB, mit seiner Lage (z. B. die Bereichsaufnahme von
+ * "Live lesen"). Spart gegenüber einem daraus gebauten PNG das Kodieren und Dekodieren (~55 ms je Lesung); die Pixel sind
+ * dieselben wie in diesem PNG (PNG ist verlustfrei).
+ */
+export interface RawRegion extends Rgb {
+  /** Linke obere Ecke des Ausschnitts im Bild (Layout-Größe). */
+  left: number;
+  top: number;
+}
+
+/**
+ * Ausschnitt an seiner Stelle in ein schwarzes Bild in Layout-Größe setzen, wie ein PNG mit genau diesen Pixeln
+ * (Format "png", nicht skaliert). Die übrigen Prüfungen (auch die auf JPEG-Spuren) laufen wie bei jedem PNG.
+ */
+function rawScreen(r: RawRegion, layout: HudLayout): Screen {
+  const { width: W, height: H } = layout;
+  if (r.data.length !== r.width * r.height * 3 || r.left < 0 || r.top < 0 || r.left + r.width > W || r.top + r.height > H) {
+    throw new ScreenError(`Ausschnitt passt nicht ins Bild (${r.width}x${r.height} bei ${r.left},${r.top})`);
+  }
+  const data = Buffer.alloc(W * H * 3);
+  for (let y = 0; y < r.height; y++) r.data.copy(data, ((r.top + y) * W + r.left) * 3, y * r.width * 3, (y + 1) * r.width * 3);
+  return { width: W, height: H, data, format: 'png', resized: false, nativeScale: 1 };
+}
+
+/**
  * Screenshot laden (PNG, JPG, WebP). Andere 16:9-Auflösungen werden auf die Layout-Größe skaliert;
  * andere Seitenverhältnisse (z. B. Ultrawide) werden abgelehnt, weil das HUD dort anders liegt.
  */
-export async function loadScreen(input: Buffer, layout: HudLayout): Promise<Screen> {
+export async function loadScreen(input: Buffer | RawRegion, layout: HudLayout): Promise<Screen> {
+  if (!Buffer.isBuffer(input)) return rawScreen(input, layout);
   let img = sharp(input, { failOn: 'error' });
   const meta = await img.metadata();
   if (!meta.width || !meta.height) throw new ScreenError('Bild konnte nicht gelesen werden');

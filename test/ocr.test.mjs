@@ -2085,3 +2085,32 @@ test('API: Korrektur nach "Alles geprüft" landet in der Wahrheit; eine neue Les
     await app.stop();
   }
 });
+
+test('Live lesen (Mining 0.3.1): RGB-Ausschnitt mit Lage und Lage-Hinweis lesen genau wie das PNG von bisher', async () => {
+  // Bis 0.3.0 baute "Live lesen" aus dem 640x640-Ausschnitt ein schwarzes 1920x1080-PNG; jetzt bekommt readScan den
+  // Ausschnitt direkt (gleiche Pixel) und die Panel-Lage der letzten Lesung. Ergebnis muss gleich sein (bis auf ms),
+  // auch wenn der Hinweis ein paar Pixel daneben liegt oder ganz falsch ist (dann volle Suche).
+  const [wx, wy, ww, wh] = PROSPECTOR_1080.wide;
+  const files = Object.keys(REGIONS).filter((f) => f.endsWith('.png'));
+  assert.ok(files.length >= 8);
+  const strip = (r) => ({ ...r, ms: 0 });
+  for (const file of files) {
+    const screen = await pcTestScreen(file);
+    const px = await sharp(screen).extract({ left: wx, top: wy, width: ww, height: wh }).removeAlpha().raw().toBuffer();
+    const region = { width: ww, height: wh, data: px, left: wx, top: wy };
+    const oldPng = await sharp({ create: { width: 1920, height: 1080, channels: 3, background: { r: 0, g: 0, b: 0 } } })
+      .composite([{ input: px, raw: { width: ww, height: wh, channels: 3 }, left: wx, top: wy }])
+      .png({ compressionLevel: 1 })
+      .toBuffer();
+    const opts = { detector: paddle.detector, glyphs: paddle.glyphs };
+    const before = (await readScan(oldPng, paddle.reader, data.ores, opts)).result;
+    assert.ok(before.panelFound, file);
+    const [dx, dy] = before.offset;
+    for (const hint of [null, [dx, dy], [dx + 6, dy - 5], [dx - 60, dy + 80]]) {
+      const now = await readScan(region, paddle.reader, data.ores, { ...opts, hint, sampleImage: false });
+      assert.deepEqual(strip(now.result), strip(before), `${file} Hinweis ${hint}`);
+      assert.equal(now.panelPng.length, 0, 'kein Beispielbild ohne Bedarf');
+    }
+  }
+  await assert.rejects(readScan({ width: 640, height: 640, data: Buffer.alloc(10), left: 0, top: 0 }, noReader, data.ores), /passt nicht/);
+});

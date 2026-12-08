@@ -14,7 +14,7 @@
  *    damit käme fast nie etwas an. Sicher gelesene Werte dürfen sich im Paar dagegen nie widersprechen.
  * 2. Neuer Stein: Ein stabiles Paar ersetzt die Felder ganz (auch Eingaben zum alten Stein), wenn es sich deutlich
  *    vom bisherigen Stein unterscheidet: ein fester Wert (Masse, SCU, Zusammensetzung) ist dort und jetzt sicher
- *    gelesen und verschieden, oder mindestens zwei von Masse, SCU, Anteilen lesen beide neuen Bilder gleich und
+ *    gelesen und verschieden (und beide Bilder des Paars lesen ihn gleich), oder mindestens zwei von Masse, SCU, Anteilen lesen beide neuen Bilder gleich und
  *    deutlich anders (gleich lang und mindestens zwei Ziffern verschieden; eine einzelne verlesene Ziffer wie 8095 ->
  *    8895 oder eine verlorene Ziffer zählt nicht). Sonst bleibt der bisherige Stein (lieber zu lange alt als Eingaben
  *    des Nutzers zu verlieren).
@@ -124,7 +124,9 @@ export function rockChanged(rock: LiveRead, prev: LiveRead, latest: LiveRead): b
   for (const k of fixed) {
     const a = fieldValue(rock.draft, k);
     const b = fieldValue(latest.draft, k);
-    if (!rock.marks[k] && !latest.marks[k] && a && b && a !== b) return true;
+    // Beide Bilder des Paars lesen den neuen Wert gleich: Sonst könnte das Paar aus der letzten Lesung des alten und
+    // der ersten des neuen Steins bestehen (fast alles gelb, sameRock), und ein Zwischenstand beim Einblenden würde grün.
+    if (!rock.marks[k] && !latest.marks[k] && a && b && a !== b && fieldValue(prev.draft, k) === b) return true;
   }
   return clearDifferences(rock, prev, latest) >= 2;
 }
