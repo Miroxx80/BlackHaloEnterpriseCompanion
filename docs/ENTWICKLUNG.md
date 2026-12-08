@@ -320,7 +320,7 @@ Fehler kommen als `400 { error }` mit deutscher Meldung (auch kaputtes JSON, `__
 
 ### Gruppenrahmen (`ui/groupGeometry.js`)
 
-Experimentell (`controls.groups`, siehe [Experimentelle Funktionen](#experimentelle-funktionen)). Ein Rahmen mit Titelleiste im Hintergrund; was ganz darin liegt, gehört dazu. Tests: `test/controls-groups.test.mjs`. Ab Controls 0.7.0 (Teil B: Modell, Prüfung, Algorithmen; die Bedienung im Anordnen-Modus folgt).
+Experimentell (`controls.groups`, siehe [Experimentelle Funktionen](#experimentelle-funktionen)). Ein Rahmen mit Titelleiste im Hintergrund; was ganz darin liegt, gehört dazu. Tests: `test/controls-groups.test.mjs`. Ab Controls 0.7.0.
 
 **Eine Quelle der Wahrheit:** `ui/groupGeometry.js` (reines JavaScript, Typen in `groupGeometry.d.ts`) enthält Konstanten, Regeln und Mitgliedschaft; `canvas.ts` und `canvasLayout.js` importieren dieselben Funktionen.
 
@@ -347,6 +347,13 @@ Experimentell (`controls.groups`, siehe [Experimentelle Funktionen](#experimente
 - `moveGroupBy(layout, gid, dx, dy)`, `canMoveGroup(layout, gid, rect)`: Verschieben mit Inhalt; erlaubt nur, wenn das neue Rechteck in der Fläche liegt und weder ein Nicht-Mitglied noch einen anderen Rahmen schneidet (strenger als I3, ein Rahmen schluckt beim Verschieben nichts). Größe ändern prüft `canPlace` im Regelmodus (Inhalt abschneiden geht nicht, Vergrößern über ein Element nimmt es auf).
 - `collapseView(layout, collapsed)` → `{ view, hiddenIds }`: Ansicht mit eingeklappten Rahmen (nur Titelleiste, Inhalt verborgen). Darunterliegendes rückt nur nach oben, wenn kein anderes sichtbares Element die frei werdenden Zeilen irgendwo über die ganze Breite schneidet; dann ist garantiert nichts überlappend (Beweis im Code, Zufallstest).
 - `toolbarSpot`: Von Rahmen zählt nur die Titelleiste; ein Rahmen selbst bekommt seine Leiste innen in der Titelleiste.
+
+**Bedienung** (`ui/index.js`, `web/shell.css`):
+- Knoten `.cv-item.cv-group` (`makeGroupNode`): `.cv-group-frame` (Rand, Stil über `data-style`), Titelleiste als `<button class="cv-group-title">` (48 px, `aria-expanded`, `aria-label` „Gruppe „X“ einklappen/ausklappen“), Werkzeuge `edit-group` (Stift) und `delete`. z-Ordnung: Rahmen `z-index: 0`, alle anderen `.cv-item` 1. Der Rahmen hat `pointer-events: none`; Zeiger fangen nur Titelleiste, Griff, Größen-Griffe und Werkzeuge (beim Anordnen die Schutzschicht `::after` nur über der Titelleiste). Am Finger liegen die großen Größen-Griffe außen am Rand, damit sie nie über dem Inhalt liegen. Die Titelleiste ist kein `.key` und geht nie über `pressButton`.
+- Anordnen: `work`/`workGroups` kommen aus dem vollen Layout (`shown`), nie aus der eingeklappten Ansicht; der Titel-Knopf ist `inert`. Ziehen am Rahmen (ohne Kante) trägt die Mitglieder mit (`drag.carry`, `membersOf`, Klasse `is-carried`, Prüfung `canMoveGroup`, Übernahme `moveGroupBy`); Größe und alle anderen Elemente prüfen `canPlace`. `failText` nennt den Grund (Rahmen halb geschnitten, Inhalt abgeschnitten, belegt). Neuer Rahmen: `defaultSize('group')` auf einer leeren Stelle (`findFree` im Solid-Modus mit Rahmen-ID, erst mit `GAP`, dann ohne).
+- Normalmodus: `render()` rechnet bei jedem Aufruf `collapseView(layout, collapsed)`; verborgene Mitglieder bekommen `hidden`, Lage, Lesereihenfolge und Flächengröße folgen der Ansicht. Lag der Fokus auf eingeklapptem Inhalt, geht er an die Titelleiste. `collapsed` liegt in `localStorage` unter `bh-cv-collapsed-<profil>` (JSON-Array; jeder Zugriff in try/catch, ohne Speicher nur für die Sitzung) und wird nach jedem Laden der Anordnung um IDs ohne Rahmen bereinigt (`pruneCollapsed`).
+- Schalter (`onGroupSwitch`, über `api.onExperimental`): blendet Menüpunkt und Stift (`.cv-groups-locked`) aus bzw. ein. Beim Ausschalten während des Anordnens: offenen Rahmen-Dialog schließen, Rahmen ohne gespeicherten Eintrag aus `work` entfernen (Inhalt bleibt), Titel/Stil auf `saved` zurück, Meldung. So wird „Fertig“ nie mit 403 abgelehnt.
+- Prüfung im Browser: `…/scratchpad/g39-c/run.mjs` (Playwright, 4 Profile; nicht im Repo).
 
 **Abwärts:** 0.3.8 lässt `#g-` beim Laden weg (alte Regex); der Inhalt bleibt, wo er ist. Speichert man dort, sind die Rahmen weg.
 

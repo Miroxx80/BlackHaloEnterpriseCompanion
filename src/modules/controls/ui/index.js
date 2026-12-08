@@ -3,9 +3,10 @@ import { BUTTON_ICONS } from '/icons.js';
 import { createShipView } from './shipView.js';
 import { applyMessage, buttonState, statusLine, instrumentRows } from './telemetryView.js';
 import {
-  CELL, CANVAS_MAX, DECOR_TEXT_MAX, GAP, MAX_DECOR, NAME_MAX, PANEL_IDS, autoLayout, buttonKey, canPlace, cleanText, completeLayout,
-  decorKind, defaultDeviceName, defaultSize, extent, findFree, fitWidth, isDeviceId, moveRect, newDecorId, newDeviceId, placeNewButtons, readingOrder, resizeBy,
-  resizeRect, resolveOverlaps, rotateLine, toolbarSpot,
+  CELL, CANVAS_MAX, DECOR_TEXT_MAX, GAP, GROUP_STYLES, GROUP_TEXT_MAX, MAX_DECOR, MAX_GROUPS, NAME_MAX, PANEL_IDS, autoLayout, buttonKey, canMoveGroup,
+  canPlace, cleanText, collapseView, collisions, completeLayout, decorKind, defaultDeviceName, defaultSize, extent, findFree, fitWidth, groupOf, isDeviceId,
+  isGroupId, membersOf, moveGroupBy, moveRect, newDecorId, newDeviceId, placeNewButtons, readingOrder, resizeBy, resizeRect, resolveOverlaps, rotateLine,
+  toolbarSpot,
 } from './canvasLayout.js';
 import { SHAPE_NAME_MAX, clipPathOf, customShapeId, customShapeRef, geometryKey, labelBox, shapeMask, svgPathOf } from './shapeGeometry.js';
 import { copyName, maskOutline } from './shapeEditor.js';
@@ -20,6 +21,10 @@ const HINT_MS = 4000;
 /** Freie Zellen unten, damit man im Bearbeiten-Modus nach unten über den Rand hinaus ziehen kann. */
 const EDIT_ROOM = 8;
 const DEVICE_KEY = 'bh-device-id';
+/** Eingeklappte Gruppenrahmen dieses Browsers je Profil (nur Ansicht, nie in der gespeicherten Anordnung). */
+const COLLAPSE_KEY = 'bh-cv-collapsed-';
+/** Rahmenstile mit Namen (Reihenfolge wie GROUP_STYLES). */
+const GROUP_STYLE_NAMES = { solid: 'Durchgezogen', dashed: 'Gestrichelt', hazard: 'Warnstreifen' };
 /** Touch: so lange auf einem Element liegen bleiben, bis es mitgeht; vorher scrollt der Finger die Seite. */
 const LONG_PRESS_MS = 400;
 /** Bewegt sich der Finger vorher weiter als so viele Pixel, ist es Scrollen. */
@@ -120,12 +125,15 @@ export async function mount(root, api) {
   // Nur mit eingeschalteten experimentellen Funktionen sichtbar (siehe onShapeSwitch)
   const shapesItem = menuItem(() => void openShapeLibrary(), 'Formen verwalten …', 'Eigene Button-Formen (experimentell), für alle Profile');
   shapesItem.hidden = true;
+  const groupItem = menuItem(() => void addGroup(), 'Gruppenrahmen', 'Rahmen mit Titel, Inhalt hineinziehen (experimentell)');
+  groupItem.hidden = true;
   const addMenu = el(
     'div',
     { class: 'cv-menu', role: 'menu', 'aria-label': 'Element hinzufügen', hidden: true },
     menuItem(() => addButton(), 'Button', 'Taste, Symbol, Form – für alle Geräte dieses Profils'),
     menuItem(() => addDecor('heading'), 'Überschrift', 'Text, z. B. „Start & Landung“'),
     menuItem(() => addDecor('line'), 'Trennlinie', 'waagerecht oder senkrecht'),
+    groupItem,
     hiddenItem,
     shapesItem,
   );
@@ -465,6 +473,76 @@ export async function mount(root, api) {
   /** Touch und schmale Fenster: Ziehen und Größe nur innerhalb der Fensterbreite (kein seitliches Wischen nötig). */
   const limitToWindow = () => coarse || window.innerWidth <= 520;
 
+  // ---- Gruppenrahmen: Schalter, Einklappen (Ansicht dieses Browsers) ----
+  /** Dialog für Titel und Stil eines Rahmens ist offen (wird beim Ausschalten geschlossen). */
+  let groupDialogOpen = false;
+  /** IDs eingeklappter Rahmen (Normalmodus). Ohne nutzbaren Browser-Speicher gilt der Zustand nur für diese Sitzung. */
+  let collapsed = new Set();
+  const collapseKey = () => `${COLLAPSE_KEY}${info.profile ?? 'live'}`;
+  function loadCollapsed() {
+    try {
+      const v = JSON.parse(localStorage.getItem(collapseKey()) ?? '[]');
+      collapsed = new Set(Array.isArray(v) ? v.filter(isGroupId) : []);
+    } catch { /* Speicher gesperrt oder kaputt: Zustand der Sitzung behalten */ }
+  }
+  function storeCollapsed() {
+    try {
+      localStorage.setItem(collapseKey(), JSON.stringify([...collapsed]));
+    } catch { /* ohne Speicher nur für diese Sitzung */ }
+  }
+  /** Nach dem Laden einer Anordnung: eingeklappte IDs ohne Rahmen vergessen. */
+  function pruneCollapsed() {
+    const keep = [...collapsed].filter((id) => isGroupId(id) && saved.decor?.[id]);
+    if (keep.length === collapsed.size) return;
+    collapsed = new Set(keep);
+    storeCollapsed();
+  }
+  /** Rahmen im Normalmodus ein- oder ausklappen (Titelleiste antippen). */
+  function toggleCollapse(id) {
+    if (editing || !shown.has(id)) return;
+    if (collapsed.has(id)) collapsed.delete(id);
+    else collapsed.add(id);
+    storeCollapsed();
+    render();
+  }
+
+  /**
+   * Schalter „Experimentelle Funktionen“ geändert (ohne Neustart, auch von einem anderen Gerät): Menüeintrag und Stift
+   * zeigen/verstecken. Aus beim Anordnen: offenen Rahmen-Dialog schließen, neue Rahmen entfernen (Inhalt bleibt), Titel
+   * und Stil der übrigen auf den gespeicherten Stand zurück; sonst lehnte der Server „Fertig“ ab (403). Verschieben,
+   * Größe und Löschen gehen weiter.
+   */
+  function onGroupSwitch() {
+    const on = groupsOn();
+    groupItem.hidden = !on;
+    canvas.classList.toggle('cv-groups-locked', !on);
+    if (on) return;
+    const dialogWasOpen = groupDialogOpen;
+    if (groupDialogOpen) closeDialog?.(null);
+    let changes = 0;
+    if (editing && work && workGroups) {
+      for (const id of [...workGroups.keys()]) {
+        const s = saved.decor?.[id];
+        if (!s || !isGroupId(id)) {
+          if (drag?.id === id) cancelDrag();
+          work.delete(id);
+          workGroups.delete(id);
+          changes++;
+          continue;
+        }
+        const g = workGroups.get(id);
+        if (g.text !== s.text || g.style !== s.style) {
+          workGroups.set(id, { text: s.text, style: s.style });
+          changes++;
+        }
+      }
+      if (changes) render();
+    }
+    if (dialogWasOpen || changes) {
+      showAlert('Experimentelle Funktionen aus: neue Gruppenrahmen entfernt, Titel/Stil zurückgesetzt. Verschieben, Größe und Löschen gehen weiter.', { title: 'Gruppenrahmen', autoHide: false });
+    }
+  }
+
   function hint(text, { sticky = false } = {}) {
     clearTimeout(hintTimer);
     barHint.textContent = text;
@@ -477,7 +555,7 @@ export async function mount(root, api) {
    * (Knopf, Panel) ist dann inert: weder per Tab noch per Klick erreichbar.
    */
   function editAttrs(node, on) {
-    const content = node.querySelector(':scope > .key, :scope > .panel');
+    const content = node.querySelector(':scope > .key, :scope > .panel, :scope > .cv-group-title');
     if (content) content.inert = on;
     if (on) {
       node.setAttribute('tabindex', '0');
@@ -493,7 +571,7 @@ export async function mount(root, api) {
     const handles = ['e', 's', 'se'].map((edge) => el('span', { class: `cv-h cv-h-${edge}`, 'data-edge': edge, 'aria-hidden': 'true' }));
     const grip = el('span', { class: 'cv-grip', 'aria-hidden': 'true', title: 'Ziehen zum Verschieben' }, icon('grip', 's'));
     const size = el('span', { class: 'cv-size', 'aria-hidden': 'true' });
-    const cls = kind === 'button' ? 'button' : kind === 'heading' || kind === 'line' ? `deco cv-${kind}` : 'panel';
+    const cls = kind === 'button' ? 'button' : kind === 'heading' || kind === 'line' ? `deco cv-${kind}` : kind === 'group' ? 'group' : 'panel';
     const node = el('div', { class: `cv-item cv-${cls}`, 'data-id': id, 'data-kind': kind, 'data-label': label }, content, extra, grip, size, handles);
     nodes.set(id, node);
     sizeEls.set(id, size);
@@ -554,8 +632,27 @@ export async function mount(root, api) {
     return node;
   }
 
-  /** Knoten der Überschriften und Trennlinien an layout/texts angleichen (anlegen, Text setzen, entfernen). */
-  function syncDecor(layout, texts) {
+  /**
+   * Gruppenrahmen: Rahmen, Titelleiste (im Normalmodus ein Knopf zum Einklappen, überall: der Zustand gilt ohnehin je
+   * Gerät, und ein einheitliches Verhalten braucht keine Medienabfragen), Werkzeuge im Anordnen-Modus. Die Titelleiste ist
+   * kein .key und geht nie über pressButton.
+   */
+  function makeGroupNode(id) {
+    const title = el('button', { type: 'button', class: 'cv-group-title', 'aria-expanded': 'true', onclick: () => toggleCollapse(id) },
+      el('span', { class: 'cv-group-label' }), icon('up', 's'));
+    const toolsEl = el(
+      'span',
+      { class: 'cv-deco-tools' },
+      decorTool('edit-group', 'Titel und Stil ändern', 'pen'),
+      decorTool('delete', 'Rahmen löschen (Inhalt bleibt)', 'trash'),
+    );
+    const node = makeNode(id, 'group', [el('span', { class: 'cv-group-frame', 'aria-hidden': 'true' }), title], 'Gruppenrahmen', toolsEl);
+    if (editing) editAttrs(node, true);
+    return node;
+  }
+
+  /** Knoten der Überschriften, Trennlinien und Gruppenrahmen an layout/texts/groups angleichen (anlegen, Text, entfernen). */
+  function syncDecor(layout, texts, groups) {
     for (const [id, node] of nodes) {
       if (!decorKind(id) || layout.has(id)) continue;
       node.remove();
@@ -564,9 +661,18 @@ export async function mount(root, api) {
     }
     for (const id of layout.keys()) {
       const kind = decorKind(id);
-      if (!kind || kind === 'group') continue; // Gruppenrahmen: noch ohne Knoten, nur im Layout
+      if (!kind) continue;
       let node = nodes.get(id);
-      if (!node) canvas.append((node = makeDecorNode(id, kind)));
+      if (!node) canvas.append((node = kind === 'group' ? makeGroupNode(id) : makeDecorNode(id, kind)));
+      if (kind === 'group') {
+        const g = groups?.get(id) ?? { text: '', style: 'solid' };
+        if (node.dataset.style !== g.style) node.dataset.style = g.style;
+        const t = node.querySelector('.cv-group-label');
+        if (t.textContent !== g.text) t.textContent = g.text;
+        node.dataset.label = `Gruppenrahmen „${g.text}“`;
+        if (editing) node.setAttribute('aria-label', `${node.dataset.label} verschieben (mit Inhalt)`);
+        continue;
+      }
       if (kind === 'heading') {
         const text = texts.get(id) ?? '';
         const t = node.querySelector('.cv-heading-label');
@@ -652,14 +758,27 @@ export async function mount(root, api) {
     shown = layout;
     shownTexts = texts;
     shownGroups = groups;
-    syncDecor(layout, texts);
-    for (const [id, node] of nodes) node.hidden = !layout.has(id); // ausgeblendete Buttons
-    for (const [id, p] of layout) place(id, p);
+    syncDecor(layout, texts, groups);
+    // Normalmodus: eingeklappte Rahmen nur in der Ansicht (collapseView rückt nach, wenn garantiert nichts überlappt);
+    // beim Anordnen ist alles ausgeklappt. Eingeklappter Inhalt ist hidden: nicht klickbar, nicht fokussierbar.
+    const { view, hiddenIds } = editing ? { view: layout, hiddenIds: new Set() } : collapseView(layout, collapsed);
+    const focusedItem = canvas.contains(document.activeElement) ? document.activeElement.closest('.cv-item') : null;
+    for (const [id, node] of nodes) node.hidden = !view.has(id) || hiddenIds.has(id); // ausgeblendet oder eingeklappt
+    for (const [id, p] of view) place(id, p);
+    for (const id of view.keys()) {
+      if (!isGroupId(id)) continue;
+      const node = nodes.get(id);
+      const folded = !editing && collapsed.has(id);
+      node.classList.toggle('is-collapsed', folded);
+      const title = node.querySelector('.cv-group-title');
+      title.setAttribute('aria-expanded', String(!folded));
+      title.setAttribute('aria-label', `Gruppe „${groups?.get(id)?.text ?? ''}“ ${folded ? 'ausklappen' : 'einklappen'}`);
+    }
     placeTools(layout);
     // DOM in Lesereihenfolge: Tab-Reihenfolge und Vorlesen passen zum Bild. Nur die sichtbaren Knoten vergleichen
     // (ausgeblendete Buttons fehlen in der Lesereihenfolge, sonst würde bei jedem render() alles neu angehängt), und
     // nur umhängen, wenn sich die Reihenfolge wirklich geändert hat. Umhängen nimmt den Fokus weg: zurückgeben.
-    const ids = readingOrder(layout).filter((id) => nodes.has(id));
+    const ids = readingOrder(view).filter((id) => nodes.has(id) && !hiddenIds.has(id));
     const current = [...canvas.children].filter((n) => !n.hidden).map((n) => n.dataset.id);
     if (ids.join('\n') !== current.join('\n')) {
       const focused = canvas.contains(document.activeElement) ? document.activeElement : null;
@@ -671,9 +790,13 @@ export async function mount(root, api) {
         if (ref === node) ref = node.nextElementSibling;
         else canvas.insertBefore(node, ref);
       }
-      if (focused?.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
+      if (focused?.isConnected && !focused.closest('[hidden]') && document.activeElement !== focused) focused.focus({ preventScroll: true });
     }
-    sizeCanvas(layout);
+    // Fokus lag auf eingeklapptem Inhalt: an die Titelleiste seines Rahmens
+    if (focusedItem?.hidden && hiddenIds.has(focusedItem.dataset.id)) {
+      nodes.get(groupOf(layout, focusedItem.dataset.id))?.querySelector('.cv-group-title')?.focus({ preventScroll: true });
+    }
+    sizeCanvas(view);
     updateEmptyNote();
   }
 
@@ -757,6 +880,7 @@ export async function mount(root, api) {
       const hidden = [...workHidden].filter(isElementKey);
       const res = await api.put(deviceQuery(device.id), { version: 1, name: workName, items, decor, hidden });
       saved = { items: res.items ?? {}, decor: res.decor ?? {}, name: res.name ?? '', hidden: res.hidden ?? [] };
+      pruneCollapsed();
       setEditing(false);
     } catch (err) {
       showAlert(err.message || String(err), { title: 'Anordnung', autoHide: false });
@@ -888,7 +1012,94 @@ export async function mount(root, api) {
     changed();
     render();
     nodes.get(next)?.focus({ preventScroll: true });
-    hint('Gelöscht. „Abbrechen“ holt es zurück.');
+    hint(isGroupId(id) ? 'Rahmen gelöscht, Inhalt bleibt. „Abbrechen“ holt ihn zurück.' : 'Gelöscht. „Abbrechen“ holt es zurück.');
+  }
+
+  // ---- Gruppenrahmen anlegen und ändern (experimentell; verschieben, Größe, löschen gehen immer) ----
+  /** Dialog: Titel und Rahmenstil. Gibt { text, style } zurück oder null bei Abbruch. */
+  async function groupDialog(title, init) {
+    const input = el('input', { class: 'input', id: 'cv-g-text', type: 'text', value: init.text ?? '', maxlength: GROUP_TEXT_MAX * 2, autocomplete: 'off', spellcheck: 'false', autofocus: true });
+    const error = el('p', { class: 'cv-dlg-error', role: 'alert', hidden: true });
+    const pick = el('div', { class: 'cv-pick cv-gstyles', role: 'radiogroup', 'aria-labelledby': 'cv-g-style-l' },
+      GROUP_STYLES.map((v) => el('label', { class: 'cv-pick-opt cv-shape-opt cv-gstyle-opt' },
+        el('input', { type: 'radio', name: 'cv-g-style', value: v, checked: v === (init.style ?? 'solid') }),
+        el('span', { class: 'cv-gstyle-swatch', 'data-style': v, 'aria-hidden': 'true' }),
+        el('span', {}, GROUP_STYLE_NAMES[v] ?? v))));
+    groupDialogOpen = true;
+    try {
+      return await openDialog(title, [
+        el('div', { class: 'field' }, el('label', { class: 'field-label', for: 'cv-g-text' }, 'Titel', el('small', {}, `höchstens ${GROUP_TEXT_MAX} Zeichen`)), input),
+        el('div', { class: 'field' }, el('span', { class: 'field-label', id: 'cv-g-style-l' }, 'Rahmenstil'), pick),
+        el('p', { class: 'cv-dlg-text cv-small' }, 'Elemente gehören zum Rahmen, wenn sie ganz darin unter der Titelleiste liegen. Im normalen Modus klappt Antippen der Titelleiste den Rahmen ein (nur auf diesem Gerät).'),
+        error,
+      ], {
+        okLabel: 'Übernehmen',
+        validate: () => {
+          const v = cleanText(input.value, GROUP_TEXT_MAX);
+          if (typeof v !== 'string') {
+            error.textContent = v.error;
+            error.hidden = false;
+            input.setAttribute('aria-invalid', 'true');
+            input.focus();
+            return null;
+          }
+          return { text: v, style: pick.querySelector('input:checked')?.value ?? 'solid' };
+        },
+      });
+    } finally {
+      groupDialogOpen = false;
+    }
+  }
+
+  /** Neuer Rahmen (Standardgröße) auf einer leeren Stelle ab dem sichtbaren Bereich: nichts liegt darin. */
+  async function addGroup() {
+    closeMenu();
+    if (!canEdit() || !groupsOn()) return;
+    if ([...work.keys()].filter(isGroupId).length >= MAX_GROUPS) return hint(`Höchstens ${MAX_GROUPS} Gruppenrahmen.`);
+    const fromY = visibleTopRow();
+    const res = await groupDialog('Gruppenrahmen hinzufügen', { text: 'Gruppe', style: 'solid' });
+    if (!res || !canEdit() || !groupsOn()) return;
+    let id;
+    do id = newDecorId('group');
+    while (work.has(id));
+    const size = defaultSize('group', cols());
+    const c = Math.max(cols(), size.w);
+    // Solid-Modus (Standard von findFree): das ganze Rechteck ist leer, der Rahmen schluckt nichts
+    const spot = findFree(work, size.w, size.h, c, fromY, GAP, occ, id) ?? findFree(work, size.w, size.h, c, fromY, 0, occ, id)
+      ?? findFree(work, size.w, size.h, c, 0, GAP, occ, id) ?? findFree(work, size.w, size.h, c, 0, 0, occ, id);
+    if (!spot) return hint('Kein freier Platz für einen Rahmen: erst Platz schaffen, dann erneut versuchen.');
+    work.set(id, spot);
+    workGroups.set(id, res);
+    changed();
+    render();
+    const node = nodes.get(id);
+    reveal(node);
+    node?.focus({ preventScroll: true });
+    hint('Gruppenrahmen hinzugefügt: Elemente ganz hineinziehen (unter die Titelleiste). Am Titel ziehen verschiebt den Rahmen mit Inhalt.', { sticky: true });
+  }
+
+  async function editGroup(id) {
+    if (!canEdit() || !groupsOn() || !workGroups.has(id)) return;
+    const res = await groupDialog('Gruppenrahmen ändern', workGroups.get(id));
+    if (!res || !canEdit() || !groupsOn() || !work.has(id)) return;
+    workGroups.set(id, res);
+    changed();
+    render();
+    reveal(nodes.get(id));
+    nodes.get(id)?.focus({ preventScroll: true });
+  }
+
+  /** Klare Meldung, warum eine Lage nicht geht (resize: Größe statt Verschieben). */
+  function failText(id, rect, resize) {
+    if (isGroupId(id)) {
+      return resize
+        ? 'Größe nicht übernommen: Inhalt des Rahmens würde abgeschnitten oder ein Element ragt hinein.'
+        : 'Nicht verschoben: Der Rahmen würde ein anderes Element oder einen anderen Rahmen überdecken oder über den Rand ragen.';
+    }
+    const head = resize ? 'Größe nicht übernommen' : 'Nicht verschoben';
+    const hit = work ? collisions(work, rect, id, { occ }) : [];
+    if (hit.length && hit.every(isGroupId)) return `${head}: Ein Element liegt ganz in einem Rahmen (unter der Titelleiste) oder ganz außerhalb, nie halb darin.`;
+    return resize ? `${head}: Das Element würde ein anderes überdecken.` : `${head}: Dort liegt schon etwas oder es ragt über den Rand.`;
   }
 
   // ---- Buttons anlegen, bearbeiten, ausblenden, löschen (nur im Bearbeiten-Modus) ----
@@ -1322,11 +1533,15 @@ export async function mount(root, api) {
       const o = work.get(id);
       return o && o.x === p.x && o.y === p.y && o.w === p.w && o.h === p.h;
     });
-    if (same) return hint('Passt schon zur Breite dieses Fensters.');
+    if (same && next.size === work.size) return hint('Passt schon zur Breite dieses Fensters.');
+    // Ein Rahmen, dessen Inhalt bei dieser Breite höher als erlaubt würde, wird aufgelöst (Inhalt bleibt frei)
+    const dissolved = [...work.keys()].filter((id) => isGroupId(id) && !next.has(id));
+    for (const id of dissolved) workGroups.delete(id);
     work = next;
     changed();
     render();
-    hint(`An die Breite angepasst (${c} Spalten). Mit „Fertig“ speichern.`);
+    const gone = dissolved.length ? ` ${dissolved.length === 1 ? 'Ein Gruppenrahmen wurde' : `${dissolved.length} Gruppenrahmen wurden`} aufgelöst (zu hoch), der Inhalt bleibt.` : '';
+    hint(`An die Breite angepasst (${c} Spalten).${gone} Mit „Fertig“ speichern.`, { sticky: !!gone });
   }
 
   async function resetLayout() {
@@ -1473,13 +1688,28 @@ export async function mount(root, api) {
 
   function preview(rect) {
     rect = keepInside(rect);
-    const ok = canPlace(work, drag.id, rect, occ);
+    const next = new Map(work).set(drag.id, rect);
+    let ok;
+    if (drag.carry) {
+      // Rahmen verschieben: Inhalt wandert mit; frei ist es nur, wenn das neue Rechteck nichts Fremdes schneidet
+      ok = canMoveGroup(work, drag.id, rect);
+      const dx = rect.x - drag.orig.x;
+      const dy = rect.y - drag.orig.y;
+      for (const m of drag.members) {
+        const p = work.get(m);
+        const q = { ...p, x: p.x + dx, y: p.y + dy };
+        next.set(m, q);
+        place(m, q);
+      }
+    } else {
+      ok = canPlace(work, drag.id, rect, occ);
+    }
     drag.rect = rect;
     drag.ok = ok;
     place(drag.id, rect);
     drag.node.classList.toggle('is-invalid', !ok);
     // Fläche wächst mit, wenn über den rechten oder unteren Rand hinaus gezogen wird
-    sizeCanvas(new Map(work).set(drag.id, rect));
+    sizeCanvas(next);
   }
 
   /** Zeigerposition relativ zur Fläche (unabhängig davon, ob Seite oder Fläche gescrollt sind). */
@@ -1535,7 +1765,10 @@ export async function mount(root, api) {
       px0: p.x, py0: p.y, sx: clientX, sy: clientY, cx: clientX, cy: clientY,
       armed: { up: false, down: false, left: false, right: false },
       orig: { ...work.get(id) }, rect: work.get(id), ok: true,
+      // Rahmen am Titel/Griff ziehen: Mitglieder (ganz im Körper) wandern mit
+      carry: isGroupId(id) && !edge, members: isGroupId(id) && !edge ? membersOf(work, id) : [],
     };
+    for (const m of drag.members) nodes.get(m)?.classList.add('is-carried');
     try {
       node.setPointerCapture(pointerId);
     } catch { /* Zeiger schon weg */ }
@@ -1561,16 +1794,18 @@ export async function mount(root, api) {
     cancelAnimationFrame(scrollFrame);
     scrollFrame = 0;
     d.node.classList.remove('is-dragging', 'is-invalid');
+    for (const m of d.members) nodes.get(m)?.classList.remove('is-carried');
     canvas.classList.remove('is-moving');
     // drag ist schon null: das folgende lostpointercapture-Ereignis tut nichts mehr
     if (d.node.hasPointerCapture?.(d.pointerId)) d.node.releasePointerCapture(d.pointerId);
-    if (commit && d.ok) {
+    if (commit && d.ok && work?.has(d.id)) {
       const o = d.orig;
       const r = d.rect;
       if (o.x !== r.x || o.y !== r.y || o.w !== r.w || o.h !== r.h) changed();
-      work.set(d.id, r);
-    } else if (commit) {
-      hint(d.edge ? 'Größe nicht übernommen: Das Element würde ein anderes überdecken.' : 'Nicht verschoben: Dort liegt schon etwas oder es ragt über den Rand.');
+      if (d.carry) work = moveGroupBy(work, d.id, r.x - o.x, r.y - o.y);
+      else work.set(d.id, r);
+    } else if (commit && work?.has(d.id)) {
+      hint(failText(d.id, d.rect, !!d.edge));
     }
     render();
   }
@@ -1641,6 +1876,7 @@ export async function mount(root, api) {
     if (!tool || !canEdit()) return;
     const id = tool.closest('.cv-item')?.dataset.id;
     if (tool.dataset.act === 'edit') void editHeading(id);
+    else if (tool.dataset.act === 'edit-group') void editGroup(id);
     else if (tool.dataset.act === 'rotate') rotate(id);
     else if (tool.dataset.act === 'delete') removeDecor(id);
     else if (tool.dataset.act === 'edit-button') void editButton(id);
@@ -1650,6 +1886,7 @@ export async function mount(root, api) {
     if (!canEdit() || e.target.closest?.('.cv-tool')) return;
     const node = e.target.closest?.('.cv-item');
     if (node?.dataset.kind === 'heading') void editHeading(node.dataset.id);
+    else if (node?.dataset.kind === 'group') void editGroup(node.dataset.id);
     else if (node?.dataset.kind === 'button') void editButton(node.dataset.id);
   });
   canvas.addEventListener('keydown', (e) => {
@@ -1662,6 +1899,10 @@ export async function mount(root, api) {
     if ((e.key === 'Delete' || e.key === 'Backspace') && (decorKind(id) || isButton)) {
       e.preventDefault();
       return isButton ? void askDelete(id) : removeDecor(id);
+    }
+    if ((e.key === 'Enter' || e.key === 'F2') && isGroupId(id)) {
+      e.preventDefault();
+      return void editGroup(id); // tut bei ausgeschaltetem Schalter nichts
     }
     if ((e.key === 'Enter' || e.key === 'F2') && (decorKind(id) === 'heading' || isButton)) {
       e.preventDefault();
@@ -1676,8 +1917,14 @@ export async function mount(root, api) {
     e.preventDefault();
     const p = work.get(id);
     const next = e.shiftKey ? resizeBy(p, kindOf(id), step[0], step[1]) : { x: p.x + step[0], y: p.y + step[1], w: p.w, h: p.h };
-    if (!canPlace(work, id, next, occ)) return hint('Geht nicht: Dort liegt schon etwas oder es ragt über den Rand.');
-    work.set(id, next);
+    if (isGroupId(id) && !e.shiftKey) {
+      // Rahmen mit Inhalt verschieben
+      if (!canMoveGroup(work, id, next)) return hint(failText(id, next, false));
+      work = moveGroupBy(work, id, step[0], step[1]);
+    } else {
+      if (!canPlace(work, id, next, occ)) return hint(failText(id, next, e.shiftKey));
+      work.set(id, next);
+    }
     changed();
     render();
     reveal(node);
@@ -1986,6 +2233,7 @@ export async function mount(root, api) {
     try {
       const res = await api.get(deviceQuery(device.id));
       saved = { items: res.items ?? {}, decor: res.decor ?? {}, name: res.name ?? '', hidden: res.hidden ?? [] };
+      pruneCollapsed();
       if (editing) return; // Arbeitsstand bleibt; Überlappungen löst syncButtons auf
       rebuildElements();
       render();
@@ -1998,6 +2246,9 @@ export async function mount(root, api) {
     shapeLib = new Map((Array.isArray(list) ? list : []).map((x) => [x.id, x]));
   }
 
+  api.onExperimental?.(() => onGroupSwitch());
+  onGroupSwitch();
+
   // ---- Buttons laden ----
   try {
     const data = await api.get(BUTTONS_API);
@@ -2009,6 +2260,7 @@ export async function mount(root, api) {
     );
 
     info = { ...info, ...data };
+    loadCollapsed();
     addPanel(PANEL_IDS.log, 'log', logPanel, 'Rückmeldung');
     setShapes(data.customShapes);
     syncButtons(data.buttons);
@@ -2017,6 +2269,7 @@ export async function mount(root, api) {
     try {
       const res = await api.get(deviceQuery(device.id));
       saved = { items: res.items ?? {}, decor: res.decor ?? {}, name: res.name ?? '', hidden: res.hidden ?? [] };
+      pruneCollapsed();
       rebuildElements();
     } catch (err) {
       showAlert(`Anordnung nicht geladen, Elemente stehen in der Standard-Anordnung (${err.message || err})`, { title: 'Anordnung' });

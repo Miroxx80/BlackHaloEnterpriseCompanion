@@ -703,6 +703,32 @@ body.offline .key { opacity: .55; }
   background: linear-gradient(to right, var(--amber) 0 14px, var(--line-strong) 14px);
 }
 .cv-line.is-vertical .cv-line-bar { left: 50%; right: auto; top: 0; bottom: 0; width: 2px; height: auto; transform: translateX(-50%); background: linear-gradient(to bottom, var(--amber) 0 14px, var(--line-strong) 14px); }
+/* Gruppenrahmen (ui/groupGeometry.js): Rahmen im Hintergrund (z-index 0, alle anderen Elemente 1), Titelleiste oben
+   (2 Zellen = 48 px; im normalen Modus ein Knopf zum Einklappen, Tippziel am Handy), Körper durchsichtig und ohne Zeiger:
+   Klicks gehen an die Elemente darin. Stile ohne Farbwahl: durchgezogen, gestrichelt, Warnstreifen (--hazard wie
+   .hazard-strip). Eingeklappt ist der Knoten nur 2 Zellen hoch, der Rahmen schließt unter der Titelleiste. */
+.cv-item { z-index: 1; }
+.cv-item.cv-group { --gb: 2px; z-index: 0; pointer-events: none; }
+.cv-group[data-style="hazard"] { --gb: 4px; }
+.cv-group-frame { position: absolute; inset: 0; border: var(--gb) solid var(--line-strong); pointer-events: none; }
+.cv-group[data-style="dashed"] > .cv-group-frame { border-style: dashed; }
+.cv-group[data-style="hazard"] > .cv-group-frame { border-image: var(--hazard) 4; }
+.cv-group-title {
+  position: absolute; top: 0; left: 0; right: 0; height: calc(2 * var(--cell)); pointer-events: auto;
+  display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0; padding: 0 12px 0 0; -webkit-tap-highlight-color: transparent;
+  border: var(--gb) solid transparent; border-bottom: var(--bw) solid var(--line); border-radius: 0; background: var(--s2); background-clip: padding-box;
+  color: var(--text); cursor: pointer; text-align: left; font: inherit;
+  font-family: var(--font-head); font-stretch: 87.5%; font-weight: 700; font-size: 17px; letter-spacing: .1em; text-transform: uppercase;
+}
+.cv-group-title::before { content: ""; flex: none; align-self: stretch; width: 3px; margin: 12px 0 12px 12px; background: var(--amber); }
+.cv-group[data-style="hazard"] .cv-group-title::before { width: 10px; margin: 0; background: var(--hazard); }
+.cv-group-label { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cv-group-title > .ic { flex: none; margin-left: auto; color: var(--text-dim); transition: transform .15s; }
+.cv-group.is-collapsed > .cv-group-title { border-bottom: var(--gb) solid transparent; }
+.cv-group.is-collapsed > .cv-group-title > .ic { transform: rotate(180deg); }
+.cv-group-title:hover { background-color: var(--s3); }
+.cv-group-title:hover > .ic { color: var(--amber); }
+.cv-group-title:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .cv-size, .cv-h, .cv-grip, .cv-deco-tools { display: none; }
 /* Bearbeiten: Inhalt gesperrt (Schutzschicht), Griff oben links, Größen-Griffe rechts, unten und an der Ecke.
    touch-action nur an den Griffen: Auf der Fläche eines Elements scrollt der Finger weiter die Seite. */
@@ -765,6 +791,25 @@ body.offline .key { opacity: .55; }
 .cv-tool:hover { background: var(--s3); border-color: var(--line-strong); color: var(--text); }
 .cv-tool:is([data-act="delete"], [data-act="delete-button"]):hover { color: var(--bad); border-color: var(--bad); }
 .cv.is-editing .cv-heading-text { padding-left: 28px; }
+/* Rahmen beim Anordnen: greifbar sind Titelleiste (Schutzschicht nur dort), Griff, Größen-Griffe und Werkzeuge; der
+   Körper bleibt ohne Zeiger (Elemente darin bleiben greifbar, Langdruck auf leerem Körper startet nichts). Die Leiste
+   liegt immer innen in der Titelleiste (toolbarSpot), der Titel macht ihr rechts Platz. */
+.cv.is-editing .cv-item.cv-group { outline-color: transparent; }
+.cv.is-editing .cv-item.cv-group:focus-visible { outline-color: var(--focus); }
+.cv.is-editing .cv-group::after { bottom: auto; height: calc(2 * var(--cell)); pointer-events: auto; }
+.cv.is-editing .cv-group :is(.cv-grip, .cv-h, .cv-deco-tools) { pointer-events: auto; }
+.cv.is-editing .cv-group:is(:hover, :focus, :focus-within) .cv-deco-tools { display: flex; }
+.cv.is-editing .cv-group-title { padding: 0 96px 0 24px; cursor: grab; }
+.cv.is-editing .cv-group-title > .ic { display: none; }
+.cv.is-editing .cv-group .cv-grip { top: var(--gb); left: var(--gb); }
+.cv-groups-locked .cv-tool[data-act="edit-group"] { display: none; }
+.cv-group.is-dragging > .cv-group-frame { background: color-mix(in srgb, var(--amber) 8%, transparent); }
+.cv-group.is-invalid > .cv-group-frame { border-color: var(--bad); border-image: none; background: color-mix(in srgb, var(--bad) 12%, transparent); }
+.cv-item.is-carried { z-index: 6; outline: 1px solid color-mix(in srgb, var(--amber) 60%, transparent) !important; }
+/* Stil-Auswahl im Dialog: kleine Vorschau des Rahmens */
+.cv-gstyle-swatch { width: 40px; height: 26px; border: 2px solid currentColor; }
+.cv-gstyle-swatch[data-style="dashed"] { border-style: dashed; }
+.cv-gstyle-swatch[data-style="hazard"] { border: 4px solid; border-image: var(--hazard) 4; }
 .cv.is-moving, .cv.is-moving * { cursor: grabbing; }
 .cv.is-moving .cv-deco-tools { display: none !important; }
 .cv-item.is-pressing { outline: 2px solid color-mix(in srgb, var(--amber) 60%, transparent) !important; }
@@ -820,6 +865,14 @@ body.offline .key { opacity: .55; }
   .cv.is-editing .cv-line .cv-grip { width: 32px; height: 32px; top: -4px; left: -4px; }
   .cv.is-editing .cv-size { right: 30px; font-size: 10px; }
   .cv.is-editing .cv-heading-text { padding-left: 36px; }
+  .cv.is-editing .cv-group-title { padding: 0 108px 0 32px; }
+  /* Rahmen: große Griffe außen am Rand, damit sie nie über Elementen im Rahmen liegen */
+  .cv-group .cv-h-e { top: calc(2 * var(--cell)); bottom: 24px; right: -24px; width: 24px; }
+  .cv-group .cv-h-s { left: 24px; right: 24px; bottom: -24px; height: 24px; }
+  .cv-group .cv-h-se { right: -24px; bottom: -24px; width: 32px; height: 32px; }
+  .cv-group .cv-h-se::before { right: 13px; bottom: 13px; }
+  .cv-group .cv-h-e::before { right: 10px; }
+  .cv-group .cv-h-s::before { bottom: 10px; }
   /* Innen liegende Leiste: rechts Platz für den großen Größen-Griff */
   .cv-item[data-tools="in"] > .cv-deco-tools { right: calc(var(--tb-r, 0) * var(--cell) + 24px); }
   /* Die großen Griffe ragen über den Rand: nur am ausgewählten Element (angetippt) und über den Nachbarn,
