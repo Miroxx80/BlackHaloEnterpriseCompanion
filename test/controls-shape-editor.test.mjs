@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as E from '../dist/modules/controls/ui/shapeEditor.js';
-import { BULGE_STEP, FRAME_MAX, POINTS_MAX, POINTS_MIN, SHAPE_NAME_MAX, checkShapeGeometry, shapeMask } from '../dist/modules/controls/ui/shapeGeometry.js';
+import { BULGE_STEP, FRAME_MAX, PART_KEYS, PART_MIN, PART_STEP, POINTS_MAX, POINTS_MIN, SHAPE_NAME_MAX, checkShapeGeometry, shapeMask } from '../dist/modules/controls/ui/shapeGeometry.js';
 
 // Skizze „Haus“ wie in controls-shapes.test.mjs: Dach, Bogen rechts, Aussparung unten links (14 × 10)
 const SKETCH = {
@@ -216,7 +216,7 @@ test('Beschriftungsfeld: im Rahmen, ganze Zellen, null = automatisch', () => {
   assert.equal(E.setLabel(l, null).label, null);
   assert.equal(E.setLabel(s, null), s);
   const p = E.toPayload(l, 'Haus');
-  assert.deepEqual(p, { name: 'Haus', points: s.points, label: { x: 5, y: 0, w: 3, h: 1 } });
+  assert.deepEqual(p, { name: 'Haus', points: s.points, label: { x: 5, y: 0, w: 3, h: 1 }, parts: null });
   assert.equal(E.toPayload(s, 'X').label, null, 'null entfernt ein eigenes Feld (PUT)');
   assert.ok(E.evaluate(l).ok);
 });
@@ -265,6 +265,8 @@ test('Tasten: Strg+Z/Y/Umschalt+Z, Entf, Pfeile, sonst nichts', () => {
   assert.equal(E.editorKey({ key: 'Backspace' }), 'delete');
   assert.deepEqual(E.editorKey({ key: 'ArrowLeft' }), { move: [-1, 0] });
   assert.deepEqual(E.editorKey({ key: 'ArrowDown' }), { move: [0, 1] });
+  assert.deepEqual(E.editorKey({ key: 'ArrowLeft', shiftKey: true }), { resize: [-1, 0] }, 'Umschalt+Pfeil: Größe (Kästchen)');
+  assert.deepEqual(E.editorKey({ key: 'ArrowDown', shiftKey: true }), { resize: [0, 1] });
   assert.equal(E.editorKey({ key: 'ArrowUp', altKey: true }), null);
   assert.equal(E.editorKey({ key: 'n' }), null, 'Spieltasten bleiben beim Editor');
   assert.equal(E.editorKey({ key: 'Escape' }), null);
@@ -289,4 +291,251 @@ test('Name für Kopien', () => {
   const n = E.copyName(long, [long]);
   assert.equal([...n].length, SHAPE_NAME_MAX);
   assert.ok(n.endsWith(' (Kopie)'));
+});
+
+// ---- Freie Platzierung (Modus „Frei“, Controls 0.8.0) ----
+
+// Stern 8 × 6 mit eingezogenen Kanten (Beispiel aus docs/ENTWICKLUNG.md, Freie Platzierung)
+const STAR = {
+  w: 8, h: 6, label: null, parts: null,
+  points: [{ x: 0, y: 0 }, { x: 4, y: 1 }, { x: 8, y: 0 }, { x: 7, y: 3 }, { x: 8, y: 6 }, { x: 4, y: 5 }, { x: 0, y: 6 }, { x: 1, y: 3 }],
+};
+const box = (b) => (b ? { x: b.x, y: b.y, w: b.w, h: b.h } : null);
+const onGrid = (st) => PART_KEYS.every((k) => !st.parts[k] || ['x', 'y', 'w', 'h'].every((f) => Number.isInteger(st.parts[k][f] / PART_STEP)));
+const inFrame = (st) => PART_KEYS.every((k) => {
+  const p = st.parts[k];
+  return !p || (p.x >= 0 && p.y >= 0 && p.x + p.w <= st.w && p.y + p.h <= st.h && p.w >= PART_MIN[k].w && p.h >= PART_MIN[k].h);
+});
+
+test('autoParts: Startanordnung wie die automatische (Rechteck, Stern, flach, winzig)', () => {
+  assert.deepEqual(E.autoParts(rect(8, 6)), {
+    icon: { x: 0.25, y: 0.25, w: 1.25, h: 1.25, size: 'auto' },
+    text: { x: 0.25, y: 4, w: 7.5, h: 1.75, size: 'auto', align: 'left', lines: 2 },
+    key: { x: 5.75, y: 0.25, w: 2, h: 1.25 },
+  });
+  assert.deepEqual(E.evaluate(STAR).label, { x: 1, y: 1, w: 6, h: 4 });
+  assert.deepEqual(E.autoParts(STAR), {
+    icon: { x: 1.25, y: 1.25, w: 1.25, h: 1.25, size: 'auto' },
+    text: { x: 1.25, y: 3, w: 5.5, h: 1.75, size: 'auto', align: 'left', lines: 2 },
+    key: null,
+  });
+  // Fall 2, flach: Feld 6 × 2 (eigenes Feld) -> Symbol links mittig, Text rechts daneben, keine Taste
+  const flat = E.autoParts({ ...rect(10, 10), label: { x: 1, y: 1, w: 6, h: 2 } });
+  assert.deepEqual(flat, {
+    icon: { x: 1.25, y: 1.25, w: 1.25, h: 1.25, size: 'auto' },
+    text: { x: 2.75, y: 1.25, w: 4, h: 1.5, size: 'auto', align: 'left', lines: 2 },
+    key: null,
+  });
+  // Fall 3, winzig: Feld 1 × 1 -> Text füllt das Feld, Symbol 0,5 × 0,5 oben links (Überdeckung gewollt sichtbar)
+  const tiny = { ...rect(10, 10), label: { x: 1, y: 1, w: 1, h: 1 } };
+  const tp = E.autoParts(tiny);
+  assert.deepEqual(box(tp.icon), { x: 1, y: 1, w: 0.5, h: 0.5 });
+  assert.deepEqual(box(tp.text), { x: 1, y: 1, w: 1, h: 1 });
+  assert.equal(tp.key, null);
+  assert.deepEqual(E.evaluate(E.setMode(tiny, 'free')).warnings, ['Symbol und Text überdecken sich.']);
+  // Alle Vorlagen und Rahmen: auf dem Raster, im Rahmen, gültig
+  for (const [w, h] of [[2, 2], [3, 3], [4, 3], [6, 6], [12, 9], [32, 32]]) {
+    for (const t of E.TEMPLATES) {
+      const st = E.setMode(E.templateState(t.id, w, h), 'free');
+      assert.ok(onGrid(st) && inFrame(st), `${t.id} ${w}×${h}`);
+      assert.ok(E.evaluate(st).ok, `${t.id} ${w}×${h}: ${E.evaluate(st).error}`);
+    }
+  }
+});
+
+test('setMode: Automatisch, Eigenes, Frei; nie label und parts zugleich', () => {
+  const free = E.setMode(STAR, 'free');
+  assert.equal(free.label, null);
+  assert.deepEqual(free.parts, E.autoParts(STAR));
+  assert.equal(E.setMode(free, 'free'), free, 'Frei -> Frei: dasselbe Objekt');
+  assert.equal(E.modeOf(free), 'free');
+  const own = E.setMode(free, 'own');
+  assert.equal(own.parts, null);
+  assert.deepEqual(own.label, { x: 1, y: 1, w: 6, h: 4 });
+  assert.equal(E.modeOf(own), 'own');
+  assert.equal(E.setMode(own, 'own'), own);
+  // Eigenes -> Frei startet aus dem eigenen Feld
+  const own2 = E.setLabel(rect(10, 10), { x: 1, y: 1, w: 6, h: 2 });
+  const fromOwn = E.setMode(own2, 'free');
+  assert.equal(fromOwn.label, null);
+  assert.deepEqual(box(fromOwn.parts.icon), { x: 1.25, y: 1.25, w: 1.25, h: 1.25 });
+  const auto = E.setMode(fromOwn, 'auto');
+  assert.equal(auto.label, null);
+  assert.equal(auto.parts, null);
+  assert.equal(E.setMode(auto, 'auto'), auto);
+  assert.equal(E.modeOf(auto), 'auto');
+  assert.equal(E.setMode(STAR, 'quatsch'), STAR);
+  // Eigenes Feld setzen ersetzt die freie Platzierung
+  const lbl = E.setLabel(free, { x: 1, y: 1, w: 3, h: 2 });
+  assert.equal(lbl.parts, null);
+  for (const st of [free, own, fromOwn, auto, lbl]) assert.ok(!(st.label && st.parts), 'nie beide');
+});
+
+test('Kästchen verschieben, Größe, Pfeile: Raster ¼, Rahmen, Mindestgrößen, unverändert = dasselbe Objekt', () => {
+  const s = E.setMode(STAR, 'free');
+  const m = E.movePart(s, 'text', 1.13, 2.9);
+  assert.deepEqual(box(m.parts.text), { x: 1.25, y: 3, w: 5.5, h: 1.75 });
+  assert.equal(m, s, 'eingerastet gleich: dasselbe Objekt');
+  const m2 = E.movePart(s, 'text', 0.6, 0.1);
+  assert.deepEqual(box(m2.parts.text), { x: 0.5, y: 0, w: 5.5, h: 1.75 });
+  assert.equal(s.parts.text.x, 1.25, 'Original unverändert');
+  assert.deepEqual(box(E.movePart(s, 'text', 99, 99).parts.text), { x: 2.5, y: 4.25, w: 5.5, h: 1.75 }, 'am Rahmen geklemmt');
+  assert.deepEqual(box(E.movePart(s, 'icon', -3, -1).parts.icon), { x: 0, y: 0, w: 1.25, h: 1.25 });
+  assert.equal(E.movePart(s, 'key', 1, 1), s, 'ausgeblendete Taste: nichts');
+  // Größe: Mindestgröße, rechter/unterer Rahmenrand
+  assert.deepEqual(box(E.resizePart(s, 'icon', 0.1, 0.1).parts.icon), { x: 1.25, y: 1.25, w: 0.5, h: 0.5 });
+  assert.deepEqual(box(E.resizePart(s, 'text', 0.1, 0.1).parts.text), { x: 1.25, y: 3, w: 1, h: 0.5 });
+  assert.deepEqual(box(E.resizePart(s, 'text', 50, 50).parts.text), { x: 1.25, y: 3, w: 6.75, h: 3 });
+  assert.deepEqual(box(E.resizePart(s, 'text', 2.4, 1.1).parts.text), { x: 1.25, y: 3, w: 2.5, h: 1 });
+  assert.equal(E.resizePart(s, 'text', 5.5, 1.75), s);
+  // Pfeile in Schritten von ¼ Zelle
+  assert.deepEqual(box(E.nudgePart(s, 'icon', 1, 0).parts.icon), { x: 1.5, y: 1.25, w: 1.25, h: 1.25 });
+  assert.deepEqual(box(E.nudgePart(s, 'icon', 0, -1).parts.icon), { x: 1.25, y: 1, w: 1.25, h: 1.25 });
+  assert.deepEqual(box(E.growPart(s, 'text', 1, 0).parts.text), { x: 1.25, y: 3, w: 5.75, h: 1.75 });
+  assert.deepEqual(box(E.growPart(s, 'text', 0, -1).parts.text), { x: 1.25, y: 3, w: 5.5, h: 1.5 });
+  const edge = E.movePart(s, 'icon', 0, 0);
+  assert.equal(E.nudgePart(edge, 'icon', -1, 0), edge, 'am Rand: dasselbe Objekt');
+  const minIcon = E.resizePart(s, 'icon', 0.5, 0.5);
+  assert.equal(E.growPart(minIcon, 'icon', -1, 0), minIcon, 'Mindestgröße: dasselbe Objekt');
+  assert.equal(E.snapPart(-0.1), 0);
+  assert.ok(!Object.is(E.snapPart(-0.1), -0), 'kein -0');
+});
+
+test('Eigenschaften, Taste aus/an, Standardlage der Taste', () => {
+  const s = E.setMode(STAR, 'free');
+  assert.equal(E.setPartProp(s, 'text', 'size', 'l').parts.text.size, 'l');
+  assert.equal(E.setPartProp(s, 'icon', 'size', 'm').parts.icon.size, 'm');
+  assert.equal(E.setPartProp(s, 'text', 'align', 'center').parts.text.align, 'center');
+  assert.equal(E.setPartProp(s, 'text', 'lines', 1).parts.text.lines, 1);
+  for (const [k, prop, v] of [['text', 'size', 'xl'], ['text', 'align', 'middle'], ['text', 'lines', 3], ['text', 'lines', '2'], ['icon', 'align', 'left'], ['key', 'size', 's'], ['text', 'x', 2]]) {
+    assert.equal(E.setPartProp(s, k, prop, v), s, `${k}.${prop} = ${v}`);
+  }
+  assert.equal(E.setPartProp(s, 'text', 'size', 'auto'), s, 'gleicher Wert: dasselbe Objekt');
+  assert.deepEqual(E.defaultKeyBox(STAR), { x: 4.75, y: 1.25, w: 2, h: 1.25 });
+  const on = E.setKeyVisible(s, true);
+  assert.deepEqual(on.parts.key, { x: 4.75, y: 1.25, w: 2, h: 1.25 });
+  assert.equal(E.setKeyVisible(on, true), on);
+  const off = E.setKeyVisible(on, false);
+  assert.equal(off.parts.key, null);
+  assert.equal(E.setKeyVisible(off, false), off);
+  const back = E.setKeyVisible(off, true, { x: 6.5, y: 5, w: 3, h: 1 });
+  assert.deepEqual(back.parts.key, { x: 5, y: 5, w: 3, h: 1 }, 'vorherige Lage, in den Rahmen geklemmt');
+  assert.equal(E.setKeyVisible(STAR, true), STAR, 'ohne freie Platzierung: nichts');
+});
+
+test('Rahmen, Einpassen und Vorlagen mit freier Platzierung', () => {
+  const s = E.setMode(E.templateState('rechteck', 10, 8), 'free');
+  // Kleiner: Kästchen geklemmt, Rahmen wird nicht durch Kästchen begrenzt
+  const moved = E.movePoint(E.movePoint(E.movePoint(s, 1, 5, 0), 2, 5, 4), 3, 0, 4);
+  const small = E.setFrame(moved, 5, 4);
+  assert.equal(small.w, 5);
+  assert.equal(small.h, 4);
+  assert.ok(inFrame(small) && onGrid(small));
+  assert.ok(E.partsClampedBy(moved, small), 'geklemmt erkannt');
+  assert.equal(E.clampParts(small).changed, false);
+  assert.equal(E.clampParts(small).state, small);
+  const big = E.setFrame(s, 12, 9);
+  assert.equal(E.partsClampedBy(s, big), false, 'größer: nichts geklemmt');
+  assert.deepEqual(big.parts, s.parts);
+  // Einpassen verschiebt die Kästchen mit der Form
+  const inner = { w: 12, h: 10, label: null, parts: null, points: [{ x: 2, y: 1 }, { x: 10, y: 1 }, { x: 10, y: 7 }, { x: 2, y: 7 }] };
+  const f = E.setMode(inner, 'free');
+  const fit = E.fitFrame(f);
+  assert.equal(fit.w, 8);
+  assert.equal(fit.h, 6);
+  assert.deepEqual(fit.parts, E.autoParts(rect(8, 6)), 'um (−2, −1) verschoben');
+  assert.equal(E.partsClampedBy(f, fit), false);
+  // Ein Kästchen links neben der Form: beim Einpassen geklemmt
+  const left = E.movePart(f, 'icon', 0, 0);
+  const fit2 = E.fitFrame(left);
+  assert.deepEqual(box(fit2.parts.icon), { x: 0, y: 0, w: 1.25, h: 1.25 });
+  assert.ok(E.partsClampedBy(left, fit2));
+  // Bogen am Rahmen vergrößert den Rahmen: Kästchen wandern mit
+  const r = E.setMode(rect(8, 6), 'free');
+  const arc = E.toggleArc(r, 3); // linke Kante (0,6)->(0,0) liegt am Rahmen -> Rahmen wächst nach links
+  assert.ok(arc.w > 8);
+  const sx = arc.points[0].x - r.points[0].x;
+  assert.ok(sx > 0);
+  assert.equal(arc.parts.icon.x, r.parts.icon.x + sx);
+  // Vorlage behält die Kästchen; Rund am Layout des Rechtecks: Symbol und Taste ragen aus der Form
+  const tpl = E.applyTemplate(r, 'rund');
+  assert.deepEqual(tpl.parts, r.parts);
+  assert.equal(tpl.label, null);
+  assert.equal(tpl.points.some((p) => p.bulge), true);
+  const ev = E.evaluate(tpl);
+  assert.ok(ev.ok);
+  assert.ok(ev.warnings.includes('Symbol ragt aus der Form und wird abgeschnitten.'), ev.warnings.join(' / '));
+  assert.ok(ev.warnings.includes('Taste ragt aus der Form und wird abgeschnitten.'));
+  assert.equal(E.applyTemplate(rect(8, 6), 'rund').parts, null);
+});
+
+test('Prüfen mit freier Platzierung: Warnungen auf Deutsch, Fehler mit Kästchen, Nutzlast', () => {
+  const s = E.setKeyVisible(E.setMode(STAR, 'free'), true);
+  const ev = E.evaluate(s);
+  assert.ok(ev.ok);
+  assert.deepEqual(ev.warnings, []);
+  assert.equal(ev.errorPart, null);
+  assert.deepEqual(ev.shape.parts, checkShapeGeometry({ points: s.points, parts: s.parts }).shape.parts);
+  // Symbol über den Text gezogen: Warnung, Speichern bleibt erlaubt (ok)
+  const over = E.movePart(s, 'icon', 2, 3);
+  const eo = E.evaluate(over);
+  assert.ok(eo.ok);
+  assert.deepEqual(eo.warnings, ['Symbol und Text überdecken sich.']);
+  assert.deepEqual(eo.warnParts.sort(), ['icon', 'text']);
+  // In eine Einbuchtung des Sterns: ragt heraus
+  assert.deepEqual(E.evaluate(E.movePart(s, 'icon', 0.25, 0.25)).warnings, ['Symbol ragt aus der Form und wird abgeschnitten.']);
+  // Feste Textgröße zu hoch
+  const big = E.resizePart(E.setPartProp(s, 'text', 'size', 'l'), 'text', 5.5, 1);
+  assert.deepEqual(E.evaluate(big).warnings, ['Text in Größe L ist höher als sein Kästchen und wird kleiner dargestellt.']);
+  // Passt nur ohne Halten-/Zustandszeile: eigener Satz (Text wird nie angeschnitten, sondern kleiner)
+  const tight = E.resizePart(E.setPartProp(s, 'text', 'size', 'l'), 'text', 5.5, 1.25);
+  assert.deepEqual(E.evaluate(E.setPartProp(tight, 'text', 'lines', 1)).warnings, ['Text in Größe L passt mit Halten-/Zustandszeile nicht in sein Kästchen und wird dann kleiner dargestellt.']);
+  assert.deepEqual(E.evaluate(tight).warnParts, ['text']);
+  assert.deepEqual(E.warningText([{ kind: 'textHeight', size: 'm', withSub: true }]), ['Text in Größe M passt mit Halten-/Zustandszeile nicht in sein Kästchen und wird dann kleiner dargestellt.']);
+  assert.deepEqual(E.warningText([{ kind: 'overlap', a: 'text', b: 'key' }]), ['Text und Taste überdecken sich.']);
+  // Entwurfsrahmen 10 × 10, Umriss 8 × 6, Taste bei x 8,5: außerhalb des Rahmens der Form (Fehler, Kästchen rot)
+  const wide = { w: 10, h: 10, label: null, parts: null, points: rect(8, 6).points };
+  const ws = E.movePart(E.resizePart(E.setMode(wide, 'free'), 'key', 1, 1.25), 'key', 8.5, 0.25);
+  assert.equal(ws.parts.key.x, 8.5);
+  const ew = E.evaluate(ws);
+  assert.equal(ew.ok, false);
+  assert.match(ew.error, /^Taste liegt außerhalb des Rahmens der Form \(8 × 6 Zellen\)$/);
+  assert.equal(ew.errorPart, 'key');
+  assert.deepEqual(ew.warnings, []);
+  // Nutzlast: label null bei Frei, parts tief kopiert
+  const p = E.toPayload(s, 'Stern');
+  assert.equal(p.label, null);
+  assert.deepEqual(p.parts, s.parts);
+  assert.notEqual(p.parts, s.parts);
+  assert.notEqual(p.parts.icon, s.parts.icon);
+  const pOwn = E.toPayload(E.setMode(s, 'own'), 'Stern');
+  assert.equal(pOwn.parts, null);
+  assert.deepEqual(pOwn.label, { x: 1, y: 1, w: 6, h: 4 });
+});
+
+test('Verlauf und Vergleich mit freier Platzierung', () => {
+  const shape = checkShapeGeometry({ points: STAR.points, parts: E.autoParts(STAR) }).shape;
+  const s = E.stateFromShape(shape);
+  assert.deepEqual(s.parts, shape.parts);
+  s.parts.icon.x = 7;
+  assert.equal(shape.parts.icon.x, 1.25, 'tiefe Kopie');
+  const a = E.stateFromShape(shape);
+  assert.ok(E.sameState(a, E.stateFromShape(shape)));
+  const b = E.nudgePart(a, 'text', 1, 0);
+  assert.equal(E.sameState(a, b), false, 'sameState unterscheidet parts');
+  assert.equal(E.sameState(a, E.setPartProp(a, 'text', 'align', 'right')), false);
+  assert.equal(E.sameState(E.setKeyVisible(a, true), a), false);
+  let h = E.createHistory(a);
+  h = E.historyPush(h, b);
+  h = E.historyPush(h, E.setPartProp(b, 'text', 'lines', 1));
+  h = E.historyUndo(h);
+  assert.equal(h.present, b);
+  h = E.historyUndo(h);
+  assert.equal(h.present, a);
+  assert.equal(h.present.parts.text.x, 1.25);
+  h = E.historyRedo(h);
+  assert.equal(h.present.parts.text.x, 1.5);
+  // Formen ohne parts: Entwurf mit parts null, gleich einem Entwurf ohne das Feld
+  assert.equal(E.stateFromShape(E.evaluate(SKETCH).shape).parts, null);
+  assert.ok(E.sameState({ ...SKETCH }, { ...SKETCH, parts: null }));
 });

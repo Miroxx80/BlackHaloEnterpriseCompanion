@@ -863,12 +863,12 @@ const general = (base, enabled) => send(base.replace('/api/controls', '/api/sett
 const GROUP = { x: 0, y: 0, w: 20, h: 12, text: 'Landung', style: 'hazard' };
 const INSIDE = { gear: { x: 1, y: 2, w: 8, h: 6 }, lights: { x: 10, y: 2, w: 8, h: 6 }, scan: { x: 22, y: 0, w: 8, h: 6 } };
 
-test('API: Gruppenrahmen speichern und laden; strenge Prüfung mit deutschen Meldungen; Controls 0.7.0', async () => {
+test('API: Gruppenrahmen speichern und laden; strenge Prüfung mit deutschen Meldungen; Controls 0.8.0', async () => {
   const dataRoot = newRoot();
   await withApp(dataRoot, async (base, app) => {
     assert.equal((await general(base, true)).status, 200);
     const mods = await (await fetch(`http://127.0.0.1:${app.port}/api/modules`)).json();
-    assert.equal(mods.modules.find((m) => m.id === 'controls').version, '0.7.0');
+    assert.equal(mods.modules.find((m) => m.id === 'controls').version, '0.8.0');
     const decor = { [gid(0)]: GROUP, [hid(0)]: { x: 1, y: 9, w: 8, h: 2, text: 'Im Rahmen' }, [gid(1)]: { x: 20, y: 7, w: 10, h: 5, text: 'Leer', style: 'dashed' } };
     let r = await putCanvas(base, { items: INSIDE, decor });
     assert.equal(r.status, 200, JSON.stringify(r.body));

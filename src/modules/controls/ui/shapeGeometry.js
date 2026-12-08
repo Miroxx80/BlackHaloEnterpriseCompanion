@@ -5,13 +5,23 @@
 // JavaScript-Umgebung (Server, Desktop, Handy-Browser) kommt bitgenau auf dieselben Punkte und dieselbe Maske.
 //
 // Modell (Koordinaten in Zellen des Entwurfsrahmens w × h, y nach unten):
-//   { id: "s-xxxxxxxx", name, w, h, points: [{ x, y, bulge? }], label?: { x, y, w, h } }
+//   { id: "s-xxxxxxxx", name, w, h, points: [{ x, y, bulge? }], label?: { x, y, w, h }, parts?: { icon, text, key } }
 // - points: Eckpunkte auf ganzen Zellen (eingerastet), Reihenfolge = Umlauf (Richtung egal).
 // - bulge (optional) an Punkt i: Kante von Punkt i zu Punkt i+1 ist ein Kreisbogen. Wert = Pfeilhöhe in Zellen
 //   (Abstand von der Kantenmitte zur Bogenmitte), Vielfaches von 0,25; positiv = nach außen gewölbt, negativ =
 //   nach innen. Höchstens ein Halbkreis (|bulge| <= halbe Kantenlänge).
 // - label (optional): Beschriftungsfeld in ganzen Zellen, muss ganz in der Form liegen. Ohne: automatisch (größtes
 //   Rechteck aus vollen Zellen, siehe labelBox).
+// - parts (optional, ab Controls 0.8.0): freie Platzierung von Symbol, Text und Taste (Tastenkürzel-Badge), je ein
+//   Kästchen { x, y, w, h } in Zellen des Rahmens, Vielfache von PART_STEP (0,25), ganz im Rahmen 0..w × 0..h:
+//     icon: { x, y, w, h, size }                 size: auto | s | m | l (Symbolgröße)
+//     text: { x, y, w, h, size, align, lines }   align: left | center | right, lines: 1 | 2
+//     key:  { x, y, w, h } oder null             null = Taste ausgeblendet (das Symbol ist nicht ausblendbar)
+//   Eingabe: size, align und lines optional (Vorgaben auto, left, 2), gespeichert und ausgegeben immer, in dieser
+//   Schlüsselreihenfolge. Mindestgrößen PART_MIN. Ein Kästchen darf aus dem Umriss ragen und andere überdecken (nur
+//   Warnungen im Editor, partsWarnings); sichtbar bleibt nur, was im Umriss liegt (clip-path am Knopf).
+//   label und parts schließen sich aus: ohne beides automatisch, mit label „Eigenes“, mit parts „Frei“.
+//   Die Belegung hängt nie von label oder parts ab (geometryKey).
 // - Der Rahmen ist immer eng (normalizeShape): Die Form berührt jede Randspalte und -zeile.
 //
 // Belegung (Maske) eines Buttons mit W × H Zellen: Die Form wird auf das Rechteck gestreckt; eine Zelle ist belegt,
@@ -58,8 +68,38 @@ export function customShapeId(shape) {
 }
 /** shape-Feld eines Buttons für eine eigene Form. */
 export const customShapeRef = (id) => `${CUSTOM_PREFIX}${id}`;
-/** Schlüssel der Geometrie (Rahmen, Punkte, Beschriftungsfeld; ohne Name): gleich = gleiche Belegung und Darstellung. */
-export const geometryKey = (shape) => JSON.stringify([shape.w, shape.h, shape.points, shape.label ?? null]);
+/** Schlüssel der Belegung (Rahmen und Punkte; ohne Name, Beschriftungsfeld und freie Platzierung): gleich = gleiche Maske. */
+export const geometryKey = (shape) => JSON.stringify([shape.w, shape.h, shape.points]);
+
+// ---- Freie Platzierung (parts) ----
+
+/** Raster der Kästchen (Zellen). */
+export const PART_STEP = 0.25;
+/** Kästchen in fester Reihenfolge (auch DOM-Reihenfolge im Editor). */
+export const PART_KEYS = ['icon', 'text', 'key'];
+export const PART_NAMES = { icon: 'Symbol', text: 'Text', key: 'Taste' };
+/** Mindestgröße je Kästchen (Zellen). */
+export const PART_MIN = { icon: { w: 0.5, h: 0.5 }, text: { w: 1, h: 0.5 }, key: { w: 1, h: 0.5 } };
+export const PART_SIZES = ['auto', 's', 'm', 'l'];
+export const TEXT_ALIGNS = ['left', 'center', 'right'];
+export const TEXT_LINES = [1, 2];
+/** Schriftgröße S/M/L in Zellen (Textzeile) bzw. Kantenlänge (Symbol); Zellgröße siehe Darstellung --kp-cell. */
+export const TEXT_SIZE_CELLS = { s: 0.5, m: 0.7, l: 1 };
+export const ICON_SIZE_CELLS = { s: 0.75, m: 1, l: 1.5 };
+/** Zeilenhöhe der Beschriftung (Vielfaches der Schriftgröße, wie .kp-label in shell.css). */
+export const TEXT_LINE_HEIGHT = 1.15;
+/**
+ * Zustandszeile unter der Beschriftung („Halten · 1,5 s“, Telemetrie) in Zellen, bei 24 px je Zelle (Maßstab 1:1):
+ * .kp-sub in shell.css, 12 px Schrift × 1,2 Zeilenhöhe. Sie nimmt der Beschriftung so viel Höhe weg.
+ */
+export const TEXT_SUB_CELLS = 0.6;
+/**
+ * Bis zu dieser Höhe (Zellen bei 24 px) steht die Zustandszeile neben statt unter der Beschriftung (Container-Queries
+ * kp-text in shell.css: 26 px, zweizeilig 36 px) und nimmt keine Höhe weg. Schlüssel: Zeilen.
+ */
+export const TEXT_SUB_BESIDE = { 1: 26 / 24, 2: 36 / 24 };
+/** Felder je Kästchen in Ausgabe-Reihenfolge. */
+const PART_FIELDS = { icon: ['x', 'y', 'w', 'h', 'size'], text: ['x', 'y', 'w', 'h', 'size', 'align', 'lines'], key: ['x', 'y', 'w', 'h'] };
 
 const isObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isInt = (v) => typeof v === 'number' && Number.isInteger(v);
@@ -251,7 +291,8 @@ export function shapeMask(shape, W, H) {
 /**
  * Beschriftungsfeld in Zellen des W × H-Buttons ({ x, y, w, h }, auch Bruchteile): das der Form (gestreckt), sonst
  * das größte achsenparallele Rechteck aus vollen Zellen (gleich groß: das mit der längeren kurzen Seite, dann oben,
- * dann links). Ohne volle Zelle das ganze Rechteck.
+ * dann links). Ohne volle Zelle das ganze Rechteck. Bei freier Platzierung (parts) gibt es kein label. Das automatische
+ * Feld dient dann nur noch Griffen, Größenanzeige und Werkzeugleiste im Anordnen-Modus.
  */
 export function labelBox(shape, W, H) {
   if (shape.label) {
@@ -305,6 +346,50 @@ export function clipPathOf(shape) {
 export function svgPathOf(shape) {
   return `M${shapePolygon(shape).map(([x, y]) => `${fmt(x)} ${fmt(y)}`).join(' L')} Z`;
 }
+/**
+ * Lage eines Kästchens in Prozent des Buttons (Strings mit höchstens 4 Nachkommastellen, wie clipPathOf):
+ * { left, top, width, height }. Hängt nur an der Form, nicht an der Größe des Buttons.
+ */
+export function partPercent(shape, box) {
+  return {
+    left: `${fmt((box.x / shape.w) * 100)}%`,
+    top: `${fmt((box.y / shape.h) * 100)}%`,
+    width: `${fmt((box.w / shape.w) * 100)}%`,
+    height: `${fmt((box.h / shape.h) * 100)}%`,
+  };
+}
+
+/** Schnittfläche zweier Rechtecke > 0 (bloßes Berühren an einer Kante zählt nicht). */
+const boxesOverlap = (a, b) =>
+  Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0;
+/**
+ * Warnungen zur freien Platzierung (Speichern bleibt erlaubt), feste Reihenfolge: Überdeckungen (icon/text, icon/key,
+ * text/key), dann „ragt aus dem Umriss“ je Kästchen (gegen den abgetasteten Umriss wie Beschriftungsfeld und Maske),
+ * dann Texthöhe (feste Textgröße höher als das Kästchen). Maßstabsunabhängig: Strecken auf W × H erhält beides.
+ */
+export function partsWarnings(shape) {
+  const p = shape.parts;
+  if (!p) return [];
+  const out = [];
+  for (const [a, b] of [['icon', 'text'], ['icon', 'key'], ['text', 'key']]) {
+    if (p[a] && p[b] && boxesOverlap(p[a], p[b])) out.push({ kind: 'overlap', a, b });
+  }
+  const poly = shapePolygon(shape);
+  for (const k of PART_KEYS) {
+    const r = p[k];
+    if (r && polygonArea(clipRect(poly, r.x, r.y, r.x + r.w, r.y + r.h)) < r.w * r.h - AREA_EPS) out.push({ kind: 'outside', part: k });
+  }
+  // Texthöhe bei fester Größe: alle Zeilen müssen in das Kästchen passen, auch mit Halten-/Zustandszeile darunter
+  // (withSub: passt nur ohne sie). Sonst stellt die Fläche die Schrift kleiner dar (shell.css, nie angeschnitten).
+  const t = p.text;
+  if (t && t.size !== 'auto' && TEXT_SIZE_CELLS[t.size]) {
+    const need = t.lines * TEXT_LINE_HEIGHT * TEXT_SIZE_CELLS[t.size];
+    const below = t.h > (TEXT_SUB_BESIDE[t.lines] ?? TEXT_SUB_BESIDE[1]) + EPS;
+    if (t.h < need - EPS) out.push({ kind: 'textHeight', size: t.size, withSub: false });
+    else if (below && t.h - TEXT_SUB_CELLS < need - EPS) out.push({ kind: 'textHeight', size: t.size, withSub: true });
+  }
+  return out;
+}
 
 // ---- Prüfung ----
 
@@ -352,13 +437,72 @@ export function isSimplePolygon(poly) {
   return true;
 }
 
+/** Koordinate eines Kästchens: endliche Zahl auf dem Raster PART_STEP. */
+const isPartStep = (v) => typeof v === 'number' && Number.isFinite(v) && Number.isInteger(v / PART_STEP);
+const decimal = (v) => String(v).replace('.', ',');
+/** Ohne -0 (gleiche Ausgabe und gleicher deepEqual-Vergleich auf Server und Oberfläche). */
+const noNegZero = (v) => (v === 0 ? 0 : v);
+
+/**
+ * Prüft und normalisiert die freie Platzierung (Kästchen um sx, sy verschoben, im Rahmen w × h).
+ * Gibt { parts } oder { error, part? } zurück.
+ */
+function checkParts(raw, sx, sy, w, h) {
+  const shapeErr = { error: 'Freie Platzierung muss { icon, text, key } sein' };
+  if (!isObj(raw)) return shapeErr;
+  const keys = Object.keys(raw);
+  if (keys.length !== PART_KEYS.length || !PART_KEYS.every((k) => keys.includes(k) && raw[k] !== undefined)) return shapeErr;
+  const parts = {};
+  for (const k of PART_KEYS) {
+    const N = PART_NAMES[k];
+    const v = raw[k];
+    const fail = (error) => ({ error, part: k });
+    if (v === null) {
+      if (k === 'key') {
+        parts.key = null;
+        continue;
+      }
+      return fail(`${N} fehlt`);
+    }
+    if (!isObj(v)) return fail(`${N} muss ein Objekt sein`);
+    const extra = Object.keys(v).filter((f) => !PART_FIELDS[k].includes(f));
+    if (extra.length) return fail(`${N}: unbekannte Felder ${extra.slice(0, 3).map((f) => f.slice(0, 16)).join(', ')}`);
+    if (![v.x, v.y, v.w, v.h].every(isPartStep)) return fail(`${N}: x, y, w und h müssen Vielfache von ${decimal(PART_STEP)} Zellen sein`);
+    if (Math.abs(v.x) > COORD_MAX || Math.abs(v.y) > COORD_MAX || v.w > FRAME_MAX || v.h > FRAME_MAX) return fail(`${N} liegt zu weit außen`);
+    const min = PART_MIN[k];
+    if (v.w < min.w || v.h < min.h) return fail(`${N} ist zu klein (mindestens ${decimal(min.w)} × ${decimal(min.h)} Zellen)`);
+    const box = { x: noNegZero(v.x - sx), y: noNegZero(v.y - sy), w: v.w, h: v.h };
+    if (box.x < 0 || box.y < 0 || box.x + box.w > w || box.y + box.h > h) return fail(`${N} liegt außerhalb des Rahmens der Form (${w} × ${h} Zellen)`);
+    if (k === 'key') {
+      parts.key = box;
+      continue;
+    }
+    const given = (f) => v[f] !== undefined && v[f] !== null;
+    const size = given('size') ? v.size : 'auto';
+    if (!PART_SIZES.includes(size)) return fail(`${N}: Größe muss auto, s, m oder l sein`);
+    if (k === 'icon') {
+      parts.icon = { ...box, size };
+      continue;
+    }
+    const align = given('align') ? v.align : 'left';
+    if (!TEXT_ALIGNS.includes(align)) return fail('Text: Ausrichtung muss left, center oder right sein');
+    const lines = given('lines') ? v.lines : 2;
+    if (!TEXT_LINES.includes(lines)) return fail('Text: Zeilen muss 1 oder 2 sein');
+    parts.text = { ...box, size, align, lines };
+  }
+  // Feste Schlüsselreihenfolge der Ausgabe
+  return { parts: { icon: parts.icon, text: parts.text, key: parts.key } };
+}
+
 /** Wölbung: Zahl auf dem Raster BULGE_STEP, nicht 0. */
 const isBulge = (v) => typeof v === 'number' && Number.isFinite(v) && v !== 0 && Number.isInteger(v / BULGE_STEP);
 
 /**
- * Prüft und normalisiert die Geometrie einer Form ({ points, label? }; Name und ID prüft der Aufrufer).
+ * Prüft und normalisiert die Geometrie einer Form ({ points, label?, parts? }; Name und ID prüft der Aufrufer).
  * Normalisieren: um ganze Zellen verschieben, bis die Form die linke und obere Randspalte bzw. -zeile berührt;
- * w und h = kleinster Rahmen (aufgerundet). Gibt { shape: { w, h, points, label? } } oder { error } (deutsch) zurück.
+ * w und h = kleinster Rahmen (aufgerundet); Beschriftungsfeld und Kästchen wandern mit. Gibt
+ * { shape: { w, h, points, label?, parts? } } oder { error } (deutsch; bei einem Fehler in parts zusätzlich
+ * part: 'icon' | 'text' | 'key') zurück. Fehler in den Punkten kommen zuerst.
  */
 export function checkShapeGeometry(raw) {
   if (!isObj(raw)) return { error: 'Form muss ein Objekt sein' };
@@ -415,6 +559,8 @@ export function checkShapeGeometry(raw) {
   const area = polygonArea(poly);
   if (area < MIN_AREA || area < MIN_FILL * w * h) return { error: `Form ist zu schmal (Fläche mindestens ${MIN_AREA} Zellen und ${MIN_FILL * 100} % des Rahmens)` };
 
+  const hasParts = raw.parts !== undefined && raw.parts !== null;
+  if (hasParts && raw.label !== undefined && raw.label !== null) return { error: 'Eigenes Beschriftungsfeld und freie Platzierung gehen nicht zusammen' };
   if (raw.label !== undefined && raw.label !== null) {
     const l = raw.label;
     if (!isObj(l) || Object.keys(l).some((k) => !['x', 'y', 'w', 'h'].includes(k))) return { error: 'Beschriftungsfeld muss { x, y, w, h } sein' };
@@ -424,6 +570,11 @@ export function checkShapeGeometry(raw) {
     const inside = polygonArea(clipRect(poly, l.x, l.y, l.x + l.w, l.y + l.h));
     if (inside < l.w * l.h - AREA_EPS) return { error: 'Beschriftungsfeld liegt nicht ganz in der Form' };
     shape.label = label;
+  }
+  if (hasParts) {
+    const r = checkParts(raw.parts, sx, sy, w, h);
+    if (r.error !== undefined) return r;
+    shape.parts = r.parts;
   }
   return { shape };
 }

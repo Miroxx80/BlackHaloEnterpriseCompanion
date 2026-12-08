@@ -4,10 +4,17 @@
 // mit dem Server); hier wird nichts davon nachgebaut.
 //
 // Entwurf (alles in Zellen, y nach unten, Rasterlinien = ganze Zahlen):
-//   { w, h, points: [{ x, y, bulge? }], label: { x, y, w, h } | null }
+//   { w, h, points: [{ x, y, bulge? }], label: { x, y, w, h } | null, parts: { icon, text, key } | null }
 // w × h ist die Zeichenfläche (Rahmen). Punkte und Bögen liegen immer darin (0..w, 0..h). Gespeichert wird die Form, wie der
 // Server sie normalisiert (engster Rahmen ab 0,0); offset sagt, wo dieser im Entwurf liegt.
-import { BULGE_STEP, FRAME_MAX, FRAME_MIN, POINTS_MAX, POINTS_MIN, SHAPE_NAME_MAX, checkShapeGeometry, labelBox, shapeMask, shapePolygon } from './shapeGeometry.js';
+// Beschriftung: Automatisch (label und parts null), Eigenes (label) oder Frei (parts: Symbol, Text und Taste als eigene
+// Kästchen in Zellen des Entwurfs, Raster PART_STEP = ¼ Zelle, ab Controls 0.8.0). Nie sind label und parts beide gesetzt.
+// Kästchen liegen immer ganz im Rahmen des Entwurfs; ob sie auch im Rahmen der gespeicherten Form liegen, prüft
+// checkShapeGeometry (Fehler, errorPart), Überdeckung und „ragt aus der Form“ meldet partsWarnings (nur Warnung).
+import {
+  BULGE_STEP, FRAME_MAX, FRAME_MIN, PART_KEYS, PART_MIN, PART_NAMES, PART_SIZES, PART_STEP, POINTS_MAX, POINTS_MIN, SHAPE_NAME_MAX, TEXT_ALIGNS,
+  TEXT_LINES, checkShapeGeometry, labelBox, partsWarnings, shapeMask, shapePolygon,
+} from './shapeGeometry.js';
 
 /** Vorlagen (füllen den aktuellen Rahmen). */
 export const TEMPLATES = [
@@ -36,13 +43,22 @@ const chordOf = (a, b) => Math.sqrt((b.x - a.x) ** 2 + (b.y - a.y) ** 2);
 export const maxBulge = (a, b) => Math.floor(chordOf(a, b) / 2 / BULGE_STEP) * BULGE_STEP;
 
 const copyPoints = (points) => points.map((p) => (p.bulge ? { x: p.x, y: p.y, bulge: p.bulge } : { x: p.x, y: p.y }));
-const copyState = (s) => ({ w: s.w, h: s.h, points: copyPoints(s.points), label: s.label ? { ...s.label } : null });
-/** Gleicher Entwurf (Rahmen, Punkte, Wölbungen, Beschriftungsfeld)? */
+/** Tiefe Kopie der freien Platzierung in fester Schlüsselreihenfolge (key: null bleibt null), null ohne. */
+const copyParts = (p) =>
+  p
+    ? {
+      icon: { x: p.icon.x, y: p.icon.y, w: p.icon.w, h: p.icon.h, size: p.icon.size },
+      text: { x: p.text.x, y: p.text.y, w: p.text.w, h: p.text.h, size: p.text.size, align: p.text.align, lines: p.text.lines },
+      key: p.key ? { x: p.key.x, y: p.key.y, w: p.key.w, h: p.key.h } : null,
+    }
+    : null;
+const copyState = (s) => ({ w: s.w, h: s.h, points: copyPoints(s.points), label: s.label ? { ...s.label } : null, parts: copyParts(s.parts) });
+/** Gleicher Entwurf (Rahmen, Punkte, Wölbungen, Beschriftungsfeld, freie Platzierung)? */
 export const sameState = (a, b) => JSON.stringify(copyState(a)) === JSON.stringify(copyState(b));
 
 /** Entwurf aus einer gespeicherten Form (Rahmen = Form). */
 export function stateFromShape(shape) {
-  return { w: shape.w, h: shape.h, points: copyPoints(shape.points), label: shape.label ? { ...shape.label } : null };
+  return { w: shape.w, h: shape.h, points: copyPoints(shape.points), label: shape.label ? { ...shape.label } : null, parts: copyParts(shape.parts) };
 }
 
 /** Punkte einer Vorlage im Rahmen w × h (ganzer Rahmen). Zu kleine Rahmen für eine Vorlage ergeben das Rechteck. */
@@ -86,7 +102,15 @@ function templatePoints(id, w, h) {
 export function templateState(id, w = NEW_FRAME.w, h = NEW_FRAME.h) {
   const fw = clamp(Math.round(w), FRAME_MIN, FRAME_MAX);
   const fh = clamp(Math.round(h), FRAME_MIN, FRAME_MAX);
-  return { w: fw, h: fh, points: templatePoints(id, fw, fh), label: null };
+  return { w: fw, h: fh, points: templatePoints(id, fw, fh), label: null, parts: null };
+}
+
+/**
+ * Vorlage im aktuellen Rahmen; die freie Platzierung bleibt (gleicher Rahmen, nichts wird geklemmt; ragt ein Kästchen
+ * danach aus dem Umriss, warnt evaluate). Ein eigenes Beschriftungsfeld fällt weg.
+ */
+export function applyTemplate(state, id) {
+  return { ...templateState(id, state.w, state.h), parts: copyParts(state.parts) };
 }
 
 /** Umlaufsinn der Sehnen (+1/-1) wie in shapeGeometry.js: legt fest, wo „außen“ ist. */
@@ -246,6 +270,7 @@ function growFrameForArc(state, i, bulge) {
     next.label.x += sx;
     next.label.y += sy;
   }
+  shiftParts(next, sx, sy);
   next.w = w;
   next.h = h;
   return next;
@@ -297,7 +322,10 @@ export function outlineBounds(state) {
   return { minX, minY, maxX, maxY };
 }
 
-/** Kleinster Rahmen, in den der Entwurf an seiner Stelle passt (Umriss samt Bögen und Beschriftungsfeld). */
+/**
+ * Kleinster Rahmen, in den der Entwurf an seiner Stelle passt (Umriss samt Bögen und Beschriftungsfeld). Die Kästchen
+ * der freien Platzierung zählen nicht: Sie werden beim Verkleinern geklemmt (sonst ließe sich der Rahmen nie verkleinern).
+ */
 export function minFrame(state) {
   const b = outlineBounds(state);
   let w = Math.ceil(b.maxX - EPS);
@@ -315,7 +343,7 @@ export function setFrame(state, w, h) {
   const nw = clamp(Math.round(w), Math.max(FRAME_MIN, m.w), FRAME_MAX);
   const nh = clamp(Math.round(h), Math.max(FRAME_MIN, m.h), FRAME_MAX);
   if (nw === state.w && nh === state.h) return state;
-  return { ...copyState(state), w: nw, h: nh };
+  return clampParts({ ...copyState(state), w: nw, h: nh }).state;
 }
 
 /** Rahmen eng um den Umriss (nach links oben verschoben, wie der Server speichert). */
@@ -332,45 +360,277 @@ export function fitFrame(state) {
     next.label.x = Math.max(0, next.label.x - sx);
     next.label.y = Math.max(0, next.label.y - sy);
   }
+  shiftParts(next, -sx, -sy);
   const m = minFrame(next);
   next.w = m.w;
   next.h = m.h;
-  return sameState(next, state) ? state : next;
+  const out = clampParts(next).state;
+  return sameState(out, state) ? state : out;
 }
 
-/** Beschriftungsfeld setzen (in ganzen Zellen im Rahmen, mindestens 1 × 1) oder entfernen (null = automatisch). */
+/**
+ * Beschriftungsfeld setzen (in ganzen Zellen im Rahmen, mindestens 1 × 1) oder entfernen (null = automatisch). Ein
+ * eigenes Feld ersetzt die freie Platzierung (nie beide).
+ */
 export function setLabel(state, rect) {
   if (!rect) return state.label ? { ...copyState(state), label: null } : state;
   const w = clamp(Math.round(rect.w), 1, state.w);
   const h = clamp(Math.round(rect.h), 1, state.h);
   const label = { x: clamp(Math.round(rect.x), 0, state.w - w), y: clamp(Math.round(rect.y), 0, state.h - h), w, h };
-  if (state.label && JSON.stringify(state.label) === JSON.stringify(label)) return state;
-  return { ...copyState(state), label };
+  if (state.label && !state.parts && JSON.stringify(state.label) === JSON.stringify(label)) return state;
+  return { ...copyState(state), label, parts: null };
 }
 
 /**
- * Prüfen wie der Server (checkShapeGeometry). Ergebnis: { ok: true, shape, offset, mask, label } mit der
- * normalisierten Form, ihrer Lage im Entwurf (offset), der Maske bei Rahmengröße der Form und dem Beschriftungsfeld
- * (Zellen des Entwurfs); oder { ok: false, error } (deutsch).
+ * Prüfen wie der Server (checkShapeGeometry). Ergebnis: { ok: true, shape, offset, mask, label, warnings, errorPart }
+ * mit der normalisierten Form, ihrer Lage im Entwurf (offset), der Maske bei Rahmengröße der Form, dem
+ * Beschriftungsfeld (Zellen des Entwurfs) und den Warnungen der freien Platzierung (deutsche Sätze, Speichern bleibt
+ * erlaubt); oder { ok: false, error, errorPart, warnings: [] } (deutsch; errorPart: Kästchen mit dem Fehler oder null).
  */
 export function evaluate(state) {
-  const r = checkShapeGeometry({ points: state.points, label: state.label });
-  if (r.error !== undefined) return { ok: false, error: r.error };
+  const r = checkShapeGeometry({ points: state.points, label: state.label ?? null, parts: state.parts ?? null });
+  if (r.error !== undefined) return { ok: false, error: r.error, errorPart: r.part ?? null, warnings: [], warnParts: [] };
   const shape = r.shape;
   const offset = { x: state.points[0].x - shape.points[0].x, y: state.points[0].y - shape.points[0].y };
   const lb = labelBox(shape, shape.w, shape.h);
-  return { ok: true, shape, offset, mask: shapeMask(shape, shape.w, shape.h), label: { x: lb.x + offset.x, y: lb.y + offset.y, w: lb.w, h: lb.h } };
+  const warnList = partsWarnings(shape);
+  return {
+    ok: true, shape, offset, mask: shapeMask(shape, shape.w, shape.h), label: { x: lb.x + offset.x, y: lb.y + offset.y, w: lb.w, h: lb.h },
+    warnings: warningText(warnList), warnParts: warnedParts(warnList), errorPart: null,
+  };
 }
 
 /** Automatisches Beschriftungsfeld im Entwurf (Startwert für ein eigenes), null bei ungültigem Entwurf. */
 export function autoLabel(state) {
-  const e = evaluate({ ...state, label: null });
+  const e = evaluate({ ...state, label: null, parts: null });
   return e.ok ? e.label : null;
 }
 
-/** Daten für POST/PUT /shapes. label: null entfernt ein eigenes Beschriftungsfeld (PUT behält es sonst). */
+/**
+ * Daten für POST/PUT /shapes. label: null bzw. parts: null entfernt ein eigenes Beschriftungsfeld bzw. die freie
+ * Platzierung (PUT ohne das Feld entfernt es ohnehin; null macht es ausdrücklich).
+ */
 export function toPayload(state, name) {
-  return { name, points: copyPoints(state.points), label: state.label ? { ...state.label } : null };
+  const parts = copyParts(state.parts);
+  return { name, points: copyPoints(state.points), label: !parts && state.label ? { ...state.label } : null, parts };
+}
+
+// ---- Freie Platzierung (Modus „Frei“): Symbol, Text und Taste als Kästchen, Raster PART_STEP ----
+
+/** Auf das Raster der Kästchen runden (ohne -0). */
+export const snapPart = (v) => {
+  const r = Math.round(v / PART_STEP) * PART_STEP;
+  return r === 0 ? 0 : r;
+};
+/** Auf das Raster der Kästchen abrunden (ohne -0). */
+const floorPart = (v) => {
+  const r = Math.floor(v / PART_STEP + 1e-9) * PART_STEP;
+  return r === 0 ? 0 : r;
+};
+/** Kästchen um ganze Zellen verschieben (Rahmen wächst oder wird eingepasst). Ändert next. */
+function shiftParts(next, sx, sy) {
+  if (!next.parts || (!sx && !sy)) return;
+  for (const k of PART_KEYS) {
+    const p = next.parts[k];
+    if (!p) continue;
+    p.x = snapPart(p.x + sx);
+    p.y = snapPart(p.y + sy);
+  }
+}
+
+/**
+ * Kästchen in den Rahmen des Entwurfs klemmen: Größe zwischen Mindestgröße und Rahmen, Lage im Rahmen, alles auf dem
+ * Raster. Gibt { state, changed } zurück (unverändert: dasselbe Objekt).
+ */
+export function clampParts(state) {
+  if (!state.parts) return { state, changed: false };
+  const next = copyState(state);
+  let changed = false;
+  for (const k of PART_KEYS) {
+    const p = next.parts[k];
+    if (!p) continue;
+    const min = PART_MIN[k];
+    const w = clamp(snapPart(p.w), min.w, state.w);
+    const h = clamp(snapPart(p.h), min.h, state.h);
+    const x = clamp(snapPart(p.x), 0, state.w - w);
+    const y = clamp(snapPart(p.y), 0, state.h - h);
+    if (x !== p.x || y !== p.y || w !== p.w || h !== p.h) {
+      Object.assign(p, { x, y, w, h });
+      changed = true;
+    }
+  }
+  return changed ? { state: next, changed } : { state, changed };
+}
+
+/**
+ * Haben Rahmenänderung oder Einpassen (prev -> next) Kästchen geklemmt? Vergleich mit den nur verschobenen Kästchen
+ * (Verschiebung = die der Punkte). Für den Hinweis im Editor.
+ */
+export function partsClampedBy(prev, next) {
+  if (!prev.parts || !next.parts || prev === next) return false;
+  const dx = next.points[0].x - prev.points[0].x;
+  const dy = next.points[0].y - prev.points[0].y;
+  const moved = copyParts(prev.parts);
+  shiftParts({ parts: moved }, dx, dy);
+  return JSON.stringify(moved) !== JSON.stringify(copyParts(next.parts));
+}
+
+/** Beschriftungsfeld des Entwurfs (eigenes, sonst automatisches; ungültiger Entwurf: ganzer Rahmen) und sein Innenrand. */
+function labelInner(state) {
+  const lb = state.label ?? autoLabel(state) ?? { x: 0, y: 0, w: state.w, h: state.h };
+  const P = PART_STEP;
+  return { lb, inner: { x: lb.x + P, y: lb.y + P, w: lb.w - 2 * P, h: lb.h - 2 * P } };
+}
+
+/**
+ * Startanordnung für „Frei“: baut die automatische Anordnung bei 1:1 (Zelle 24 px) nach, damit beim Umschalten
+ * nichts springt. Feld: das eigene Beschriftungsfeld (Wechsel Eigenes -> Frei), sonst das automatische.
+ * Kopfzeile (Symbol links oben, Taste rechts oben ab 7 Zellen Breite, Text unten), flach (Symbol links, Text rechts
+ * daneben) oder winzig (Text füllt das Feld, Symbol 0,5 × 0,5 oben links; die Überdeckung meldet die Warnung).
+ */
+export function autoParts(state) {
+  const { lb, inner } = labelInner(state);
+  let parts;
+  if (inner.w >= 2.5 && inner.h >= 2) {
+    const th = Math.min(1.75, inner.h - 1.5);
+    parts = {
+      icon: { x: inner.x, y: inner.y, w: 1.25, h: 1.25, size: 'auto' },
+      text: { x: inner.x, y: inner.y + inner.h - th, w: inner.w, h: th, size: 'auto', align: 'left', lines: th >= 1.25 ? 2 : 1 },
+      key: lb.w >= 7 ? { x: inner.x + inner.w - 2, y: inner.y, w: 2, h: 1.25 } : null,
+    };
+  } else {
+    const s = Math.min(1.25, inner.h);
+    if (inner.h >= 0.5 && inner.w >= s + 1.25) {
+      parts = {
+        icon: { x: inner.x, y: floorPart(inner.y + (inner.h - s) / 2), w: s, h: s, size: 'auto' },
+        text: { x: inner.x + s + PART_STEP, y: inner.y, w: inner.w - s - PART_STEP, h: inner.h, size: 'auto', align: 'left', lines: inner.h >= 1.25 ? 2 : 1 },
+        key: null,
+      };
+    } else {
+      parts = {
+        icon: { x: lb.x, y: lb.y, w: 0.5, h: 0.5, size: 'auto' },
+        text: { x: lb.x, y: lb.y, w: Math.max(1, lb.w), h: Math.max(0.5, lb.h), size: 'auto', align: 'left', lines: lb.h >= 1.25 ? 2 : 1 },
+        key: null,
+      };
+    }
+  }
+  for (const k of PART_KEYS) {
+    const p = parts[k];
+    if (p) for (const f of ['x', 'y', 'w', 'h']) p[f] = snapPart(p[f]);
+  }
+  return clampParts({ ...state, parts }).state.parts;
+}
+
+/** Lage der Taste beim Einblenden ohne vorherige Lage: rechts oben im Beschriftungsfeld. */
+export function defaultKeyBox(state) {
+  const { inner } = labelInner({ ...state, label: null });
+  const w = snapPart(Math.min(2, Math.max(1, inner.w - 1.5)));
+  return { x: snapPart(inner.x + inner.w - w), y: snapPart(inner.y), w, h: snapPart(Math.min(1.25, Math.max(0.5, inner.h))) };
+}
+
+/**
+ * Modus der Beschriftung: 'auto' (label und parts null), 'own' (eigenes Feld: vorhandenes oder das automatische) oder
+ * 'free' (vorhandene Kästchen, sonst autoParts). Unverändert: dasselbe Objekt.
+ */
+export function setMode(state, mode) {
+  if (mode === 'auto') return state.label || state.parts ? { ...copyState(state), label: null, parts: null } : state;
+  if (mode === 'own') {
+    if (state.label && !state.parts) return state;
+    const label = state.label ?? autoLabel(state) ?? { x: 0, y: 0, w: Math.min(2, state.w), h: 1 };
+    return { ...copyState(state), label: { ...label }, parts: null };
+  }
+  if (mode === 'free') {
+    if (state.parts) return state.label ? { ...copyState(state), label: null } : state;
+    return { ...copyState(state), parts: autoParts(state), label: null };
+  }
+  return state;
+}
+
+/** Modus des Entwurfs: 'auto', 'own' oder 'free'. */
+export const modeOf = (state) => (state.parts ? 'free' : state.label ? 'own' : 'auto');
+
+/** Kästchen k ändern (fn bekommt eine Kopie); unverändert oder ohne Kästchen: dasselbe Objekt. */
+function withPart(state, k, fn) {
+  if (!state.parts?.[k]) return state;
+  const next = copyState(state);
+  fn(next.parts[k]);
+  return JSON.stringify(next.parts[k]) === JSON.stringify(state.parts[k]) ? state : next;
+}
+
+/** Kästchen k mit der linken oberen Ecke nach (x, y): eingerastet, im Rahmen, Größe bleibt. */
+export function movePart(state, k, x, y) {
+  return withPart(state, k, (p) => {
+    p.x = clamp(snapPart(x), 0, state.w - p.w);
+    p.y = clamp(snapPart(y), 0, state.h - p.h);
+  });
+}
+
+/** Größe von Kästchen k (linke obere Ecke bleibt): eingerastet, zwischen Mindestgröße und Rahmenrand. */
+export function resizePart(state, k, w, h) {
+  return withPart(state, k, (p) => {
+    const min = PART_MIN[k];
+    p.w = clamp(snapPart(w), min.w, Math.max(min.w, state.w - p.x));
+    p.h = clamp(snapPart(h), min.h, Math.max(min.h, state.h - p.y));
+  });
+}
+
+/** Kästchen k um dx/dy Rasterschritte (je PART_STEP) verschieben (Pfeiltasten). */
+export const nudgePart = (state, k, dx, dy) => {
+  const p = state.parts?.[k];
+  return p ? movePart(state, k, p.x + dx * PART_STEP, p.y + dy * PART_STEP) : state;
+};
+/** Kästchen k um dw/dh Rasterschritte breiter/höher machen (Umschalt+Pfeiltasten), linke obere Ecke bleibt. */
+export const growPart = (state, k, dw, dh) => {
+  const p = state.parts?.[k];
+  return p ? resizePart(state, k, p.w + dw * PART_STEP, p.h + dh * PART_STEP) : state;
+};
+
+/** Eigenschaften: size (Symbol, Text), align und lines (Text). Ungültige Werte: derselbe Entwurf. */
+export function setPartProp(state, k, prop, value) {
+  const ok =
+    (prop === 'size' && (k === 'icon' || k === 'text') && PART_SIZES.includes(value)) ||
+    (prop === 'align' && k === 'text' && TEXT_ALIGNS.includes(value)) ||
+    (prop === 'lines' && k === 'text' && TEXT_LINES.includes(value));
+  if (!ok) return state;
+  return withPart(state, k, (p) => {
+    p[prop] = value;
+  });
+}
+
+/**
+ * Taste aus- (key: null) oder einblenden: an die Lage prev (zuletzt ausgeblendet) oder defaultKeyBox, im Rahmen
+ * geklemmt. Unverändert: dasselbe Objekt.
+ */
+export function setKeyVisible(state, on, prev = null) {
+  if (!state.parts || !!state.parts.key === !!on) return state;
+  const next = copyState(state);
+  next.parts.key = on ? { ...(prev ? { x: prev.x, y: prev.y, w: prev.w, h: prev.h } : defaultKeyBox(state)) } : null;
+  return clampParts(next).state;
+}
+
+/** Kästchen, die eine Warnung betreffen (Markierung im Editor). */
+function warnedParts(list) {
+  const out = new Set();
+  for (const w of list) {
+    if (w.kind === 'overlap') {
+      out.add(w.a);
+      out.add(w.b);
+    } else if (w.kind === 'outside') out.add(w.part);
+    else if (w.kind === 'textHeight') out.add('text');
+  }
+  return [...out];
+}
+
+/** Warnungen der freien Platzierung (partsWarnings) als deutsche Sätze. */
+export function warningText(list) {
+  return list.map((w) => {
+    if (w.kind === 'overlap') return `${PART_NAMES[w.a]} und ${PART_NAMES[w.b]} überdecken sich.`;
+    if (w.kind === 'outside') return `${PART_NAMES[w.part]} ragt aus der Form und wird abgeschnitten.`;
+    const size = String(w.size).toUpperCase();
+    return w.withSub
+      ? `Text in Größe ${size} passt mit Halten-/Zustandszeile nicht in sein Kästchen und wird dann kleiner dargestellt.`
+      : `Text in Größe ${size} ist höher als sein Kästchen und wird kleiner dargestellt.`;
+  });
 }
 
 /** Name für eine Kopie, der noch nicht vergeben ist (ohne Groß-/Kleinschreibung), höchstens SHAPE_NAME_MAX Zeichen. */
@@ -404,9 +664,10 @@ export function historyRedo(h) {
 }
 
 /**
- * Taste im Editor -> Aktion: 'undo', 'redo', 'delete' oder { move: [dx, dy] }; null = nicht für den Editor.
- * Strg (oder Cmd) + Z rückgängig, Strg + Y und Strg + Umschalt + Z wiederholen; Entf/Rücktaste löscht den gewählten
- * Punkt, Pfeiltasten verschieben ihn um eine Zelle.
+ * Taste im Editor -> Aktion: 'undo', 'redo', 'delete', { move: [dx, dy] } oder { resize: [dx, dy] }; null = nicht für
+ * den Editor. Strg (oder Cmd) + Z rückgängig, Strg + Y und Strg + Umschalt + Z wiederholen; Entf/Rücktaste löscht den
+ * gewählten Punkt, Pfeiltasten verschieben ihn um eine Zelle (ein Kästchen um ¼ Zelle), Umschalt+Pfeiltasten ändern die
+ * Größe eines Kästchens (für Punkte wie Pfeiltasten).
  */
 export function editorKey(e) {
   const mod = e.ctrlKey || e.metaKey;
@@ -419,7 +680,8 @@ export function editorKey(e) {
   if (e.altKey) return null;
   if (e.key === 'Delete' || e.key === 'Backspace') return 'delete';
   const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-  return step ? { move: step } : null;
+  if (!step) return null;
+  return e.shiftKey ? { resize: step } : { move: step };
 }
 
 /**

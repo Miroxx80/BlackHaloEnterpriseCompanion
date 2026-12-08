@@ -11,7 +11,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'controls.shapeEditor',
     label: 'Formen-Editor für Controls-Buttons',
-    description: 'Eigene Button-Formen auf der Controls-Seite zeichnen und bearbeiten.',
+    description: 'Eigene Button-Formen auf der Controls-Seite zeichnen und bearbeiten, Symbol, Text und Taste darin frei platzieren.',
   },
   {
     id: 'controls.groups',
