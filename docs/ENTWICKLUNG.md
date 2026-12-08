@@ -23,7 +23,7 @@ Tests:
 - `npm run test:desktop`: Desktop-App Ende-zu-Ende (braucht Playwright, wird sonst übersprungen). Playwright steht nicht in den Abhängigkeiten; z. B. in einem eigenen Ordner installieren (`npm i playwright`, ohne Browser: `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`) und mit `NODE_PATH=<ordner>/node_modules xvfb-run -a npm run test:desktop` starten. Der Overlay-Wachhund-Test dauert etwa 35 s (wartet auf den echten Wachhund).
 - Schnelle Bereichsaufnahme von Hand prüfen (Linux): `xvfb-run -a -s "-screen 0 1920x1080x24 -nocursor" npx electron --no-sandbox . --hidden`, Live-Lesen einschalten; der Status zeigt „per X11“ und die Bilder pro Sekunde. Die Windows-Variante (GDI) lässt sich nur unter Windows testen.
 - OCR messen: `npm run build`, dann `node scripts/ocr-eval.mjs <Ordner ocr-samples\confirmed>` (Trefferquote, unnötiges Gelb, falsche Werte ohne Markierung; `--engine=blackhalo` misst BlackHaloOCR wie in der App). Die Beispiele entstehen über „Alles geprüft“ im Mining-Rechner, aber nur, wenn das Dev-Modul läuft (Einstellungen, Allgemein, Schalter „Dev“, Standard aus) und im Menü Dev „OCR-Scans als Bild speichern“ an ist (Standard aus). Startwert ändern: `modules.dev.saveOcrSamples` in `config\local.json`, dazu `modules.dev.enabled: true` (ohne laufendes Dev-Modul gelten alle Dev-Schalter als aus, `DEV_DEFAULTS`).
-- Vergleichsbilder messen: `npm run build`, dann `node scripts/ocr-witness-eval.mjs` (11 echte Steine mit je 4 Bildern aus `test/fixtures/hud/witness/stones.json`: gelb vorher/nachher und falsch bestätigte Felder für 1 + 2 Bilder wie in der App, 1 + 3, alle Paare und Vergleichsbilder von einem anderen Stein). Regel: `src/modules/mining/ocr/witness.ts`. Mit Dev-Schalter „OCR-Scans als Bild speichern“ (Dev-Modul an) werden auch die Vergleichsbilder als eigene Beispiele gespeichert, in `ocr-samples\witness` mit eigener Rotation (letzte 120; im Ergebnis `witnessOf`: Kennung des primären Bilds).
+- Vergleichsbilder messen: `npm run build`, dann `node scripts/ocr-witness-eval.mjs` (11 echte Steine mit je 4 Bildern aus `test/fixtures/hud/witness/stones.json`: gelb vorher/nachher und falsch bestätigte Felder für 1 + 2 Bilder wie in der App, 1 + 3, alle Paare und Vergleichsbilder von einem anderen Stein). Regel: `src/modules/mining/ocr/witness.ts`. Mit Dev-Schalter „OCR-Scans als Bild speichern“ (Dev-Modul an) werden auch die Vergleichsbilder als eigene Beispiele gespeichert, in `ocr-samples\witness` mit eigener Rotation (letzte 240; im Ergebnis `witnessOf`: Kennung des primären Bilds).
 
 - **BlackHaloOCR** (eigenes Zeilen-OCR, seit 0.3.2 Standard, PaddleOCR wählbar; Messstand: `docs/research/mining-companion.md`, „BlackHaloOCR“):
   - Dateien: Modell und Zeichensatz in `src/modules/mining/data/ocr/blackhalo/` (`blackhalo-ocr-v4.onnx`, `charset.txt` mit Leerzeichen und ohne Zeilenumbruch; `sc_ocr.json` und `ores.txt` sind Material aus dem Paket, die App liest sie nicht; Herkunft in `data/ocr/HERKUNFT.md`). `scripts/copy-assets.mjs` kopiert den ganzen `data`-Ordner nach `dist`, electron-builder nimmt `dist/**/*` mit (`asar: false`), es ist also nichts weiter einzutragen. Leser: `src/modules/mining/ocr/blackhalo.ts` (`createBlackHaloReader`, `LineReader` mit Namen `BlackHaloOCR`).
@@ -106,7 +106,7 @@ Electron-Hauptprozess (main.ts)
   - Alle 5 s: Vordergrund und Sichtbarkeit setzen, `invalidate()` (einmal neu zeichnen), Herzschlag lesen. Herzschlag: Die Seite führt `window.__bhOverlay` (Takt alle 500 ms, WebSocket offen/zu seit, Schlüssel abgelehnt); der Hauptprozess liest ihn per `webContents.executeJavaScript` (kein Preload nötig, 3 s Zeitlimit). Regeln in `overlayWatchdog.ts` (ohne Electron, `test/overlay.test.mjs`): Befund (keine Antwort, Takt > 10 s alt, kein Herzschlag 15 s nach dem Laden, lädt > 30 s, verdeckt, Schlüssel abgelehnt, WebSocket > 20 s zu bei laufendem Server) muss 10 s bestehen (kein Befund bei gescheiterter Ladung oder HTTP-Fehler und, solange der Server nicht läuft, bei „lädt“/„kein Herzschlag“: das erneute Laden bzw. `setServer` beim Serverstart kümmert sich darum); dann neu laden, besteht er weiter, neu aufbauen; danach 20 s Ruhe; 60 s gesund -> wieder zuerst neu laden; mehr als 5 Heilungen in 10 min -> nur noch alle 5 min ein Versuch (eine ERROR-Zeile).
   - Seite: WebSocket mit wachsendem Abstand (1, 2, 5, 10 s), Verbindungsaufbau nach 10 s abgebrochen; nach jedem Verbinden ganzer Stand per REST, ebenso nach 30 s ohne Nachricht; nie verbunden -> REST zeigt, ob der Schlüssel abgelehnt wird. Jeder Eintrag einzeln geprüft (ein kaputter Eintrag verhindert die anderen nicht), Zeichnen in try/catch. `error`/`unhandledrejection` -> `console.error('[overlay] …')`; der Hauptprozess schreibt Konsolen-Fehler der Seite ins Log (`console-message`, eine Zeile, ohne Adresse und Schlüssel, gleiche Meldung einmal je Minute, höchstens 10 je Minute).
   - Ursache des Ausfalls im Nutzerbericht (ca. 5x am Tag, nur Tray Aus/An half) ist nicht belegt. Geprüft: Dev-Schalter ändern nur Server-Einstellungen und senden `dev:state`, das die Overlay-Seite nicht beachtet; Server-Neustart lädt das Overlay über `setServer` ohnehin neu. Wahrscheinlichste Kandidaten waren deshalb Fenster-/Grafikzustände ohne eigenes Ereignis (verdeckt gedrosselt, Grafikprozess, Bildschirmwechsel); die nächste Logzeile `Overlay: …` sagt, welcher.
-- Neustart auf Wunsch: Wechselt der Nutzer das Profil (Einstellungen), am laufenden Profil eine Option mit Neustart (`RESTART_REQUIRED` in `core/settings.ts`: Controls an/aus, Treiber, Telemetrie) oder den allgemeinen Schalter Dev-Modul (`updateGeneral`, nur wenn sich der geltende Wert ändert), schickt der Server `restart-request` (`protocol.ts`, `serverEntry.ts` über `requestRestart`); der Supervisor startet ihn dann neu (nur im Zustand `running`, Logzeile `Server-Neustart auf Wunsch (Profilwechsel)`). Ohne Desktop-App (`npm start`) macht das `core/runner.ts` im selben Prozess. Kein automatischer Test für den Supervisor-Zweig (braucht Electron).
+- Neustart auf Wunsch: Wechselt der Nutzer das Profil (Einstellungen), am laufenden Profil eine Option mit Neustart (`RESTART_REQUIRED` in `core/settings.ts`: Controls-Treiber, Telemetrie) oder einen Modul-Schalter unter „Allgemein“ (`updateGeneral`, nur wenn sich der geltende Wert ändert; der Schalter „Experimentelle Funktionen“ startet nie neu), schickt der Server `restart-request` (`protocol.ts`, `serverEntry.ts` über `requestRestart`); der Supervisor startet ihn dann neu (nur im Zustand `running`, Logzeile `Server-Neustart auf Wunsch (Profilwechsel)`). Ohne Desktop-App (`npm start`) macht das `core/runner.ts` im selben Prozess. Kein automatischer Test für den Supervisor-Zweig (braucht Electron).
 - Die Desktop-App läuft immer mit Zugangsschlüssel. Fehlt einer, wird er beim ersten Start erzeugt.
 - Bildschirmaufnahme, zwei Wege (nur Bildschirm lesen, nie ins Spiel eingreifen):
   - **Screenshot** (`ocrCapture.ts`, Hauptprozess, `desktopCapturer`): ganzer Hauptbildschirm auf 1920x1080. Für „Am PC einlesen“ (Scan-Panel, Vergleichsbilder). Der Server fragt per Nachricht (`capture-request`). Kostet unter Windows ~0,7 s je Bild.
@@ -141,6 +141,53 @@ Electron-Hauptprozess (main.ts)
 - Module haben getrennte Namensräume für REST (`/api/<id>/...`) und WebSocket (`<id>:<name>`). Sie können sich nicht gegenseitig überschreiben.
 - WebSocket-Nachrichten sind auf 64 KB begrenzt, kaputtes JSON wird abgefangen.
 - Optionaler Zugriffsschutz: `security.token` in `config/local.json` setzen. Dann brauchen `/api` und `/ws` das Token. Die URL mit `?token=...` merkt sich der Browser.
+
+### Config, Umgebungsvariablen, Datenordner
+
+Reihenfolge (spätere gewinnen, `src/core/config.ts`): `config/default.json` → Einstellungen aus `data/core/settings.json` (nur Companion) → lokale Config → Umgebungsvariablen → Overrides von `startApp`. Lokale Config: `config/local.json` im Projekt (`npm start`/`npm run dev`), in der Desktop-App `%APPDATA%\BlackHalo\config\local.json`.
+
+| Schlüssel | Bedeutung |
+|---|---|
+| `role` | `companion` (Standard) oder `hub` |
+| `server.host`, `server.port` | Standard `0.0.0.0`, `3000` (`0` = freier Port, z. B. in Tests) |
+| `security.token` | Zugangsschlüssel (Desktop-App: wird beim ersten Start erzeugt) |
+| `experimental.enabled` | legt den Schalter „Experimentelle Funktionen“ fest (nur `true`/`false`, sonst Warnung und ignoriert) |
+| `modules.<id>.enabled` | legt den Modul-Schalter fest (wie oben; `settings` lässt sich nicht abschalten) |
+| `modules.controls.*` | `buttons` (Vorgabe, siehe unten), `driver`, `telemetry.source`/`telemetry.grpc.host`/`telemetry.grpc.port`/`telemetry.uiHz` (1–20, Standard 5), `tapMs`, `comboGapMs`, `focusSettleMs`; `target.process` wird ignoriert |
+| `modules.mining.*` | `ocr` (`false` = Texterkennung aus), `ocrEngine`, `blackHaloDir`, `gameProcess`, `signatureIntervalMs`, `signatureFastCapture`, `scanLiveCpuShare` |
+| `modules.dev.*` | Startwerte der Dev-Schalter (`saveOcrSamples`, `saveSignatureSamples`, `saveSignatureFrames`, `saveSignatureFramesDense`, `DEV_DEFAULTS`) |
+
+Umgebungsvariablen: `BH_ROLE`, `BH_PORT`, `BH_TOKEN` (überstimmen die Config), `BH_DEBUG` (DEBUG-Zeilen im Log), `BH_USER_DIR` (Nutzerordner der Desktop-App statt `%APPDATA%\BlackHalo`, für Tests).
+
+Datenordner (`data/` bzw. `%APPDATA%\BlackHalo\data\`, je Modul `data/<id>/`):
+
+| Datei/Ordner | Inhalt |
+|---|---|
+| `core/settings.json` | Profil, Optionen je Profil, Modul-Schalter, Experimentelle Funktionen (`version: 2`) |
+| `controls/buttons-live.json`, `buttons-ptu.json` | Buttons je Profil (mit `.bak`) |
+| `controls/layouts/<uuid>-<profil>.json` | Anordnung je Gerät und Profil (mit `.bak`) |
+| `controls/shapes.json` | Bibliothek eigener Formen (mit `.bak`) |
+| `controls/proto/`, `controls/fieldmap.json` | Schema-Dateien des Spiels (legt der Nutzer ab), eigene Fieldmap (optional) |
+| `mining/loadouts.json`, `scan.json`, `ocr-engine.json`, `signature-location.json` | Loadouts, aktueller Scan, gewählte Texterkennung, Ort fürs Live-Lesen |
+| `mining/ocr-samples/` (`confirmed/`, `witness/`), `signature-samples/`, `signature-frames/`, `signature-frames-dense/` | Dev-Beispiele (nur mit Dev-Modul und Schalter) |
+| `dev/settings.json` | Dev-Schalter |
+
+### API-Übersicht
+
+Alle Pfade unter `/api/<modul>` (Token wie oben), WebSocket-Nachrichten `<modul>:<name>`. Details stehen beim jeweiligen Abschnitt.
+
+| Modul | REST | WebSocket |
+|---|---|---|
+| Kern | `GET /api/modules` (`role`, `version`, `profile`, `experimental`, `modules`) | `core:hello` (beim Verbinden, gleicher Inhalt), `core:experimental`, `core:error` |
+| `settings` | `GET /`, `PATCH /profiles/:id` (`languagePack`, `modules.controls.driver`/`telemetry`), `PATCH /general` (`modules`, `experimental`), `POST /active { profile }`; Antwort jeweils mit `restart` | `settings:changed` |
+| `controls` | `GET /buttons`, `GET /keys`, `POST /buttons`, `PATCH`/`DELETE /buttons/:id`, `GET /presets`, `POST /presets/:id`, `POST /press/:id`, `GET`/`PUT`/`DELETE /canvas`, `GET /canvas/devices`, `GET`/`POST /shapes`, `PUT`/`PATCH`/`DELETE /shapes/:id`, `GET /telemetry` | an alle: `buttons`, `canvas`, `shapes`, `pressed { id, label }`, `availability` (je Button: Aktion im Spiel verfügbar, `null` = unbekannt), `telemetry`; vom Gerät: `press { id }` (Fehler als `controls:error` nur an dieses Gerät) |
+| `mining` | `GET /data`, `GET /signature?value=…&location=…`, `GET`/`PUT /loadouts` (mit `revision`, 409 bei veraltetem Stand), `GET`/`POST /scan` (`{ ops, origin, base }`), `POST /calc`, `POST /ocr[?apply=1]` (Bild als Body), `POST /ocr/capture`, `GET /ocr`, `POST /ocr/engine`, `GET`/`POST /signature/live` (`{ on?, location? }`), `GET`/`POST /scan/live`, `GET`/`POST /overlay` (`{ visible }`) | an alle: `scan`, `loadouts`, `ocr-engine`, `ocr-samples`, `ocr-witness`, `signatures`, `scan-live`, `overlay`; vom Gerät: `scan-watch { on }` |
+| `navigation` | `GET /data`, `GET /halo?from=…&to=…`, `GET /suggest?from=…&band=…&limit=…` | – |
+| `pairing` | `GET /` (Adressen mit QR-Code) | – |
+| `status` | `GET /`, `GET /update`, `POST /update { action: "check" \| "install" }` (501 ohne Desktop-App) | `status:update` |
+| `dev` | `GET /`, `POST /settings` (nur bekannte Schalter, `true`/`false`), `POST /clear { store }` | `dev:state` |
+
+Desktop-App intern (Server-Prozess ↔ Hauptprozess, `src/desktop/protocol.ts`): `capture-request`, `restart-request`, `ready`.
 
 ## Ein Modul hinzufügen
 
@@ -225,7 +272,7 @@ Bedienung: [Anleitung, Buttons anlegen, ändern, löschen](ANLEITUNG.md#buttons-
 
 - `GET /buttons`: `{ driver, target, testMode, telemetry, profile, limits: { buttons, label }, shapes, customShapes, stateFields, buttons: [{ id, label, keys, hold?, icon?, state?, action?, shape, available }] }` (`customShapes`: alle eigenen Formen, auch bei ausgeschaltetem Schalter, damit benutzte Formen dargestellt werden).
 - `GET /keys`: `{ keys: [Tastennamen], aliases: { alt: "lalt", … } }` (`KEY_NAMES`, `KEY_ALIASES` aus `input/keys.ts`).
-- `POST /buttons`: neuer Button (Felder wie oben, Body höchstens 8 KB, 413 sonst), Antwort wie ein Eintrag aus `GET /buttons`.
+- `POST /buttons`: neuer Button (Felder wie oben, Body höchstens 8 KB, 413 sonst), Antwort wie ein Eintrag aus `GET /buttons`. Mit eigener Form (`custom:<id>`) nur bei eingeschaltetem Schalter, sonst 403.
 - `PATCH /buttons/:id`: nur die angegebenen Felder; `null` löscht `hold`, `icon`, `state`, `action` bzw. setzt `shape` zurück. 404 bei unbekannter ID. Ändert sich `shape`, prüft der Server die neue Belegung gegen alle gespeicherten Anordnungen des Profils (409 bzw. `?relocate=1`, siehe [Konflikte](#konflikte-und-neu-platzieren)); eine eigene Form wählen nur mit eingeschaltetem Schalter (sonst 403), zurück zu einer Standardform geht immer.
 - `DELETE /buttons/:id`: überall löschen (404, wenn unbekannt). Einträge in Anordnungen fallen beim Laden still weg.
 - `GET /presets`: `{ presets: [{ id, name, description, source: [Text], buttons }] }`.

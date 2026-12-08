@@ -6,7 +6,7 @@ Details zur Bedienung. Kurzüberblick und Installation: [README](../README.md).
 
 Im Fenster auf „Verbinden“ (oder Tray, „Gerät verbinden“) und den QR-Code mit dem Handy scannen. Das Gerät muss im selben WLAN sein wie der PC. Fragt die Windows-Firewall nach Netzwerkzugriff, für **private Netzwerke** erlauben.
 
-Einstellungen, Zugangsschlüssel und Loadouts liegen unter `%APPDATA%\BlackHalo` (Ordner öffnen über das Tray-Menü) und bleiben bei Updates und beim Deinstallieren erhalten. Eigene Einstellungen gehören in `%APPDATA%\BlackHalo\config\local.json`.
+Einstellungen, Zugangsschlüssel und Loadouts liegen unter `%APPDATA%\BlackHalo` (Ordner öffnen über das Tray-Menü) und bleiben bei Updates und beim Deinstallieren erhalten. Eigene Einstellungen gehören in `%APPDATA%\BlackHalo\config\local.json` (alle Schlüssel und die Dateien im Datenordner: [Entwicklung, Config und Datenordner](ENTWICKLUNG.md#config-umgebungsvariablen-datenordner)).
 
 ## Tasten anpassen
 
@@ -122,7 +122,7 @@ Nur mit **Einstellungen → Allgemein → Experimentelle Funktionen** an. Damit 
 **Der Editor** (am Handy ganzer Bildschirm, sonst ein großes Fenster):
 
 - **Rahmen** Breite × Höhe in Zellen (2 bis 32), mit Raster. Punkte rasten immer auf den Rasterlinien ein, Punkte und Bögen bleiben immer im Rahmen. **Einpassen** legt den Rahmen eng um die Form; gespeichert wird ohnehin der engste Rahmen. Ein Wert, der nicht geht (keine ganze Zahl, außerhalb 2 bis 32 oder kleiner als die Form), wird nicht übernommen; ein Hinweis unter der Vorschau sagt, warum.
-- **Eckpunkte** (große Quadrate) mit Maus oder Finger ziehen. Mit der Tastatur: Punkt mit Tab wählen, Pfeiltasten verschieben ihn um eine Zelle, **Entf** löscht ihn (mindestens 3 Punkte bleiben, höchstens 32).
+- **Eckpunkte** (große Quadrate) mit Maus oder Finger ziehen. Mit der Tastatur: Punkt mit Tab wählen, Pfeiltasten verschieben ihn um eine Zelle, **Entf** (oder Rücktaste) löscht ihn (mindestens 3 Punkte bleiben, höchstens 32).
 - **Kanten:** Der kleine Griff in der Mitte einer Kante fügt beim Ziehen einen neuen Punkt ein. **Linie / Bogen** in der Werkzeugzeile (oder Doppelklick bzw. zweimal Antippen auf den Griff) macht aus der gewählten Kante einen Bogen; dessen Griff liegt dann am Scheitel und ändert beim Ziehen die Wölbung (nach außen oder innen, höchstens ein Halbkreis). Bei gewähltem Bogen ändern die Pfeiltasten die Wölbung. Ein Bogen reicht höchstens bis an den Rahmen: Liegt die Kante am Rahmen, wird der Rahmen beim Umschalten auf Bogen passend größer; für mehr Wölbung den Rahmen vergrößern (der Editor sagt Bescheid, wenn der Rahmen begrenzt). **Esc** während des Ziehens bricht den Zug ab.
 - **Rückgängig / Wiederholen:** Knöpfe in der Werkzeugzeile oder **Strg+Z**, **Strg+Y** bzw. **Strg+Umschalt+Z**.
 - **Vorlage:** Rechteck, Schräg, Rund, Abgerundet, jeweils so groß wie der Rahmen. Ersetzt den Entwurf, Rückgängig holt ihn zurück.

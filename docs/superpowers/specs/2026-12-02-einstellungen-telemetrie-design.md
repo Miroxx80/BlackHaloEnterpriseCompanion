@@ -4,6 +4,8 @@ Stand: 2026-12-02 · umgesetzt, in `main` seit PR #12 (Version 0.3.3). Die Umset
 
 Nachtrag 2026-12-07 (Version 0.3.4, Aufräumen): Dies ist das Entwurfsdokument, der Code weicht inzwischen ab. Die Telemetrie-Quelle `mock` (Anzeige „Test“) ist aus dem Produkt entfernt, `source` ist nur noch `off` oder `grpc` (der Testflug liegt in `test/helpers/mockFlight.mjs`). `CHANNELS` hat keinen Ordnernamen (`channelFolder`) mehr, `get()` liefert `{ profile, label, dataVersion, languagePack }` ohne `channelFolder` und ohne `telemetry`. Neu als allgemeine Einstellung (nicht je Profil): `general.dev.enabled` in settings.json (Schalter „Dev-Modul anzeigen“ unter „Allgemein“, Standard aus). Aktueller Stand: `docs/ENTWICKLUNG.md` und `src/core/settings.ts`.
 
+Nachtrag 2026-12-08 (Version 0.3.9): Seit 0.3.8 ist Controls an/aus nicht mehr je Profil, sondern wie alle Module ein allgemeiner Schalter unter „Allgemein“ (`general.modules.<id>.enabled`, Controls Standard aus, auch unter PTU); der Schalter „Dev-Modul anzeigen“ (`general.dev.enabled`) ist dort der Modul-Schalter „Dev“ (`general.modules.dev.enabled`). Alte Werte werden übernommen, `settings.json` hat `version: 2`. Seit 0.3.9 dazu `general.experimental.enabled` (Experimentelle Funktionen). Was unten zu Controls je Profil steht, gilt nicht mehr.
+
 ## Warum
 
 Star Citizen 5.0 bringt eine Telemetrie-Schnittstelle, die Schiffs- und Spielerdaten liefert. Black Halo soll sie nutzen, zuerst für die Controls. 5.0 läuft vorerst nur im PTU. Zwischen LIVE (PU) und PTU unterscheidet sich vieles: Installationsordner (Game.log, user.cfg), Spieldaten (4.10 gegen 5.0), Telemetrie und das Sprachpaket. StarStrings von MrKraken gibt es nur für LIVE. Es ändert HUD-Texte und damit, was die Texterkennung lesen muss.
