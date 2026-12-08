@@ -738,10 +738,29 @@ body.offline .key { opacity: .55; }
 .cv.is-editing .cv-line .cv-h-e { bottom: 0; }
 .cv.is-editing .cv-line .cv-grip { width: var(--cell); height: var(--cell); }
 .cv.is-editing .cv-line.is-vertical .cv-grip { border-right: 0; }
-/* Werkzeuge an Überschrift und Linie: unter dem gewählten Element */
+/* Werkzeuge am gewählten Element (Button, Überschrift, Linie). Lage aus toolbarSpot (ui/canvasLayout.js) als data-tools:
+   innen oben rechts, außen auf freien Zellen (unten, oben, rechts, links) oder kompakt innen. Sie verdecken nie ein
+   anderes Element, ein Klick darauf trifft also nur die Leiste. Reservierter Platz: 4 × 2 Zellen (Leiste 76 × 40 px),
+   kompakt 2 × 1 bzw. 1 × 2 Zellen (24-px-Werkzeuge). --tb-t/--tb-r: Zellen ab Oberkante bzw. rechter Kante. */
 .cv.is-editing :is(.cv-deco, .cv-button):is(:hover, :focus, :focus-within) .cv-deco-tools { display: flex; }
 .cv-deco-tools { position: absolute; top: calc(100% + 4px); right: 0; z-index: 6; gap: 4px; padding: 3px; background: var(--s2); border: var(--bw) solid var(--line-strong); border-radius: var(--r-1); }
-.cv-deco-tools::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 6px; } /* Brücke für den Mauszeiger */
+.cv-item[data-tools="above"] > .cv-deco-tools { top: auto; bottom: calc(100% + 4px); }
+.cv-item[data-tools="right"] > .cv-deco-tools { top: 0; right: auto; left: calc(100% + 4px); }
+.cv-item[data-tools="left"] > .cv-deco-tools { top: 0; right: calc(100% + 4px); }
+.cv-item[data-tools="in"] > .cv-deco-tools { top: calc(var(--tb-t, 0) * var(--cell) + 4px); right: calc(var(--tb-r, 0) * var(--cell) + 12px); }
+.cv-item[data-tools="compact"] > .cv-deco-tools {
+  top: calc(var(--tb-t, 0) * var(--cell)); right: calc(var(--tb-r, 0) * var(--cell)); gap: 0; padding: 0; border: 0;
+  outline: var(--bw) solid var(--line-strong); outline-offset: calc(-1 * var(--bw));
+}
+.cv-item[data-tools="compact"][data-tools-dir="v"] > .cv-deco-tools { flex-direction: column; }
+.cv-item[data-tools="compact"] .cv-tool { width: 24px; height: 24px; }
+.cv-item[data-tools="compact"] .cv-tool .ic { width: 14px; height: 14px; }
+/* Brücke für den Mauszeiger zwischen Element und außen liegender Leiste (4 px Abstand) */
+.cv-item:is([data-tools="below"], [data-tools="above"], [data-tools="right"], [data-tools="left"]) > .cv-deco-tools::before { content: ""; position: absolute; }
+.cv-item[data-tools="below"] > .cv-deco-tools::before { left: 0; right: 0; bottom: 100%; height: 6px; }
+.cv-item[data-tools="above"] > .cv-deco-tools::before { left: 0; right: 0; top: 100%; height: 6px; }
+.cv-item[data-tools="right"] > .cv-deco-tools::before { top: 0; bottom: 0; right: 100%; width: 6px; }
+.cv-item[data-tools="left"] > .cv-deco-tools::before { top: 0; bottom: 0; left: 100%; width: 6px; }
 .cv-tool { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; background: transparent; border: var(--bw) solid transparent; border-radius: var(--r-1); color: var(--text-dim); cursor: pointer; }
 .cv-tool:hover { background: var(--s3); border-color: var(--line-strong); color: var(--text); }
 .cv-tool:is([data-act="delete"], [data-act="delete-button"]):hover { color: var(--bad); border-color: var(--bad); }
@@ -801,6 +820,8 @@ body.offline .key { opacity: .55; }
   .cv.is-editing .cv-line .cv-grip { width: 32px; height: 32px; top: -4px; left: -4px; }
   .cv.is-editing .cv-size { right: 30px; font-size: 10px; }
   .cv.is-editing .cv-heading-text { padding-left: 36px; }
+  /* Innen liegende Leiste: rechts Platz für den großen Größen-Griff */
+  .cv-item[data-tools="in"] > .cv-deco-tools { right: calc(var(--tb-r, 0) * var(--cell) + 24px); }
   /* Die großen Griffe ragen über den Rand: nur am ausgewählten Element (angetippt) und über den Nachbarn,
      sonst lägen sie auf angrenzenden Elementen und fingen deren Berührungen ab */
   .cv.is-editing .cv-item:not(:focus-within, .is-dragging) .cv-h { display: none; }

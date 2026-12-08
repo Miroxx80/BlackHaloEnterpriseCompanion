@@ -5,7 +5,7 @@ import { applyMessage, buttonState, statusLine, instrumentRows } from './telemet
 import {
   CELL, CANVAS_MAX, DECOR_TEXT_MAX, GAP, MAX_DECOR, NAME_MAX, PANEL_IDS, autoLayout, buttonKey, canPlace, cleanText, completeLayout,
   decorKind, defaultDeviceName, defaultSize, extent, findFree, fitWidth, isDeviceId, moveRect, newDecorId, newDeviceId, placeNewButtons, readingOrder, resizeBy,
-  resizeRect, resolveOverlaps, rotateLine,
+  resizeRect, resolveOverlaps, rotateLine, toolbarSpot,
 } from './canvasLayout.js';
 import { SHAPE_NAME_MAX, clipPathOf, customShapeId, customShapeRef, geometryKey, labelBox, shapeMask, svgPathOf } from './shapeGeometry.js';
 import { copyName, maskOutline } from './shapeEditor.js';
@@ -50,6 +50,8 @@ const SHAPES_API = '/api/controls/shapes';
 const shapeUrl = (id) => `${SHAPES_API}/${encodeURIComponent(id)}`;
 const buttonUrl = (id) => `${BUTTONS_API}/${encodeURIComponent(id)}`;
 /** Namen der Zustandsfelder für die Auswahl im Button-Dialog (nur Anzeige). */
+/** Namen der Panels (Arten wie in elements), z. B. im Dialog „Ausgeblendete Elemente“. */
+const PANEL_NAMES = { log: 'Rückmeldung', telemetry: 'Instrumente', ship: 'Schiff' };
 const STATE_NAMES = {
   'vehicle.lights': 'Lichter', 'vehicle.landed': 'Gelandet', 'vehicle.gear': 'Fahrwerk', 'vehicle.vtol': 'VTOL',
   'vehicle.doors': 'Türen', 'vehicle.doorsLocked': 'Türen verriegelt', 'vehicle.masterMode': 'Modus (NAV/SCM)',
@@ -112,7 +114,7 @@ export async function mount(root, api) {
   const menuItem = (onclick, label, hint) =>
     el('button', { type: 'button', role: 'menuitem', class: 'cv-menu-item', onclick }, el('b', {}, label), el('small', {}, hint));
   const hiddenItemHint = el('small', {}, 'keine');
-  const hiddenItem = el('button', { type: 'button', role: 'menuitem', class: 'cv-menu-item', onclick: () => openHidden() }, el('b', {}, 'Ausgeblendete Buttons'), hiddenItemHint);
+  const hiddenItem = el('button', { type: 'button', role: 'menuitem', class: 'cv-menu-item', onclick: () => openHidden() }, el('b', {}, 'Ausgeblendete Elemente'), hiddenItemHint);
   // Nur mit eingeschalteten experimentellen Funktionen sichtbar (siehe onShapeSwitch)
   const shapesItem = menuItem(() => void openShapeLibrary(), 'Formen verwalten …', 'Eigene Button-Formen (experimentell), für alle Profile');
   shapesItem.hidden = true;
@@ -134,6 +136,7 @@ export async function mount(root, api) {
     button('An Breite anpassen', { iconName: 'width', onclick: fitToWidth }),
     button('Von Gerät übernehmen …', { iconName: 'copy', onclick: openDevices }),
     button('Zurücksetzen', { iconName: 'reset', onclick: resetLayout }),
+    button('Alles löschen', { iconName: 'trash', onclick: clearAll }),
     el('span', { class: 'cv-device' }, el('span', { class: 'cv-device-label' }, 'Gerät'), nameText,
       button('Gerät umbenennen', { variant: 'ghost', iconName: 'pen', iconOnly: true, onclick: renameDevice })),
   );
@@ -165,7 +168,7 @@ export async function mount(root, api) {
   const editLine = el('p', { class: 'cv-editline', title: `${device.persistent ? '' : `${storageWarn} `}${helpText}` }, help, barHint);
   const metaRow = el('div', { class: 'cv-metarow' }, meta, editLine);
   head.querySelector('.page-title').append(metaRow);
-  const emptyNote = el('p', { class: 'empty', hidden: true }, 'Noch keine Buttons: „Anordnen“, dann „Vorlage laden …“ oder „Element hinzufügen“ → „Button“.');
+  const emptyNote = el('p', { class: 'empty', hidden: true });
   const top = el('div', { class: 'cv-top' }, head, tools, addMenu, alertEl, emptyNote);
   const canvas = el('div', { class: 'cv' });
   // Eigener Scrollbereich für die Breite: Eine Anordnung breiter als das Fenster macht nie die ganze Seite breiter
@@ -499,17 +502,32 @@ export async function mount(root, api) {
     rebuildElements();
   }
 
-  /** Ausgeblendete Buttons dieses Geräts (beim Bearbeiten der Arbeitsstand). */
+  /** Ausgeblendete Buttons und Panels dieses Geräts (beim Bearbeiten der Arbeitsstand). */
   const hiddenNow = () => (editing ? workHidden : new Set(saved.hidden ?? []));
+  /** Schlüssel eines bekannten Buttons oder Panels (nur diese dürfen in hidden, sonst lehnt der Server ab). */
+  const isElementKey = (id) => idOfKey(id, buttons) !== null || panels.some((p) => p.id === id);
   /** Sichtbare Buttons und Panels neu zusammenstellen (nach Änderungen an Buttons oder Ausblenden). */
   function rebuildElements() {
     const hidden = hiddenNow();
     elements.length = 0;
     for (const b of buttons) if (!hidden.has(buttonKey(b.id))) elements.push({ id: buttonKey(b.id), kind: 'button' });
-    elements.push(...panels);
-    const n = buttons.filter((b) => hidden.has(buttonKey(b.id))).length;
+    elements.push(...panels.filter((p) => !hidden.has(p.id)));
+    const n = buttons.filter((b) => hidden.has(buttonKey(b.id))).length + panels.filter((p) => hidden.has(p.id)).length;
     hiddenItemHint.textContent = n ? `${n} auf diesem Gerät ausgeblendet` : 'keine';
-    emptyNote.hidden = buttons.length > 0;
+    updateEmptyNote();
+  }
+  /** Hinweis bei leerer Seite: noch keine Buttons im Profil, oder Arbeitsfläche geleert („Alles löschen“). */
+  function updateEmptyNote() {
+    let text = '';
+    if (!panels.length) text = ''; // noch nicht geladen
+    else if (!buttons.length) text = 'Noch keine Buttons: „Anordnen“, dann „Vorlage laden …“ oder „Element hinzufügen“ → „Button“.';
+    else if (!elements.length && !(editing ? work : shown)?.size) {
+      text = editing
+        ? 'Arbeitsfläche ist leer: „Element hinzufügen“ → „Ausgeblendete Elemente“ holt Buttons und Panels zurück.'
+        : 'Arbeitsfläche ist leer: „Anordnen“ → „Element hinzufügen“ → „Ausgeblendete Elemente“.';
+    }
+    if (emptyNote.textContent !== text) emptyNote.textContent = text;
+    emptyNote.hidden = !text;
   }
   const buttonOfKey = (key) => byId.get(idOfKey(key, buttons));
 
@@ -602,8 +620,26 @@ export async function mount(root, api) {
     canvas.style.setProperty('--cv-h', `${(Math.min(CANVAS_MAX, ext.h) + room) * CELL}px`);
   }
 
+  /**
+   * Werkzeugleisten (Bearbeiten, Löschen) so legen, dass sie kein anderes Element verdecken (toolbarSpot): Modus als
+   * data-tools (eine CSS-Regel je Modus), Lage innen über --tb-t/--tb-r (Zellen ab Oberkante bzw. rechter Kante).
+   */
+  function placeTools(layout) {
+    if (!editing) return;
+    const c = cols();
+    for (const [id, node] of nodes) {
+      const p = layout.get(id);
+      if (!p || !node.querySelector(':scope > .cv-deco-tools')) continue;
+      const shape = shapeOfKey.get(id);
+      const spot = toolbarSpot(layout, id, occ, { cols: c, inner: shape ? labelBox(shape, p.w, p.h) : null });
+      node.dataset.tools = spot.mode;
+      node.dataset.toolsDir = spot.dir;
+      node.style.setProperty('--tb-t', spot.y - p.y);
+      node.style.setProperty('--tb-r', p.x + p.w - (spot.x + spot.w));
+    }
+  }
+
   function render() {
-    if (!elements.length) return;
     let layout = work;
     let texts = workTexts;
     if (!editing) ({ layout, texts } = completeLayout(elements, saved.items, cols(), saved.decor, occ));
@@ -612,6 +648,7 @@ export async function mount(root, api) {
     syncDecor(layout, texts);
     for (const [id, node] of nodes) node.hidden = !layout.has(id); // ausgeblendete Buttons
     for (const [id, p] of layout) place(id, p);
+    placeTools(layout);
     // DOM in Lesereihenfolge: Tab-Reihenfolge und Vorlesen passen zum Bild. Nur die sichtbaren Knoten vergleichen
     // (ausgeblendete Buttons fehlen in der Lesereihenfolge, sonst würde bei jedem render() alles neu angehängt), und
     // nur umhängen, wenn sich die Reihenfolge wirklich geändert hat. Umhängen nimmt den Fokus weg: zurückgeben.
@@ -630,6 +667,7 @@ export async function mount(root, api) {
       if (focused?.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
     }
     sizeCanvas(layout);
+    updateEmptyNote();
   }
 
   /** Etwas an der Anordnung wurde geändert: ab jetzt werden die Positionen gespeichert. */
@@ -644,8 +682,10 @@ export async function mount(root, api) {
     top.style.setProperty('--cv-stick', `${h}px`);
   }
 
+  /** „Anordnen“ gibt es, sobald Buttons oder Panels geladen sind (auch bei leerer Arbeitsfläche). */
+  const canArrange = () => buttons.length > 0 || panels.length > 0;
+
   function setEditing(on) {
-    if (on && !elements.length) return;
     // Fokus liegt auf etwas, das gleich verschwindet oder nicht mehr fokussierbar ist: danach gezielt weitergeben
     const ae = document.activeElement;
     const focusLost = !ae || ae === document.body || [arrangeBtn, doneBtn, cancelBtn].includes(ae) || canvas.contains(ae) || tools.contains(ae);
@@ -670,7 +710,7 @@ export async function mount(root, api) {
     canvas.classList.toggle('is-editing', on);
     top.classList.toggle('is-editing', on);
     for (const node of nodes.values()) editAttrs(node, on);
-    arrangeBtn.hidden = on || !elements.length;
+    arrangeBtn.hidden = on || !canArrange();
     doneBtn.hidden = cancelBtn.hidden = !on;
     tools.hidden = !on;
     metaRow.classList.toggle('is-editing', on);
@@ -705,7 +745,7 @@ export async function mount(root, api) {
           else items[id] = p;
         }
       }
-      const hidden = [...workHidden].filter((id) => idOfKey(id, buttons) !== null);
+      const hidden = [...workHidden].filter(isElementKey);
       const res = await api.put(deviceQuery(device.id), { version: 1, name: workName, items, decor, hidden });
       saved = { items: res.items ?? {}, decor: res.decor ?? {}, name: res.name ?? '', hidden: res.hidden ?? [] };
       setEditing(false);
@@ -777,10 +817,15 @@ export async function mount(root, api) {
   function reveal(node) {
     if (!node) return;
     const b = viewBounds();
-    const r = node.getBoundingClientRect();
-    const below = node.classList.contains('cv-deco') ? 2 * CELL : 0; // Werkzeuge stehen unter Überschrift und Linie
+    const e = node.getBoundingClientRect();
+    // Werkzeugleiste außen (siehe placeTools) gehört mit in den sichtbaren Bereich
+    const mode = editing ? node.dataset.tools : '';
+    const r = {
+      top: e.top - (mode === 'above' ? 2 * CELL : 0), bottom: e.bottom + (mode === 'below' ? 2 * CELL : 0),
+      left: e.left - (mode === 'left' ? 4 * CELL : 0), right: e.right + (mode === 'right' ? 4 * CELL : 0),
+    };
     if (r.top < b.top) window.scrollBy(0, r.top - b.top - CELL);
-    else if (r.bottom + below > b.bottom) window.scrollBy(0, Math.min(r.bottom + below - b.bottom + CELL, r.top - b.top - CELL));
+    else if (r.bottom > b.bottom) window.scrollBy(0, Math.min(r.bottom - b.bottom + CELL, r.top - b.top - CELL));
     if (r.left < b.left) wrap.scrollLeft += r.left - b.left - CELL;
     else if (r.right > b.right) wrap.scrollLeft += Math.min(r.right - b.right + CELL, r.left - b.left - CELL);
   }
@@ -1137,7 +1182,7 @@ export async function mount(root, api) {
         icon(danger ? 'trash' : 'ban', 's'), el('span', {}, el('b', {}, label), el('small', {}, text)));
     const choice = await openDialog(`„${b.label}“ löschen`, [
       el('div', { class: 'cv-choices' },
-        choiceBtn('hide', 'Nur auf diesem Gerät ausblenden', 'Andere Geräte behalten ihn. Zurückholen: „Element hinzufügen“ → „Ausgeblendete Buttons“.'),
+        choiceBtn('hide', 'Nur auf diesem Gerät ausblenden', 'Andere Geräte behalten ihn. Zurückholen: „Element hinzufügen“ → „Ausgeblendete Elemente“.'),
         choiceBtn('delete', 'Überall löschen …', `Löscht den Button im Profil ${profileName()} auf allen Geräten.`, true)),
     ], { cancelLabel: 'Abbrechen' });
     if (!choice || !canEdit() || !work.has(key)) return;
@@ -1167,19 +1212,23 @@ export async function mount(root, api) {
     hint(`„${b.label}“ gelöscht.`);
   }
 
-  /** Auf diesem Gerät ausgeblendete Buttons wieder zeigen. */
+  /** Auf diesem Gerät ausgeblendete Buttons und Panels wieder zeigen. */
   async function openHidden() {
     closeMenu();
     if (!canEdit()) return;
-    const list = buttons.filter((b) => workHidden.has(buttonKey(b.id)));
-    const none = el('p', { class: 'cv-dlg-text empty' }, 'Auf diesem Gerät ist kein Button ausgeblendet.');
+    const list = [
+      ...buttons.filter((b) => workHidden.has(buttonKey(b.id)))
+        .map((b) => ({ key: buttonKey(b.id), name: b.label, info: `Button · Taste ${b.keys}${b.action ? ` · ${b.action}` : ''}` })),
+      ...panels.filter((p) => workHidden.has(p.id)).map((p) => ({ key: p.id, name: PANEL_NAMES[p.kind] ?? p.kind, info: 'Panel' })),
+    ];
+    const none = el('p', { class: 'cv-dlg-text empty' }, 'Auf diesem Gerät ist nichts ausgeblendet.');
     const ul = el('ul', { class: 'cv-devlist' });
-    for (const b of list) {
+    for (const x of list) {
       const li = el('li', {},
-        el('div', { class: 'cv-dev-text' }, el('b', {}, b.label), el('small', {}, `Taste ${b.keys}${b.action ? ` · ${b.action}` : ''}`)),
-        el('div', { class: 'cv-dev-actions' }, el('button', { type: 'button', class: 'btn', onclick: () => {
+        el('div', { class: 'cv-dev-text' }, el('b', {}, x.name), el('small', {}, x.info)),
+        el('div', { class: 'cv-dev-actions' }, el('button', { type: 'button', class: 'btn', 'aria-label': `${x.name} einblenden`, onclick: () => {
           if (!canEdit()) return;
-          workHidden.delete(buttonKey(b.id));
+          workHidden.delete(x.key);
           rebuildElements();
           placeMissing(visibleTopRow());
           render();
@@ -1188,8 +1237,8 @@ export async function mount(root, api) {
         } }, icon('plus', 's'), el('span', { class: 'lbl' }, 'Einblenden'))));
       ul.append(li);
     }
-    await openDialog('Ausgeblendete Buttons', [
-      el('p', { class: 'cv-dlg-text' }, 'Diese Buttons gibt es im Profil, auf diesem Gerät sind sie ausgeblendet. Eingeblendete bekommen einen freien Platz; gespeichert wird mit „Fertig“.'),
+    await openDialog('Ausgeblendete Elemente', [
+      el('p', { class: 'cv-dlg-text' }, 'Diese Buttons und Panels gibt es im Profil, auf diesem Gerät sind sie ausgeblendet. Eingeblendete bekommen einen freien Platz; gespeichert wird mit „Fertig“.'),
       list.length ? ul : none,
     ]);
   }
@@ -1274,7 +1323,7 @@ export async function mount(root, api) {
     if (!canEdit()) return;
     const ok = await confirmDialog(
       'Anordnung zurücksetzen?',
-      'Dieses Gerät bekommt wieder die automatische Anordnung, die sich nach der Fensterbreite richtet. Überschriften und Trennlinien werden entfernt, ausgeblendete Buttons wieder gezeigt. Gespeichert wird erst mit „Fertig“; „Abbrechen“ behält die bisherige Anordnung.',
+      'Dieses Gerät bekommt wieder die automatische Anordnung, die sich nach der Fensterbreite richtet. Überschriften und Trennlinien werden entfernt, ausgeblendete Buttons und Panels wieder gezeigt. Gespeichert wird erst mit „Fertig“; „Abbrechen“ behält die bisherige Anordnung.',
       'Zurücksetzen',
     );
     if (!ok || !editing) return;
@@ -1285,6 +1334,29 @@ export async function mount(root, api) {
     autoMode = true;
     render();
     hint('Automatische Anordnung. Mit „Fertig“ speichern.', { sticky: true });
+  }
+
+  /**
+   * „Alles löschen“: Arbeitsfläche dieses Geräts leeren. Buttons und Panels werden hier nur ausgeblendet (Definitionen
+   * und eigene Formen bleiben, „Ausgeblendete Elemente“ holt sie zurück), alle Gestaltungselemente (decor) entfernt.
+   * Wie jede Änderung beim Anordnen erst mit „Fertig“ gespeichert; „Abbrechen“ holt alles zurück.
+   */
+  async function clearAll() {
+    if (!canEdit()) return;
+    const ok = await confirmDialog(
+      'Arbeitsfläche leeren?',
+      'Alle Elemente verschwinden von der Arbeitsfläche dieses Geräts: Buttons und Panels (Rückmeldung, Instrumente, Schiff) werden hier ausgeblendet, Überschriften, Trennlinien und Gruppenrahmen gelöscht. Die Buttons selbst und eigene Formen bleiben erhalten, andere Geräte behalten ihre Anordnung. Zurückholen: „Element hinzufügen“ → „Ausgeblendete Elemente“. Gespeichert wird erst mit „Fertig“; „Abbrechen“ holt alles zurück.',
+      'Alles löschen',
+    );
+    if (!ok || !canEdit()) return;
+    cancelDrag();
+    workHidden = new Set([...buttons.map((b) => buttonKey(b.id)), ...panels.map((p) => p.id)]);
+    work = new Map();
+    workTexts = new Map();
+    changed();
+    rebuildElements();
+    render();
+    hint('Arbeitsfläche geleert. Mit „Fertig“ speichern, „Abbrechen“ holt alles zurück.', { sticky: true });
   }
 
   async function renameDevice() {
@@ -1358,7 +1430,7 @@ export async function mount(root, api) {
       return showAlert(err.message || String(err), { title: 'Übernehmen' });
     }
     if (!editing) return;
-    workHidden = new Set((other.hidden ?? []).filter((id) => idOfKey(id, buttons) !== null));
+    workHidden = new Set((other.hidden ?? []).filter(isElementKey));
     rebuildElements();
     const { layout, texts } = completeLayout(elements, other.items, cols(), other.decor, occ);
     work = layout;
@@ -1877,7 +1949,7 @@ export async function mount(root, api) {
         syncButtons(data.buttons ?? []);
         placeMissing();
         render();
-        arrangeBtn.hidden = editing || !elements.length;
+        arrangeBtn.hidden = editing || !canArrange();
         for (const fn of shapeWatchers) fn(false);
       } catch (err) {
         showAlert(`Buttons nicht neu geladen: ${err.message || err}`, { title: 'Buttons' });
@@ -1932,7 +2004,7 @@ export async function mount(root, api) {
       showAlert(`Anordnung nicht geladen, Elemente stehen in der Standard-Anordnung (${err.message || err})`, { title: 'Anordnung' });
     }
     render();
-    arrangeBtn.hidden = !elements.length;
+    arrangeBtn.hidden = !canArrange();
     refreshAvailability();
     if (telemetryOn) await startTelemetry(data);
   } catch (err) {

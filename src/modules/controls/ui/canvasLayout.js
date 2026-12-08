@@ -511,6 +511,61 @@ export function resolveOverlaps(layout, cols, occ = null, fixed = []) {
   return { layout: out, moved: moving };
 }
 
+// ---- Schwebende Werkzeugleiste eines gewählten Elements (Anordnen-Modus) ----
+
+/** Platz der Werkzeugleiste (Bearbeiten, Löschen; 76 × 40 px) in Zellen. */
+export const TOOLBAR = { w: 4, h: 2 };
+/**
+ * Leiste innen oben rechts, wenn das Element (bzw. das Beschriftungsfeld einer eigenen Form) mindestens so breit ist:
+ * Griff links (bis 32 px am Finger), Leiste (76 px) und rechts Abstand zum Größen-Griff (bis 24 px) passen nebeneinander.
+ */
+export const TOOLBAR_IN_W = 6;
+
+/**
+ * Wohin die Werkzeugleiste des Elements id kommt, ohne je ein anderes Element zu verdecken (ein Klick darauf trifft so nie
+ * ein fremdes Element). inner: Fläche im Element in Zellen relativ zu seiner linken oberen Ecke (eigene Form: ihr
+ * Beschriftungsfeld, nie die Aussparung; ohne: das ganze Rechteck); cols: sichtbare Breite in Zellen.
+ * Reihenfolge:
+ *   1. 'in': innen oben rechts (inner mindestens TOOLBAR_IN_W × 2).
+ *   2. 'below', 'above', 'right', 'left': außen bündig, nur wenn die 4 × 2 Zellen in der Fläche liegen (rechts höchstens
+ *      bis cols bzw. zur genutzten Breite) und keine belegte Zelle eines anderen Elements schneiden (Masken zählen).
+ *   3. 'compact' (24-px-Werkzeuge ohne Polster): 2 × 1 Zellen innen oben rechts neben dem Griff (inner.w ≥ 3);
+ *      senkrechte Linie: 1 × 2 unter dem Griff (Länge ≥ 3).
+ *   4. sonst 'compact' innen über dem Griff (Ziehen dann per Langdruck oder Pfeiltasten); bei einer eigenen Form mit
+ *      sehr kleinem Beschriftungsfeld auf zwei benachbarten eigenen Zellen.
+ * Gibt { mode, dir, x, y, w, h } zurück: dir 'h' (nebeneinander) oder 'v' (untereinander), x/y/w/h das Rechteck der
+ * Leiste in Zellen der Fläche (bei eigener Form auch Bruchteile), oder null ohne Element.
+ */
+export function toolbarSpot(layout, id, occ = null, { cols = CANVAS_MAX, inner = null } = {}) {
+  const r = layout.get(id);
+  if (!r) return null;
+  const box = inner ?? { x: 0, y: 0, w: r.w, h: r.h };
+  const at = (mode, dir, x, y, w, h) => ({ mode, dir, x, y, w, h });
+  const right = r.x + box.x + box.w;
+  const top = r.y + box.y;
+  if (box.w >= TOOLBAR_IN_W && box.h >= TOOLBAR.h) return at('in', 'h', right - TOOLBAR.w, top, TOOLBAR.w, TOOLBAR.h);
+  const maxX = Math.min(CANVAS_MAX, Math.max(cols, extent(layout).w));
+  const { w, h } = TOOLBAR;
+  for (const [mode, x, y] of [['below', r.x + r.w - w, r.y + r.h], ['above', r.x + r.w - w, r.y - h], ['right', r.x + r.w, r.y], ['left', r.x - w, r.y]]) {
+    const t = { x, y, w, h };
+    if (x >= 0 && y >= 0 && x + w <= maxX && y + h <= CANVAS_MAX && collisions(layout, t, id, { occ, self: null }).length === 0) return at(mode, 'h', x, y, w, h);
+  }
+  const vertical = decorKind(id) === 'line' && r.w === 1 && r.h > 1;
+  if (vertical) return r.h >= 3 ? at('compact', 'v', r.x, r.y + 1, 1, 2) : at('compact', 'v', r.x, r.y, 1, 2);
+  if (box.w >= 2 && box.h >= 1) return at('compact', 'h', right - 2, top, 2, 1);
+  if (box.h >= 2 && box.w >= 1) return at('compact', 'v', right - 1, top, 1, 2);
+  // Eigene Form mit winzigem Beschriftungsfeld: zwei benachbarte eigene Zellen, oben rechts zuerst
+  const mask = maskOf(occ, id, r);
+  const own = (cx, cy) => cx >= 0 && cy >= 0 && cx < r.w && cy < r.h && (!mask || mask[cy * r.w + cx] === 1);
+  for (let cy = 0; cy < r.h; cy++) {
+    for (let cx = r.w - 1; cx >= 0; cx--) {
+      if (own(cx - 1, cy) && own(cx, cy)) return at('compact', 'h', r.x + cx - 1, r.y + cy, 2, 1);
+      if (own(cx, cy) && own(cx, cy + 1)) return at('compact', 'v', r.x + cx, r.y + cy, 1, 2);
+    }
+  }
+  return at('compact', 'h', r.x + Math.max(0, r.w - 2), r.y, Math.min(2, r.w), 1);
+}
+
 /** Element-IDs in Lesereihenfolge (oben nach unten, links nach rechts). */
 export function readingOrder(layout) {
   return [...layout].sort(([, a], [, b]) => a.y - b.y || a.x - b.x).map(([id]) => id);

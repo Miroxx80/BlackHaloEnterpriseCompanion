@@ -12,8 +12,8 @@ import { growMask, occupiedOverlap, type CellMask } from './ui/shapeGeometry.js'
  * übersteht deshalb Updates.
  *
  * Die Anordnung ändert nur Lage und Aussehen, nie Tasten oder Aktionen der Buttons (die stehen je Profil in
- * buttons-<profil>.json, siehe buttons.ts). Dazu kommt die Liste der auf diesem Gerät ausgeblendeten Buttons
- * (hidden). Die Grenzen hier müssen zu src/modules/controls/ui/canvasLayout.js passen.
+ * buttons-<profil>.json, siehe buttons.ts). Dazu kommt die Liste der auf diesem Gerät ausgeblendeten Buttons und
+ * Panels (hidden). Die Grenzen hier müssen zu src/modules/controls/ui/canvasLayout.js passen.
  *
  * Überlappung: Zwei Elemente dürfen keine Rasterzelle teilen. Ein Element belegt sein ganzes Rechteck, ein Button mit
  * eigener Form (shapes.ts) nur die Zellen seiner Maske (ui/shapeGeometry.js, shapeMask); welche Maske gilt, liefert
@@ -76,7 +76,10 @@ export interface CanvasLayout {
   updatedAt: string | null;
   items: Record<string, CanvasRect>;
   decor: Record<string, DecorItem>;
-  /** Auf diesem Gerät ausgeblendete Buttons (Schlüssel wie in items, siehe buttonKey). Haben keine Position. */
+  /**
+   * Auf diesem Gerät ausgeblendete Buttons und Panels (Schlüssel wie in items, siehe buttonKey). Haben keine Position.
+   * Alle Elemente ausgeblendet und items leer („Alles löschen“) ist eine gültige, leere Arbeitsfläche.
+   */
   hidden: string[];
 }
 /** Eintrag der Geräteliste (nur diese Angaben, keine Positionen). */
@@ -183,17 +186,18 @@ function parseCanvas(raw: unknown, known: ReadonlyMap<string, ElementType>, { le
   const decorEntries = Object.entries(raw.decor ?? {});
   if (!lenient && decorEntries.length > MAX_DECOR) throw new CanvasError(`Höchstens ${MAX_DECOR} Überschriften und Trennlinien`);
 
-  // Ausgeblendete Buttons: nur bekannte Buttons, jeder einmal; beim Laden fällt Unbekanntes still weg
+  // Ausgeblendete Buttons und Panels („Alles löschen“): nur bekannte Elemente, jedes einmal; beim Laden fällt
+  // Unbekanntes still weg (z. B. ein Telemetrie-Panel, wenn die Telemetrie aus ist)
   const hidden: string[] = [];
   const hiddenRaw: unknown[] = Array.isArray(raw.hidden) ? raw.hidden : [];
-  if (!lenient && hiddenRaw.length > known.size) throw new CanvasError('Mehr ausgeblendete Buttons als Elemente');
+  if (!lenient && hiddenRaw.length > known.size) throw new CanvasError('Mehr ausgeblendete Elemente als Elemente');
   for (const id of hiddenRaw) {
-    const ok = typeof id === 'string' && known.get(id) === 'button' && !hidden.includes(id);
+    const ok = typeof id === 'string' && known.has(id) && !hidden.includes(id);
     if (ok) hidden.push(id);
     else if (!lenient) {
-      if (typeof id !== 'string') throw new CanvasError('hidden darf nur Button-IDs enthalten');
-      if (hidden.includes(id)) throw new CanvasError(`Button "${id.slice(0, 64)}" ist doppelt ausgeblendet`);
-      throw new CanvasError(`Unbekannter Button "${id.slice(0, 64)}" in hidden`);
+      if (typeof id !== 'string') throw new CanvasError('hidden darf nur IDs von Buttons und Panels enthalten');
+      if (hidden.includes(id)) throw new CanvasError(`Element "${id.slice(0, 64)}" ist doppelt ausgeblendet`);
+      throw new CanvasError(`Unbekanntes Element "${id.slice(0, 64)}" in hidden`);
     }
   }
 

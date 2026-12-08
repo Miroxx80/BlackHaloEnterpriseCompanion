@@ -207,12 +207,12 @@ test('Buttons: überall löschen vs. auf einem Gerät ausblenden (hidden in der 
     // Prüfung von hidden
     const bad = [
       [{ hidden: 'lights' }, /hidden muss eine Liste sein/],
-      [{ hidden: ['gibtsnicht'] }, /Unbekannter Button "gibtsnicht" in hidden/],
-      [{ hidden: ['@log'] }, /Unbekannter Button "@log"/],
+      [{ hidden: ['gibtsnicht'] }, /Unbekanntes Element "gibtsnicht" in hidden/],
+      [{ hidden: ['@ship'] }, /Unbekanntes Element "@ship"/],
       [{ hidden: ['lights', 'lights'] }, /doppelt ausgeblendet/],
-      [{ hidden: [1] }, /nur Button-IDs/],
+      [{ hidden: [1] }, /nur IDs von Buttons und Panels/],
       [{ hidden: ['lights'], items: { lights: { x: 0, y: 0, w: 8, h: 6 } } }, /ausgeblendet und hat deshalb keine Position/],
-      [{ hidden: ['lights', 'landing-gear', 'x'] }, /Mehr ausgeblendete Buttons als Elemente|Unbekannter Button/],
+      [{ hidden: ['lights', 'landing-gear', 'x'] }, /Mehr ausgeblendete Elemente als Elemente|Unbekanntes Element/],
     ];
     for (const [extra, re] of bad) {
       r = await put(DEV_A, { version: 1, items: {}, ...extra });
@@ -233,7 +233,7 @@ test('Buttons: überall löschen vs. auf einem Gerät ausblenden (hidden in der 
   }, { buttons: CONFIG });
   // Datei mit unbekannten und ungültigen Einträgen in hidden: beim Laden still weggelassen
   const file = join(dataRoot, 'controls', 'layouts', `${DEV_A}-live.json`);
-  writeFileSync(file, JSON.stringify({ version: 1, items: {}, hidden: ['landing-gear', 'weg', '@log', 7, 'landing-gear'] }));
+  writeFileSync(file, JSON.stringify({ version: 1, items: {}, hidden: ['landing-gear', 'weg', '@ship', 7, 'landing-gear'] }));
   await withApp(dataRoot, async (base) => {
     assert.deepEqual((await (await fetch(`${base}/canvas?device=${DEV_A}`)).json()).hidden, ['landing-gear']);
   }, { buttons: CONFIG });
