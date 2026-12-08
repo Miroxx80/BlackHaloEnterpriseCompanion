@@ -14,14 +14,17 @@
  *    damit käme fast nie etwas an. Sicher gelesene Werte dürfen sich im Paar dagegen nie widersprechen.
  * 2. Neuer Stein: Ein stabiles Paar ersetzt die Felder ganz (auch Eingaben zum alten Stein), wenn es sich deutlich
  *    vom bisherigen Stein unterscheidet: ein fester Wert (Masse, SCU, Zusammensetzung) ist dort und jetzt sicher
- *    gelesen und verschieden, oder mindestens zwei von Masse, SCU, Anteilen lesen beide neuen Bilder gleich und
- *    deutlich anders (gleich lang und mindestens zwei Ziffern verschieden; eine einzelne verlesene Ziffer wie 8095 ->
- *    8895 oder eine verlorene Ziffer zählt nicht). Sonst bleibt der bisherige Stein (lieber zu lange alt als Eingaben
- *    des Nutzers zu verlieren).
+ *    gelesen und verschieden (und beide Bilder des Paars lesen ihn gleich), oder mindestens zwei von Masse, SCU,
+ *    Anteilen lesen beide neuen Bilder gleich und deutlich anders (gleich lang und mindestens zwei Ziffern verschieden;
+ *    eine einzelne verlesene Ziffer wie 8095 -> 8895 oder eine verlorene Ziffer zählt nicht). Sonst bleibt der
+ *    bisherige Stein (lieber zu lange alt als Eingaben des Nutzers zu verlieren).
  * 3. Derselbe Stein: nur Verbesserungen, nie ein Rückschritt. Ein gelbes Feld wird mit einem sicher gelesenen Wert
  *    grün, ein leeres gelbes Feld bekommt den (gelben) Wert. Ein grünes Feld ändert sich nur bei Resistenz/
  *    Instabilität (Module verändern sie am Stein), und nur wenn Wert und Farbe in beiden Bildern sicher gleich gelesen
  *    sind. Felder, die der Nutzer für diesen Stein getippt oder bestätigt hat, bleiben immer unberührt.
+ *    Strenger, wenn das Bild sich seit der vorigen Lesung geändert hat oder gerade bewegt (next mit moved, z. B. Werte
+ *    zählen beim Einblenden hoch): Dann bildet die Lesung nur ein Paar, wenn sie jeden sicher gelesenen Wert genauso
+ *    liest wie die vorige (sureAgree). Sonst könnten zwei Zwischenstände ein Paar bilden und einer davon grün werden.
  * 4. Kein Panel: nichts ändern (Werte bleiben stehen).
  * 5. Erster Stein (nach dem Start oder "Scan leeren") mit Eingaben des Nutzers: Widerspricht das Paar ihnen deutlich,
  *    ersetzt es alles (wie Regel 2); sonst bleiben sie, grün aber nur, wo das Paar denselben Wert liest (first()).
@@ -81,6 +84,18 @@ export function stablePair(prev: LiveRead, latest: LiveRead): boolean {
   return true;
 }
 
+/**
+ * Liest b jeden Wert, den es sicher (unmarkiert, nicht leer) gelesen hat, genauso wie a (gleiche Zeilen)? Dann steht
+ * jeder Wert, der aus einem Paar (a, b) grün werden kann, in beiden Bildern gleich.
+ */
+export function sureAgree(a: LiveRead, b: LiveRead): boolean {
+  if (a.draft.parts.length !== b.draft.parts.length) return false;
+  return [...TOP, ...partKeys(b.draft)].every((k) => {
+    const v = fieldValue(b.draft, k);
+    return !!b.marks[k] || !v || fieldValue(a.draft, k) === v;
+  });
+}
+
 /** Lesung eines stabilen Paars: die neuere, ihre gelben Felder mit der älteren als Vergleichsbild bestätigt. */
 function pairReading(prev: LiveRead, latest: LiveRead): LiveRead {
   return { panelFound: true, draft: structuredClone(latest.draft), marks: confirmByWitnesses(latest, [prev]).marks };
@@ -124,7 +139,9 @@ export function rockChanged(rock: LiveRead, prev: LiveRead, latest: LiveRead): b
   for (const k of fixed) {
     const a = fieldValue(rock.draft, k);
     const b = fieldValue(latest.draft, k);
-    if (!rock.marks[k] && !latest.marks[k] && a && b && a !== b) return true;
+    // Beide Bilder des Paars lesen den neuen Wert gleich: Sonst könnte das Paar aus der letzten Lesung des alten und
+    // der ersten des neuen Steins bestehen (fast alles gelb, sameRock), und ein Zwischenstand beim Einblenden würde grün.
+    if (!rock.marks[k] && !latest.marks[k] && a && b && a !== b && fieldValue(prev.draft, k) === b) return true;
   }
   return clearDifferences(rock, prev, latest) >= 2;
 }
@@ -224,6 +241,21 @@ export class LiveScanVoter {
     }
   }
 
+  /**
+   * Liest read dasselbe wie die letzte Lesung? Beide ohne Panel, oder: gleiche Zeilen, jeder sicher gelesene Wert in
+   * beiden gleich, mindestens eine Zahl sicher gelesen und keine Zahl deutlich anders (clearlyDiffer, auch gelbe: ein
+   * ähnlicher Stein unterscheidet sich oft nur in gelb gelesenen Zahlen und braucht dann den unklar-Pfad). Nur für den
+   * Takt: Eine Lesung wegen einer Änderung, die dasselbe liest, war ein Fehlalarm des Detektors. Vor next aufrufen.
+   */
+  repeats(read: LiveRead): boolean {
+    const prev = this.prev;
+    if (!prev || prev.panelFound !== read.panelFound) return false;
+    if (!read.panelFound) return true;
+    const keys = numberKeys(read.draft);
+    const anchored = keys.some((k) => !read.marks[k] && !!fieldValue(read.draft, k));
+    return anchored && sureAgree(prev, read) && sureAgree(read, prev) && !keys.some((k) => clearlyDiffer(fieldValue(prev.draft, k), fieldValue(read.draft, k)));
+  }
+
   /** Gehört die Lesung zum aktuellen Stein? (nur für die Anzeige "übernommen") */
   isCurrentRock(read: LiveRead): boolean {
     return this.rock !== null && sameRock(this.rock, read);
@@ -240,14 +272,16 @@ export class LiveScanVoter {
   }
 
   /**
-   * Neue Lesung. current: Felder, wie sie jetzt auf dem Server stehen (mit Eingaben der Geräte). Bei 'new' muss der
-   * Aufrufer die Lesung übernehmen und danach adopt aufrufen; bei 'update' den neuen Stand übernehmen.
+   * Neue Lesung. current: Felder, wie sie jetzt auf dem Server stehen (mit Eingaben der Geräte). moved: Das Bild hat
+   * sich seit der vorigen Lesung geändert oder stand nicht still (oder das ist unbekannt); dann gilt für das Paar
+   * zusätzlich sureAgree (Regel 1). Bei 'new' muss der Aufrufer die Lesung übernehmen und danach adopt aufrufen; bei
+   * 'update' den neuen Stand übernehmen.
    */
-  next(read: LiveRead, current: ScanDraft): LiveStep {
+  next(read: LiveRead, current: ScanDraft, moved = false): LiveStep {
     const prev = this.prev;
     this.prev = read;
     if (!read.panelFound) return { kind: 'none', why: 'kein Panel' };
-    if (!prev || !stablePair(prev, read)) return { kind: 'none', why: 'wartet' };
+    if (!prev || !stablePair(prev, read) || (moved && !sureAgree(prev, read))) return { kind: 'none', why: 'wartet' };
     const pair = pairReading(prev, read);
     if (!this.rock || !this.written) return this.first(current, pair, prev, read);
     if (rockChanged(this.rock, prev, read)) return this.replace(pair);

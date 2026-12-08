@@ -1,5 +1,6 @@
 // Tests für "Live lesen" des Scan-Panels: Abstimmung über aufeinanderfolgende Lesungen (liveScan.ts), Eingaben des
-// Nutzers bleiben, Takt (livePacing.ts), echte Steine (stones.json) und der Ablauf in der App mit gefälschtem Bildschirm.
+// Nutzers bleiben, Takt und CPU-Konto (livePacing.ts), Änderungsdetektor (panelChange.ts), Zeitlinie bis zur
+// Übernahme, echte Steine (stones.json) und der Ablauf in der App mit gefälschtem Bildschirm.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
@@ -7,8 +8,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { startApp } from '../dist/core/app.js';
-import { clearlyDiffer, LiveScanVoter, rockChanged, sameRockStrict, stablePair, UNCLEAR_REPLACE } from '../dist/modules/mining/liveScan.js';
-import { DEFAULT_SCAN_PACING, scanPause } from '../dist/modules/mining/livePacing.js';
+import { clearlyDiffer, LiveScanVoter, rockChanged, sameRockStrict, stablePair, sureAgree, UNCLEAR_REPLACE } from '../dist/modules/mining/liveScan.js';
+import { CpuWindow, DEFAULT_SCAN_PACING, DEFAULT_SCAN_SCHEDULE, ScanScheduler, scanPause, SharedCpu } from '../dist/modules/mining/livePacing.js';
+import { ChangeDetector } from '../dist/modules/mining/panelChange.js';
+import { PROSPECTOR_1080 } from '../dist/modules/mining/ocr/layout.js';
 import { fieldValue } from '../dist/modules/mining/ocr/witness.js';
 import { loadStones, matchesTruth, shotRead } from '../scripts/ocr-witness-eval.mjs';
 
@@ -68,6 +71,38 @@ test('Live lesen: Paar nur, wenn sicher gelesene Werte gleich sind (auch Resiste
   const w = new LiveScanVoter();
   const two = feed(w, empty(), [read({ mass: '8895' }, ['mass']), read({ mass: '8895' }, ['mass'])]);
   assert.deepEqual(two.scan.marks, { mass: 'check' });
+});
+
+test('Live lesen: nach einer Änderung (moved) Paar nur mit gleich gelesenen sicheren Werten; Fehlalarm erkennen', () => {
+  // Zwei Zwischenstände hochzählender Werte (Einblenden): gelb, wo sie sich widersprechen, sonst sicher gelesen
+  const a = read({ mass: '4210', parts: [part('5.00', 'Ore_Tin', '322'), part('40.66', 'Ore_Copper', '652'), part('49.37', 'inert', '')] }, ['mass']);
+  const b = read({ mass: '7860', parts: [part('9.10', 'Ore_Tin', '475'), part('40.66', 'Ore_Copper', '652'), part('49.37', 'inert', '')] }, ['mass', 'parts.0.pct']);
+  assert.equal(sureAgree(a, b), false, 'Qualität 475 sicher, vorher 322');
+  assert.equal(sureAgree(a, read({ mass: '4210' }, ['mass'])), false);
+  assert.equal(sureAgree(read({ mass: '8095' }, ['mass']), read({ mass: '8895' }, ['mass'])), true, 'gelbe Werte dürfen schwanken');
+  assert.equal(sureAgree(read({}), read({ parts: [part('100', 'inert', '')] })), false, 'andere Zeilen');
+  // Bild unverändert: altes Verhalten (stabiles Paar, hier wäre 475 grün geworden); bewegt (moved): kein Paar
+  const sure = read({ parts: [part('9.10', 'Ore_Tin', '475'), part('40.66', 'Ore_Copper', '652'), part('49.37', 'inert', '')] }, ['mass']);
+  const half = read({ parts: [part('5.00', 'Ore_Tin', '322'), part('40.66', 'Ore_Copper', '652'), part('49.37', 'inert', '')] }, ['mass', 'parts.0.pct', 'parts.0.quality']);
+  let v = new LiveScanVoter();
+  v.next(structuredClone(half), empty());
+  assert.equal(v.next(structuredClone(sure), empty()).kind, 'new', 'ohne moved: Paar (gelb in der älteren)');
+  v = new LiveScanVoter();
+  v.next(structuredClone(half), empty());
+  assert.equal(v.next(structuredClone(sure), empty(), true).why, 'wartet', 'moved: 475 in der älteren nicht gleich gelesen');
+  assert.equal(v.next(structuredClone(sure), empty(), true).kind, 'new', 'danach zweimal gleich: Paar');
+  // repeats: dieselben sicheren Werte und keine Zahl deutlich anders = Fehlalarm; sonst etwas Neues
+  v = new LiveScanVoter();
+  assert.equal(v.repeats(read({})), false, 'ohne vorige Lesung');
+  v.next(read({}, ['mass']), empty());
+  assert.equal(v.repeats(read({}, ['mass'])), true);
+  assert.equal(v.repeats(read({ mass: '8895' }, ['mass'])), true, 'eine gelbe Ziffer anders: verlesen');
+  assert.equal(v.repeats(read({ mass: '4289' }, ['mass'])), false, 'gelbe Masse deutlich anders: ähnlicher Stein');
+  assert.equal(v.repeats(read({ resistance: '16' })), false, 'sicher anders');
+  assert.equal(v.repeats(noPanel()), false);
+  assert.equal(v.repeats(read({}, ['mass', 'scu', 'parts.0.pct', 'parts.0.quality', 'parts.1.pct', 'parts.1.quality', 'parts.2.pct'])), false, 'keine Zahl sicher');
+  v.next(noPanel(), empty());
+  assert.equal(v.repeats(noPanel()), true);
 });
 
 test('Live lesen: gleicher Stein verbessert nur (gelb -> grün mit sicherem Wert), nie Rückschritt', () => {
@@ -345,6 +380,570 @@ test('Takt von Live lesen: Ziel je Lage, CPU-Grenze, Screenshot und Fehler brems
   assert.ok(scanPause('liest', 200, 10, o, true) >= 1500, 'Screenshot');
   assert.ok(scanPause('liest', 200, 10, o, false, 3) >= 2400, 'Fehler');
   assert.ok(scanPause('liest', 200, 10, o, false, 20) <= 5000);
+});
+
+test('CPU-Konto: gleitendes Fenster, verbucht beim Ende, zulassen nur mit Platz', () => {
+  const w = new CpuWindow(10_000, 0.3);
+  assert.equal(w.cap, 3000);
+  assert.ok(w.fits(0, 3000));
+  assert.ok(!w.fits(0, 3001));
+  w.add(1000, 1000);
+  w.add(2000, 1500);
+  assert.equal(w.used(2000), 2500);
+  assert.ok(w.fits(2000, 500));
+  assert.ok(!w.fits(2000, 400, 200), 'Reserve zählt mit');
+  // Arbeit, die vor now - 10 s endete, zählt nicht mehr (genau 10 s: auch nicht)
+  assert.equal(w.used(11_000), 1500);
+  assert.equal(w.used(12_000), 0);
+  w.add(12_500, -5);
+  assert.equal(w.used(12_500), 0, 'negative CPU (Messfehler) zählt als 0');
+});
+
+test('Takt mit Änderungsdetektor: wann gelesen wird (entscheiden, Änderung, verbessern, nachsehen)', () => {
+  const o = DEFAULT_SCAN_SCHEDULE;
+  const none = { changed: false, steady: null };
+  // Frisch (Start, nach Pause): gleich lesen
+  let s = new ScanScheduler();
+  assert.equal(s.decide(0, { changed: null, steady: null }), 'nachsehen');
+  s.read(700, 400, 'nachsehen', { outcome: 'offen', panel: true, news: true });
+  assert.ok(s.wantsSteady);
+  // Abstimmung offen: nach der Mindestpause gleich, aber nicht in ein Bild, das sich gerade bewegt
+  assert.equal(s.nextDelay(700), o.minPauseMs);
+  assert.equal(s.decide(700 + o.minPauseMs - 1, { changed: false, steady: true }), null);
+  assert.equal(s.decide(700 + o.minPauseMs, { changed: true, steady: false }), null);
+  assert.equal(s.decide(700 + o.minPauseMs + 250, { changed: true, steady: true }), 'entscheiden');
+  // ... oder spätestens nach settleMaxMs (HUD wackelt dauernd)
+  assert.equal(s.decide(700 + o.settleMaxMs, { changed: true, steady: false }), 'entscheiden');
+  s.read(2400, 400, 'entscheiden', { outcome: 'ruhig', panel: true, news: true });
+  assert.ok(!s.wantsSteady);
+  // Ruhig und gleich: keine Lesung bis blindMs ("nachsehen")
+  for (let t = 2650; t < 2400 + o.blindMs; t += 250) assert.equal(s.decide(t, none), null, `t=${t}`);
+  assert.equal(s.decide(2400 + o.blindMs, none), 'nachsehen');
+  // Änderung: erst, wenn das Bild eine Prüfung lang stillsteht (zählende Werte)
+  s = new ScanScheduler();
+  s.read(700, 650, 'nachsehen', { outcome: 'ruhig', panel: true, news: true });
+  assert.equal(s.decide(1000, { changed: true, steady: false }), null);
+  assert.equal(s.decide(1250, { changed: true, steady: false }), null);
+  assert.equal(s.decide(1500, { changed: true, steady: true }), 'Änderung');
+  // Änderung wieder weg (Einblendung vorbei): nicht lesen
+  s = new ScanScheduler();
+  s.read(700, 650, 'nachsehen', { outcome: 'ruhig', panel: true, news: true });
+  assert.equal(s.decide(1000, { changed: true, steady: false }), null);
+  assert.equal(s.decide(1250, { changed: false, steady: null }), null);
+  // Gelbe Felder: nach improveMs nochmal, nach improveIdle Lesungen ohne Neues nicht mehr
+  s = new ScanScheduler();
+  s.read(700, 400, 'nachsehen', { outcome: 'verbessern', panel: true, news: true });
+  assert.equal(s.decide(700 + o.improveMs - 250, none), null);
+  let t = 700 + o.improveMs;
+  for (let i = 0; i < o.improveIdle; i++) {
+    assert.equal(s.decide(t, none), 'verbessern', `Runde ${i}`);
+    s.read(t + 700, 400, 'verbessern', { outcome: 'verbessern', panel: true, news: false });
+    t += 700 + o.improveMs;
+  }
+  assert.equal(s.decide(t, none), null, 'Verbessern bringt nichts mehr');
+  // reset (pausiert, Live neu an): wieder frisch, das Konto bleibt
+  s.reset();
+  assert.equal(s.decide(t, { changed: null, steady: null }), 'nachsehen');
+  assert.ok(s.window.used(t) > 0);
+});
+
+test('Takt mit Änderungsdetektor: Konto hält jedes 10-s-Fenster, Reserven und Fehlalarme', () => {
+  const o = DEFAULT_SCAN_SCHEDULE;
+  // Volles Konto: auch "entscheiden" wartet (ein Paar passt hinein, also nie im alten Takt)
+  let s = new ScanScheduler();
+  s.read(500, 950, 'nachsehen', { outcome: 'offen', panel: true, news: false, wall: 950 });
+  s.read(1500, 950, 'entscheiden', { outcome: 'offen', panel: true, news: false, wall: 950 });
+  s.read(2500, 950, 'entscheiden', { outcome: 'offen', panel: true, news: false, wall: 950 });
+  assert.equal(s.decide(3000, { changed: false, steady: true }), null);
+  assert.equal(s.decide(10_499, { changed: false, steady: true }), null);
+  assert.equal(s.decide(10_500, { changed: false, steady: true }), 'entscheiden');
+  // "verbessern" und "nachsehen" lassen Platz für improveReserve/blindReserve Lesungen, "Änderung" nicht
+  s = new ScanScheduler();
+  s.read(500, 700, 'nachsehen', { outcome: 'verbessern', panel: true, news: true });
+  s.read(1300, 700, 'verbessern', { outcome: 'verbessern', panel: true, news: true });
+  assert.equal(s.decide(1300 + o.improveMs, { changed: false, steady: null }), null, 'kein Platz für drei Lesungen danach');
+  assert.equal(s.decide(1300 + o.improveMs, { changed: true, steady: true }), 'Änderung');
+  // Nach einer Änderung changeReads Lesungen hintereinander (fast gleicher Stein: unklar-Pfad), auch wenn die
+  // Abstimmung "gleich" sagt; Schluss bei Übernahme oder ohne Panel
+  s = new ScanScheduler();
+  s.read(500, 500, 'nachsehen', { outcome: 'ruhig', panel: true, news: true });
+  s.read(1500, 500, 'Änderung', { outcome: 'ruhig', panel: true, news: false });
+  for (let i = 1; i < o.changeReads; i++) {
+    assert.ok(s.wantsSteady, `Folge ${i}`);
+    assert.equal(s.decide(1500 + 1000 * i - 500 + o.minPauseMs, { changed: false, steady: true }), 'entscheiden', `Folge ${i}`);
+    s.read(1500 + 1000 * i, 500, 'entscheiden', { outcome: 'ruhig', panel: true, news: false });
+  }
+  assert.ok(!s.wantsSteady, 'danach Schluss');
+  s = new ScanScheduler();
+  s.read(500, 500, 'Änderung', { outcome: 'ruhig', panel: true, news: true, adopted: true });
+  assert.ok(!s.wantsSteady, 'übernommen: keine Folge-Lesungen');
+  s = new ScanScheduler();
+  s.read(500, 500, 'Änderung', { outcome: 'ruhig', panel: false, news: false });
+  assert.ok(!s.wantsSteady, 'kein Panel: keine Folge-Lesungen');
+  // Ohne Anlass erst, wenn danach noch blindReserve Lesungen passen (Wechsel zu einem unklaren Stein); Prüfungen zählen
+  // dabei nur einmal (was von ihnen schon im Fenster liegt, gehört zu ihrem Teil)
+  s = new ScanScheduler();
+  for (let x = 0; x <= 1500; x += 250) s.tick(x, 7);
+  s.read(700, 650, 'nachsehen', { outcome: 'ruhig', panel: true, news: true });
+  s.read(1500, 650, 'nachsehen', { outcome: 'ruhig', panel: true, news: true });
+  let t = 1500;
+  let first = null;
+  while (first === null && t < 30_000) {
+    t += s.nextDelay(t);
+    s.tick(t, 7);
+    if (s.decide(t, { changed: false, steady: null })) first = t;
+  }
+  assert.equal(first, 11_650, 'erste Prüfung, nachdem beide Lesungen aus dem Fenster sind');
+  // Teure Lesung (1,4 s: die Reserve passt nie; teurer als das ganze Fenster): spätestens nach blindMaxMs trotzdem
+  for (const [cpu, at] of [[1400, 700 + o.blindMaxMs], [4000, 700 + o.blindMaxMs]]) {
+    s = new ScanScheduler();
+    s.read(700, cpu, 'nachsehen', { outcome: 'ruhig', panel: true, news: true });
+    assert.equal(s.decide(at - 1, { changed: false, steady: null }), null, `${cpu}`);
+    assert.equal(s.decide(at, { changed: false, steady: null }), 'nachsehen', `${cpu}`);
+  }
+  // Fehlalarme: Liest die Lesung wegen "Änderung" dasselbe wie die davor (same), keine Folge-Lesungen; nach falseAlarms
+  // davon lässt "Änderung" Platz für alarmReserve Lesungen (das Paar eines echten Wechsels)
+  s = new ScanScheduler();
+  s.read(700, 700, 'nachsehen', { outcome: 'ruhig', panel: true, news: true });
+  t = 1000;
+  for (let i = 0; i < o.falseAlarms; i++) {
+    assert.equal(s.decide(t, { changed: true, steady: true }), 'Änderung', `Fehlalarm ${i}`);
+    s.read(t + 700, 700, 'Änderung', { outcome: 'ruhig', panel: true, news: false, same: true });
+    assert.ok(!s.wantsSteady, 'Fehlalarm: keine Folge-Lesungen');
+    t += 1000;
+  }
+  assert.equal(s.decide(t, { changed: true, steady: true }), null, 'Fehlalarme: Platz für einen Wechsel bleibt');
+  t += 1000;
+  assert.equal(s.decide(10_700 + 1, { changed: true, steady: true }), 'Änderung', 'mit Platz für das Paar wieder');
+  s.read(11_400, 700, 'Änderung', { outcome: 'offen', panel: true, news: false });
+  assert.ok(s.wantsSteady, 'gebremst: noch die zweite Lesung des Paars');
+  s.read(12_200, 700, 'entscheiden', { outcome: 'ruhig', panel: true, news: true, adopted: true });
+  assert.ok(!s.wantsSteady);
+  // Ein Wechsel mit Neuem hebt die Bremse auf: wieder ohne Reserve und mit changeReads Lesungen
+  s.read(13_000, 700, 'Änderung', { outcome: 'offen', panel: true, news: false });
+  for (let i = 1; i < o.changeReads; i++) {
+    assert.ok(s.wantsSteady, `Folge ${i}`);
+    s.read(13_000 + 800 * i, 700, 'entscheiden', { outcome: 'ruhig', panel: true, news: false });
+  }
+  assert.ok(!s.wantsSteady);
+  // Fehlalarm auch über mehrere Lesungen: Änderung, deren Lesungen bis zur Entscheidung nichts in die Felder bringen
+  s = new ScanScheduler();
+  s.read(700, 500, 'nachsehen', { outcome: 'ruhig', panel: true, news: true });
+  t = 1000;
+  for (let i = 0; i < o.falseAlarms; i++) {
+    s.read((t += 600), 500, 'Änderung', { outcome: 'offen', panel: true, news: false });
+    while (s.wantsSteady) s.read((t += 600), 500, 'entscheiden', { outcome: 'ruhig', panel: true, news: false });
+  }
+  s.read((t += 600), 500, 'Änderung', { outcome: 'offen', panel: true, news: false });
+  s.read((t += 600), 500, 'entscheiden', { outcome: 'ruhig', panel: true, news: false });
+  assert.ok(!s.wantsSteady, `nach ${o.falseAlarms} Fehlalarmen nur noch ${o.alarmReserve} Folge-Lesung`);
+  // Die Schätzung ist die teuerste der letzten Lesungen mit Panel (lieber zu hoch), getrennt nach warm (Lesung davor
+  // fand ein Panel: index.ts liest mit der gemerkten Lage) und kalt (volle Suche, teurer)
+  s = new ScanScheduler();
+  assert.equal(s.cost, o.firstCostMs);
+  for (const c of [1000, 600, 900, 500]) s.read(0, c, 'nachsehen', { outcome: 'ruhig', panel: true, news: true });
+  assert.equal(s.cost, 900, 'warm');
+  s.read(0, 250, 'nachsehen', { outcome: 'ruhig', panel: false, news: false });
+  assert.equal(s.cost, 1000, 'kalt');
+  s.read(0, 1100, 'nachsehen', { outcome: 'ruhig', panel: true, news: true });
+  assert.equal(s.cost, 900, 'warm');
+  for (let i = 0; i < o.costMemory; i++) s.read(0, 640, 'nachsehen', { outcome: 'ruhig', panel: true, news: true });
+  assert.equal(s.cost, 640);
+  s.read(0, 250, 'nachsehen', { outcome: 'ruhig', panel: false, news: false });
+  assert.equal(s.cost, 1100, 'kalt');
+  // Zufällige Lagen über 10 min (Kosten nie über der Schätzung): kein 10-s-Fenster über cap
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
+  s = new ScanScheduler();
+  const log = [];
+  t = 0;
+  for (const c of [800, 800, 800]) s.read(0, c, 'nachsehen', { outcome: 'ruhig', panel: true, news: true });
+  while (t < 600_000) {
+    s.tick(t, 6);
+    log.push([t, 6]);
+    const why = s.decide(t, { changed: rnd() < 0.4, steady: rnd() < 0.6 });
+    if (why) {
+      const cpu = Math.min(s.cost, 400 + rnd() * 400);
+      const end = t + cpu * 0.95;
+      const r = rnd();
+      s.read(end, cpu, why, { outcome: r < 0.3 ? 'offen' : r < 0.6 ? 'verbessern' : 'ruhig', panel: rnd() < 0.9, news: rnd() < 0.5, same: rnd() < 0.2, wall: end - t });
+      log.push([end, cpu]);
+      t = end;
+    }
+    t += s.nextDelay(t);
+  }
+  let worst = 0;
+  for (const [e] of log) worst = Math.max(worst, log.filter(([x]) => x > e - o.windowMs && x <= e).reduce((a, [, c]) => a + c, 0));
+  assert.ok(worst <= s.window.cap, `höchstes 10-s-Fenster ${worst} ms`);
+  assert.ok(worst > 0.8 * s.window.cap, 'Bursts nutzen das Konto');
+});
+
+test('Takt auf einem langsamen PC oder mit kleinem Anteil: alter Takt, nie später als scanPause, im Mittel höchstens der Anteil', () => {
+  // Ein Paar passt nicht bequem ins Konto: Die zweite Lesung kommt nach der Pause wie scanPause, nicht erst, wenn die
+  // erste aus dem Fenster ist (vorher ~10 s); Prüfungen dazwischen nur kurz davor
+  for (const [share, cpu] of [[0.3, 1400], [0.3, 1900], [0.15, 690], [0.1, 1200], [0.2, 3000], [0.3, 5000]]) {
+    const s = new ScanScheduler({ cpuShare: share });
+    for (let i = 0; i < 3; i++) s.read(0, cpu, 'nachsehen', { outcome: 'ruhig', panel: true, news: false });
+    s.reset();
+    const log = [];
+    let t = 0;
+    let last = null;
+    let reads = 0;
+    while (t < 300_000) {
+      s.tick(t, 7);
+      log.push([t, 7]);
+      // Dauernder Bedarf: Detektor meldet Änderung, Abstimmung bleibt offen
+      const why = s.decide(t, { changed: true, steady: true });
+      if (why) {
+        const end = t + cpu;
+        if (last) assert.ok(t <= last.end + scanPause('liest', cpu, cpu, { ...DEFAULT_SCAN_PACING, cpuShare: share }) + 2 * DEFAULT_SCAN_SCHEDULE.tickMs, `${share}/${cpu}: ${t - last.end} ms Pause`);
+        s.read(end, cpu, why, { outcome: 'offen', panel: true, news: false, wall: cpu });
+        log.push([end, cpu]);
+        last = { end };
+        reads++;
+        t = end;
+      }
+      t += s.nextDelay(t);
+    }
+    const mean = log.reduce((a, [, c]) => a + c, 0) / 300_000;
+    assert.ok(mean <= share * 1.01, `${share}/${cpu}: Mittel ${mean.toFixed(3)}`);
+    assert.ok(worstWindow(log) <= share * 10_000 + cpu + 50, `${share}/${cpu}: höchstens cap plus eine Lesung`);
+    assert.ok(reads >= (300_000 * share) / cpu - 3, `${share}/${cpu}: ${reads} Lesungen`);
+  }
+  // Auf dem Testrechner (Lesung ~0,7 s) nie: dort hält das Konto jedes Fenster (siehe oben)
+  const s = new ScanScheduler();
+  for (let i = 0; i < 3; i++) s.read(0, 700, 'nachsehen', { outcome: 'ruhig', panel: true, news: false });
+  s.read(500, 700, 'nachsehen', { outcome: 'offen', panel: true, news: false, wall: 700 });
+  s.read(1400, 700, 'entscheiden', { outcome: 'offen', panel: true, news: false, wall: 700 });
+  s.read(2300, 700, 'entscheiden', { outcome: 'offen', panel: true, news: false, wall: 700 });
+  s.read(3200, 700, 'entscheiden', { outcome: 'offen', panel: true, news: false, wall: 700 });
+  assert.equal(s.decide(9000, { changed: false, steady: true }), null, 'Konto voll, kein alter Takt');
+});
+
+test('Takt ohne Prüfungen (Screenshot): gelesen wird nur mit Platz im Konto', () => {
+  const s = new ScanScheduler();
+  assert.equal(s.decideSlow(0), 'nachsehen');
+  for (const end of [800, 1600, 2400, 3200]) s.read(end, 700, 'nachsehen', { outcome: 'offen', panel: true, news: false, wall: 700 });
+  assert.equal(s.decideSlow(3500), null, 'Konto voll (auch ein einzelner Screenshot-Rückfall wartet)');
+  assert.equal(s.decideSlow(10_900), 'nachsehen');
+});
+
+test('CPU von Radar und Scan-Lesung: Radar-Bilder ganz in einer Lesung zählen nicht für die Lesung', () => {
+  const c = new SharedCpu();
+  let m = c.radarBegin();
+  assert.equal(c.radarEnd(m, 90), 90, 'sauberes Radar-Bild');
+  const r0 = c.radarInScan;
+  // Radar-Bild vor der Lesung begonnen, in ihr beendet: Radar nimmt den sauberen Wert, die Lesung zieht nichts ab
+  const early = c.radarBegin();
+  c.scanBegin();
+  assert.equal(c.radarEnd(early, 400), 90);
+  // Zwei Bilder ganz in der Lesung: je der saubere Wert ab
+  for (let i = 0; i < 2; i++) {
+    m = c.radarBegin();
+    assert.equal(c.radarEnd(m, 500), 90);
+  }
+  // Bild am Ende der Lesung: zählt mit (lieber zu hoch)
+  const late = c.radarBegin();
+  c.scanEnd();
+  assert.equal(c.radarEnd(late, 300), 90);
+  assert.equal(c.scanCpu(1000, r0), 820);
+  assert.equal(c.scanCpu(100, r0), 0, 'nie unter 0');
+  // Neue Lesung zwischen Beginn und Ende eines Radar-Bilds: nicht "ganz in einer Lesung"
+  const r1 = c.radarInScan;
+  m = c.radarBegin();
+  c.scanBegin();
+  c.scanEnd();
+  c.scanBegin();
+  c.radarEnd(m, 400);
+  c.scanEnd();
+  assert.equal(c.scanCpu(700, r1), 700);
+});
+
+// ---------- Änderungsdetektor an echten Bildern ----------
+const REGION = [1152, 392, 640, 640];
+/** 640x640-Bereichsaufnahme (RGB) mit dem Suchbereich-Bild file, um (dx, dy) verschoben; noise: ± Rauschen je Byte. */
+async function regionFrame(file, dx = 0, dy = 0, noise = 0) {
+  const layers = file ? [{ input: readFileSync(new URL(`./fixtures/hud/panel-2026-11-26/${file}`, import.meta.url)), left: 1184 + dx, top: 392 + dy }] : [];
+  const screen = await sharp({ create: { width: 1920, height: 1080, channels: 3, background: '#101418' } }).composite(layers).png().toBuffer();
+  const data = await sharp(screen)
+    .extract({ left: REGION[0], top: REGION[1], width: REGION[2], height: REGION[3] })
+    .removeAlpha()
+    .raw()
+    .toBuffer();
+  if (noise) {
+    let seed = 11;
+    for (let i = 0; i < data.length; i++) {
+      seed = (seed * 1103515245 + 12345) >>> 0;
+      data[i] = Math.max(0, Math.min(255, data[i] + Math.round(((seed / 4294967296) * 2 - 1) * noise)));
+    }
+  }
+  return { width: REGION[2], height: REGION[3], data };
+}
+
+test('Änderungsdetektor: gleiches Panel verschoben/verrauscht gleich, anderer Stein und erscheinendes Panel anders', async () => {
+  const files = Object.keys(TRUTH).filter((f) => f.endsWith('.png'));
+  const frames = Object.fromEntries(await Promise.all(files.map(async (f) => [f, await regionFrame(f)])));
+  for (const offset of [null, [0, 0]]) {
+    for (const f of files) {
+      const det = new ChangeDetector([REGION[0], REGION[1]], PROSPECTOR_1080.panel, PROSPECTOR_1080.search);
+      assert.deepEqual(det.check(frames[f]), { changed: null, steady: null, diffRef: null, diffPrev: null }, 'ohne Referenz');
+      det.setReference(frames[f], offset);
+      let c = det.check(frames[f]);
+      assert.equal(c.changed, false, `${f} gleich`);
+      assert.equal(c.steady, null, 'Stillstand nur bei Bedarf verglichen');
+      assert.equal(det.check(frames[f], true).steady, true);
+      for (const [dx, dy, noise] of [[3, -2, 0], [-6, 5, 0], [0, 0, 8], [2, 1, 6]]) {
+        c = det.check(await regionFrame(f, dx, dy, noise));
+        assert.equal(c.changed, false, `${f} ${dx}/${dy} Rauschen ${noise}: ${c.diffRef}`);
+      }
+      for (const g of files.filter((x) => x !== f)) {
+        c = det.check(frames[g], true);
+        assert.equal(c.changed, true, `${f} -> ${g} (${offset}): ${c.diffRef}`);
+        assert.equal(c.steady, false, 'eben erst gewechselt');
+      }
+    }
+  }
+  // Kein Panel -> Panel erscheint (Suchbereich); Panel -> weg (Panel-Lage)
+  const none = await regionFrame(null);
+  const det = new ChangeDetector([REGION[0], REGION[1]], PROSPECTOR_1080.panel, PROSPECTOR_1080.search);
+  det.setReference(none, null);
+  assert.equal(det.check(none).changed, false, 'leer bleibt leer');
+  assert.equal(det.check(frames[files[0]]).changed, true);
+  det.setReference(frames[files[0]], [0, 0]);
+  assert.equal(det.check(none).changed, true);
+  det.reset();
+  assert.equal(det.check(none).changed, null);
+});
+
+// ---------- Zeitlinie: Erscheinen bis Übernahme ----------
+const STONES = loadStones();
+/** Kosten wie gemessen (Mining 0.3.1, BlackHaloOCR, Median): Lesung mit Panel, Prüfung (Aufnahme + Detektor). */
+const COST = { wall: 660, cpu: 680, tick: 7 };
+const COST_OLD = { wall: 950, cpu: 1000 };
+
+/** Lesung eines Bilds von stone während des Einblendens: Zahlen zählen hoch (Anteil p), Markierungen wie im Bild. */
+function countingRead(shot, p) {
+  const r = shotRead(shot);
+  const up = (v) => (v && /^\d+(\.\d+)?$/.test(v) ? (Number(v) * p).toFixed((v.split('.')[1] ?? '').length) : v);
+  r.draft.mass = up(r.draft.mass);
+  r.draft.scu = up(r.draft.scu);
+  r.draft.instability = up(r.draft.instability);
+  for (const part of r.draft.parts) Object.assign(part, { pct: up(part.pct), quality: up(part.quality) });
+  return r;
+}
+
+/**
+ * Live lesen als Zeitlinie (ms) mit echtem Voter und echtem Takt, Ablauf wie scanTick/scanRead in index.ts: Stein a
+ * bis switchAt, dann Stein b. Jede Lesung liefert das nächste der 4 echten Bilder des Steins (Start bei s bzw. t). Der
+ * Detektor sieht genau den Steinwechsel (detect: false: übersieht ihn immer). countMs: so lange zählen die Werte von b
+ * nach dem Wechsel hoch (jede Prüfung ein anderes Bild, Zwischenstände so sicher gelesen wie im Bild: schlimmster
+ * Fall). strict: false lässt die strengere Paar-Regel nach einer Änderung weg (nur zum Vergleich). old: Takt bis 0.3.0
+ * (scanPause nach jeder Lesung, alte Kosten). cost/share: Kosten je Lesung und CPU-Anteil.
+ * Ergebnis: Zeit vom Wechsel bis zur Übernahme von b (null: nicht in 40 s), falsch grüne Werte, CPU-Protokoll.
+ */
+function timeline(a, b, s, t, { detect = true, old = false, switchAt = 12_000, until = switchAt + 40_000, countMs = 0, strict = true, cost = old ? COST_OLD : COST, share = 0.3 } = {}) {
+  const sched = new ScanScheduler({ cpuShare: share });
+  const voter = new LiveScanVoter();
+  let scan = empty();
+  let rock = null;
+  let ref = null;
+  let prevKey = null;
+  let latency = null;
+  const wrong = [];
+  const log = [];
+  const count = { [a]: s, [b]: t };
+  let now = 0;
+  while (now < until && latency === null) {
+    const counting = now >= switchAt && now < switchAt + countMs;
+    const key = now < switchAt ? a : counting ? `${b}@${now}` : b;
+    let check = { changed: null, steady: null };
+    if (ref !== null) {
+      const changed = detect ? key !== ref : false;
+      check = { changed, steady: prevKey !== null && (changed || sched.wantsSteady) ? key === prevKey : null };
+    }
+    prevKey = key;
+    let why = 'nachsehen';
+    if (!old) {
+      sched.tick(now, COST.tick);
+      log.push([now, COST.tick]);
+      why = sched.decide(now, check);
+      if (!why) {
+        now += sched.nextDelay(now);
+        continue;
+      }
+    }
+    const stone = now < switchAt ? a : b;
+    const shots = STONES[stone].shots;
+    const shot = shots[count[stone]++ % shots.length];
+    const r = counting ? countingRead(shot, (now - switchAt) / countMs) : shotRead(shot);
+    const end = now + cost.wall;
+    ref = key;
+    const changed = !old && check.changed === true && why === 'Änderung';
+    const same = voter.repeats(r);
+    const falseAlarm = changed && same;
+    if (changed) voter.forgetPair();
+    const step = voter.next(structuredClone(r), scan, !old && strict && (check.changed !== false || check.steady === false));
+    if (step.kind === 'new' || step.kind === 'update') scan = structuredClone(step.scan);
+    if (step.kind === 'new') {
+      rock = stone;
+      if (stone === b && now >= switchAt) latency = end - switchAt;
+    }
+    if (rock) {
+      for (const k of Object.keys(STONES[rock].truth)) {
+        const v = fieldValue(scan, k);
+        if (!scan.marks?.[k] && v !== undefined && v !== '' && !matchesTruth(STONES[rock].truth, k, v)) wrong.push(`${a}->${b} ${s}/${t}: ${rock} ${k}=${v}`);
+      }
+    }
+    const open = !falseAlarm && step.kind === 'none' && (step.why === 'wartet' || step.why === 'unklar');
+    log.push([end, cost.cpu]);
+    if (old) {
+      now = end + scanPause(open ? 'liest' : 'übernommen', cost.wall, cost.cpu, { ...DEFAULT_SCAN_PACING, cpuShare: share });
+    } else {
+      const outcome = open ? 'offen' : Object.keys(scan.marks ?? {}).length ? 'verbessern' : 'ruhig';
+      sched.read(end, cost.cpu, why, { outcome, panel: true, news: step.kind !== 'none', adopted: step.kind === 'new', same, wall: cost.wall });
+      now = end + sched.nextDelay(end);
+    }
+  }
+  return { latency, wrong, log };
+}
+
+/** Höchste CPU (ms) in einem 10-s-Fenster des Protokolls [[Ende, CPU], ...]. */
+const worstWindow = (log) => Math.max(0, ...log.map(([e]) => log.filter(([x]) => x > e - 10_000 && x <= e).reduce((sum, [, c]) => sum + c, 0)));
+
+const quantile = (v, q) => [...v].sort((x, y) => x - y)[Math.min(v.length - 1, Math.floor(q * v.length))];
+
+test('Live lesen Zeitlinie an 11 echten Steinen (alle Wechsel, alle Startbilder): schneller übernommen, nie grün falsch, Konto hält', () => {
+  const names = Object.keys(STONES);
+  const res = { neu: [], alt: [], blind: [] };
+  const never = { neu: 0, alt: 0, blind: 0 };
+  let worst = 0;
+  for (const a of names) {
+    for (const b of names) {
+      if (a === b) continue;
+      for (let s = 0; s < 4; s++) {
+        for (let t = 0; t < 4; t++) {
+          for (const [k, opts] of [['neu', {}], ['alt', { old: true }], ['blind', { detect: false }]]) {
+            const r = timeline(a, b, s, t, opts);
+            assert.deepEqual(r.wrong, [], `${k}: grün falsch`);
+            if (r.latency === null) never[k]++;
+            else res[k].push(r.latency);
+            if (k === 'alt') continue;
+            worst = Math.max(worst, worstWindow(r.log));
+          }
+        }
+      }
+    }
+  }
+  const stats = Object.fromEntries(
+    Object.entries(res).map(([k, v]) => [k, { median: quantile(v, 0.5), p90: quantile(v, 0.9), within3s: v.filter((x) => x <= 3000).length / v.length, never: never[k], n: v.length }]),
+  );
+  const info = JSON.stringify(stats);
+  // Gemessen (Mining 0.3.1, Kosten wie oben): neu Median 2,15 s, 85 % bis 3 s, p90 11,0 s; alt (0.3.0) Median 5,6 s,
+  // p90 12,3 s; Detektor blind Median 11,9 s (nachsehen erst, wenn danach drei Lesungen ins Konto passen). Der Rest (p90) sind Steine, deren 4 Bilder sich paarweise widersprechen
+  // (Modul zwischen den Aufnahmen verstellt): Dort entscheidet erst ein späteres Paar, mit jedem Takt.
+  assert.ok(stats.neu.median <= 2500, info);
+  assert.ok(stats.neu.within3s >= 0.8, info);
+  assert.ok(stats.alt.median >= 2 * stats.neu.median, info);
+  assert.ok(stats.neu.p90 < stats.alt.p90, info);
+  assert.ok(stats.neu.never <= stats.alt.never, info);
+  // Übersieht der Detektor den Wechsel, holt "nachsehen" ihn nach (langsamer, nie falsch, nie ganz verpasst)
+  assert.ok(stats.blind.median <= DEFAULT_SCAN_SCHEDULE.windowMs + 3000, info);
+  assert.equal(stats.blind.never, stats.alt.never, info);
+  assert.ok(worst <= 3000, `höchstes 10-s-Fenster ${worst} ms CPU`);
+});
+
+test('Live lesen Zeitlinie: Werte zählen beim Einblenden 1,5–5 s hoch, nie ein Zwischenstand grün', () => {
+  const names = Object.keys(STONES);
+  for (const countMs of [1500, 3000, 5000]) {
+    const lat = [];
+    let worst = 0;
+    let loose = 0;
+    for (const a of names) {
+      for (const b of names) {
+        if (a === b) continue;
+        for (const t of [0, 1, 2, 3]) {
+          const r = timeline(a, b, 0, t, { countMs });
+          assert.deepEqual(r.wrong, [], `${countMs} ms: grün falsch`);
+          if (r.latency !== null) lat.push(r.latency);
+          worst = Math.max(worst, worstWindow(r.log));
+          // Gegenprobe ohne die strengere Paar-Regel nach einer Änderung: dann werden Zwischenstände grün
+          loose += timeline(a, b, 0, t, { countMs, strict: false }).wrong.length;
+        }
+      }
+    }
+    // Gemessen (Kosten wie oben): Median ab dem Wechsel 1,5 s Zählen 4,6 s, 3 s 5,8 s, 5 s 11,0 s; alter Takt bei 3 s
+    // 8,9 s mit 17 falsch grünen Werten. Ohne die Regel bei 5 s 102 falsch grüne Werte.
+    assert.ok(quantile(lat, 0.5) <= countMs + 6500, `${countMs} ms: Median ${quantile(lat, 0.5)}`);
+    assert.ok(worst <= 3000, `${countMs} ms: höchstes 10-s-Fenster ${worst}`);
+    if (countMs === 5000) assert.ok(loose > 0, 'Gegenprobe: ohne die Regel falsch grün');
+  }
+});
+
+test('Live lesen Zeitlinie: langsamer PC und kleiner Anteil nicht langsamer als der alte Takt', () => {
+  const names = Object.keys(STONES);
+  for (const [label, neu, alt] of [
+    ['Lesung 1,36 s', { cost: { wall: 1360, cpu: 1360 } }, { old: true, cost: { wall: 1900, cpu: 2000 } }],
+    ['Anteil 0,15', { share: 0.15 }, { old: true, share: 0.15 }],
+  ]) {
+    const res = { neu: [], alt: [] };
+    let worst = 0;
+    for (const a of names) {
+      for (const b of names) {
+        if (a === b) continue;
+        for (const t of [0, 1, 2, 3]) {
+          const n = timeline(a, b, 0, t, neu);
+          const o = timeline(a, b, 0, t, alt);
+          assert.deepEqual(n.wrong, [], `${label}: grün falsch`);
+          if (n.latency !== null) res.neu.push(n.latency);
+          if (o.latency !== null) res.alt.push(o.latency);
+          worst = Math.max(worst, worstWindow(n.log) - worstWindow(o.log));
+        }
+      }
+    }
+    // Gemessen: Lesung 1,36 s Median 7,7 s (alt 9,9 s mit 2 s je Lesung), Anteil 0,15 7,2 s (alt 9,0 s)
+    const info = `${label}: neu ${quantile(res.neu, 0.5)}/${quantile(res.neu, 0.9)}, alt ${quantile(res.alt, 0.5)}/${quantile(res.alt, 0.9)}`;
+    assert.ok(quantile(res.neu, 0.5) <= quantile(res.alt, 0.5), info);
+    assert.ok(quantile(res.neu, 0.9) <= quantile(res.alt, 0.9), info);
+    assert.ok(res.neu.length >= res.alt.length, info);
+    assert.ok(worst <= 200, `${label}: 10-s-Fenster höchstens wie beim alten Takt (+${worst} ms)`);
+  }
+});
+
+test('Live lesen: Detektor gibt dauernd Fehlalarm (gleiches Panel, echter Voter) – Bremse spart Lesungen, Wechsel trotzdem übernommen', () => {
+  const run = (opts) => {
+    const sched = new ScanScheduler(opts);
+    const voter = new LiveScanVoter();
+    let scan = empty();
+    let late = 0;
+    let adoptedB = null;
+    let t = 0;
+    while (t < 90_000 && adoptedB === null) {
+      sched.tick(t, 7);
+      const b = t >= 60_000;
+      const why = sched.decide(t, { changed: t > 0, steady: true });
+      if (why) {
+        const r = b ? read({ mass: '6376', scu: '18.39', parts: [part('9.97', 'Ore_Tin', '537'), part('40.66', 'Ore_Iron', '210'), part('49.37', 'inert', '')] }) : read({});
+        const changed = why === 'Änderung';
+        const same = changed && voter.repeats(r);
+        if (changed) voter.forgetPair();
+        const step = voter.next(r, scan, true);
+        if (step.kind === 'new' || step.kind === 'update') scan = structuredClone(step.scan);
+        if (b && step.kind === 'new') adoptedB = t + 680 - 60_000;
+        const open = !same && step.kind === 'none' && step.why === 'wartet';
+        sched.read(t + 680, 680, why, { outcome: open ? 'offen' : 'ruhig', panel: true, news: step.kind !== 'none', adopted: step.kind === 'new', same, wall: 680 });
+        if (t >= 20_000 && !b) late++;
+        t += 680;
+      }
+      t += sched.nextDelay(t);
+    }
+    return { late, adoptedB };
+  };
+  // Ohne Bremse dauernd am Limit (~4 Lesungen je 10 s, gemessen 16 in 40 s); gebremst hält das
+  // Konto eine Lesung für einen echten Wechsel frei (gemessen 12 in 40 s, CPU-Mittel ~0,19).
+  const braked = run({});
+  const free = run({ falseAlarms: Infinity });
+  assert.ok(braked.late <= 12 && braked.late < free.late, `${braked.late} Lesungen in 40 s Fehlalarm (ohne Bremse ${free.late})`);
+  assert.ok(braked.adoptedB !== null && braked.adoptedB <= 11_000, `Wechsel nach ${braked.adoptedB} ms übernommen`);
 });
 
 // ---------- Ablauf in der App (gefälschter Bildschirm) ----------
