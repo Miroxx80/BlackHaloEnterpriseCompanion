@@ -44,7 +44,7 @@ export function shapeThumb(shape, cls = 'se-thumb') {
   return s;
 }
 
-/** Beispiel der Vorschau ohne Angaben (wie bisher). */
+/** Beispiel der Vorschau ohne Angaben. */
 const SAMPLE = { label: 'Landeerlaubnis', iconName: 'tower', keyText: 'lalt+n', isAction: false, holdText: '' };
 
 /**
@@ -90,7 +90,7 @@ function previewKey(sample) {
 /**
  * Editor öffnen. host: Element, an das der Dialog gehängt wird; api: Modul-API (post/put); shape: vorhandene Form
  * (Bearbeiten) oder null (neu); usedBy: Buttons, die sie benutzen (Hinweis); sample: Beispiel für die Vorschau
- * ({ label, iconName, keyText, isAction, holdText, w, h }, fehlende Werte wie bisher „Landeerlaubnis“, tower, lalt+n).
+ * ({ label, iconName, keyText, isAction, holdText, w, h }, fehlende Werte aus SAMPLE: „Landeerlaubnis“, tower, lalt+n).
  * Gibt { done, close() } zurück: done liefert die gespeicherte Form oder null (abgebrochen/geschlossen).
  */
 export function openShapeEditor({ host, api, shape = null, usedBy = [], sample = null }) {
@@ -260,7 +260,7 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [], sample =
     const phone = window.innerWidth <= 620;
     placeInfo();
     const availW = Math.max(160, stageCol.clientWidth || window.innerWidth - 32);
-    // Höhe wie bis Controls 0.7.0 (60 % des Fensters, Handy 46 %): Zellen groß genug, dass auch die Kantengriffe
+    // Höhe 60 % des Fensters (Handy 46 %), höchstens 720 px: Zellen groß genug, dass auch die Kantengriffe
     // kurzer Kanten (1 Zelle) neben den Eckpunkten erreichbar bleiben
     const availH = Math.max(200, Math.min(window.innerHeight * (phone ? 0.46 : 0.6), 720));
     scale = Math.max(8, Math.min(CELL_MAX, availW / (s.w + 2 * PAD), availH / (s.h + 2 * PAD)));

@@ -206,8 +206,8 @@ test('partsWarnings: Überdeckung, ragt aus dem Umriss, Texthöhe (feste Reihenf
   assert.deepEqual(text({ h: 1, size: 'l', lines: 1 }), tooLow('l'));
   assert.deepEqual(text({ h: 0.5, size: 's', lines: 1 }), tooLow('s'));
   assert.deepEqual(text({ h: 0.5, size: 'auto', lines: 2 }), []);
-  // Mit Halten-/Zustandszeile darunter (0,6 Zellen) passt es nicht mehr: Warnung withSub (Bugtest l2 und m1:
-  // „Waffengruppe eins und zwei“ mit Halten 1,5 s war mitten durch die Buchstaben angeschnitten)
+  // Mit Halten-/Zustandszeile darunter (0,6 Zellen) passt es nicht mehr: Warnung withSub (z. B. „Waffengruppe eins
+  // und zwei“ in L, zweizeilig, mit Halten 1,5 s; die Fläche stellt die Schrift dann kleiner dar)
   assert.deepEqual(text({ h: 2.5, size: 'l', lines: 2 }), withSub('l'));
   assert.deepEqual(text({ h: 2.75, size: 'l', lines: 2 }), withSub('l'));
   assert.deepEqual(text({ h: 3, size: 'l', lines: 2 }), [], '3 − 0,6 = 2,4 ≥ 2,3');

@@ -1,5 +1,5 @@
 // Inhalt eines Knopfs (.key) auf der Controls-Fläche: Fläche der eigenen Form und Symbol, Taste, Beschriftung,
-// Zustandszeile. Standardanordnung (wie bis Controls 0.7.0) oder freie Platzierung (shape.parts, Modus „Frei“ im
+// Zustandszeile. Standardanordnung (ohne shape.parts) oder freie Platzierung (shape.parts, Modus „Frei“ im
 // Formen-Editor). Die Fläche (ui/index.js makeKey) und die Vorschau im Formen-Editor benutzen dieselbe Funktion.
 //
 // Freie Platzierung: Jedes Kästchen liegt absolut in Prozent des Buttons (partPercent aus shapeGeometry.js, hängt nur
@@ -12,7 +12,7 @@ import { partPercent, svgPathOf } from './shapeGeometry.js';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /** Fläche und Rand einer eigenen Form (SVG im Entwurfsrahmen, auf den Button gestreckt; Rand innen, siehe shell.css). */
-export function shapeSvg(shape) {
+function shapeSvg(shape) {
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('class', 'key-shape');
   svg.setAttribute('viewBox', `0 0 ${shape.w} ${shape.h}`);
@@ -29,7 +29,7 @@ export function shapeSvg(shape) {
 }
 
 /** Zeichen (Codepunkte) einer Zeile; zweizeilig: das längste Wort oder die halbe Länge, je nachdem, was länger ist. */
-export function textLength(text, lines) {
+function textLength(text, lines) {
   const s = String(text ?? '').trim();
   const all = [...s].length;
   if (lines !== 2) return Math.max(1, all);

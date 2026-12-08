@@ -535,7 +535,7 @@ test('Verlauf und Vergleich mit freier Platzierung', () => {
   assert.equal(h.present.parts.text.x, 1.25);
   h = E.historyRedo(h);
   assert.equal(h.present.parts.text.x, 1.5);
-  // Formen ohne parts: Entwurf mit parts null, gleich wie vorher
+  // Formen ohne parts: Entwurf mit parts null, gleich einem Entwurf ohne das Feld
   assert.equal(E.stateFromShape(E.evaluate(SKETCH).shape).parts, null);
   assert.ok(E.sameState({ ...SKETCH }, { ...SKETCH, parts: null }));
 });

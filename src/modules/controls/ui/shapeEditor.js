@@ -107,7 +107,7 @@ export function templateState(id, w = NEW_FRAME.w, h = NEW_FRAME.h) {
 
 /**
  * Vorlage im aktuellen Rahmen; die freie Platzierung bleibt (gleicher Rahmen, nichts wird geklemmt; ragt ein Kästchen
- * danach aus dem Umriss, warnt evaluate). Ein eigenes Beschriftungsfeld fällt wie bisher weg.
+ * danach aus dem Umriss, warnt evaluate). Ein eigenes Beschriftungsfeld fällt weg.
  */
 export function applyTemplate(state, id) {
   return { ...templateState(id, state.w, state.h), parts: copyParts(state.parts) };
