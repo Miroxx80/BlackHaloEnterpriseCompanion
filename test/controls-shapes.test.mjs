@@ -1,4 +1,4 @@
-// Eigene Button-Formen (experimentell, controls.shapeEditor): Modell und Prüfung, Belegung als Zellmaske (Skizze 47:
+// Eigene Button-Formen (experimentell, controls.shapeEditor): Modell und Prüfung, Belegung als Zellmaske (Skizze „Haus“:
 // Dach, Aussparung unten links, Halbkreis rechts), Invarianten (Sichtbares und Klickfläche in der Maske), gleiche
 // Entscheidung in Server und Oberfläche, Speicher shapes.json, REST, Schalter, Konflikte und Neu-Platzieren, Laden mit
 // überlappenden Daten und die unveränderte Anordnung für Standard-Elemente (wie 0.3.8).
@@ -13,7 +13,7 @@ import { layoutConflicts, relocateLayout } from '../dist/modules/controls/canvas
 import { createShapeStore } from '../dist/modules/controls/shapes.js';
 import * as L from '../dist/modules/controls/ui/canvasLayout.js';
 import {
-  AREA_EPS, MAX_SHAPES, cellAreas, checkShapeGeometry, clipPathOf, customShapeId, growMask, labelBox, occupiedOverlap, pointInPolygon,
+  AREA_EPS, MAX_SHAPES, cellAreas, checkShapeGeometry, clipPathOf, customShapeId, growMask, labelBox, occupiedOverlap,
   polygonArea, scaledPolygon, shapeMask, shapePolygon, svgPathOf,
 } from '../dist/modules/controls/ui/shapeGeometry.js';
 
@@ -61,11 +61,21 @@ const putCanvas = (base, device, items, decor = {}) => send(base, 'PUT', `/canva
 const getCanvas = async (base, device) => (await send(base, 'GET', `/canvas?device=${device}`)).body;
 
 /**
- * Skizze 47.png nachgebaut (Entwurfsrahmen 14 × 10, auf einen Button mit 7 × 5 Zellen gestreckt): Dach mit Spitze oben,
+ * Skizze „Haus“ (Entwurfsrahmen 14 × 10, auf einen Button mit 7 × 5 Zellen gestreckt): Dach mit Spitze oben,
  * Aussparung unten links (2 × 2 Zellen, Kanten genau auf Rasterlinien), Bogen rechts. Rote Umrandung = Maske.
  */
 const SKETCH = { name: 'Haus', points: [{ x: 0, y: 2 }, { x: 6, y: 0 }, { x: 11, y: 1, bulge: 3 }, { x: 11, y: 10 }, { x: 4, y: 10 }, { x: 4, y: 6 }, { x: 0, y: 6 }] };
 const SKETCH_MASK_7x5 = ['1111111', '1111111', '1111111', '0011111', '0011111'];
+/** Liegt der Punkt im Polygon (Gerade-Ungerade-Regel)? */
+function pointInPolygon(poly, px, py) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i];
+    const [xj, yj] = poly[j];
+    if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
 const rows = (mask, w) => Array.from({ length: mask.length / w }, (_, y) => [...mask.slice(y * w, y * w + w)].join(''));
 const geo = (raw) => {
   const r = checkShapeGeometry(raw);
@@ -137,7 +147,7 @@ test('Formen: ungültige Geometrie mit deutscher Meldung', () => {
 
 // ---- Belegung (Maske) ----
 
-test('Maske: Skizze 47 – Dach und Bogen belegen ihre ganzen Zellen, die Aussparung bleibt frei', () => {
+test('Maske: Skizze „Haus“ – Dach und Bogen belegen ihre ganzen Zellen, die Aussparung bleibt frei', () => {
   const s = geo(SKETCH);
   assert.deepEqual(rows(shapeMask(s, 7, 5), 7), SKETCH_MASK_7x5, 'rote Umrandung');
   // Im Entwurfsraster (14 × 10): Zellen rechts oben neben dem Dach und unten rechts neben dem Bogen sind frei

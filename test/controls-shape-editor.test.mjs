@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import * as E from '../dist/modules/controls/ui/shapeEditor.js';
 import { BULGE_STEP, FRAME_MAX, POINTS_MAX, POINTS_MIN, SHAPE_NAME_MAX, checkShapeGeometry, shapeMask } from '../dist/modules/controls/ui/shapeGeometry.js';
 
-// Skizze aus Test C: Dach, Bogen rechts, Aussparung unten links (14 × 10)
+// Skizze „Haus“ wie in controls-shapes.test.mjs: Dach, Bogen rechts, Aussparung unten links (14 × 10)
 const SKETCH = {
   w: 14, h: 10, label: null,
   points: [{ x: 0, y: 2 }, { x: 6, y: 0 }, { x: 11, y: 1, bulge: 3 }, { x: 11, y: 10 }, { x: 4, y: 10 }, { x: 4, y: 6 }, { x: 0, y: 6 }],
@@ -121,7 +121,7 @@ test('Bögen bleiben im Rahmen: Ziehen und Pfeiltasten begrenzt, Umschalten an d
     const b = E.outlineBounds(st);
     return b.minX >= -1e-9 && b.minY >= -1e-9 && b.maxX <= st.w + 1e-9 && b.maxY <= st.h + 1e-9;
   };
-  // Haus 11 × 10 (Bugtest): rechte Kante liegt am Rahmen
+  // Haus 11 × 10: rechte Kante liegt am Rahmen
   const house = { w: 11, h: 10, label: null, points: [{ x: 0, y: 2 }, { x: 6, y: 0 }, { x: 11, y: 2 }, { x: 11, y: 10 }, { x: 3, y: 10 }, { x: 3, y: 6 }, { x: 0, y: 6 }] };
   const t = E.toggleArc(house, 2);
   assert.equal(t.points[2].bulge, 2, 'Viertel der Sehne nach außen');

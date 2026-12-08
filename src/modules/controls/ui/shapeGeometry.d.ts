@@ -27,6 +27,7 @@ export const ARC_SEGMENTS: number;
 
 export function customShapeId(shape: unknown): string | null;
 export function customShapeRef(id: string): string;
+export function geometryKey(shape: ShapeGeometry): string;
 export function polygonArea(poly: Point[]): number;
 export function shapePolygon(shape: ShapeGeometry): Point[];
 export function scaledPolygon(shape: ShapeGeometry, W: number, H: number): Point[];
@@ -35,7 +36,6 @@ export function shapeMask(shape: ShapeGeometry, W: number, H: number): CellMask;
 export function labelBox(shape: ShapeGeometry, W: number, H: number): ShapeRect;
 export function clipPathOf(shape: ShapeGeometry): string;
 export function svgPathOf(shape: ShapeGeometry): string;
-export function pointInPolygon(poly: Point[], px: number, py: number): boolean;
 export function isSimplePolygon(poly: Point[]): boolean;
 export function checkShapeGeometry(raw: unknown): { shape: ShapeGeometry; error?: undefined } | { error: string; shape?: undefined };
 export function occupiedOverlap(a: ShapeRect, ma: CellMask | null, b: ShapeRect, mb: CellMask | null): boolean;

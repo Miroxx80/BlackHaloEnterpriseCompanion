@@ -33,7 +33,7 @@ const fmtBounds = (b: Rectangle) => `${b.width}x${b.height} bei ${b.x},${b.y}`;
  * - von Bildschirmaufnahmen ausgenommen (setContentProtection): die eigene OCR liest es nicht mit
  * - lädt /modules/mining/overlay.html vom lokalen Server, ein Client wie das Handy
  *
- * Selbstheilung (vorher half nur Aus/An im Tray), jede mit Grund im Log (WARN "Overlay: ..."):
+ * Selbstheilung, jede mit Grund im Log (WARN "Overlay: ..."):
  * - Darstellungsprozess abgestürzt/hängt, Grafikprozess abgestürzt, Hauptbildschirm gewechselt, Fenster von außen
  *   geschlossen: Fenster neu aufbauen
  * - Seite nicht geladen: mit wachsendem Abstand neu laden (2 ... 30 s), HTTP-Fehler (Seite fehlt auf dem Server,

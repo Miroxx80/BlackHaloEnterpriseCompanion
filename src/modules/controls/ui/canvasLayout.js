@@ -4,8 +4,8 @@
 // Gestaltungselemente (kind 'heading' | 'line') gibt es nur in der Anordnung, IDs "#h-..." bzw. "#l-...".
 // Die Grenzen müssen zu src/modules/controls/canvas.ts passen (der Server prüft genauso).
 //
-// Belegung (occ): Zwei Elemente dürfen keine Rasterzelle teilen. Ohne occ belegt jedes Element sein ganzes Rechteck
-// (wie bis 0.3.8). occ(id, w, h) liefert für ein Element die Maske seiner belegten Zellen (Uint8Array w*h, siehe
+// Belegung (occ): Zwei Elemente dürfen keine Rasterzelle teilen. Ohne occ belegt jedes Element sein ganzes Rechteck.
+// occ(id, w, h) liefert für ein Element die Maske seiner belegten Zellen (Uint8Array w*h, siehe
 // shapeMask in shapeGeometry.js) oder null (ganzes Rechteck); so passt ein anderes Element in die Aussparung eines
 // Buttons mit eigener Form. Alle Funktionen, die Plätze prüfen oder suchen, nehmen occ als letzten Parameter.
 import { growMask, occupiedOverlap } from './shapeGeometry.js';

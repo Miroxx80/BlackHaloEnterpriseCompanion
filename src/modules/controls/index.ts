@@ -23,7 +23,7 @@ import { createTelemetryHub } from './telemetry/hub.js';
 import { loadShipIndex, resolveShip } from './telemetry/ships.js';
 import { BUTTON_STATE_FIELDS, parseFieldmap, type FieldMap } from './telemetry/model.js';
 import type { TelemetrySource } from './telemetry/source.js';
-import { BULGE_STEP, customShapeId, customShapeRef, FRAME_MAX, FRAME_MIN, MAX_SHAPES, POINTS_MAX, POINTS_MIN, SHAPE_NAME_MAX, shapeMask } from './ui/shapeGeometry.js';
+import { BULGE_STEP, customShapeId, customShapeRef, FRAME_MAX, geometryKey, FRAME_MIN, MAX_SHAPES, POINTS_MAX, POINTS_MIN, SHAPE_NAME_MAX, shapeMask } from './ui/shapeGeometry.js';
 
 /** Button aus der Config (modules.controls.buttons): nur noch Vorgabe, bis es buttons-<profil>.json gibt. */
 interface ConfigButton {
@@ -519,9 +519,8 @@ const mod: BhModule = {
         const id = req.params.id;
         const next = shapes.prepareUpdate(id, req.body, { partial });
         const old = shapes.get(id)!;
-        const geometry = (x: CustomShape) => JSON.stringify([x.w, x.h, x.points, x.label ?? null]);
         let moved: OccupancyResult = { devices: {} };
-        if (geometry(old) !== geometry(next)) {
+        if (geometryKey(old) !== geometryKey(next)) {
           const plans = PROFILES.flatMap((p) => {
             const buttons = store.listOf(p);
             const users = buttons.filter((b) => b.shape === customShapeRef(id));

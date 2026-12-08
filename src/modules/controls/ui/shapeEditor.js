@@ -19,7 +19,7 @@ export const TEMPLATES = [
 /** Rahmen einer neuen Form (wie ein Button der automatischen Anordnung). */
 export const NEW_FRAME = { w: 8, h: 6 };
 /** Schritte, die Rückgängig höchstens zurückgeht. */
-export const HISTORY_MAX = 100;
+const HISTORY_MAX = 100;
 /** Pfeilhöhe eines Viertelkreises je Sehnenlänge ((√2 - 1) / 2): Ecken der Vorlage „Abgerundet“, Bögen von „Rund“. */
 const QUARTER = 0.20710678118654752;
 
@@ -122,7 +122,7 @@ export function edgeHandle(state, i) {
 }
 
 /** Zeigerposition (Zellen, auch Bruchteile) auf den nächsten Rasterpunkt im Rahmen. */
-export function snapToGrid(state, x, y) {
+function snapToGrid(state, x, y) {
   return { x: clamp(Math.round(x), 0, state.w), y: clamp(Math.round(y), 0, state.h) };
 }
 

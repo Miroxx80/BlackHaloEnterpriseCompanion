@@ -7,7 +7,7 @@ import {
   decorKind, defaultDeviceName, defaultSize, extent, findFree, fitWidth, isDeviceId, moveRect, newDecorId, newDeviceId, placeNewButtons, readingOrder, resizeBy,
   resizeRect, resolveOverlaps, rotateLine,
 } from './canvasLayout.js';
-import { SHAPE_NAME_MAX, clipPathOf, customShapeId, customShapeRef, labelBox, shapeMask, svgPathOf } from './shapeGeometry.js';
+import { SHAPE_NAME_MAX, clipPathOf, customShapeId, customShapeRef, geometryKey, labelBox, shapeMask, svgPathOf } from './shapeGeometry.js';
 import { copyName, maskOutline } from './shapeEditor.js';
 import { openShapeEditor, shapeThumb } from './shapeEditorView.js';
 import { DEFAULT_SHAPE, LABEL_MAX, MODIFIERS, SHAPES, comboOf, idOfKey, keyFromCode, normalizeKeySpec, parseAction, parseHold } from './buttonDefs.js';
@@ -391,7 +391,7 @@ export async function mount(root, api) {
     const on = shapeOn();
     shapesItem.hidden = !on;
     if (!on && activeEditor) {
-      // Entscheidung: schließen statt nur lesen; Speichern ginge ohnehin nicht mehr (Server antwortet 403)
+      // Schließen statt nur lesen: Speichern ginge ohnehin nicht mehr (Server antwortet 403)
       activeEditor.close();
       showAlert('Experimentelle Funktionen wurden ausgeschaltet: Der Formen-Editor ist geschlossen, ungespeicherte Änderungen sind verworfen. Vorhandene Formen bleiben.', { title: 'Formen', autoHide: false });
     }
@@ -1726,7 +1726,6 @@ export async function mount(root, api) {
   }
 
   // ---- Buttons (je Profil vom Server, für alle Geräte gleich) ----
-  /** Der Knopf selbst. Drücken schickt nur die ID; Taste und Aktion nimmt der Server aus seinem Speicher. */
   /** Fläche und Rand einer eigenen Form (SVG im Entwurfsrahmen, auf den Button gestreckt; Rand innen, siehe shell.css). */
   function shapeSvg(shape) {
     const svg = document.createElementNS(SVG_NS, 'svg');
@@ -1746,6 +1745,7 @@ export async function mount(root, api) {
   /** Eigene Form eines Buttons aus der Bibliothek (undefined: Standardform oder Form fehlt, dann eckig). */
   const customShapeOf = (b) => shapeLib.get(customShapeId(b.shape));
 
+  /** Der Knopf selbst. Drücken schickt nur die ID; Taste und Aktion nimmt der Server aus seinem Speicher. */
   function makeKey(b) {
     const gameAction = driverName === 'game-action' && b.action;
     const shape = customShapeOf(b);
@@ -1828,7 +1828,7 @@ export async function mount(root, api) {
       setButtonNode(b);
     }
     // Buttons, deren Belegung sich geändert hat (neue oder geänderte eigene Form), bleiben; andere weichen aus
-    const geo = (x) => (x ? JSON.stringify([x.w, x.h, x.points, x.label ?? null]) : '');
+    const geo = (x) => (x ? geometryKey(x) : '');
     const reshaped = [...new Set([...before.keys(), ...shapeOfKey.keys()])].filter((k) => geo(before.get(k)) !== geo(shapeOfKey.get(k)));
     fixed = [...new Set([...fixed, ...reshaped])];
     rebuildElements();

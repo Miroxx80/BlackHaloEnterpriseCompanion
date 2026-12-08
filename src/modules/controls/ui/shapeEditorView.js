@@ -78,7 +78,7 @@ function previewKey() {
 /**
  * Editor öffnen. host: Element, an das der Dialog gehängt wird; api: Modul-API (post/put); shape: vorhandene Form
  * (Bearbeiten) oder null (neu); usedBy: Buttons, die sie benutzen (Hinweis).
- * Gibt { done, close(notice) } zurück: done liefert die gespeicherte Form oder null (abgebrochen/geschlossen).
+ * Gibt { done, close() } zurück: done liefert die gespeicherte Form oder null (abgebrochen/geschlossen).
  */
 export function openShapeEditor({ host, api, shape = null, usedBy = [] }) {
   const isNew = !shape;
@@ -99,7 +99,7 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [] }) {
   const cur = () => live ?? hist.present;
 
   // ---- Aufbau ----
-  const title = el('h2', { id: 'se-title' }, isNew ? 'Neue Form' : `Form bearbeiten`);
+  const title = el('h2', { id: 'se-title' }, isNew ? 'Neue Form' : 'Form bearbeiten');
   const closeX = el('button', { type: 'button', class: 'btn btn-ghost btn-icon', 'aria-label': 'Abbrechen', title: 'Abbrechen (Esc)', onclick: () => requestCancel() }, icon('x', 's'));
   const tbtn = (label, iconName, onclick, extra = {}) =>
     el('button', { type: 'button', class: 'btn se-tool', 'aria-label': label, title: label, onclick, ...extra }, icon(iconName, 's'), el('span', { class: 'lbl' }, label));
@@ -274,7 +274,7 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [] }) {
     }
 
     // Griffe: Eckpunkte, Kantenmitten, eigenes Beschriftungsfeld (verschieben, Größe)
-    if (sel && ((sel.type === 'pt' && sel.index >= s.points.length) || (sel.type === 'edge' && sel.index >= s.points.length))) sel = null;
+    if (sel && sel.index >= s.points.length) sel = null;
     const n = s.points.length;
     const mids = syncHandles('mid', n, () => el('button', { type: 'button', class: 'se-h se-mid', 'data-kind': 'mid', tabindex: '-1' }));
     mids.forEach((b, i) => {
@@ -665,9 +665,6 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [] }) {
     close() {
       drag = null;
       finish(null);
-    },
-    get dirty() {
-      return dirty();
     },
   };
 }

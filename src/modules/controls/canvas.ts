@@ -267,7 +267,7 @@ function parseCanvas(raw: unknown, known: ReadonlyMap<string, ElementType>, { le
   return { version: LAYOUT_VERSION, cell: CANVAS_CELL, name, updatedAt, items: { ...items }, decor: { ...decor }, hidden };
 }
 
-/** Element-IDs einer Anordnung in Lesereihenfolge (oben nach unten, links nach rechts, dann ID). */
+/** Elemente einer Anordnung in Lesereihenfolge (oben nach unten, links nach rechts, dann ID). */
 function readingOrder(entries: Placed[]): Placed[] {
   return entries.slice().sort((a, b) => a.rect.y - b.rect.y || a.rect.x - b.rect.x || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }

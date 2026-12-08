@@ -58,6 +58,8 @@ export function customShapeId(shape) {
 }
 /** shape-Feld eines Buttons für eine eigene Form. */
 export const customShapeRef = (id) => `${CUSTOM_PREFIX}${id}`;
+/** Schlüssel der Geometrie (Rahmen, Punkte, Beschriftungsfeld; ohne Name): gleich = gleiche Belegung und Darstellung. */
+export const geometryKey = (shape) => JSON.stringify([shape.w, shape.h, shape.points, shape.label ?? null]);
 
 const isObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isInt = (v) => typeof v === 'number' && Number.isInteger(v);
@@ -302,17 +304,6 @@ export function clipPathOf(shape) {
 /** SVG-Pfad des Umrisses im Entwurfsrahmen (viewBox "0 0 w h", preserveAspectRatio="none"). */
 export function svgPathOf(shape) {
   return `M${shapePolygon(shape).map(([x, y]) => `${fmt(x)} ${fmt(y)}`).join(' L')} Z`;
-}
-
-/** Liegt der Punkt im Polygon (Gerade-Ungerade-Regel)? Für Tests und den Editor. */
-export function pointInPolygon(poly, px, py) {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, yi] = poly[i];
-    const [xj, yj] = poly[j];
-    if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
 }
 
 // ---- Prüfung ----
