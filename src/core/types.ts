@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import type { ExperimentalView } from './experimental.js';
 
 /** companion = läuft auf dem Gaming-PC jedes Nutzers; hub = zentraler Org-Server (später). */
 export type Role = 'companion' | 'hub';
@@ -180,6 +181,8 @@ export type SwitchableModuleId = (typeof SWITCHABLE_MODULES)[number];
 export interface GeneralSettings {
   /** Modul-Schalter (ein Modul, das aus ist, wird beim Start gar nicht geladen). */
   modules: Record<SwitchableModuleId, { enabled: boolean }>;
+  /** Experimentelle Funktionen (src/core/experimental.ts), wirken ohne Neustart. */
+  experimental: { enabled: boolean };
 }
 export interface SettingsFile {
   version: 2;
@@ -221,7 +224,7 @@ export interface SettingsView {
   current: ResolvedProfile;
   profiles: ProfileView[];
   /** Allgemeine Einstellungen (für alle Profile gleich). */
-  general: { modules: Record<SwitchableModuleId, ModuleSwitchView> };
+  general: { modules: Record<SwitchableModuleId, ModuleSwitchView>; experimental: ExperimentalView };
 }
 export interface ProfilePatch {
   languagePack?: unknown;
@@ -229,6 +232,7 @@ export interface ProfilePatch {
 }
 export interface GeneralPatch {
   modules?: Record<string, { enabled?: unknown }>;
+  experimental?: { enabled?: unknown };
 }
 export interface CoreSettingsService {
   get(): ResolvedProfile;

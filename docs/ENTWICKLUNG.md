@@ -129,8 +129,9 @@ Electron-Hauptprozess (main.ts)
 | `moduleLoader.ts` | Findet Module, prüft sie, sortiert nach `dependsOn`, startet sie isoliert; `modules.<id>.enabled: false` = Status `disabled`, `setup()` läuft nicht (keine Routen, keine Oberfläche, nicht in der Navigation) |
 | `ws.ts` | WebSocket-Router mit Namensräumen pro Modul |
 | `events.ts` | Event-Bus und Service-Registry für lose Kopplung zwischen Modulen |
-| `config.ts` | `config/default.json`, dann Einstellungen (Controls-Werte des Profils und allgemeine Modul-Schalter aus `data/core/settings.json`, nur Companion), dann `config/local.json`, dann Umgebungsvariablen, dann Overrides; `localModuleSwitches` liest Modul-Schalter aus `local.json` |
-| `settings.ts` | Zentrale Einstellungen mit Profilen LIVE/PTU (Service `core.settings`) und allgemeinen Werten für alle Profile: Modul-Schalter `general.modules.<id>.enabled` für jedes Modul außer `settings` (`SWITCHABLE_MODULES` in `types.ts`, Standard alle an außer `controls` und `dev`; `updateGeneral`, REST `PATCH /api/settings/general` mit `{ "modules": { "<id>": { "enabled": true } } }`, Neustart, wenn sich ein geltender Wert ändert). Je Profil nur Sprachpaket, Controls-Treiber und Telemetrie. Datei `version: 2`; eine Datei mit `version: 1` (bis 0.3.7) wird übernommen: Controls bekommt den Wert, der im aktiven Profil galt (Nutzerwert, sonst damaliger Standard LIVE aus/PTU an), Dev den aus `general.dev.enabled` bzw. je Profil. Die Datei speichert nur Nutzerwerte, Standardwerte stehen im Code |
+| `config.ts` | `config/default.json`, dann Einstellungen (Controls-Werte des Profils und allgemeine Modul-Schalter aus `data/core/settings.json`, nur Companion), dann `config/local.json`, dann Umgebungsvariablen, dann Overrides; `localModuleSwitches` liest Modul-Schalter aus `local.json`, `localExperimental` den Schalter `experimental.enabled` |
+| `settings.ts` | Zentrale Einstellungen mit Profilen LIVE/PTU (Service `core.settings`) und allgemeinen Werten für alle Profile: Modul-Schalter `general.modules.<id>.enabled` für jedes Modul außer `settings` (`SWITCHABLE_MODULES` in `types.ts`, Standard alle an außer `controls` und `dev`; `updateGeneral`, REST `PATCH /api/settings/general` mit `{ "modules": { "<id>": { "enabled": true } } }`, Neustart, wenn sich ein geltender Wert ändert). Je Profil nur Sprachpaket, Controls-Treiber und Telemetrie. Datei `version: 2`; eine Datei mit `version: 1` (bis 0.3.7) wird übernommen: Controls bekommt den Wert, der im aktiven Profil galt (Nutzerwert, sonst damaliger Standard LIVE aus/PTU an), Dev den aus `general.dev.enabled` bzw. je Profil. Dazu `general.experimental.enabled` (Standard aus, optional, deshalb weiter `version: 2`; `PATCH /api/settings/general` mit `{ "experimental": { "enabled": true } }`, kein Neustart). Die Datei speichert nur Nutzerwerte, Standardwerte stehen im Code |
+| `experimental.ts` | Registry der experimentellen Funktionen (`EXPERIMENTAL_FEATURES`) und Service `core.experimental`, siehe [Experimentelle Funktionen](#experimentelle-funktionen) |
 | `app.ts` | Server, Token-Schutz, statische Dateien; ignoriert `modules.settings.enabled: false` (Einstellungen nie abschaltbar) |
 | `runner.ts` | Hält die App und startet sie im selben Prozess neu (`npm start`: Profilwechsel); parallele Neustarts teilen sich einen |
 
@@ -166,7 +167,7 @@ const mod: BhModule = {
 export default mod;
 ```
 
-3. Optional `ui/index.js` mit `export function mount(root, api) { ... }` (optional eine Aufräum-Funktion zurückgeben). Die API bietet `get(path)`, `post(path, body)`, `put(path, body)`, `patch(path, body)`, `send(name, payload)`, `on(name, handler)` und `meta` (Nummer, Name, Beschreibung für den Seitenkopf). Dazu `profile()` (aktives Profil `{ profile, label, dataVersion, ... }` oder `null` im Hub) und `onProfile(fn)` (Aufruf bei jeder Änderung; `profileLabel(p)` aus `/profileHints.js` liefert z. B. „PTU 5.0“). Die Navigation erscheint automatisch.
+3. Optional `ui/index.js` mit `export function mount(root, api) { ... }` (optional eine Aufräum-Funktion zurückgeben). Die API bietet `get(path)`, `post(path, body)`, `put(path, body)`, `patch(path, body)`, `send(name, payload)`, `on(name, handler)` und `meta` (Nummer, Name, Beschreibung für den Seitenkopf). Dazu `experimental(id)` und `onExperimental(fn)` (siehe [Experimentelle Funktionen](#experimentelle-funktionen)), `profile()` (aktives Profil `{ profile, label, dataVersion, ... }` oder `null` im Hub) und `onProfile(fn)` (Aufruf bei jeder Änderung; `profileLabel(p)` aus `/profileHints.js` liefert z. B. „PTU 5.0“). Die Navigation erscheint automatisch.
    Für das Aussehen gibt es gemeinsame Bausteine: `import { el, icon, pageHead, panel, button, chip, notice } from '/ui.js'` und die Klassen in `web/shell.css` (Design „Industrial“: `.panel`, `.btn`, `.field`, `.input`, `.select`, `.seg`, `.note`, `.alert`, `.kv` ...). Keine Emojis, Icons kommen aus `web/icons.js`.
 4. Optional Einstellungen unter `modules.<id>` in der Config. Sie kommen als `ctx.config` an.
    Für eigene Dateien gibt es `ctx.dataDir` (`data/<id>/`). Der Ordner existiert schon, wenn `setup()` läuft.
@@ -175,6 +176,18 @@ export default mod;
 **Ein Modul entfernen:** Ordner löschen oder `"enabled": false` unter `modules.<id>` setzen. Soll der Nutzer es unter Einstellungen → Allgemein schalten können, die ID in `SWITCHABLE_MODULES` (`src/core/types.ts`) und Standard und Name in `src/core/settings.ts` (`DEFAULT_SETTINGS.general`, `MODULE_LABELS`) eintragen, die Erklärung in `src/modules/settings/ui/index.js` (`MODULE_TEXTS`). Am Kern ändert sich nichts. `npm run build` leert `dist/` vorher, damit gelöschte Module nicht aus einem alten Build weiterlaufen.
 
 Module sollen sich nicht gegenseitig importieren. Für Zusammenarbeit gibt es `ctx.events` (Ereignisse) und `ctx.services` (bereitgestellte Funktionen, z. B. `dev.settings` von `dev`).
+
+## Experimentelle Funktionen
+
+Neue Funktionen lassen sich in einer normalen Version mitliefern und hinter dem Schalter **Einstellungen → Allgemein → Experimentelle Funktionen** verstecken (Standard aus, für alle Profile, `general.experimental.enabled` in `data/core/settings.json`, festlegbar mit `"experimental": { "enabled": … }` in `local.json`). Ein Schalter für alles, keine Auswahl je Funktion. Wirkt ohne Neustart auf allen Geräten.
+
+1. Eintrag in `EXPERIMENTAL_FEATURES` (`src/core/experimental.ts`): `id` (`"<modul>.<name>"`), `label` (kurz, steht unter „Aktuell:“ in den Einstellungen), `description`. Die Einstellungsseite listet die Einträge von selbst.
+2. Server (Modul): `const ex = ctx.services.require<ExperimentalService>(EXPERIMENTAL_SERVICE)` (`core.experimental`). `ex.isOn('controls.shapeEditor')` prüft bei jedem Zugriff (z. B. eine Route antwortet sonst mit 403/404), `ex.onChange(fn)` meldet Änderungen (Abmelden in `stop()`). `ex.enabled()` und `ex.view()` (`{ enabled, enabledSource, features }`) gibt es auch. Im Hub immer aus.
+3. Oberfläche: `api.experimental('controls.shapeEditor')` (true/false) und `api.onExperimental(({ enabled, features }) => …)`; wird beim Verlassen der Seite abgemeldet. Die Shell holt den Stand aus `/api/modules` und `core:hello` und hört auf `core:experimental` (`{ enabled, features: [ids] }`, nur bei Änderung des geltenden Werts).
+4. Gesperrtes immer auch im Server prüfen, nicht nur in der Oberfläche ausblenden.
+5. Wird die Funktion fester Bestandteil oder fällt sie weg: Eintrag entfernen und die Abfragen löschen. Gespeicherte Daten der Funktion müssen das überstehen.
+
+Tests: `test/experimental.test.mjs`.
 
 ## Controls: Buttons-Konfiguration für Entwickler
 

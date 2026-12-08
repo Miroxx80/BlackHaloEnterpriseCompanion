@@ -217,6 +217,8 @@ Unter „Einstellungen“ wählst du das Profil: **LIVE** (Spieldaten 4.10) oder
 
 Unter **Allgemein** stehen Optionen, die für beide Profile gleich gelten: ein Schalter **An/Aus je Modul** (Controls, Mining, Sprunghilfen, Verbinden, Status, Dev). Ein ausgeschaltetes Modul wird gar nicht geladen und steht nicht im Menü. Standard: alle an, außer **Controls** (sendet Tasten ans Spiel, erst bewusst einschalten) und **Dev** (siehe Abschnitt Menü „Dev“). Die Einstellungen selbst lassen sich nicht abschalten, sonst käme man nicht mehr an die Schalter (auch `modules.settings.enabled` in `local.json` wird ignoriert). „Verbinden“ aus: neue Geräte lassen sich nicht koppeln, gekoppelte bleiben verbunden. „Status“ aus: kein Hinweis auf neue Versionen. Steht `modules.<id>.enabled` für ein Modul in `local.json`, ist sein Schalter hier gesperrt („festgelegt in local.json“). Nur `true` oder `false` zählen; ein anderer Wert (z. B. `"false"` in Anführungszeichen, `0`, `null`) wird mit Warnung im Log ignoriert, dann gilt der Schalter hier.
 
+**Experimentelle Funktionen** (unter Allgemein, unter den Modul-Schaltern, Standard **aus**): schaltet neue Funktionen frei, die noch getestet werden. So können mehr Leute sie ausprobieren, ohne dass es dafür eine eigene Version braucht. Welche Funktionen der Schalter gerade freischaltet, steht direkt darunter („Aktuell: …“); zurzeit der **Formen-Editor für Controls-Buttons**. Experimentelle Funktionen können sich von Version zu Version ändern oder wieder verschwinden; was man damit anlegt, ist nicht garantiert. Der Schalter gilt für alle Profile und wirkt **sofort auf allen verbundenen Geräten**, ohne Neustart. Mit `"experimental": { "enabled": true }` (oder `false`) in `local.json` ist er festgelegt und hier gesperrt („festgelegt in local.json“); ein anderer Wert als `true`/`false` wird mit Warnung im Log ignoriert.
+
 Bis 0.3.7 stand der Controls-Schalter je Profil (Standard LIVE aus, PTU an). Beim ersten Start von 0.3.8 übernimmt das Tool den Wert, der im damals aktiven Profil galt, als allgemeinen Schalter; den Dev-Schalter übernimmt es unverändert.
 
 Die Kästen **PU (LIVE)** und **PTU** enthalten die Optionen je Profil:
@@ -224,7 +226,7 @@ Die Kästen **PU (LIVE)** und **PTU** enthalten die Optionen je Profil:
 - **Sprachpaket:** Standard oder StarStrings. StarStrings gibt es nur für LIVE, unter PTU ist es gesperrt.
 - **Controls-Treiber, Telemetrie-Quelle und Port:** erscheinen, wenn das Profil mehrere Möglichkeiten hat (PTU). Telemetrie-Quelle ist **Aus** oder **gRPC** (Standard unter PTU); den Port gibt es nur bei gRPC. Die frühere Quelle „Test“ gibt es nicht mehr, wer sie gewählt hatte, bekommt wieder den Standard (gRPC). **Achtung:** Mit dem Treiber „game-action“ gehen Befehle dann wieder ans Spiel statt nur ins Protokoll (das Log sagt es beim Start).
 
-Modul-Schalter, Treiber und Telemetrie wirken erst nach einem Neustart. Schaltet man ein Modul ein oder aus oder ändert Treiber oder Telemetrie am laufenden Profil, startet das Tool dafür kurz von selbst neu.
+Modul-Schalter, Treiber und Telemetrie wirken erst nach einem Neustart (der Schalter für experimentelle Funktionen nicht). Schaltet man ein Modul ein oder aus oder ändert Treiber oder Telemetrie am laufenden Profil, startet das Tool dafür kurz von selbst neu.
 
 Die Einstellungen gelten für alle Geräte und bleiben nach Neustart und Update erhalten (`data\core\settings.json`).
 
