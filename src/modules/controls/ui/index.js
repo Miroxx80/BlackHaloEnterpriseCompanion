@@ -1,11 +1,13 @@
 import { el, icon, chip, pageHead, panel, button, fmtDec } from '/ui.js';
+import { BUTTON_ICONS } from '/icons.js';
 import { createShipView } from './shipView.js';
 import { applyMessage, buttonState, statusLine, instrumentRows } from './telemetryView.js';
 import {
   CELL, CANVAS_MAX, DECOR_TEXT_MAX, GAP, MAX_DECOR, NAME_MAX, PANEL_IDS, autoLayout, buttonKey, canPlace, cleanText, completeLayout,
-  decorKind, defaultDeviceName, defaultSize, extent, findFree, fitWidth, isDeviceId, moveRect, newDecorId, newDeviceId, readingOrder, resizeBy,
+  decorKind, defaultDeviceName, defaultSize, extent, findFree, fitWidth, isDeviceId, moveRect, newDecorId, newDeviceId, placeNewButtons, readingOrder, resizeBy,
   resizeRect, rotateLine,
 } from './canvasLayout.js';
+import { DEFAULT_SHAPE, LABEL_MAX, MODIFIERS, SHAPES, comboOf, idOfKey, keyFromCode, normalizeKeySpec, parseAction, parseHold } from './buttonDefs.js';
 
 const ALERT_MS = 6000;
 const FLASH_MS = 220;
@@ -37,6 +39,16 @@ const LOCK_AFTER_MS = 600;
 /** Ein so lange gehaltener Zeiger ohne Loslassen gilt als verloren (kein Klick mehr zu erwarten). */
 const LOCK_STALE_MS = 15000;
 const CANVAS_API = '/api/controls/canvas';
+const BUTTONS_API = '/api/controls/buttons';
+const buttonUrl = (id) => `${BUTTONS_API}/${encodeURIComponent(id)}`;
+/** Namen der Zustandsfelder für die Auswahl im Button-Dialog (nur Anzeige). */
+const STATE_NAMES = {
+  'vehicle.lights': 'Lichter', 'vehicle.landed': 'Gelandet', 'vehicle.gear': 'Fahrwerk', 'vehicle.vtol': 'VTOL',
+  'vehicle.doors': 'Türen', 'vehicle.doorsLocked': 'Türen verriegelt', 'vehicle.masterMode': 'Modus (NAV/SCM)',
+  'vehicle.spooled': 'Quantum bereit', 'vehicle.boost': 'Boost', 'vehicle.power': 'Energie',
+};
+/** Anzeige einer gedrückten Taste im Dialog (Beschriftung auf dieser Tastatur). */
+const KEY_SHOWN = { Control: 'Strg', Shift: 'Umschalt', Alt: 'Alt', AltGraph: 'AltGr', ' ': 'Leertaste', Escape: 'Esc', Tab: 'Tab', Enter: 'Enter' };
 
 let sessionDeviceId = null;
 /**
@@ -73,6 +85,7 @@ export async function mount(root, api) {
   const timers = new Set();
   let alertTimer = null;
   let driverName = '';
+  let telemetryOn = false;
   const device = deviceIdentity(api.deviceId);
   const defaultName = defaultDeviceName(navigator.userAgent, navigator.maxTouchPoints);
 
@@ -88,19 +101,24 @@ export async function mount(root, api) {
   const addBtn = button('Element hinzufügen', { iconName: 'plus', onclick: () => toggleMenu() });
   addBtn.setAttribute('aria-haspopup', 'menu');
   addBtn.setAttribute('aria-expanded', 'false');
-  const menuItem = (kind, label, hint) =>
-    el('button', { type: 'button', role: 'menuitem', class: 'cv-menu-item', onclick: () => addDecor(kind) }, el('b', {}, label), el('small', {}, hint));
+  const menuItem = (onclick, label, hint) =>
+    el('button', { type: 'button', role: 'menuitem', class: 'cv-menu-item', onclick }, el('b', {}, label), el('small', {}, hint));
+  const hiddenItemHint = el('small', {}, 'keine');
+  const hiddenItem = el('button', { type: 'button', role: 'menuitem', class: 'cv-menu-item', onclick: () => openHidden() }, el('b', {}, 'Ausgeblendete Buttons'), hiddenItemHint);
   const addMenu = el(
     'div',
     { class: 'cv-menu', role: 'menu', 'aria-label': 'Element hinzufügen', hidden: true },
-    menuItem('heading', 'Überschrift', 'Text, z. B. „Start & Landung“'),
-    menuItem('line', 'Trennlinie', 'waagerecht oder senkrecht'),
+    menuItem(() => addButton(), 'Button', 'Taste, Symbol, Form – für alle Geräte dieses Profils'),
+    menuItem(() => addDecor('heading'), 'Überschrift', 'Text, z. B. „Start & Landung“'),
+    menuItem(() => addDecor('line'), 'Trennlinie', 'waagerecht oder senkrecht'),
+    hiddenItem,
   );
   const nameText = el('b', { class: 'cv-device-name' });
   const tools = el(
     'div',
     { class: 'cv-tools', role: 'toolbar', 'aria-label': 'Anordnen', hidden: true },
     addBtn,
+    button('Vorlage laden …', { iconName: 'module', onclick: openPresets }),
     button('An Breite anpassen', { iconName: 'width', onclick: fitToWidth }),
     button('Von Gerät übernehmen …', { iconName: 'copy', onclick: openDevices }),
     button('Zurücksetzen', { iconName: 'reset', onclick: resetLayout }),
@@ -135,7 +153,8 @@ export async function mount(root, api) {
   const editLine = el('p', { class: 'cv-editline', title: `${device.persistent ? '' : `${storageWarn} `}${helpText}` }, help, barHint);
   const metaRow = el('div', { class: 'cv-metarow' }, meta, editLine);
   head.querySelector('.page-title').append(metaRow);
-  const top = el('div', { class: 'cv-top' }, head, tools, addMenu, alertEl);
+  const emptyNote = el('p', { class: 'empty', hidden: true }, 'Noch keine Buttons: „Anordnen“, dann „Vorlage laden …“ oder „Element hinzufügen“ → „Button“.');
+  const top = el('div', { class: 'cv-top' }, head, tools, addMenu, alertEl, emptyNote);
   const canvas = el('div', { class: 'cv' });
   // Eigener Scrollbereich für die Breite: Eine Anordnung breiter als das Fenster macht nie die ganze Seite breiter
   // (am Handy würde sonst der Browser herauszoomen und die Tab-Leiste aus dem Bild schieben)
@@ -182,10 +201,24 @@ export async function mount(root, api) {
   // ---- Dialog (Text eingeben, bestätigen, Geräteliste) ----
   let closeDialog = null;
   /**
-   * Zeigt den Dialog. body: Knoten; okLabel: Text des Bestätigen-Knopfs (ohne: nur „Schließen“);
-   * validate(): Ergebnis oder null (Dialog bleibt offen). Gibt das Ergebnis zurück, null bei Abbruch.
+   * Fokus nach einem Dialog zurück: an das auslösende Element, sonst (gelöscht, ausgeblendet, z. B. Eintrag im
+   * geschlossenen Menü oder Werkzeug eines nicht mehr gewählten Elements) an sein Element auf der Fläche, sonst an
+   * „Element hinzufügen“. Nie auf BODY fallen lassen, solange es ein sinnvolles Ziel gibt.
    */
-  function openDialog(title, body, { okLabel, danger = false, validate = () => true } = {}) {
+  function restoreFocus(opener) {
+    for (const t of [opener, opener?.closest?.('.cv-item'), addBtn]) {
+      if (!t?.isConnected || t === document.body) continue;
+      t.focus({ preventScroll: true });
+      if (document.activeElement === t) return;
+    }
+  }
+
+  /**
+   * Zeigt den Dialog. body: Knoten; okLabel: Text des Bestätigen-Knopfs (ohne: nur „Schließen“); cancelLabel: Text des
+   * Abbrechen-Knopfs; validate(): Ergebnis oder null (Dialog bleibt offen); onOpen(dlg): nach dem Öffnen. Gibt das
+   * Ergebnis zurück, null bei Abbruch.
+   */
+  function openDialog(title, body, { okLabel, cancelLabel, danger = false, validate = () => true, onOpen } = {}) {
     closeDialog?.(null);
     return new Promise((resolve) => {
       let result = null;
@@ -196,7 +229,7 @@ export async function mount(root, api) {
       const ok = okLabel
         ? el('button', { type: 'submit', class: `btn ${danger ? 'btn-danger' : 'btn-primary'}` }, el('span', { class: 'lbl' }, okLabel))
         : null;
-      const cancel = el('button', { type: 'button', class: 'btn btn-ghost', onclick: () => dlg.close() }, el('span', { class: 'lbl' }, okLabel ? 'Abbrechen' : 'Schließen'));
+      const cancel = el('button', { type: 'button', class: 'btn btn-ghost', onclick: () => dlg.close() }, el('span', { class: 'lbl' }, cancelLabel ?? (okLabel ? 'Abbrechen' : 'Schließen')));
       form.append(el('h2', { id: 'cv-dlg-title' }, title), ...body, el('div', { class: 'cv-dlg-actions' }, cancel, ok));
       form.addEventListener('submit', (e) => {
         const v = validate();
@@ -216,7 +249,7 @@ export async function mount(root, api) {
         () => {
           if (closeDialog === close) closeDialog = null;
           dlg.remove();
-          if (opener?.isConnected && !document.querySelector('dialog[open]')) opener.focus({ preventScroll: true });
+          if (!document.querySelector('dialog[open]')) restoreFocus(opener);
           resolve(result);
         },
         { once: true },
@@ -224,6 +257,7 @@ export async function mount(root, api) {
       closeDialog = close;
       root.append(dlg);
       dlg.showModal();
+      onOpen?.(dlg);
     });
   }
 
@@ -271,10 +305,16 @@ export async function mount(root, api) {
   }
 
   // ---- Freie Fläche ----
-  const elements = []; // [{ id, kind }] in fester Reihenfolge (Config, dann Panels); ohne Gestaltungselemente
+  const elements = []; // [{ id, kind }] sichtbare Buttons (Reihenfolge des Profils), dann Panels; ohne Gestaltungselemente
+  const panels = []; // [{ id, kind }] Rückmeldung, Telemetrie, Schiff
   const nodes = new Map(); // id -> .cv-item (auch Überschriften und Trennlinien)
   const sizeEls = new Map(); // id -> Größenanzeige im Bearbeiten-Modus
-  let saved = { items: {}, decor: {}, name: '' }; // gespeicherter Stand dieses Geräts
+  let saved = { items: {}, decor: {}, name: '', hidden: [] }; // gespeicherter Stand dieses Geräts
+  let buttons = []; // Buttons des Profils vom Server (für alle Geräte gleich)
+  let info = { stateFields: [], limits: { buttons: 64 }, profile: 'live' };
+  let keyInfo = null; // { keys, aliases } für den Button-Dialog (einmal geladen)
+  let presetList = null; // Vorlagen (einmal geladen)
+  let workHidden = null; // im Bearbeiten-Modus: auf diesem Gerät ausgeblendete Buttons (Schlüssel wie im Layout)
   let shown = new Map(); // zuletzt gezeigtes Layout
   let shownTexts = new Map(); // Texte der gezeigten Überschriften
   let work = null; // Layout im Bearbeiten-Modus (Elemente und Gestaltungselemente)
@@ -327,11 +367,26 @@ export async function mount(root, api) {
     return node;
   }
 
-  /** Button oder Panel auf die Fläche legen. content: der Knopf bzw. das Panel. */
-  function addElement(id, kind, content, label, extra = []) {
-    elements.push({ id, kind });
+  /** Panel auf die Fläche legen (Rückmeldung, Telemetrie, Schiff). */
+  function addPanel(id, kind, content, label, extra = []) {
+    panels.push({ id, kind });
     canvas.append(makeNode(id, kind, content, label, extra));
+    rebuildElements();
   }
+
+  /** Ausgeblendete Buttons dieses Geräts (beim Bearbeiten der Arbeitsstand). */
+  const hiddenNow = () => (editing ? workHidden : new Set(saved.hidden ?? []));
+  /** Sichtbare Buttons und Panels neu zusammenstellen (nach Änderungen an Buttons oder Ausblenden). */
+  function rebuildElements() {
+    const hidden = hiddenNow();
+    elements.length = 0;
+    for (const b of buttons) if (!hidden.has(buttonKey(b.id))) elements.push({ id: buttonKey(b.id), kind: 'button' });
+    elements.push(...panels);
+    const n = buttons.filter((b) => hidden.has(buttonKey(b.id))).length;
+    hiddenItemHint.textContent = n ? `${n} auf diesem Gerät ausgeblendet` : 'keine';
+    emptyNote.hidden = buttons.length > 0;
+  }
+  const buttonOfKey = (key) => byId.get(idOfKey(key, buttons));
 
   const decorTool = (act, label, iconName) =>
     el('button', { type: 'button', class: 'cv-tool', 'data-act': act, 'aria-label': label, title: label, tabindex: '-1' }, icon(iconName, 's'));
@@ -412,11 +467,25 @@ export async function mount(root, api) {
     shown = layout;
     shownTexts = texts;
     syncDecor(layout, texts);
+    for (const [id, node] of nodes) node.hidden = !layout.has(id); // ausgeblendete Buttons
     for (const [id, p] of layout) place(id, p);
-    // DOM in Lesereihenfolge: Tab-Reihenfolge und Vorlesen passen zum Bild
+    // DOM in Lesereihenfolge: Tab-Reihenfolge und Vorlesen passen zum Bild. Nur die sichtbaren Knoten vergleichen
+    // (ausgeblendete Buttons fehlen in der Lesereihenfolge, sonst würde bei jedem render() alles neu angehängt), und
+    // nur umhängen, wenn sich die Reihenfolge wirklich geändert hat. Umhängen nimmt den Fokus weg: zurückgeben.
     const ids = readingOrder(layout);
-    const current = [...canvas.children].map((n) => n.dataset.id);
-    if (ids.join('\n') !== current.join('\n')) for (const id of ids) canvas.append(nodes.get(id));
+    const current = [...canvas.children].filter((n) => !n.hidden).map((n) => n.dataset.id);
+    if (ids.join('\n') !== current.join('\n')) {
+      const focused = canvas.contains(document.activeElement) ? document.activeElement : null;
+      // Nur Knoten umhängen, die nicht schon an ihrer Stelle stehen (ausgeblendete werden übersprungen)
+      let ref = canvas.firstElementChild;
+      for (const id of ids) {
+        const node = nodes.get(id);
+        while (ref && ref.hidden && ref !== node) ref = ref.nextElementSibling;
+        if (ref === node) ref = node.nextElementSibling;
+        else canvas.insertBefore(node, ref);
+      }
+      if (focused?.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
+    }
     sizeCanvas(layout);
   }
 
@@ -442,6 +511,8 @@ export async function mount(root, api) {
     closeMenu();
     closeDialog?.(null);
     editing = on;
+    workHidden = on ? new Set(saved.hidden ?? []) : null;
+    rebuildElements();
     if (on) {
       work = new Map([...shown].map(([id, p]) => [id, { ...p }]));
       workTexts = new Map(shownTexts);
@@ -449,6 +520,7 @@ export async function mount(root, api) {
       nameText.textContent = workName;
       // Ohne gespeicherte Positionen bleibt die Anordnung automatisch, solange nichts verschoben wird
       autoMode = !Object.keys(saved.items).length && !Object.keys(saved.decor).length;
+      placeMissing(); // z. B. ein Button, der gerade auf einem anderen Gerät angelegt wurde
     } else {
       work = workTexts = null;
     }
@@ -490,11 +562,14 @@ export async function mount(root, api) {
           else items[id] = p;
         }
       }
-      const res = await api.put(deviceQuery(device.id), { version: 1, name: workName, items, decor });
-      saved = { items: res.items ?? {}, decor: res.decor ?? {}, name: res.name ?? '' };
+      const hidden = [...workHidden].filter((id) => idOfKey(id, buttons) !== null);
+      const res = await api.put(deviceQuery(device.id), { version: 1, name: workName, items, decor, hidden });
+      saved = { items: res.items ?? {}, decor: res.decor ?? {}, name: res.name ?? '', hidden: res.hidden ?? [] };
       setEditing(false);
     } catch (err) {
       showAlert(err.message || String(err), { title: 'Anordnung', autoHide: false });
+      // z. B. ein Button, der gerade auf einem anderen Gerät gelöscht wurde: Liste neu holen, dann erneut „Fertig“
+      if (err.status === 400) void reloadButtons();
     } finally {
       saving = false;
       doneBtn.disabled = cancelBtn.disabled = false;
@@ -503,8 +578,12 @@ export async function mount(root, api) {
 
   // ---- Werkzeuge ----
   function closeMenu() {
+    // Fokus im Menü (Eintrag gewählt): zurück an "Element hinzufügen", sonst landet er mit dem ausgeblendeten Menü auf
+    // BODY (und ein Dialog aus dem Menü gäbe ihn beim Schließen dorthin zurück)
+    const inside = addMenu.contains(document.activeElement);
     addMenu.hidden = true;
     addBtn.setAttribute('aria-expanded', 'false');
+    if (inside) addBtn.focus({ preventScroll: true });
   }
   function toggleMenu() {
     if (!canEdit()) return;
@@ -614,6 +693,330 @@ export async function mount(root, api) {
     hint('Gelöscht. „Abbrechen“ holt es zurück.');
   }
 
+  // ---- Buttons anlegen, bearbeiten, ausblenden, löschen (nur im Bearbeiten-Modus) ----
+  const profileName = () => String(info.profile ?? 'live').toUpperCase();
+  /** Oberste Zeile der Fläche, die gerade zu sehen ist (neue Elemente kommen dorthin). */
+  const visibleTopRow = () => Math.max(0, Math.floor((viewBounds().top - canvas.getBoundingClientRect().top) / CELL));
+
+  /**
+   * Dialog für einen Button. init: vorhandene Werte (keys = Tastenname). Gibt { form, fields } zurück
+   * (fields: geprüfte Werte, null = leer) oder null bei Abbruch. Die Tastenerfassung sendet nie etwas ans Spiel:
+   * Sie liest nur Tastendrücke in diesem Fenster und schreibt den Namen ins Feld.
+   */
+  async function buttonDialog(title, init, errorText) {
+    try {
+      keyInfo ??= await api.get('/api/controls/keys');
+    } catch (err) {
+      showAlert(err.message || String(err), { title: 'Tastennamen' });
+      return null;
+    }
+    if (!canEdit()) return null;
+    const keys = keyInfo;
+    const field = (id, label, input, small) => el('div', { class: 'field' }, el('label', { class: 'field-label', for: id }, label, small ? el('small', {}, small) : null), input);
+    const labelIn = el('input', { class: 'input', id: 'cv-b-label', type: 'text', value: init.label ?? '', maxlength: LABEL_MAX * 2, autocomplete: 'off', spellcheck: 'false', autofocus: true });
+    const keyIn = el('input', { class: 'input', id: 'cv-b-key', type: 'text', value: init.keys ?? '', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', list: 'cv-b-keylist', placeholder: 'z. B. n, lalt+n, f1' });
+    const keyList = el('datalist', { id: 'cv-b-keylist' }, keys.keys.map((k) => el('option', { value: k })));
+    const keyOut = el('p', { class: 'cv-key-out', 'aria-live': 'polite' });
+    const captureLbl = el('span', { class: 'lbl' }, 'Taste drücken');
+    const capture = el('button', { type: 'button', class: 'btn cv-capture', 'aria-pressed': 'false', 'aria-describedby': 'cv-b-keyout' }, icon('key', 's'), captureLbl);
+    keyOut.id = 'cv-b-keyout';
+    const holdIn = el('input', { class: 'input', id: 'cv-b-hold', type: 'number', inputmode: 'numeric', min: 10, max: 10000, step: 10, value: init.hold ?? '', placeholder: 'leer = kurz drücken' });
+    const actions = new Set([...(presetList ?? []).flatMap((p) => p.buttons.map((b) => b.action)), ...buttons.map((b) => b.action)].filter(Boolean));
+    const actionIn = el('input', { class: 'input', id: 'cv-b-action', type: 'text', value: init.action ?? '', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', list: 'cv-b-actions', placeholder: 'z. B. v_lights' });
+    const actionList = el('datalist', { id: 'cv-b-actions' }, [...actions].sort().map((a) => el('option', { value: a })));
+    const stateSel = el('select', { class: 'input', id: 'cv-b-state' },
+      el('option', { value: '' }, 'keiner'),
+      (info.stateFields ?? []).map((f) => el('option', { value: f, selected: f === init.state }, STATE_NAMES[f] ?? f)));
+    const iconNames = [...new Set([...BUTTON_ICONS, ...(init.icon ? [init.icon] : [])])];
+    const curIcon = init.icon ?? 'key';
+    const iconPick = el('div', { class: 'cv-pick cv-icons', role: 'radiogroup', 'aria-labelledby': 'cv-b-icon-l' },
+      iconNames.map((n) => el('label', { class: 'cv-pick-opt', title: n }, el('input', { type: 'radio', name: 'cv-b-icon', value: n, checked: n === curIcon, 'aria-label': n }), icon(n))));
+    const curShape = init.shape ?? DEFAULT_SHAPE;
+    const shapePick = el('div', { class: 'cv-pick cv-shapes', role: 'radiogroup', 'aria-labelledby': 'cv-b-shape-l' },
+      SHAPES.map((x) => el('label', { class: 'cv-pick-opt cv-shape-opt' }, el('input', { type: 'radio', name: 'cv-b-shape', value: x.id, checked: x.id === curShape }),
+        el('span', { class: 'cv-shape-swatch', 'data-shape': x.id, 'aria-hidden': 'true' }), el('span', {}, x.label))));
+    const error = el('p', { class: 'cv-dlg-error', role: 'alert', hidden: !errorText }, errorText ?? '');
+
+    // Anzeige des Tastennamens, wie er gesendet wird
+    let pressedText = '';
+    const showKey = () => {
+      const v = normalizeKeySpec(keyIn.value, keys);
+      keyOut.classList.toggle('is-bad', typeof v !== 'string' && !!keyIn.value.trim());
+      keyOut.replaceChildren(
+        ...(typeof v === 'string'
+          ? ['Gesendet wird ', el('kbd', {}, v), pressedText ? ` (gedrückt: ${pressedText})` : '']
+          : [keyIn.value.trim() ? v.error : 'Feld antippen und Namen eingeben oder „Taste drücken“ und die Taste(n) auf der Tastatur drücken.']),
+      );
+    };
+    keyIn.addEventListener('input', () => {
+      pressedText = '';
+      showKey();
+    });
+
+    // Tastenerfassung: nur solange „Taste drücken“ aktiv ist und den Fokus hat
+    let capturing = false;
+    let held = [];
+    const shown = new Map();
+    const setCapture = (on) => {
+      capturing = on;
+      held = [];
+      shown.clear();
+      capture.setAttribute('aria-pressed', String(on));
+      capture.classList.toggle('is-capturing', on);
+      captureLbl.textContent = on ? 'Jetzt Taste(n) drücken … Esc: abbrechen' : 'Taste drücken';
+    };
+    const finish = () => {
+      keyIn.value = comboOf(held);
+      pressedText = [...MODIFIERS.filter((m) => held.includes(m)), ...held.filter((n) => !MODIFIERS.includes(n))].map((n) => shown.get(n)).join(' + ');
+      setCapture(false);
+      showKey();
+    };
+    capture.addEventListener('click', () => {
+      setCapture(!capturing);
+      capture.focus();
+    });
+    capture.addEventListener('blur', () => setCapture(false));
+    capture.addEventListener('keydown', (e) => {
+      if (!capturing) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat) return;
+      // Esc allein bricht die Erfassung ab (erst danach, damit der Dialog sich dabei nicht schließt)
+      if (e.code === 'Escape' && !held.length) return void setTimeout(() => setCapture(false));
+      const name = keyFromCode(e.code);
+      if (!name) {
+        keyOut.classList.add('is-bad');
+        keyOut.textContent = `Diese Taste (${e.key || e.code}) kann nicht gesendet werden.`;
+        return;
+      }
+      // AltGr meldet unter Windows zusätzlich Strg links: das ist keine eigene Taste
+      if (name === 'ralt' && held.includes('lctrl') && e.getModifierState?.('AltGraph')) held = held.filter((n) => n !== 'lctrl');
+      if (!held.includes(name)) {
+        held.push(name);
+        shown.set(name, KEY_SHOWN[e.key] ?? (e.key && e.key.length === 1 ? e.key.toUpperCase() : e.key || name));
+      }
+      if (!MODIFIERS.includes(name) || held.length >= 4) finish();
+    });
+    capture.addEventListener('keyup', (e) => {
+      if (!capturing) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (held.length && held.every((n) => MODIFIERS.includes(n))) finish(); // nur Modifikator(en), z. B. „lalt“
+    });
+    showKey();
+
+    const fail = (input, text) => {
+      error.textContent = text;
+      error.hidden = false;
+      input?.setAttribute('aria-invalid', 'true');
+      input?.focus();
+      return null;
+    };
+    const checked = (name) => document.querySelector(`.cv-dialog input[name="${name}"]:checked`)?.value;
+    return openDialog(title, [
+      field('cv-b-label', 'Beschriftung', labelIn, `höchstens ${LABEL_MAX} Zeichen`),
+      el('div', { class: 'field' },
+        el('label', { class: 'field-label', for: 'cv-b-key' }, 'Taste', el('small', {}, 'Name oder Kombination, z. B. lalt+n')),
+        el('div', { class: 'cv-key-row' }, keyIn, capture), keyList, keyOut),
+      el('div', { class: 'cv-dlg-cols' },
+        field('cv-b-hold', 'Halten (ms)', holdIn, 'optional'),
+        field('cv-b-state', 'Zustand anzeigen', stateSel, 'nur Anzeige')),
+      field('cv-b-action', 'Spiel-Aktion', el('div', {}, actionIn, actionList), 'optional, nur Treiber game-action'),
+      el('div', { class: 'field' }, el('span', { class: 'field-label', id: 'cv-b-icon-l' }, 'Symbol'), iconPick),
+      el('div', { class: 'field' }, el('span', { class: 'field-label', id: 'cv-b-shape-l' }, 'Form'), shapePick),
+      error,
+    ], {
+      okLabel: 'Speichern',
+      onOpen: (dlg) => dlg.addEventListener('cancel', (e) => {
+        if (capturing) e.preventDefault(); // Esc beendet nur die Erfassung
+      }),
+      validate: () => {
+        for (const i of [labelIn, keyIn, holdIn, actionIn]) i.removeAttribute('aria-invalid');
+        const label = cleanText(labelIn.value, LABEL_MAX);
+        if (typeof label !== 'string') return fail(labelIn, `Beschriftung: ${label.error}`);
+        const key = normalizeKeySpec(keyIn.value, keys);
+        if (typeof key !== 'string') return fail(keyIn, key.error);
+        const hold = parseHold(holdIn.value);
+        if (hold?.error) return fail(holdIn, hold.error);
+        const action = parseAction(actionIn.value);
+        if (action?.error) return fail(actionIn, action.error);
+        const fields = { label, key, hold, action, icon: checked('cv-b-icon') ?? 'key', shape: checked('cv-b-shape') ?? DEFAULT_SHAPE, state: stateSel.value || null };
+        return { fields, form: { ...fields, keys: key } };
+      },
+    });
+  }
+
+  /** Dialog, bis der Server den Button annimmt (Fehler vom Server stehen im wieder geöffneten Dialog). */
+  async function submitButton(title, init, send) {
+    let values = init;
+    let errorText = '';
+    for (;;) {
+      const res = await buttonDialog(title, values, errorText);
+      if (!res || !canEdit()) return null;
+      values = { ...values, ...res.form };
+      try {
+        return await send(res.fields);
+      } catch (err) {
+        errorText = err.message || String(err);
+      }
+    }
+  }
+
+  async function addButton() {
+    closeMenu();
+    if (!canEdit()) return;
+    const max = info.limits?.buttons ?? 64;
+    if (buttons.length >= max) return hint(`Höchstens ${max} Buttons je Profil.`);
+    const fromY = visibleTopRow();
+    const created = await submitButton('Button hinzufügen', { icon: 'key', shape: DEFAULT_SHAPE }, (f) =>
+      api.post(BUTTONS_API, Object.fromEntries(Object.entries(f).filter(([, v]) => v !== null))));
+    if (!created) return;
+    syncButtons(buttons.some((b) => b.id === created.id) ? buttons.map((b) => (b.id === created.id ? created : b)) : [...buttons, created]);
+    if (!editing) return render();
+    placeMissing(fromY);
+    render();
+    const node = nodes.get(buttonKey(created.id));
+    reveal(node);
+    node?.focus({ preventScroll: true });
+    hint(`„${created.label}“ angelegt (gilt für alle Geräte im Profil ${profileName()}). An die gewünschte Stelle ziehen.`);
+  }
+
+  async function editButton(key) {
+    if (!canEdit()) return;
+    const b = buttonOfKey(key);
+    if (!b) return;
+    const updated = await submitButton('Button bearbeiten', b, (f) => api.patch(buttonUrl(b.id), f));
+    if (!updated) return;
+    syncButtons(buttons.map((x) => (x.id === updated.id ? updated : x)));
+    render();
+    if (!editing) return;
+    nodes.get(key)?.focus({ preventScroll: true });
+    hint(`Gespeichert, gilt für alle Geräte im Profil ${profileName()}.`);
+  }
+
+  /** Fokus nach dem Entfernen eines Elements auf das nächste in Lesereihenfolge. */
+  function focusAfterRemove(order, id) {
+    const next = order[order.indexOf(id) + 1] ?? order[order.indexOf(id) - 1];
+    nodes.get(next)?.focus({ preventScroll: true });
+  }
+
+  /** Löschen: nur auf diesem Gerät ausblenden oder (mit Bestätigung) für alle Geräte löschen. */
+  async function askDelete(key) {
+    if (!canEdit()) return;
+    const b = buttonOfKey(key);
+    if (!b) return;
+    const choiceBtn = (value, label, text, danger) =>
+      el('button', { type: 'button', class: `cv-choice${danger ? ' is-danger' : ''}`, onclick: () => closeDialog?.(value) },
+        icon(danger ? 'trash' : 'ban', 's'), el('span', {}, el('b', {}, label), el('small', {}, text)));
+    const choice = await openDialog(`„${b.label}“ löschen`, [
+      el('div', { class: 'cv-choices' },
+        choiceBtn('hide', 'Nur auf diesem Gerät ausblenden', 'Andere Geräte behalten ihn. Zurückholen: „Element hinzufügen“ → „Ausgeblendete Buttons“.'),
+        choiceBtn('delete', 'Überall löschen …', `Löscht den Button im Profil ${profileName()} auf allen Geräten.`, true)),
+    ], { cancelLabel: 'Abbrechen' });
+    if (!choice || !canEdit() || !work.has(key)) return;
+    const order = readingOrder(work);
+    if (choice === 'hide') {
+      workHidden.add(key);
+      work.delete(key);
+      rebuildElements();
+      render();
+      focusAfterRemove(order, key);
+      return hint('Auf diesem Gerät ausgeblendet. „Abbrechen“ holt ihn zurück.');
+    }
+    const ok = await confirmDialog(
+      'Überall löschen?',
+      `„${b.label}“ (${b.keys}) wird im Profil ${profileName()} für alle Geräte gelöscht. Das gilt sofort; „Abbrechen“ beim Anordnen holt ihn nicht zurück.`,
+      'Überall löschen',
+    );
+    if (!ok || !canEdit()) return;
+    try {
+      await api.del(buttonUrl(b.id));
+    } catch (err) {
+      if (err.status !== 404) return showAlert(err.message || String(err), { title: b.label });
+    }
+    syncButtons(buttons.filter((x) => x.id !== b.id));
+    render();
+    focusAfterRemove(order, key);
+    hint(`„${b.label}“ gelöscht.`);
+  }
+
+  /** Auf diesem Gerät ausgeblendete Buttons wieder zeigen. */
+  async function openHidden() {
+    closeMenu();
+    if (!canEdit()) return;
+    const list = buttons.filter((b) => workHidden.has(buttonKey(b.id)));
+    const none = el('p', { class: 'cv-dlg-text empty' }, 'Auf diesem Gerät ist kein Button ausgeblendet.');
+    const ul = el('ul', { class: 'cv-devlist' });
+    for (const b of list) {
+      const li = el('li', {},
+        el('div', { class: 'cv-dev-text' }, el('b', {}, b.label), el('small', {}, `Taste ${b.keys}${b.action ? ` · ${b.action}` : ''}`)),
+        el('div', { class: 'cv-dev-actions' }, el('button', { type: 'button', class: 'btn', onclick: () => {
+          if (!canEdit()) return;
+          workHidden.delete(buttonKey(b.id));
+          rebuildElements();
+          placeMissing(visibleTopRow());
+          render();
+          li.remove();
+          if (!ul.children.length) ul.replaceWith(none);
+        } }, icon('plus', 's'), el('span', { class: 'lbl' }, 'Einblenden'))));
+      ul.append(li);
+    }
+    await openDialog('Ausgeblendete Buttons', [
+      el('p', { class: 'cv-dlg-text' }, 'Diese Buttons gibt es im Profil, auf diesem Gerät sind sie ausgeblendet. Eingeblendete bekommen einen freien Platz; gespeichert wird mit „Fertig“.'),
+      list.length ? ul : none,
+    ]);
+  }
+
+  /** Vorlage laden: ersetzen (alle Geräte, mit Bestätigung) oder fehlende Buttons hinzufügen. */
+  async function openPresets() {
+    closeMenu();
+    if (!canEdit()) return;
+    try {
+      presetList ??= (await api.get('/api/controls/presets')).presets ?? [];
+    } catch (err) {
+      return showAlert(err.message || String(err), { title: 'Vorlagen' });
+    }
+    if (!canEdit()) return;
+    if (!presetList.length) return hint('Keine Vorlagen verfügbar.');
+    const group = el('div', { class: 'cv-presets', role: 'radiogroup', 'aria-label': 'Vorlage' },
+      presetList.map((p, i) => el('label', { class: 'cv-preset' },
+        el('input', { type: 'radio', name: 'cv-preset', value: p.id, checked: i === 0 }),
+        el('span', { class: 'cv-preset-text' }, el('b', {}, p.name), el('small', {}, `${p.buttons.length} Buttons · ${p.description}`)))));
+    const pick = () => group.querySelector('input[name="cv-preset"]:checked')?.value;
+    const act = (mode, label, iconName, cls) =>
+      el('button', { type: 'button', class: `btn ${cls}`, onclick: () => closeDialog?.({ mode, id: pick() }) }, icon(iconName, 's'), el('span', { class: 'lbl' }, label));
+    const choice = await openDialog('Vorlage laden', [
+      el('p', { class: 'cv-dlg-text' }, `Buttons mit der Standardbelegung von Star Citizen (Tastatur). Gilt für alle Geräte im Profil ${profileName()}; wer die Tasten im Spiel geändert hat, passt die Buttons danach an.`),
+      group,
+      el('div', { class: 'cv-dlg-actions cv-preset-actions' },
+        act('add', 'Hinzufügen', 'plus', 'btn-primary'),
+        act('replace', 'Ersetzen …', 'swap', 'btn-danger')),
+      el('p', { class: 'cv-dlg-text cv-small' }, '„Hinzufügen“ ergänzt nur, was fehlt (gleiche Spiel-Aktion oder Taste wird übersprungen). „Ersetzen“ löscht vorher alle Buttons des Profils.'),
+    ], { cancelLabel: 'Abbrechen' });
+    const preset = presetList.find((p) => p.id === choice?.id);
+    if (!preset || !canEdit()) return;
+    if (choice.mode === 'replace') {
+      const ok = await confirmDialog(
+        'Alle Buttons ersetzen?',
+        `Alle ${buttons.length} Buttons im Profil ${profileName()} werden für alle Geräte gelöscht und durch „${preset.name}“ (${preset.buttons.length} Buttons) ersetzt. Das gilt sofort; „Abbrechen“ beim Anordnen holt sie nicht zurück.`,
+        'Ersetzen',
+      );
+      if (!ok || !canEdit()) return;
+    }
+    let res;
+    try {
+      res = await api.post(`/api/controls/presets/${encodeURIComponent(preset.id)}`, { mode: choice.mode });
+    } catch (err) {
+      return showAlert(err.message || String(err), { title: 'Vorlage' });
+    }
+    syncButtons(res.buttons ?? []);
+    if (!editing) return render();
+    placeMissing(0);
+    render();
+    const skipped = res.skipped?.length ? `, ${res.skipped.length} übersprungen (schon vorhanden)` : '';
+    hint(`„${preset.name}“: ${res.added?.length ?? 0} Buttons ${choice.mode === 'replace' ? 'ersetzen die bisherigen' : 'hinzugefügt'}${skipped}. Anordnung mit „Fertig“ speichern.`, { sticky: true });
+  }
+
   function rotate(id) {
     if (!canEdit() || decorKind(id) !== 'line' || !work.has(id)) return;
     const next = rotateLine(work.get(id));
@@ -644,10 +1047,12 @@ export async function mount(root, api) {
     if (!canEdit()) return;
     const ok = await confirmDialog(
       'Anordnung zurücksetzen?',
-      'Dieses Gerät bekommt wieder die automatische Anordnung, die sich nach der Fensterbreite richtet. Überschriften und Trennlinien werden entfernt. Gespeichert wird erst mit „Fertig“; „Abbrechen“ behält die bisherige Anordnung.',
+      'Dieses Gerät bekommt wieder die automatische Anordnung, die sich nach der Fensterbreite richtet. Überschriften und Trennlinien werden entfernt, ausgeblendete Buttons wieder gezeigt. Gespeichert wird erst mit „Fertig“; „Abbrechen“ behält die bisherige Anordnung.',
       'Zurücksetzen',
     );
     if (!ok || !editing) return;
+    workHidden.clear();
+    rebuildElements();
     work = autoLayout(elements, cols());
     workTexts = new Map();
     autoMode = true;
@@ -726,6 +1131,8 @@ export async function mount(root, api) {
       return showAlert(err.message || String(err), { title: 'Übernehmen' });
     }
     if (!editing) return;
+    workHidden = new Set((other.hidden ?? []).filter((id) => idOfKey(id, buttons) !== null));
+    rebuildElements();
     const { layout, texts } = completeLayout(elements, other.items, cols(), other.decor);
     work = layout;
     workTexts = texts;
@@ -919,10 +1326,14 @@ export async function mount(root, api) {
     if (tool.dataset.act === 'edit') void editHeading(id);
     else if (tool.dataset.act === 'rotate') rotate(id);
     else if (tool.dataset.act === 'delete') removeDecor(id);
+    else if (tool.dataset.act === 'edit-button') void editButton(id);
+    else if (tool.dataset.act === 'delete-button') void askDelete(id);
   });
   canvas.addEventListener('dblclick', (e) => {
-    const node = e.target.closest?.('.cv-heading');
-    if (canEdit() && node) void editHeading(node.dataset.id);
+    if (!canEdit() || e.target.closest?.('.cv-tool')) return;
+    const node = e.target.closest?.('.cv-item');
+    if (node?.dataset.kind === 'heading') void editHeading(node.dataset.id);
+    else if (node?.dataset.kind === 'button') void editButton(node.dataset.id);
   });
   canvas.addEventListener('keydown', (e) => {
     if (!canEdit()) return;
@@ -930,13 +1341,14 @@ export async function mount(root, api) {
     const node = e.target.closest?.('.cv-item');
     if (!node || drag || e.target !== node) return;
     const id = node.dataset.id;
-    if ((e.key === 'Delete' || e.key === 'Backspace') && decorKind(id)) {
+    const isButton = node.dataset.kind === 'button';
+    if ((e.key === 'Delete' || e.key === 'Backspace') && (decorKind(id) || isButton)) {
       e.preventDefault();
-      return removeDecor(id);
+      return isButton ? void askDelete(id) : removeDecor(id);
     }
-    if ((e.key === 'Enter' || e.key === 'F2') && decorKind(id) === 'heading') {
+    if ((e.key === 'Enter' || e.key === 'F2') && (decorKind(id) === 'heading' || isButton)) {
       e.preventDefault();
-      return void editHeading(id);
+      return isButton ? void editButton(id) : void editHeading(id);
     }
     if ((e.key === 'r' || e.key === 'R') && decorKind(id) === 'line') {
       e.preventDefault();
@@ -1006,7 +1418,8 @@ export async function mount(root, api) {
    * Anordnen aufgesetzt wurde und erst danach losgelassen wird.
    */
   function pressButton(b) {
-    if (editing || saving || drag || press || gestureLocked()) return;
+    // Auch nie, solange ein Dialog offen ist (z. B. beim Erfassen einer Taste im Button-Dialog)
+    if (editing || saving || drag || press || closeDialog || document.querySelector('dialog[open]') || gestureLocked()) return;
     if (availability.get(b.id) === false) {
       showAlert('Diese Aktion ist im Spiel gerade nicht verfügbar', { title: b.label });
       blink(b.id, 'failed', FAILED_MS);
@@ -1048,9 +1461,9 @@ export async function mount(root, api) {
     const statusEl = el('div', { class: 'tm-status', role: 'status' }, led, text);
     const grid = el('div', { class: 'inst-grid' });
     const instPanel = panel({ idx: 'TM', title: 'Instrumente', id: 'h-controls-inst' }, el('div', { class: 'panel-body cv-scroll' }, statusEl, grid));
-    addElement(PANEL_IDS.telemetry, 'telemetry', instPanel, 'Telemetrie');
+    addPanel(PANEL_IDS.telemetry, 'telemetry', instPanel, 'Telemetrie');
     const ship = createShipView();
-    addElement(PANEL_IDS.ship, 'ship', ship.el, 'Schiff', el('div', { class: 'cv-placeholder' }, icon('info', 's'), 'Schiff erscheint, sobald die Telemetrie eines meldet.'));
+    addPanel(PANEL_IDS.ship, 'ship', ship.el, 'Schiff', el('div', { class: 'cv-placeholder' }, icon('info', 's'), 'Schiff erscheint, sobald die Telemetrie eines meldet.'));
 
     renderTelemetry = () => {
       const snap = snapshot ?? { source: data.telemetry, status: 'searching', reason: 'Warte auf Daten', state: {}, hz: 0 };
@@ -1085,45 +1498,141 @@ export async function mount(root, api) {
     });
   }
 
+  // ---- Buttons (je Profil vom Server, für alle Geräte gleich) ----
+  /** Der Knopf selbst. Drücken schickt nur die ID; Taste und Aktion nimmt der Server aus seinem Speicher. */
+  function makeKey(b) {
+    const gameAction = driverName === 'game-action' && b.action;
+    const holdText = b.hold ? `Halten · ${fmtDec(b.hold / 1000, 1)} s` : '';
+    const stateEl = telemetryOn && b.state ? el('span', { class: 'key-state' }) : null;
+    const metaEl = el('span', { class: `key-meta${b.hold ? ' hold' : ''}` }, holdText);
+    const key = el(
+      'button',
+      {
+        type: 'button',
+        class: 'key',
+        'data-id': b.id,
+        'data-shape': b.shape ?? DEFAULT_SHAPE,
+        'aria-label': `${b.label}, ${gameAction ? `Aktion ${b.action}` : `Taste ${b.keys}`}${b.hold ? ', wird gehalten' : ''}`,
+        onclick: () => {
+          const cur = byId.get(b.id);
+          if (cur) pressButton(cur);
+        },
+      },
+      el('span', { class: 'key-top' }, icon(b.icon ?? 'key', 'l'), el('span', { class: gameAction ? 'keycap keycap-action' : 'keycap' }, gameAction ? b.action : b.keys)),
+      el('span', { class: 'key-label' }, b.label, stateEl),
+      metaEl,
+    );
+    key.dataset.hold = holdText;
+    if (stateEl) stateEls.set(b.id, stateEl);
+    else stateEls.delete(b.id);
+    metaEls.set(b.id, metaEl);
+    return key;
+  }
+
+  /** Werkzeuge an einem Button im Bearbeiten-Modus. */
+  const buttonTools = () =>
+    el('span', { class: 'cv-deco-tools' }, decorTool('edit-button', 'Button bearbeiten', 'pen'), decorTool('delete-button', 'Löschen', 'trash'));
+
+  /** Knoten eines Buttons anlegen oder seinen Knopf ersetzen (Position bleibt). */
+  function setButtonNode(b) {
+    const id = buttonKey(b.id);
+    const key = makeKey(b);
+    let node = nodes.get(id);
+    if (node) node.querySelector(':scope > .key').replaceWith(key);
+    else canvas.append((node = makeNode(id, 'button', key, b.label, buttonTools())));
+    node.dataset.label = b.label;
+    editAttrs(node, editing);
+    els.set(b.id, key);
+    byId.set(b.id, b);
+  }
+
+  /**
+   * Buttons an die Liste vom Server angleichen: neue anlegen, geänderte ersetzen, gelöschte entfernen (auch aus dem
+   * Arbeitsstand beim Bearbeiten). Positionen neuer Buttons: placeMissing bzw. completeLayout.
+   */
+  function syncButtons(list) {
+    const ids = new Set(list.map((b) => b.id));
+    for (const old of buttons) {
+      if (ids.has(old.id)) continue;
+      const id = buttonKey(old.id);
+      nodes.get(id)?.remove();
+      for (const m of [nodes, sizeEls]) m.delete(id);
+      for (const m of [els, byId, stateEls, metaEls, availability]) m.delete(old.id);
+      work?.delete(id);
+      workHidden?.delete(id);
+    }
+    buttons = list;
+    for (const b of list) {
+      availability.set(b.id, b.available ?? null);
+      setButtonNode(b);
+    }
+    rebuildElements();
+    refreshAvailability();
+    renderTelemetry();
+  }
+
+  /**
+   * Beim Bearbeiten: Elemente ohne Platz im Arbeitsstand (neue oder wieder eingeblendete Buttons) bekommen den
+   * ersten freien Platz, mit Abstand und ohne Überlappung. Ohne eigene Anordnung: neu automatisch anordnen.
+   * fromY: ab dieser Zeile suchen.
+   */
+  function placeMissing(fromY = 0) {
+    if (!editing) return;
+    if (autoMode) {
+      work = autoLayout(elements, cols());
+      return;
+    }
+    // Mehrere neue Buttons (Vorlage): wie bei der automatischen Anordnung bzw. als geschlossener Block, nicht einzeln
+    // in Lücken (sonst versetzte, treppenartige Reihen)
+    const missing = elements.filter((e) => e.kind === 'button' && !work.has(e.id));
+    const block = placeNewButtons(work, elements, missing, cols(), fromY, GAP);
+    if (block) missing.forEach((e, i) => work.set(e.id, block[i]));
+    for (const e of elements) {
+      if (work.has(e.id)) continue;
+      const size = defaultSize(e.kind, cols());
+      const c = Math.max(cols(), size.w);
+      const spot = findFree(work, size.w, size.h, c, fromY, GAP) ?? findFree(work, size.w, size.h, c, 0, GAP) ?? findFree(work, size.w, size.h, CANVAS_MAX);
+      if (spot) work.set(e.id, spot);
+    }
+  }
+
+  /** Buttons neu vom Server holen (nach einer Änderung auf einem anderen Gerät). */
+  let reloadChain = Promise.resolve();
+  function reloadButtons() {
+    reloadChain = reloadChain.then(async () => {
+      try {
+        const data = await api.get(BUTTONS_API);
+        syncButtons(data.buttons ?? []);
+        placeMissing();
+        render();
+        arrangeBtn.hidden = editing || !elements.length;
+      } catch (err) {
+        showAlert(`Buttons nicht neu geladen: ${err.message || err}`, { title: 'Buttons' });
+      }
+    });
+    return reloadChain;
+  }
+  api.on('buttons', () => void reloadButtons());
+
   // ---- Buttons laden ----
   try {
-    const data = await api.get('/api/controls/buttons');
+    const data = await api.get(BUTTONS_API);
     driverName = data.driver;
-    const telemetryOn = !!data.telemetry && data.telemetry !== 'off';
+    telemetryOn = !!data.telemetry && data.telemetry !== 'off';
     meta.append(
       data.testMode ? chip('Testmodus', 'nur Protokoll') : chip('Ziel', data.target, true),
       chip('Treiber', data.driver),
     );
 
-    for (const b of data.buttons) {
-      availability.set(b.id, b.available ?? null);
-      const gameAction = data.driver === 'game-action' && b.action;
-      const holdText = b.hold ? `Halten · ${fmtDec(b.hold / 1000, 1)} s` : '';
-      const key = el(
-        'button',
-        {
-          type: 'button',
-          class: 'key',
-          'data-id': b.id,
-          'aria-label': `${b.label}, ${gameAction ? `Aktion ${b.action}` : `Taste ${b.keys}`}${b.hold ? ', wird gehalten' : ''}`,
-          onclick: () => pressButton(b),
-        },
-        el('span', { class: 'key-top' }, icon(b.icon ?? 'key', 'l'), el('span', { class: gameAction ? 'keycap keycap-action' : 'keycap' }, gameAction ? b.action : b.keys)),
-        el('span', { class: 'key-label' }, b.label, telemetryOn && b.state ? (stateEls.set(b.id, el('span', { class: 'key-state' })), stateEls.get(b.id)) : null),
-        (metaEls.set(b.id, el('span', { class: `key-meta${b.hold ? ' hold' : ''}` }, holdText)), metaEls.get(b.id)),
-      );
-      key.dataset.hold = holdText;
-      addElement(buttonKey(b.id), 'button', key, b.label);
-      els.set(b.id, key);
-      byId.set(b.id, b);
-    }
-    if (!data.buttons.length) top.append(el('p', { class: 'empty' }, 'Keine Buttons konfiguriert.'));
-    addElement(PANEL_IDS.log, 'log', logPanel, 'Rückmeldung');
+    info = { ...info, ...data };
+    addPanel(PANEL_IDS.log, 'log', logPanel, 'Rückmeldung');
+    syncButtons(data.buttons);
     if (telemetryOn) buildTelemetry(data);
 
     try {
       const res = await api.get(deviceQuery(device.id));
-      saved = { items: res.items ?? {}, decor: res.decor ?? {}, name: res.name ?? '' };
+      saved = { items: res.items ?? {}, decor: res.decor ?? {}, name: res.name ?? '', hidden: res.hidden ?? [] };
+      rebuildElements();
     } catch (err) {
       showAlert(`Anordnung nicht geladen, Elemente stehen in der Standard-Anordnung (${err.message || err})`, { title: 'Anordnung' });
     }

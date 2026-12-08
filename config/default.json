@@ -10,9 +10,6 @@
   "modules": {
     "controls": {
       "driver": "auto",
-      "target": {
-        "process": "StarCitizen.exe"
-      },
       "buttons": [
         {
           "id": "landing-gear",

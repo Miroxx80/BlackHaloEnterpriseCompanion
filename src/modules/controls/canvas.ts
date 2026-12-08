@@ -10,8 +10,9 @@ import type { ProfileId } from '../../core/types.js';
  * <dataDir>/layouts/<geräte-id>-<profil>.json. Der Datenordner liegt außerhalb des Programmordners und
  * übersteht deshalb Updates.
  *
- * Die Anordnung ändert nur Lage und Aussehen, nie Tasten oder Aktionen der Buttons (die stehen in der Config).
- * Die Grenzen hier müssen zu src/modules/controls/ui/canvasLayout.js passen.
+ * Die Anordnung ändert nur Lage und Aussehen, nie Tasten oder Aktionen der Buttons (die stehen je Profil in
+ * buttons-<profil>.json, siehe buttons.ts). Dazu kommt die Liste der auf diesem Gerät ausgeblendeten Buttons
+ * (hidden). Die Grenzen hier müssen zu src/modules/controls/ui/canvasLayout.js passen.
  */
 
 /** Dateiformat-Version. */
@@ -70,6 +71,8 @@ export interface CanvasLayout {
   updatedAt: string | null;
   items: Record<string, CanvasRect>;
   decor: Record<string, DecorItem>;
+  /** Auf diesem Gerät ausgeblendete Buttons (Schlüssel wie in items, siehe buttonKey). Haben keine Position. */
+  hidden: string[];
 }
 /** Eintrag der Geräteliste (nur diese Angaben, keine Positionen). */
 export interface CanvasDevice { device: string; name: string; updatedAt: string | null; items: number }
@@ -86,15 +89,21 @@ function isDeviceId(v: unknown): v is string {
 }
 
 const ITEM_KEYS = ['x', 'y', 'w', 'h'];
-const PUT_KEYS = ['version', 'items', 'cell', 'decor', 'name'];
+const PUT_KEYS = ['version', 'items', 'cell', 'decor', 'name', 'hidden'];
 const FILE_KEYS = [...PUT_KEYS, 'updatedAt'];
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 const overlaps = (a: CanvasRect, b: CanvasRect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 /**
- * Nicht in Texten: Steuerzeichen, Zeilenumbrüche, unsichtbare Zeichen (Nullbreite, Wortverbinder, BOM),
- * Zeichen zur Schreibrichtung (auch U+200E/U+200F/U+061C) und einzelne Surrogate. Muss zu ui/canvasLayout.js passen.
+ * Nicht in Texten: Steuerzeichen, Zeilenumbrüche, unsichtbare Zeichen (Nullbreite, Wortverbinder, BOM), Zeichen, die
+ * wie Leerraum aussehen (Hangul-Füllzeichen U+115F/U+1160/U+3164/U+FFA0, leeres Braille U+2800), Tag-Zeichen und
+ * Variantenwähler aus U+E0000-U+E01EF, Zeichen zur Schreibrichtung (auch U+200E/U+200F/U+061C) und einzelne
+ * Surrogate. Muss zu ui/canvasLayout.js passen.
  */
-const BAD_CHARS = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]|\p{Cs}/u;
+export const BAD_CHARS = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u115f\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\u2800\u3164\ufeff\uffa0\ufff9-\ufffb\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]|\p{Cs}/u;
+/** Verbinder (ZWJ) innerhalb eines Emojis wie Familie oder Astronautin: dort erlaubt, sonst unsichtbar und gesperrt. */
+const EMOJI_ZWJ = /(\p{Extended_Pictographic}(?:\ufe0f|\p{Emoji_Modifier})?)\u200d(?=\p{Extended_Pictographic})/gu;
+/** Enthält der Text gesperrte Zeichen? (ZWJ nur zwischen zwei Emoji erlaubt) */
+export const hasBadChars = (v: string) => BAD_CHARS.test(v.replace(EMOJI_ZWJ, '$1'));
 /** Mindestens ein sichtbares Zeichen (Buchstabe, Ziffer, Satz- oder Sonderzeichen). */
 const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u;
 /** Mehr als drei Akzente hintereinander auf einem Zeichen: Text würde über seine Zeile hinaus wachsen. */
@@ -104,9 +113,9 @@ const MARK_PILE = /\p{M}{4,}/u;
  * Prüft einen kurzen Text (Überschrift, Gerätename): String, ohne Steuerzeichen, getrimmt höchstens max Zeichen.
  * Gibt den getrimmten Text oder eine Fehlermeldung ({ error }) zurück.
  */
-function checkText(v: unknown, max: number, { allowEmpty = false } = {}): string | { error: string } {
+export function checkText(v: unknown, max: number, { allowEmpty = false } = {}): string | { error: string } {
   if (typeof v !== 'string') return { error: 'muss Text sein' };
-  if (BAD_CHARS.test(v)) return { error: 'darf keine Steuerzeichen, unsichtbaren Zeichen oder Zeilenumbrüche enthalten' };
+  if (hasBadChars(v)) return { error: 'darf keine Steuerzeichen, unsichtbaren Zeichen oder Zeilenumbrüche enthalten' };
   const t = v.trim();
   if (!t && !allowEmpty) return { error: 'darf nicht leer sein' };
   if (t && !VISIBLE.test(t)) return { error: 'braucht mindestens ein sichtbares Zeichen' };
@@ -144,6 +153,7 @@ function parseCanvas(raw: unknown, known: ReadonlyMap<string, ElementType>, { le
   if (raw.cell !== undefined && raw.cell !== CANVAS_CELL) throw new CanvasError(`cell muss ${CANVAS_CELL} sein`);
   if (!isObject(raw.items)) throw new CanvasError('items muss ein Objekt sein');
   if (raw.decor !== undefined && !isObject(raw.decor)) throw new CanvasError('decor muss ein Objekt sein');
+  if (raw.hidden !== undefined && !Array.isArray(raw.hidden) && !lenient) throw new CanvasError('hidden muss eine Liste sein');
 
   let name = '';
   if (raw.name !== undefined) {
@@ -158,6 +168,20 @@ function parseCanvas(raw: unknown, known: ReadonlyMap<string, ElementType>, { le
   const decorEntries = Object.entries(raw.decor ?? {});
   if (!lenient && decorEntries.length > MAX_DECOR) throw new CanvasError(`Höchstens ${MAX_DECOR} Überschriften und Trennlinien`);
 
+  // Ausgeblendete Buttons: nur bekannte Buttons, jeder einmal; beim Laden fällt Unbekanntes still weg
+  const hidden: string[] = [];
+  const hiddenRaw: unknown[] = Array.isArray(raw.hidden) ? raw.hidden : [];
+  if (!lenient && hiddenRaw.length > known.size) throw new CanvasError('Mehr ausgeblendete Buttons als Elemente');
+  for (const id of hiddenRaw) {
+    const ok = typeof id === 'string' && known.get(id) === 'button' && !hidden.includes(id);
+    if (ok) hidden.push(id);
+    else if (!lenient) {
+      if (typeof id !== 'string') throw new CanvasError('hidden darf nur Button-IDs enthalten');
+      if (hidden.includes(id)) throw new CanvasError(`Button "${id.slice(0, 64)}" ist doppelt ausgeblendet`);
+      throw new CanvasError(`Unbekannter Button "${id.slice(0, 64)}" in hidden`);
+    }
+  }
+
   const items: Record<string, CanvasRect> = Object.create(null);
   const decor: Record<string, DecorItem> = Object.create(null);
   const placed: CanvasRect[] = [];
@@ -171,6 +195,10 @@ function parseCanvas(raw: unknown, known: ReadonlyMap<string, ElementType>, { le
       throw new CanvasError(`Unbekanntes Element "${id.slice(0, 64)}"`);
     }
     const where = `Element "${id}"`;
+    if (hidden.includes(id)) {
+      fail(where, 'ist auf diesem Gerät ausgeblendet und hat deshalb keine Position');
+      continue;
+    }
     const problem = checkRect(v, type);
     if (problem) {
       fail(where, problem);
@@ -217,7 +245,7 @@ function parseCanvas(raw: unknown, known: ReadonlyMap<string, ElementType>, { le
     decor[id] = item;
     decorCount++;
   }
-  return { version: LAYOUT_VERSION, cell: CANVAS_CELL, name, updatedAt, items: { ...items }, decor: { ...decor } };
+  return { version: LAYOUT_VERSION, cell: CANVAS_CELL, name, updatedAt, items: { ...items }, decor: { ...decor }, hidden };
 }
 
 export interface CanvasStore {
@@ -231,12 +259,13 @@ export interface CanvasStore {
   devices(): CanvasDevice[];
 }
 
-const empty = (): CanvasLayout => ({ version: LAYOUT_VERSION, cell: CANVAS_CELL, name: '', updatedAt: null, items: {}, decor: {} });
+const empty = (): CanvasLayout => ({ version: LAYOUT_VERSION, cell: CANVAS_CELL, name: '', updatedAt: null, items: {}, decor: {}, hidden: [] });
 
 export function createCanvasStore(opts: {
   dataDir: string;
   profile: () => ProfileId;
-  known: ReadonlyMap<string, ElementType>;
+  /** Erlaubte Element-IDs mit ihrer Art; als Funktion, wenn sie sich ändern (Buttons anlegen und löschen). */
+  known: ReadonlyMap<string, ElementType> | (() => ReadonlyMap<string, ElementType>);
   warn: (msg: string) => void;
   /** Uhr für updatedAt (Tests). */
   now?: () => Date;
@@ -244,6 +273,7 @@ export function createCanvasStore(opts: {
   const dir = join(opts.dataDir, 'layouts');
   const profileId = () => (opts.profile() === 'ptu' ? 'ptu' : 'live');
   const now = opts.now ?? (() => new Date());
+  const known = () => (typeof opts.known === 'function' ? opts.known() : opts.known);
 
   /** Pfad nur aus geprüfter UUID und fester Profil-ID, nie aus anderen Eingaben des Clients. */
   function fileOf(device: unknown): string {
@@ -252,7 +282,7 @@ export function createCanvasStore(opts: {
   }
 
   function read(file: string): CanvasLayout {
-    return parseCanvas(JSON.parse(readFileSync(file, 'utf8')), opts.known, { lenient: true });
+    return parseCanvas(JSON.parse(readFileSync(file, 'utf8')), known(), { lenient: true });
   }
 
   /** Datei, sonst ihre Sicherung, sonst leer. warn: Meldungen zu unlesbaren Dateien (die Geräteliste meldet nichts). */
@@ -283,7 +313,7 @@ export function createCanvasStore(opts: {
     },
     put(device, raw) {
       const file = fileOf(device);
-      const layout = { ...parseCanvas(raw, opts.known), updatedAt: now().toISOString() };
+      const layout = { ...parseCanvas(raw, known()), updatedAt: now().toISOString() };
       mkdirSync(dir, { recursive: true });
       if (!existsSync(file) && readdirSync(dir).filter((n) => n.endsWith('.json')).length >= MAX_LAYOUT_FILES) {
         throw new CanvasError(`Zu viele gespeicherte Anordnungen (höchstens ${MAX_LAYOUT_FILES}); unter „Von Gerät übernehmen …“ alte Geräte löschen`);

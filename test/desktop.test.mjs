@@ -56,8 +56,9 @@ test('Desktop-App: Fenster, QR, Absturz-Neustart, Tray-Betrieb', { skip: !electr
     // Verbindungsanzeige der Shell: Text der Kopf-/Seitenleiste ('Verbunden' / 'Getrennt')
     const isOnline = () => win.evaluate(() => document.querySelector('#conn .conn-state')?.textContent === 'Verbunden');
     await win.waitForSelector('nav a[data-id="pairing"]', { timeout: 15000 });
-    // Controls ist gesperrt (ausgegraut, kein Link); erste Seite ist Mining, das seine Daten per REST lädt (Token im Header ok)
-    await win.waitForSelector('nav a.nav-item.is-locked[data-id="controls"]:not([href])');
+    // Controls ist im Standard aus und steht nicht in der Navigation; erste Seite ist Mining, das seine Daten per REST
+    // lädt (Token im Header ok)
+    assert.equal(await win.locator('nav a[data-id="controls"]').count(), 0);
     await win.waitForSelector('button[aria-label="Am PC einlesen"]', { state: 'attached' });
 
     mark('Token');

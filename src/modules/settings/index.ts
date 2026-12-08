@@ -18,7 +18,7 @@ const mod: BhModule = {
   manifest: {
     id: 'settings',
     name: 'Einstellungen',
-    version: '0.1.0',
+    version: '0.2.0',
     roles: ['companion'],
     nav: { label: 'Einstellungen', icon: 'settings', description: 'Profil und Optionen', order: 90 },
     ui: true,

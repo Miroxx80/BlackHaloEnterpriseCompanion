@@ -11,7 +11,7 @@ import { MAX_DECOR, MAX_LAYOUT_FILES, createCanvasStore } from '../dist/modules/
 import { createSettingsStore, shellUrl } from '../dist/desktop/settings.js';
 import {
   CELL, PANEL_IDS, autoLayout, buttonKey, canPlace, clampSize, cleanText, collisions, completeLayout, decorKind, defaultDeviceName, extent, findFree,
-  fitWidth, isDeviceId, moveRect, newDecorId, newDeviceId, overlaps, pushDown, readingOrder, resizeBy, resizeRect, rotateLine, snap, tileFor,
+  findFreeBlock, fitWidth, isDeviceId, moveRect, newDecorId, newDeviceId, overlaps, placeNewButtons, pushDown, readingOrder, resizeBy, resizeRect, rotateLine, snap, tileFor,
 } from '../dist/modules/controls/ui/canvasLayout.js';
 
 const roots = [];
@@ -43,7 +43,7 @@ const getCanvas = async (base, device) => (await fetch(`${base}/canvas${q(device
 const del = (base, device) => fetch(`${base}/canvas${q(device)}`, { method: 'DELETE' });
 const devices = async (base) => (await (await fetch(`${base}/canvas/devices`)).json()).devices;
 const layoutsDir = (dataRoot) => join(dataRoot, 'controls', 'layouts');
-const EMPTY = { version: 1, cell: 24, name: '', updatedAt: null, items: {}, decor: {} };
+const EMPTY = { version: 1, cell: 24, name: '', updatedAt: null, items: {}, decor: {}, hidden: [] };
 const isIso = (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === v;
 
 test('Canvas: ohne Datei leer, gültiges PUT wird je Gerät gespeichert und überlebt den Neustart', async () => {
@@ -56,7 +56,7 @@ test('Canvas: ohne Datei leer, gültiges PUT wird je Gerät gespeichert und übe
     assert.equal(r.status, 200);
     const stored = await r.json();
     assert.ok(isIso(stored.updatedAt), 'Zeitpunkt vom Server');
-    assert.deepEqual(stored, { ...a, cell: 24, name: '', decor: {}, updatedAt: stored.updatedAt });
+    assert.deepEqual(stored, { ...a, cell: 24, name: '', decor: {}, hidden: [], updatedAt: stored.updatedAt });
     r = await put(base, DEV_B, b);
     assert.equal(r.status, 200);
     assert.deepEqual((await getCanvas(base, DEV_A)).items, a.items);
@@ -359,7 +359,7 @@ test('UI: gespeicherte Anordnung + fehlende Elemente auf freie Plätze', () => {
   assert.equal(l.has('alt'), false);
   assert.equal(l.has('log'), false);
   assert.deepEqual(l.get('b0'), { x: 8, y: 0, w: 8, h: 6 }, 'erster freier Platz oben links');
-  assert.deepEqual(l.get('b2'), { x: 16, y: 0, w: 8, h: 6 });
+  assert.deepEqual(l.get('b2'), { x: 17, y: 0, w: 8, h: 6 }, 'mehrere fehlende Buttons als Block (mit Abstand wie autoLayout)');
   // Einträge mit falscher Größe gelten als fehlend
   const l2 = completeLayout(elements, { b0: { x: 0, y: 0, w: 2, h: 2 }, b1: { x: 0, y: 0, w: 8, h: 6 } }, 68).layout;
   assert.deepEqual(l2.get('b0'), { x: 8, y: 0, w: 8, h: 6 });
@@ -368,6 +368,22 @@ test('UI: gespeicherte Anordnung + fehlende Elemente auf freie Plätze', () => {
   assert.deepEqual(findFree(m, 8, 6, 24), { x: 8, y: 0, w: 8, h: 6 });
   assert.deepEqual(findFree(m, 9, 6, 24), { x: 0, y: 6, w: 9, h: 6 });
   assert.deepEqual(findFree(new Map(), 30, 6, 10), { x: 0, y: 0, w: 30, h: 6 }, 'breiter als die Fläche: ganz links');
+  // Mehrere neue Buttons als geschlossener Block, nicht einzeln in Lücken (keine Treppe)
+  const gaps = new Map([['a', { x: 0, y: 0, w: 8, h: 6 }], ['b', { x: 20, y: 0, w: 8, h: 9 }], ['@log', { x: 40, y: 0, w: 13, h: 16 }]]);
+  const block = findFreeBlock(gaps, 7, { w: 8, h: 6 }, 53, 0, 1);
+  assert.equal(new Set(block.map((r) => r.y)).size, 2, 'zwei geschlossene Reihen');
+  assert.ok(block.every((r) => collisions(gaps, { x: r.x - 1, y: r.y - 1, w: r.w + 2, h: r.h + 2 }).length === 0), 'Abstand zu allem');
+  const placedAll = new Map([...gaps, ...block.map((r, i) => [`n${i}`, r])]);
+  assert.ok(noOverlap(placedAll));
+  assert.deepEqual(block.slice(0, 2).map((r) => r.x), [0, 9], 'Reihe von links, Abstand 1');
+  // Alle Buttons neu (Vorlage ersetzt): wie autoLayout, wenn dort frei ist
+  const fresh = els(4);
+  const panelsOnly = new Map([['@log', autoLayout(fresh, 37).get('@log')]]);
+  const btns = fresh.filter((e) => e.kind === 'button');
+  const auto = autoLayout(fresh, 37);
+  assert.deepEqual(placeNewButtons(panelsOnly, fresh, btns, 37, 0, 1), btns.map((e) => auto.get(e.id)));
+  // Einer allein: nicht als Block (einzeln wie bisher)
+  assert.equal(placeNewButtons(panelsOnly, fresh, btns.slice(0, 1), 37, 0, 1), null);
   // Lesereihenfolge
   assert.deepEqual(readingOrder(new Map([['c', { x: 0, y: 5, w: 1, h: 1 }], ['a', { x: 3, y: 0, w: 1, h: 1 }], ['b', { x: 0, y: 0, w: 1, h: 1 }]])), ['b', 'a', 'c']);
 });
@@ -679,6 +695,9 @@ test('UI: Gestaltungselemente (IDs, Texte, Linie drehen und verlängern)', () =>
   const invisible = { error: 'Steuerzeichen und unsichtbare Zeichen sind nicht erlaubt.' };
   assert.deepEqual(cleanText('a‮b', 60), invisible);
   for (const t of ['\u200b\u200b', 'A\u200fB', 'A\u200eB', 'A\u061cB', '\ufeffA', 'A\u2060', '\ud800x', 'A\u00adB']) assert.deepEqual(cleanText(t, 60), invisible, JSON.stringify(t));
+  // Wie Leerraum aussehende Zeichen und Tag-Zeichen; ZWJ nur innerhalb eines Emojis
+  for (const t of ['\u3164', '\u2800', '\u115f\u1160', '\uffa0', 'A\u{E0041}', 'A\u200dB']) assert.deepEqual(cleanText(t, 60), invisible, JSON.stringify(t));
+  assert.equal(cleanText('\u{1F468}\u200d\u{1F469}\u200d\u{1F467} Crew', 60), '\u{1F468}\u200d\u{1F469}\u200d\u{1F467} Crew');
   assert.deepEqual(cleanText('\u0301', 60), { error: 'Bitte mindestens ein sichtbares Zeichen eingeben.' });
   assert.deepEqual(cleanText('a' + '\u0301'.repeat(4), 60), { error: 'Zu viele Akzente auf einem Zeichen.' });
   assert.equal(cleanText('Ặ Tiếng Việt · ★ 1', 60), 'Ặ Tiếng Việt · ★ 1', 'normale Akzente und Zeichen bleiben');

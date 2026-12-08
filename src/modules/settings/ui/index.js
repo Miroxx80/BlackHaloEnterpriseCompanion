@@ -14,6 +14,7 @@ const STYLE = `
 .st-reason { display: block; margin-top: 6px; font-size: var(--fs-xs); color: var(--text-faint); }
 .st-hint { margin: 12px 0 0; font-size: var(--fs-s); color: var(--text-dim); }
 .st-hint.is-warn { color: var(--warn); }
+.st-sub { margin: 0 0 12px; font-family: var(--font-head); font-size: var(--fs-xs); font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--text-faint); }
 .st-sum { list-style: none; cursor: pointer; user-select: none; }
 .st-sum::-webkit-details-marker { display: none; }
 .st-sum:hover { background: var(--s2); }
@@ -30,6 +31,16 @@ const PACK_NAMES = { standard: 'Standard', starstrings: 'StarStrings' };
 const DRIVER_NAMES = { 'game-action': 'Spielaktion', keys: 'Tasten' };
 const SOURCE_NAMES = { off: 'Aus', grpc: 'gRPC' };
 const PACK_REASONS = { starstrings: 'StarStrings gibt es nur für LIVE' };
+/** Erklärung je Modul-Schalter (Namen kommen vom Server). */
+const MODULE_TEXTS = {
+  controls: 'Fernbedienung: Buttons am Handy oder Tablet, die Tasten an Star Citizen senden.',
+  mining: 'Stein-Scan, Radar-Signaturen und Rechner.',
+  navigation: 'Quantum-Routen und Aaron Halo.',
+  pairing: 'Geräte per QR-Code koppeln. Aus: Neue Geräte lassen sich nicht mehr koppeln, gekoppelte bleiben verbunden.',
+  status: 'Systemstatus und App-Updates. Aus: kein Hinweis auf neue Versionen.',
+  dev: 'Entwickler-Einstellungen, z. B. Scans als Trainingsdaten speichern; zeigt auch technische Hinweise. Für normale Nutzung aus.',
+};
+const LOCAL_REASON = 'festgelegt in local.json';
 
 const ALL_PACKS = ['standard', 'starstrings'];
 
@@ -95,39 +106,40 @@ export function mount(root, api) {
       el(
         'div',
         { class: 'panel-body' },
-        el('ul', { class: 'opt-list' }, row('Spielkanal', `${dataVersions()}. Controls, Sprachpaket und Telemetrie hängen vom Profil ab.`, control)),
+        el('ul', { class: 'opt-list' }, row('Spielkanal', `${dataVersions()}. Sprachpaket, Controls-Treiber und Telemetrie hängen vom Profil ab.`, control)),
         el('p', { class: `st-hint${waiting || view.active !== view.running ? ' is-warn' : ''}`, role: 'status', 'aria-live': 'polite' }, note),
       ),
     );
   }
 
-  /** Allgemeine Optionen: gelten in jedem Profil (LIVE und PTU). */
+  /** Allgemeine Optionen: gelten in jedem Profil (LIVE und PTU). Ein Schalter je Modul, außer den Einstellungen. */
   function generalPanel() {
-    const dev = view.general.dev;
-    const devLocal = dev.enabledSource === 'local';
+    const rows = Object.entries(view.general.modules).map(([id, m]) => {
+      const local = m.enabledSource === 'local';
+      return row(
+        m.label,
+        MODULE_TEXTS[id] ?? null,
+        seg(
+          `Modul ${m.label}`,
+          [
+            { value: false, label: 'Aus', disabled: local, reason: LOCAL_REASON },
+            { value: true, label: 'An', disabled: local, reason: LOCAL_REASON },
+          ],
+          m.enabled,
+          (v) => saveGeneral({ modules: { [id]: { enabled: v } } }),
+        ),
+        local ? LOCAL_REASON : null,
+      );
+    });
+    const note = waiting ? 'Tool startet neu ...' : view.restartAvailable ? 'Tool startet beim Umschalten kurz neu.' : 'Gilt nach dem nächsten Start.';
     return panel(
       { idx: '02', title: 'Allgemein', id: 'st-h-general', tag: 'alle Profile' },
       el(
         'div',
         { class: 'panel-body' },
-        el(
-          'ul',
-          { class: 'opt-list' },
-          row(
-            'Dev-Modul anzeigen',
-            'Menü „Dev“ mit Entwickler-Einstellungen, z. B. Scans als Trainingsdaten speichern. Für normale Nutzung aus.',
-            seg(
-              'Dev-Modul',
-              [
-                { value: false, label: 'Aus', disabled: devLocal, reason: 'festgelegt in local.json' },
-                { value: true, label: 'An', disabled: devLocal, reason: 'festgelegt in local.json' },
-              ],
-              dev.enabled,
-              (v) => saveGeneral({ dev: { enabled: v } }),
-            ),
-            devLocal ? 'festgelegt in local.json' : null,
-          ),
-        ),
+        el('h3', { class: 'st-sub' }, 'Module'),
+        el('ul', { class: 'opt-list' }, rows),
+        el('p', { class: `st-hint${waiting ? ' is-warn' : ''}` }, `Ein ausgeschaltetes Modul wird nicht geladen und verschwindet aus dem Menü. ${note} Die Einstellungen selbst bleiben immer an.`),
       ),
     );
   }
@@ -155,28 +167,10 @@ export function mount(root, api) {
       ),
     );
 
-    const local = c.enabledSource === 'local';
-    rows.push(
-      row(
-        'Controls',
-        'Schaltet die Seite „Controls“ ein oder aus.',
-        seg(
-          `Controls ${PROFILE_NAMES[p.id]}`,
-          [
-            { value: false, label: 'Aus', disabled: local, reason: 'festgelegt in local.json' },
-            { value: true, label: 'An', disabled: local, reason: 'festgelegt in local.json' },
-          ],
-          c.enabled,
-          (v) => saveTo({ modules: { controls: { enabled: v } } }),
-        ),
-        local ? 'festgelegt in local.json' : null,
-      ),
-    );
-
     if (p.drivers.length > 1) {
       rows.push(
         row(
-          'Treiber',
+          'Controls-Treiber',
           'Wie Controls Eingaben an das Spiel sendet.',
           seg(
             `Treiber ${PROFILE_NAMES[p.id]}`,

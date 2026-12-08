@@ -27,7 +27,9 @@ import { loadGlyphModel } from './ocr/glyphs.js';
 import { DEFAULT_TRACKER, liveFrame, readSignatures, SIGNATURE_BAND, SignatureTracker, trackerOptionsFor, type LiveContact, type LiveFrameState, type SignatureTrace } from './ocr/signatures.js';
 import { frameHash } from '../../core/frameHash.js';
 import { loadTagFont } from './ocr/tagfont.js';
-import { DEFAULT_LIVE_PACING, FrameRate, liveInterval, livePause } from './livePacing.js';
+import { DEFAULT_LIVE_PACING, DEFAULT_SCAN_PACING, FrameRate, liveInterval, livePause, scanPause, type ScanPhase } from './livePacing.js';
+import { LiveScanVoter } from './liveScan.js';
+import { PROSPECTOR_1080 } from './ocr/layout.js';
 import { loadWin32 } from '../controls/input/win32.js';
 import sharp from 'sharp';
 import type { CalcOptions, Dataset, LoadoutInput, ScanInput } from './types.js';
@@ -64,6 +66,7 @@ class EngineSwitched extends Error {}
 /** Ausstehendes Speichern beim Beenden sofort erledigen (gesetzt in setup). */
 let flushPending: (() => void) | null = null;
 let stopLive: (() => void) | null = null;
+let stopScanLive: (() => void) | null = null;
 /** Laufende Vergleichsbilder abbrechen (gesetzt in setup). */
 let cancelWitnesses: (() => void) | null = null;
 
@@ -84,7 +87,7 @@ const mod: BhModule = {
   manifest: {
     id: 'mining',
     name: 'Mining',
-    version: '0.2.0',
+    version: '0.3.0',
     roles: ['companion'],
     nav: { label: 'Mining', icon: 'mining', description: 'Mining Companion' },
     ui: true,
@@ -228,6 +231,17 @@ const mod: BhModule = {
     let rowEdits = 0;
     /** Zählt jede übernommene OCR hoch (und Beenden): Der neue Scan bricht laufende Vergleichsbilder zum alten ab. */
     let witnessGen = 0;
+    /** "Live lesen" des Scan-Panels: welche Lesung wann in die Felder kommt (liveScan.ts). */
+    const liveVoter = new LiveScanVoter();
+    /** Zählt Lesungen, die per Knopf/Screenshot übernommen wurden: Eine Live-Lesung von davor zählt dann nicht mehr. */
+    let manualApplied = 0;
+    /**
+     * Laufende Live-Lesung (Promise bis zu ihrem Ende) und Zahl laufender Lesungen per Knopf/Screenshot: Nie zwei
+     * Lesungen gleichzeitig (CPU-Grenze), in beide Richtungen. Der Knopf wartet auf die Live-Lesung (die er ohnehin
+     * verwirft), Live lesen wartet, solange eine Knopf-Lesung läuft.
+     */
+    let scanReading: Promise<unknown> | null = null;
+    let manualReads = 0;
     if (existsSync(scanFile)) {
       try {
         const raw = JSON.parse(readFileSync(scanFile, 'utf8')) as { revision?: unknown; scan?: unknown };
@@ -294,7 +308,7 @@ const mod: BhModule = {
     /** Grund, warum BlackHaloOCR zuletzt nicht geladen werden konnte (null = kein Fehler bekannt). */
     let blackHaloError: string | null = null;
     const blackHalo = () => (blackHaloReader ??= createBlackHaloReader(blackHaloDir, { fallback: paddleReader, confirm: paddleReader }));
-    /** Zähler der Umschaltungen: Ein Live-Bild, während dessen umgeschaltet wurde, zählt nicht (liveTick). */
+    /** Zähler der Umschaltungen: Ein Live-Bild oder eine Scan-Lesung, während der umgeschaltet wurde, zählt nicht (radarFrame, scanRead). */
     let engineGen = 0;
     const engineFile = join(ctx.dataDir, 'ocr-engine.json');
     const validEngine = (v: unknown): v is OcrEngineId => v === 'paddle' || v === 'blackhalo';
@@ -352,6 +366,8 @@ const mod: BhModule = {
     const tagFont = ctx.config.ocr === false ? null : loadTagFont(ocrDir);
     /** Schalter aus dem Menü "Dev" (zur Zeit des Aufrufs gelesen); ohne Dev-Modul gilt der Standard (aus). */
     const devSetting = (key: keyof DevSettings) => ctx.services.get<DevSettingsService>(DEV_SETTINGS_SERVICE)?.get()[key] ?? DEV_DEFAULTS[key];
+    /** Läuft das Dev-Modul? Nur dann gehen technische Hinweise (diag) an die Anzeige. */
+    const devRunning = () => ctx.services.get<DevSettingsService>(DEV_SETTINGS_SERVICE) !== undefined;
     const samplesDir = join(ctx.dataDir, 'ocr-samples');
     const confirmedDir = join(samplesDir, 'confirmed');
     /** Vergleichsbilder eigens (2 je Aufnahme): Sonst verdrängen sie die primären Beispiele vor "Alles geprüft". */
@@ -459,7 +475,10 @@ const mod: BhModule = {
     async function ocrImage(image: Buffer, apply: boolean, reply: FastifyReply, afterApply?: (sample: string, result: OcrResult, reader: LineReader) => number) {
       // Neue Lesung (auch ohne Panel oder ohne Übernehmen): Der bestätigte Scan davor ist abgeschlossen
       followConfirmed = null;
+      manualReads++;
       try {
+        // Läuft gerade eine Live-Lesung: erst deren Ende abwarten (sie wird danach verworfen, siehe manualApplied)
+        if (scanReading) await scanReading.catch(() => undefined);
         const reader = await readerNow();
         const { result, panelPng, nativePng } = await readScan(image, reader, data.ores, { detector, glyphs });
         const sample = newOcrId();
@@ -468,19 +487,25 @@ const mod: BhModule = {
         if (devSetting('saveOcrSamples')) keepSample(sample, panelPng, result, samplesDir, MAX_SAMPLES, nativePng);
         let applied = false;
         if (apply && result.panelFound) {
-          commitScan(validator.validateDraft({ ...result.draft, marks: result.marks, ocrSample: sample }), 'ocr');
+          const done = commitScan(validator.validateDraft({ ...result.draft, marks: result.marks, ocrSample: sample }), 'ocr');
+          // Live lesen: Diese Lesung ist jetzt der aktuelle Stein (verbessert wird sie wie eine eigene)
+          liveVoter.adopt({ panelFound: true, draft: result.draft, marks: result.marks }, done.scan);
+          manualApplied++;
           applied = true;
           witnessGen++; // neuer Scan: Vergleichsbilder zum alten sind überholt
         }
         ctx.log.info(`OCR (${result.engine}, ${result.ms} ms): Panel ${result.panelFound ? 'gefunden' : 'nicht gefunden'}${result.scale !== 1 ? ` (HUD-Maßstab ${result.scale.toFixed(2)})` : ''}, ${Object.keys(result.marks).length} Feld(er) zu prüfen`);
-        // Technische Hinweise (Panel verschoben o. Ä.) nur für die Fehlersuche, nicht in der Anzeige
+        // Technische Hinweise (Panel verschoben, anderes FOV umgerechnet) nur für die Fehlersuche: ins Log, wenn
+        // Scans gespeichert werden; in der Anzeige nur mit laufendem Dev-Modul (sonst leer)
         if (devSetting('saveOcrSamples') && result.diag.length) ctx.log.info(`OCR-Hinweis ${sample}: ${result.diag.join(' ')}`);
         const witnesses = applied && afterApply ? afterApply(sample, result, reader) : 0;
-        return { ...result, applied, sample, ...(witnesses ? { witnesses } : {}) };
+        return { ...result, diag: devRunning() ? result.diag : [], applied, sample, ...(witnesses ? { witnesses } : {}) };
       } catch (err) {
         if (err instanceof ScreenError) return reply.code(400).send({ error: err.message });
         ctx.log.error('OCR fehlgeschlagen:', err);
         return reply.code(500).send({ error: `Screenshot konnte nicht gelesen werden: ${(err as Error).message}` });
+      } finally {
+        manualReads--;
       }
     }
 
@@ -515,6 +540,8 @@ const mod: BhModule = {
     const WITNESS_SHOTS = 2;
     /** Pause zwischen dem Ende einer Lesung und der nächsten Aufnahme (Lesen dauert ~0,6–0,9 s). */
     const WITNESS_PAUSE_MS = 300;
+    /** Laufende Vergleichsbilder (Live lesen wartet so lange, damit nie zwei Lesungen gleichzeitig laufen). */
+    let witnessRuns = 0;
     cancelWitnesses = () => {
       witnessGen++;
     };
@@ -584,10 +611,15 @@ const mod: BhModule = {
       if (!screen || Object.keys(result.marks).length === 0) return 0;
       const gen = ++witnessGen;
       const primary: WitnessRead = structuredClone({ panelFound: result.panelFound, draft: result.draft, marks: result.marks });
-      runWitnesses(gen, sample, primary, rowEdits, reader).catch((err) => {
-        ctx.log.error('Vergleichsbilder fehlgeschlagen:', err);
-        if (gen === witnessGen) ctx.ws.broadcast('ocr-witness', { sample, shots: 0, counted: 0, cleared: 0 });
-      });
+      witnessRuns++;
+      runWitnesses(gen, sample, primary, rowEdits, reader)
+        .catch((err) => {
+          ctx.log.error('Vergleichsbilder fehlgeschlagen:', err);
+          if (gen === witnessGen) ctx.ws.broadcast('ocr-witness', { sample, shots: 0, counted: 0, cleared: 0 });
+        })
+        .finally(() => {
+          witnessRuns--;
+        });
       return WITNESS_SHOTS;
     }
 
@@ -885,13 +917,36 @@ const mod: BhModule = {
           dense.pending--;
         });
     };
+    /**
+     * Radar-Bilder und Lesungen von "Live lesen" (Scan-Panel) laufen nebeneinander. process.cpuUsage zählt aber den
+     * ganzen Prozess: Ein Radar-Bild, während dessen eine Scan-Lesung lief, würde deren CPU-Zeit mitzählen und das Radar
+     * grundlos bremsen. Solche Bilder nehmen für den Takt die CPU-Zeit des letzten Bilds ohne Scan-Lesung
+     * (radarCleanCpu). Gemessen (Testrechner, 4 Kerne, je 20 s, Mittel aus 2 Läufen): nebeneinander Radar 2,45 -> 2,6
+     * Bilder/s (unverändert im Rauschen); mit einer gemeinsamen Spur (nie gleichzeitig) fiel es 2,7 -> 2,25, weil es
+     * jede Scan-Lesung (~0,8 s) abwarten musste.
+     * Die Scan-Lesung zählt dagegen Radar-Bilder mit: Sie wird bei laufendem Radar seltener (das Radar hat Vorrang).
+     */
+    /** Begonnene und gerade laufende Scan-Lesungen. */
+    let scanReads = 0;
+    let scanReadsActive = 0;
+    let radarCleanCpu = 0;
+    /** Live lesen: Paar vergessen (wird unten gesetzt). */
+    let resetScanPair = () => {};
     /** Fehler hintereinander (für die Pause, siehe livePause). */
     let liveErrors = 0;
     /** Fingerabdruck und Lesungen des letzten Bilds: bitgleiches Bild nicht neu lesen (siehe SignatureTracker.add). */
     let lastFrame: LiveFrameState | null = null;
+    /** Zählt jedes Ein-/Ausschalten: Ein Bild, das beim Aus- und wieder Einschalten noch lief, plant kein weiteres (sonst zwei Schleifen). */
+    let liveGen = 0;
     const liveTick = async () => {
       liveTimer = null;
       if (!live.on || !screen) return;
+      await radarFrame(liveGen);
+    };
+    const radarFrame = async (gen: number) => {
+      if (!live.on || gen !== liveGen) return;
+      const scanAt = scanReads;
+      const scanBefore = scanReadsActive;
       const t0 = Date.now();
       const cpu0 = process.cpuUsage();
       let screenshot = false;
@@ -921,10 +976,10 @@ const mod: BhModule = {
           // sieht es trotzdem als Wiederholung. hints: was ein Leser allein gelesen hätte (Widerspruchs-Kandidaten).
           const frameAt = liveClock();
           const img = { width: band.width, height: band.height, data: band.data };
-          const gen = engineGen;
+          const engineAt = engineGen;
           const reader = await readerNow();
           const step = await liveFrame(tracker, lastFrame, frameHash(band.data), frameAt, (hints, pins) => readSignatures(img, reader, detector, isKnown, [0, 0, band.width, band.height], [x, y], trace, { known, tagFont, hints, pins }), frames);
-          if (gen !== engineGen) {
+          if (engineAt !== engineGen) {
             // Während dieses Bilds umgeschaltet: Seine Lesungen (alte Erkennung) sind schon im Tracker, also nochmal leeren
             tracker.clear();
             lastFrame = null;
@@ -971,14 +1026,19 @@ const mod: BhModule = {
       }
       broadcastLive();
       notifyOverlay();
-      if (live.on) {
-        const cpu = process.cpuUsage(cpu0);
-        liveTimer = setTimeout(liveTick, livePause(Date.now() - t0, (cpu.user + cpu.system) / 1000, pacing, screenshot, failed ? liveErrors : 0));
+      if (live.on && gen === liveGen) {
+        const used = process.cpuUsage(cpu0);
+        let cpu = (used.user + used.system) / 1000;
+        // Lief währenddessen eine Scan-Lesung, steckt ihre CPU-Zeit mit drin: Wert des letzten sauberen Bilds nehmen
+        if (scanBefore > 0 || scanReadsActive > 0 || scanReads !== scanAt) cpu = radarCleanCpu || cpu;
+        else radarCleanCpu = cpu;
+        liveTimer = setTimeout(liveTick, livePause(Date.now() - t0, cpu, pacing, screenshot, failed ? liveErrors : 0));
       }
     };
     // Andere Texterkennung: Kontakte und letztes Bild verwerfen (Lesungen zweier Erkennungen nicht mischen)
     onEngineChange = () => {
       engineGen++;
+      resetScanPair();
       tracker.configure({ ...DEFAULT_TRACKER, ...trackerOptionsFor(activeReader()) });
       lastFrame = null;
       broadcastLive(true);
@@ -987,6 +1047,7 @@ const mod: BhModule = {
     // Gespeicherte Wahl BlackHaloOCR: gleich beim Start laden und prüfen (scheitert es, liest PaddleOCR, siehe readerNow)
     if (engine === 'blackhalo') void readerNow().catch((err) => ctx.log.warn(`BlackHaloOCR: ${(err as Error).message}`));
     const setLive = (on: boolean) => {
+      liveGen++;
       live.on = on;
       live.status = on ? 'startet' : 'aus';
       frameRate.clear();
@@ -1028,6 +1089,258 @@ const mod: BhModule = {
       }
       if (hasOn) setLive(body.on as boolean);
       return liveState();
+    });
+
+    // ---------- Scan-Panel live lesen ----------
+    // Schalter "Live lesen" im Kasten Scan: Die Desktop-App nimmt den Suchbereich des Scan-Panels regelmäßig auf und liest
+    // ihn mit derselben Erkennung wie "Am PC einlesen" (readScan, gewählte Texterkennung). In die Felder kommt eine Lesung
+    // nur über liveScan.ts (zwei gleiche Lesungen hintereinander, Eingaben des Nutzers bleiben). Nur anzeigen, nie
+    // steuern: hier wird nichts an das Spiel gesendet. Läuft nur, solange eine Mining-Seite offen ist (scan-watch) und
+    // Star Citizen vorne ist. Takt: scanPause (livePacing.ts). Aufnahme: schnelle Bereichsaufnahme wie beim Radar
+    // (bei 1920x1080 pixelgleich zum Screenshot), sonst der Screenshot-Ausschnitt; daraus ein 1920x1080-PNG mit dem
+    // Ausschnitt an seiner Stelle, damit readScan genau wie beim Screenshot liest (PNG = verlustfrei, gleiche Schwellen).
+    const SCAN_REGION = (() => {
+      const [x, y, width, height] = PROSPECTOR_1080.wide;
+      return { x, y, width, height };
+    })();
+    /** Ohne Meldung einer Mining-Seite so lange gilt sie als geschlossen (Seite meldet sich alle 10 s). */
+    const WATCH_TTL_MS = 25_000;
+    /** Pausiert (nichts zu lesen): so oft nachsehen, ob es weitergehen kann. */
+    const SCAN_IDLE_CHECK_MS = 2000;
+    // CPU-Grenze aus der Config (modules.mining.scanLiveCpuShare, 0,1..1), z. B. für einen langsamen PC; sonst 0,3
+    const scanShare = Number(ctx.config.scanLiveCpuShare);
+    const scanPacing = { ...DEFAULT_SCAN_PACING, ...(Number.isFinite(scanShare) && scanShare > 0 ? { cpuShare: Math.min(1, Math.max(0.1, scanShare)) } : {}) };
+    const scanLive = {
+      on: false,
+      status: 'aus',
+      phase: 'pausiert' as ScanPhase,
+      /** Zeit der letzten Übernahme in die Felder (ISO) und Kennung des Steins. */
+      appliedAt: '',
+      sample: '',
+      /** Hinweise zur Lesung des aktuellen Steins (einmal je Stein angezeigt), diag nur mit Dev-Modul. */
+      notes: [] as string[],
+      diag: [] as string[],
+      ms: 0,
+      cpuMs: 0,
+      method: '',
+      errors: 0,
+    };
+    let scanTimer: NodeJS.Timeout | null = null;
+    let scanGen = 0;
+    /** Eine Lesung läuft (nie zwei gleichzeitig). */
+    let scanBusy = false;
+    /** Fingerabdruck des zuletzt gelesenen Ausschnitts: bitgleich (Spiel steht) = keine neue Lesung. */
+    let lastScanHash = -1;
+    resetScanPair = () => {
+      liveVoter.forgetPair();
+      lastScanHash = -1;
+    };
+    /** Offene Mining-Seiten: Geräte-Verbindung -> gültig bis. */
+    const watchers = new Map<string, number>();
+    const watched = () => {
+      if (ctx.ws.clientCount() === 0) {
+        watchers.clear();
+        return false;
+      }
+      const now = Date.now();
+      for (const [id, until] of watchers) if (until < now) watchers.delete(id);
+      return watchers.size > 0;
+    };
+    const scanLiveState = () => ({
+      on: scanLive.on,
+      status: scanLive.status,
+      appliedAt: scanLive.appliedAt,
+      sample: scanLive.sample,
+      notes: scanLive.notes,
+      diag: scanLive.diag,
+      ms: scanLive.ms,
+      cpuMs: scanLive.cpuMs,
+      method: scanLive.method,
+      capture: Boolean(screen),
+    });
+    let lastScanBroadcast = '';
+    /** Nur bei Änderung an die Geräte (nicht jede Lesung): Zustand, Übernahme, Stein. */
+    const broadcastScanLive = (force = false) => {
+      const st = scanLiveState();
+      const key = JSON.stringify({ ...st, ms: 0, cpuMs: 0 });
+      if (!force && key === lastScanBroadcast) return;
+      lastScanBroadcast = key;
+      ctx.ws.broadcast('scan-live', st);
+    };
+    /** Ausschnitt aufnehmen (RGB). */
+    const capturePanel = async () => {
+      if (screen!.captureRegion && fastCapture) return screen!.captureRegion(SCAN_REGION);
+      const { data, info } = await sharp(await screen!.capture(SCAN_REGION)).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      return { width: info.width, height: info.height, channels: 3 as const, data, method: 'Screenshot' };
+    };
+    /** Ausschnitt an seiner Stelle in ein schwarzes 1920x1080-Bild (readScan liest nur darin). */
+    const panelFrame = (img: { width: number; height: number; data: Buffer }) =>
+      sharp({ create: { width: PROSPECTOR_1080.width, height: PROSPECTOR_1080.height, channels: 3, background: { r: 0, g: 0, b: 0 } } })
+        .composite([{ input: img.data, raw: { width: img.width, height: img.height, channels: 3 }, left: SCAN_REGION.x, top: SCAN_REGION.y }])
+        .png({ compressionLevel: 1 })
+        .toBuffer();
+
+    /** Eine Lesung. Gibt die Lage für den Takt zurück. */
+    const scanRead = async (gen: number): Promise<{ phase: ScanPhase; wall: number; cpu: number; screenshot: boolean }> => {
+      const t0 = Date.now();
+      const cpu0 = process.cpuUsage();
+      const took = () => {
+        const c = process.cpuUsage(cpu0);
+        return { wall: Date.now() - t0, cpu: (c.user + c.system) / 1000 };
+      };
+      const img = await capturePanel();
+      const screenshot = img.method === 'Screenshot';
+      scanLive.method = img.method;
+      const hash = frameHash(img.data);
+      // Bitgleich zum zuletzt gelesenen Bild: keine neue Lesung (zählt auch nicht als zweite gleiche Lesung)
+      if (hash === lastScanHash) return { phase: scanLive.phase, screenshot, ...took() };
+      const engineAt = engineGen;
+      const manualAt = manualApplied;
+      const reader = await readerNow();
+      scanReads++;
+      scanReadsActive++;
+      let read0: Awaited<ReturnType<typeof readScan>>;
+      try {
+        read0 = await readScan(await panelFrame(img), reader, data.ores, { detector, glyphs });
+      } finally {
+        scanReadsActive--;
+      }
+      const { result, panelPng, nativePng } = read0;
+      // Inzwischen ausgeschaltet, umgeschaltet oder per Knopf eingelesen: Lesung verwerfen
+      if (gen !== scanGen || !scanLive.on) return { phase: 'pausiert', screenshot, ...took() };
+      if (engineAt !== engineGen || manualAt !== manualApplied) {
+        resetScanPair();
+        return { phase: 'liest', screenshot, ...took() };
+      }
+      lastScanHash = hash;
+      const read = { panelFound: result.panelFound, draft: result.draft, marks: result.marks };
+      const step = liveVoter.next(read, current.scan);
+      if (step.kind === 'new') {
+        const sample = newOcrId();
+        // Wie beim Knopf: Beispielbild nur mit Dev-Schalter, eins je Stein (nicht jede Lesung)
+        if (devSetting('saveOcrSamples')) keepSample(sample, panelPng, { ...result, live: true }, samplesDir, MAX_SAMPLES, nativePng);
+        followConfirmed = null;
+        commitScan(validator.validateDraft({ ...step.scan, ocrSample: sample }), 'ocr-live');
+        rowEdits++;
+        witnessGen++; // Vergleichsbilder zum alten Scan sind überholt
+        Object.assign(scanLive, { appliedAt: new Date().toISOString(), sample, notes: result.notes, diag: devRunning() ? result.diag : [] });
+        ctx.log.info(`Live lesen (${result.engine}, ${result.ms} ms): neuer Stein übernommen, ${Object.keys(step.scan.marks ?? {}).length} Feld(er) zu prüfen`);
+        if (devSetting('saveOcrSamples') && result.diag.length) ctx.log.info(`OCR-Hinweis ${sample}: ${result.diag.join(' ')}`);
+      } else if (step.kind === 'update') {
+        commitScan(validator.validateDraft(step.scan), 'ocr-live');
+        scanLive.appliedAt = new Date().toISOString();
+        ctx.log.debug(`Live lesen: ${step.changed.join(', ')} verbessert`);
+      }
+      const phase: ScanPhase = !result.panelFound ? 'kein Panel' : liveVoter.isCurrentRock(read) ? 'übernommen' : 'liest';
+      scanLive.ms = result.ms;
+      return { phase, screenshot, ...took() };
+    };
+
+    const scanTick = async () => {
+      scanTimer = null;
+      if (!scanLive.on || !screen || scanBusy) return;
+      const gen = scanGen;
+      scanBusy = true;
+      let next = SCAN_IDLE_CHECK_MS;
+      try {
+        if (!watched()) {
+          scanLive.status = 'pausiert: keine Mining-Seite offen';
+          scanLive.phase = 'pausiert';
+          resetScanPair();
+        } else if (capturing || witnessRuns > 0 || manualReads > 0) {
+          // Einlesen per Knopf läuft gerade (nie zwei Lesungen gleichzeitig): gleich nochmal
+          next = 500;
+        } else if (!(await gameInFront())) {
+          scanLive.status = 'pausiert: Star Citizen ist nicht im Vordergrund';
+          scanLive.phase = 'pausiert';
+        } else {
+          if (scanLive.phase === 'pausiert' && scanLive.status !== 'liest') scanLive.status = 'liest';
+          const reading = scanRead(gen);
+          scanReading = reading;
+          let r: Awaited<typeof reading>;
+          try {
+            r = await reading;
+          } finally {
+            if (scanReading === reading) scanReading = null;
+          }
+          if (gen === scanGen && scanLive.on) {
+            scanLive.phase = r.phase;
+            scanLive.status = r.phase === 'pausiert' ? scanLive.status : r.phase;
+            scanLive.cpuMs = Math.round(r.cpu);
+            scanLive.errors = 0;
+            next = scanPause(r.phase, r.wall, r.cpu, scanPacing, r.screenshot);
+          }
+        }
+      } catch (err) {
+        scanLive.errors++;
+        scanLive.status = `Fehler: ${(err as Error).message}`;
+        next = scanPause('pausiert', 0, 0, scanPacing, false, scanLive.errors);
+        if (scanLive.errors === 1) ctx.log.warn(`Live lesen: ${(err as Error).message}`);
+      } finally {
+        scanBusy = false;
+      }
+      if (gen !== scanGen) {
+        // Während dieser Lesung aus- und wieder eingeschaltet: setScanLive konnte nicht starten (Lesung lief noch),
+        // also hier weitermachen, sonst bliebe der Schalter an und es würde nie mehr gelesen.
+        if (scanLive.on && !scanTimer) scanTimer = setTimeout(scanTick, 0);
+        return;
+      }
+      broadcastScanLive();
+      if (scanLive.on) scanTimer = setTimeout(scanTick, next);
+    };
+
+    const setScanLive = (on: boolean) => {
+      if (on === scanLive.on) return;
+      scanGen++;
+      scanLive.on = on;
+      scanLive.status = on ? 'startet' : 'aus';
+      scanLive.phase = 'pausiert';
+      scanLive.errors = 0;
+      resetScanPair();
+      if (scanTimer) clearTimeout(scanTimer);
+      scanTimer = null;
+      if (on) void scanTick();
+      broadcastScanLive(true);
+    };
+    stopScanLive = () => {
+      scanGen++;
+      scanLive.on = false;
+      if (scanTimer) clearTimeout(scanTimer);
+      scanTimer = null;
+    };
+
+    /** GET /api/mining/scan/live: Stand von "Live lesen" (an, Zustand, letzte Übernahme). */
+    ctx.http.get('/scan/live', async () => scanLiveState());
+
+    /** POST /api/mining/scan/live { on: true|false }: "Live lesen" des Scan-Panels ein/aus (für alle Geräte). */
+    ctx.http.post('/scan/live', async (req, reply) => {
+      const body = (req.body ?? {}) as { on?: unknown };
+      if (typeof body !== 'object' || typeof body.on !== 'boolean') return reply.code(400).send({ error: 'on: true oder false' });
+      if (body.on && !screen) return reply.code(501).send({ error: 'Live lesen geht nur, wenn Black Halo als Desktop-App läuft.' });
+      if (body.on && ctx.config.ocr === false) return reply.code(409).send({ error: 'Texterkennung ist abgeschaltet (modules.mining.ocr = false).' });
+      setScanLive(body.on);
+      return scanLiveState();
+    });
+
+    /**
+     * WS "mining:scan-watch" { on: true|false }: Eine Mining-Seite ist offen (alle 10 s wiederholt) bzw. wird
+     * geschlossen. Ohne offene Seite liest "Live lesen" nicht (Schalter bleibt, es geht weiter, sobald eine Seite da ist).
+     */
+    ctx.ws.on('scan-watch', (payload, client) => {
+      const on = (payload as { on?: unknown } | null)?.on;
+      if (typeof on !== 'boolean') return;
+      if (!on) {
+        watchers.delete(client.id);
+        return;
+      }
+      const wasWatched = watched();
+      watchers.set(client.id, Date.now() + WATCH_TTL_MS);
+      // Seite (wieder) offen: nicht bis zur nächsten Prüfung warten
+      if (!wasWatched && scanLive.on && !scanBusy) {
+        if (scanTimer) clearTimeout(scanTimer);
+        scanTimer = null;
+        void scanTick();
+      }
     });
 
     // ---------- Overlay über dem Spiel ----------
@@ -1099,6 +1412,8 @@ const mod: BhModule = {
         const confirmed: [string, ScanDraft][] = [];
         const next = validator.apply(current.scan, body.ops, (sample, scan) => confirmed.push([sample, scan]));
         for (const [sample, scan] of confirmed) confirmSample(sample, scan);
+        // Live lesen: Was der Nutzer selbst eingetragen oder bestätigt hat, überschreibt es für diesen Stein nie
+        liveVoter.userOps(body.ops as unknown[], current.scan.ocrSample);
         const kinds = (body.ops as { op?: unknown }[]).map((o) => String(o?.op));
         if (kinds.some((k) => ['addPart', 'removePart', 'replace', 'reset'].includes(k))) rowEdits++;
         // Korrektur nach "Alles geprüft": Wahrheit nachziehen. Leeren oder Ersetzen beginnt einen neuen Scan.
@@ -1155,6 +1470,8 @@ const mod: BhModule = {
   },
 
   stop() {
+    stopScanLive?.();
+    stopScanLive = null;
     cancelWitnesses?.();
     cancelWitnesses = null;
     stopLive?.();

@@ -1,6 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { isObject } from '../../core/json.js';
 import { CONTROLS_TELEMETRY_SERVICE, CORE_SETTINGS_SERVICE, type BhModule, type ControlsTelemetryService, type CoreSettingsService, type Logger } from '../../core/types.js';
+import { ACTION_RE, BUTTON_SHAPES, ButtonError, createButtonStore, HOLD_MAX, HOLD_MIN, LABEL_MAX, MAX_BUTTONS, parsePresets, toDef, type Button, type Preset } from './buttons.js';
 import { buttonKey, CanvasError, createCanvasStore, PANEL_IDS, type ElementType } from './canvas.js';
 import { createGameClient, type GameClient } from './game/client.js';
 import { createGrpcActionTransport } from './input/actionTransport.js';
@@ -8,7 +11,7 @@ import { isBlockedAction } from './input/blocklist.js';
 import { ActionError, createGameActionDriver } from './input/gameActionDriver.js';
 import type { DriverFactory, DriverOptions, InputDriver } from './input/driver.js';
 import { DEFAULT_FOREGROUND, TargetError } from './input/foreground.js';
-import { parseCombo, type KeyCombo } from './input/keys.js';
+import { KEY_ALIASES, KEY_NAMES, parseCombo, type KeyCombo } from './input/keys.js';
 import { createMockDriver } from './input/mockDriver.js';
 import { DEFAULT_TIMING } from './input/sequence.js';
 import { createWindowsDriver } from './input/windowsDriver.js';
@@ -19,7 +22,8 @@ import { loadShipIndex, resolveShip } from './telemetry/ships.js';
 import { BUTTON_STATE_FIELDS, parseFieldmap, type FieldMap } from './telemetry/model.js';
 import type { TelemetrySource } from './telemetry/source.js';
 
-interface Button {
+/** Button aus der Config (modules.controls.buttons): nur noch Vorgabe, bis es buttons-<profil>.json gibt. */
+interface ConfigButton {
   id: string;
   label: string;
   combo: KeyCombo;
@@ -52,7 +56,7 @@ function num(raw: unknown, name: string, min: number, max: number, fallback?: nu
   return raw;
 }
 
-function parseButtons(raw: unknown): Button[] {
+function parseButtons(raw: unknown): ConfigButton[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
   return raw.map((b, i) => {
@@ -68,7 +72,7 @@ function parseButtons(raw: unknown): Button[] {
       throw new Error(`${where}: state "${String(state)}" ist kein erlaubtes Feld (erlaubt: ${BUTTON_STATE_FIELDS.join(', ')})`);
     }
     if (action !== undefined) {
-      if (typeof action !== 'string' || !/^[a-z][a-z0-9_]{1,63}$/.test(action)) {
+      if (typeof action !== 'string' || !ACTION_RE.test(action)) {
         throw new Error(`${where}: action muss ein Aktionsname sein (z. B. "v_lights")`);
       }
       if (isBlockedAction(action)) throw new Error(`${where}: Aktion "${action}" ist gesperrt (unwiderruflich)`);
@@ -76,19 +80,25 @@ function parseButtons(raw: unknown): Button[] {
     if (seen.has(id)) throw new Error(`Button-ID "${id}" kommt doppelt vor`);
     seen.add(id);
     try {
-      return { id, label, combo: parseCombo(key), hold: num(hold, 'hold', 10, 10000), icon: icon as string | undefined, state: state as string | undefined, action: action as string | undefined };
+      return { id, label, combo: parseCombo(key), hold: num(hold, 'hold', HOLD_MIN, HOLD_MAX), icon: icon as string | undefined, state: state as string | undefined, action: action as string | undefined };
     } catch (err) {
       throw new Error(`${where}: ${(err as Error).message}`);
     }
   });
 }
 
-function parseOptions(cfg: Record<string, unknown>): DriverOptions {
-  const target = (cfg.target ?? {}) as Record<string, unknown>;
-  const process = target.process ?? 'StarCitizen.exe';
-  if (typeof process !== 'string' || process.trim() === '') throw new Error('target.process muss ein Prozessname sein');
+/** Einziges Ziel für Tastendrücke. Fest, nicht einstellbar: Tasten gehen nur an Star Citizen. */
+const TARGET_PROCESS = 'StarCitizen.exe';
+
+function parseOptions(cfg: Record<string, unknown>, log: Logger): DriverOptions {
+  // Früher einstellbar (target.process, z. B. notepad.exe zum Testen). Ein anderer Wert aus config/local.json wird
+  // ignoriert, damit Tasten nie an ein anderes Programm gehen.
+  const wanted = isObject(cfg.target) ? cfg.target.process : cfg.target;
+  if (wanted !== undefined && !(typeof wanted === 'string' && wanted.trim().toLowerCase() === TARGET_PROCESS.toLowerCase())) {
+    log.warn(`modules.controls.target.process (${JSON.stringify(wanted)}) wird ignoriert: Tasten gehen immer nur an ${TARGET_PROCESS}.`);
+  }
   return {
-    target: { process },
+    target: { process: TARGET_PROCESS },
     timing: {
       tapMs: num(cfg.tapMs, 'tapMs', 10, 1000, DEFAULT_TIMING.tapMs)!,
       comboGapMs: num(cfg.comboGapMs, 'comboGapMs', 0, 500, DEFAULT_TIMING.comboGapMs)!,
@@ -97,6 +107,44 @@ function parseOptions(cfg: Record<string, unknown>): DriverOptions {
       ...DEFAULT_FOREGROUND,
       settleMs: num(cfg.focusSettleMs, 'focusSettleMs', 0, 2000, DEFAULT_FOREGROUND.settleMs)!,
     },
+  };
+}
+
+/**
+ * Icon-Namen aus web/icons.js (dieselbe Datei wie in der Oberfläche). Fehlt sie, gilt jeder Name in Icon-Form als
+ * bekannt; die Oberfläche zeigt Unbekanntes als neutrales Icon.
+ */
+async function loadIconCheck(moduleDir: string, log: Logger): Promise<(name: string) => boolean> {
+  const file = join(moduleDir, '..', '..', '..', 'web', 'icons.js');
+  try {
+    const mod = (await import(pathToFileURL(file).href)) as { hasIcon?: unknown };
+    if (typeof mod.hasIcon === 'function') return mod.hasIcon as (name: string) => boolean;
+    throw new Error('hasIcon fehlt');
+  } catch (err) {
+    log.warn(`Icon-Liste nicht lesbar (${(err as Error).message}), Symbole werden nur auf die Schreibweise geprüft.`);
+    return (name) => /^[A-Za-z][A-Za-z0-9]{0,31}$/.test(name);
+  }
+}
+
+/** Vorlagen aus data/presets.json; bei einem Fehler keine Vorlagen (Fehler im Log). */
+function loadPresets(moduleDir: string, hasIcon: (n: string) => boolean, log: Logger): Preset[] {
+  try {
+    return parsePresets(JSON.parse(readFileSync(join(moduleDir, 'data', 'presets.json'), 'utf8')), hasIcon);
+  } catch (err) {
+    log.error('Vorlagen nicht lesbar, „Vorlage laden“ ist leer:', err);
+    return [];
+  }
+}
+
+/** Fastify-Fehler beim Einlesen eines Körpers (kein JSON, zu groß, …) als deutsche Meldung. what: z. B. "Anordnung". */
+function bodyErrorHandler(what: string, limit: string, log: Logger) {
+  return (err: { statusCode?: number; message: string }, _req: unknown, reply: { code(n: number): { send(b: unknown): unknown } }) => {
+    const status = err.statusCode ?? 500;
+    if (status === 413) return reply.code(413).send({ error: `${what} ist zu groß (höchstens ${limit})` });
+    if (status === 415) return reply.code(415).send({ error: `${what} muss als JSON gesendet werden` });
+    if (status === 400) return reply.code(400).send({ error: `${what} ist kein gültiges JSON` });
+    log.error(`${what} nicht gespeichert:`, err);
+    return reply.code(status >= 400 && status < 600 ? status : 500).send({ error: `${what} nicht gespeichert: ${err.message}` });
   };
 }
 
@@ -145,7 +193,7 @@ const mod: BhModule = {
   manifest: {
     id: 'controls',
     name: 'Controls',
-    version: '0.3.0',
+    version: '0.5.0',
     roles: ['companion'],
     nav: { label: 'Controls', icon: 'controls', description: 'Fernbedienung' },
     ui: true,
@@ -153,8 +201,8 @@ const mod: BhModule = {
 
   async setup(ctx) {
     // Erst alles prüfen, dann den Treiber laden: Tippfehler in der Config fallen sofort auf
-    const buttons = parseButtons(ctx.config.buttons);
-    const options = parseOptions(ctx.config);
+    const configButtons = parseButtons(ctx.config.buttons);
+    const options = parseOptions(ctx.config, ctx.log);
     const telemetry = parseTelemetryConfig(ctx.config.telemetry);
 
     // Ein gRPC-Client für Telemetrie und Befehle (bei source "off" nur für Befehle, falls game-action gewählt ist)
@@ -193,6 +241,19 @@ const mod: BhModule = {
       return null;
     }
 
+    // Buttons je Profil (für alle Geräte gleich), anfangs aus der Config. Profil nur vom Server.
+    const settings = ctx.services.get<CoreSettingsService>(CORE_SETTINGS_SERVICE);
+    const profile = () => settings?.get().profile ?? 'live';
+    const hasIcon = await loadIconCheck(ctx.dir, ctx.log);
+    const store = createButtonStore({
+      dataDir: ctx.dataDir,
+      profile,
+      seed: configButtons.map(({ combo, ...b }) => ({ ...b, key: combo.spec })),
+      hasIcon,
+      warn: (m) => ctx.log.warn(m),
+    });
+    const presets = loadPresets(ctx.dir, hasIcon, ctx.log);
+
     // Telemetrie: nur anzeigen. Kein Weg führt von hier zu enqueue()/press().
     const source: TelemetrySource | null = telemetry.source === 'grpc' ? createGrpcSource({ client: client!, log: ctx.log }) : null;
     const shipIndex = telemetry.source === 'off'
@@ -220,32 +281,96 @@ const mod: BhModule = {
     }
     const offAvailability = driver.onAvailability?.(() => {
       const map: Record<string, boolean | null> = {};
-      for (const b of buttons) map[b.id] = availableOf(b.action);
+      for (const b of store.list()) map[b.id] = availableOf(b.action);
       ctx.ws.broadcast('availability', map);
     });
 
     ctx.http.get('/telemetry', async () => ({ kind: 'full', ...hub.snapshot() }));
 
+    const view = (b: Button) => {
+      const { key, ...def } = toDef(b);
+      return { ...def, keys: key, available: availableOf(b.action) };
+    };
     ctx.http.get('/buttons', async () => ({
       driver: driver.name,
       target: options.target.process,
       testMode: driver.name === 'mock',
       telemetry: telemetry.source,
-      buttons: buttons.map(({ id, label, combo, hold, icon, state, action }) => ({ id, label, keys: combo.spec, hold, icon, state, action, available: availableOf(action) })),
+      profile: profile(),
+      limits: { buttons: MAX_BUTTONS, label: LABEL_MAX },
+      shapes: BUTTON_SHAPES,
+      stateFields: BUTTON_STATE_FIELDS,
+      buttons: store.list().map(view),
     }));
+    // Tastennamen des Treibers (Prüfung und Vorschläge im Button-Dialog; geprüft wird trotzdem hier)
+    ctx.http.get('/keys', async () => ({ keys: KEY_NAMES, aliases: KEY_ALIASES }));
+
+    // Andere Geräte laden ihre Buttons neu, wenn sich etwas geändert hat
+    const changed = (removed: string[] = []) => ctx.ws.broadcast('buttons', { profile: profile(), removed });
+    const buttonFail = (err: unknown, reply: { code(n: number): { send(b: unknown): unknown } }, what: string) => {
+      if (err instanceof ButtonError) return reply.code(err.status).send({ error: err.message });
+      ctx.log.error(`${what}:`, err);
+      return reply.code(500).send({ error: `${what}: ${(err as Error).message}` });
+    };
+    const buttonBody = { bodyLimit: 8 * 1024, errorHandler: bodyErrorHandler('Button', '8 KB', ctx.log) };
+    ctx.http.post('/buttons', buttonBody, async (req, reply) => {
+      try {
+        const b = store.create(req.body);
+        changed();
+        return view(b);
+      } catch (err) {
+        return buttonFail(err, reply, 'Button nicht angelegt');
+      }
+    });
+    ctx.http.patch<{ Params: { id: string } }>('/buttons/:id', buttonBody, async (req, reply) => {
+      try {
+        const b = store.update(req.params.id, req.body);
+        changed();
+        return view(b);
+      } catch (err) {
+        return buttonFail(err, reply, 'Button nicht geändert');
+      }
+    });
+    ctx.http.delete<{ Params: { id: string } }>('/buttons/:id', async (req, reply) => {
+      try {
+        if (!store.remove(req.params.id)) return reply.code(404).send({ error: 'Unbekannter Button' });
+        changed([req.params.id]);
+        return { ok: true };
+      } catch (err) {
+        return buttonFail(err, reply, 'Button nicht gelöscht');
+      }
+    });
+
+    // Vorlagen (Standardbelegung von Star Citizen): ersetzen oder ergänzen
+    ctx.http.get('/presets', async () => ({ presets }));
+    const presetBody = { bodyLimit: 1024, errorHandler: bodyErrorHandler('Vorlage', '1 KB', ctx.log) };
+    ctx.http.post<{ Params: { id: string } }>('/presets/:id', presetBody, async (req, reply) => {
+      const preset = presets.find((p) => p.id === req.params.id);
+      if (!preset) return reply.code(404).send({ error: 'Unbekannte Vorlage' });
+      const body = req.body as { mode?: unknown } | null;
+      const keys = isObject(body) ? Object.keys(body).filter((k) => k !== 'mode') : [];
+      if (!isObject(body) || keys.length || (body.mode !== 'replace' && body.mode !== 'add')) {
+        return reply.code(400).send({ error: 'mode muss "replace" (ersetzen) oder "add" (hinzufügen) sein' });
+      }
+      try {
+        const result = store.applyPreset(preset, body.mode);
+        changed(result.removed);
+        return { ...result, buttons: store.list().map(view) };
+      } catch (err) {
+        return buttonFail(err, reply, 'Vorlage nicht geladen');
+      }
+    });
 
     // Freie Anordnung je Gerät: Positionen getrennt von den Button-Definitionen, Profil nur vom Server
-    const settings = ctx.services.get<CoreSettingsService>(CORE_SETTINGS_SERVICE);
-    const known = new Map<string, ElementType>(buttons.map((b) => [buttonKey(b.id), 'button']));
-    known.set(PANEL_IDS.log, 'panel');
+    const panels = new Map<string, ElementType>([[PANEL_IDS.log, 'panel']]);
     if (telemetry.source !== 'off') {
-      known.set(PANEL_IDS.telemetry, 'panel');
-      known.set(PANEL_IDS.ship, 'panel');
+      panels.set(PANEL_IDS.telemetry, 'panel');
+      panels.set(PANEL_IDS.ship, 'panel');
     }
     const canvas = createCanvasStore({
       dataDir: ctx.dataDir,
-      profile: () => settings?.get().profile ?? 'live',
-      known,
+      profile,
+      known: () => new Map<string, ElementType>([...store.list().map((b): [string, ElementType] => [buttonKey(b.id), 'button']), ...panels]),
       warn: (m) => ctx.log.warn(m),
     });
     const deviceOf = (req: { query: unknown }) => (req.query as { device?: unknown } | undefined)?.device;
@@ -270,15 +395,7 @@ const mod: BhModule = {
       }
     });
     // Fehler beim Einlesen des Körpers (kein JSON, __proto__, zu groß) mit deutscher Meldung statt der von Fastify
-    const bodyError = (err: { statusCode?: number; message: string }, _req: unknown, reply: { code(n: number): { send(b: unknown): unknown } }) => {
-      const status = err.statusCode ?? 500;
-      if (status === 413) return reply.code(413).send({ error: 'Anordnung ist zu groß (höchstens 64 KB)' });
-      if (status === 415) return reply.code(415).send({ error: 'Anordnung muss als JSON gesendet werden' });
-      if (status === 400) return reply.code(400).send({ error: 'Anordnung ist kein gültiges JSON' });
-      ctx.log.error('Anordnung nicht gespeichert:', err);
-      return reply.code(status >= 400 && status < 600 ? status : 500).send({ error: `Anordnung nicht gespeichert: ${err.message}` });
-    };
-    ctx.http.put('/canvas', { bodyLimit: 64 * 1024, errorHandler: bodyError }, async (req, reply) => {
+    ctx.http.put('/canvas', { bodyLimit: 64 * 1024, errorHandler: bodyErrorHandler('Anordnung', '64 KB', ctx.log) }, async (req, reply) => {
       try {
         return canvas.put(deviceOf(req), req.body);
       } catch (err) {
@@ -289,7 +406,8 @@ const mod: BhModule = {
     });
 
     ctx.http.post<{ Params: { id: string } }>('/press/:id', async (req, reply) => {
-      const button = buttons.find((b) => b.id === req.params.id);
+      // Taste und Aktion nur aus dem Speicher des Servers, nie vom Client
+      const button = store.get(req.params.id);
       if (!button) return reply.code(404).send({ error: 'Unbekannter Button' });
       const failed = await press(button);
       if (failed) return reply.code(failed.status).send({ error: failed.message });
@@ -298,7 +416,7 @@ const mod: BhModule = {
 
     ctx.ws.on('press', async (payload, client) => {
       const id = (payload as { id?: unknown } | null)?.id;
-      const button = typeof id === 'string' ? buttons.find((b) => b.id === id) : undefined;
+      const button = typeof id === 'string' ? store.get(id) : undefined;
       if (!button) return client.send('error', { message: 'Unbekannter Button' });
       const failed = await press(button);
       if (failed) client.send('error', { id: button.id, message: failed.message });
@@ -314,7 +432,7 @@ const mod: BhModule = {
     };
     hub.start();
 
-    ctx.log.info(`${buttons.length} Buttons, Treiber: ${driver.name}, Telemetrie: ${telemetry.source}`);
+    ctx.log.info(`${store.list().length} Buttons, Treiber: ${driver.name}, Telemetrie: ${telemetry.source}`);
   },
 
   async stop() {

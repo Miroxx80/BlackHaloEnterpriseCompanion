@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "note": "Vorlagen für Controls-Buttons. Tasten = Star-Citizen-Standardbelegung (Tastatur, US-Layout-Namen wie in keys.ts). Nur Aktionen, die standardmäßig auf der Tastatur liegen; Maus-Belegungen (z. B. Quantum-Sprung, Mining-Laser) und unklare Doppelbelegungen fehlen bewusst. hold = Taste so lange halten (ms) bei Aktionen mit activationMode delayed_press (Schwelle 0,25 s). Quellen je Vorlage unter source.",
+  "sources": {
+    "sc-4.10.2": "defaultProfile.xml aus Star Citizen Alpha 4.10.2 (Data/Libs/Config), Abzug in github.com/jacopofilonzi/deck-citizen, Datei game-data/sc-alpha-4.10.2/defaultProfile.xml (abgerufen 2026-12-07)",
+    "sc-4.7": "Gegenprobe: defaultProfile.xml aus Star Citizen 4.7, github.com/heresandyboy/starcitizen-controller-viewer, Datei apps/viewer/public/configs/sc-4.7/defaultProfile.xml (abgerufen 2026-12-07); alle hier genutzten Tasten identisch",
+    "sc-diff": "Gegenprobe: github.com/x3nnnonn/StarCitizenDiff, P4kContents/Data/Libs/Config/defaultProfile.xml (ältere 4.x-Version ohne Versionsangabe, abgerufen 2026-12-07); alle Tasten identisch, nur Mining/Salvage heißen dort v_toggle_mining_mode/v_toggle_salvage_mode"
+  },
+  "presets": [
+    {
+      "id": "flug",
+      "name": "Flug & Landung",
+      "description": "Fahrwerk, Landeerlaubnis, Autolandung, VTOL, Lichter, Flugbereit, Energie, Entkoppelt, NAV/SCM, Sternenkarte",
+      "source": ["sc-4.10.2", "sc-4.7", "sc-diff"],
+      "buttons": [
+        { "label": "Fahrwerk", "key": "n", "action": "v_toggle_landing_system", "icon": "gear", "state": "vehicle.gear" },
+        { "label": "Landeerlaubnis", "key": "lalt+n", "action": "v_atc_request", "icon": "tower" },
+        { "label": "Autolandung", "key": "n", "hold": 500, "action": "v_autoland", "icon": "landing" },
+        { "label": "VTOL", "key": "k", "action": "v_vtol_toggle", "icon": "vtol", "state": "vehicle.vtol" },
+        { "label": "Lichter", "key": "l", "action": "v_lights", "icon": "lights", "state": "vehicle.lights" },
+        { "label": "Flugbereit", "key": "ralt+r", "action": "v_flightready", "icon": "bolt" },
+        { "label": "Energie an/aus", "key": "u", "action": "v_power_toggle", "icon": "power", "state": "vehicle.power" },
+        { "label": "Entkoppelt", "key": "c", "action": "v_ifcs_vector_decoupling_toggle", "icon": "decouple" },
+        { "label": "NAV/SCM", "key": "b", "hold": 500, "action": "v_master_mode_cycle_long", "icon": "quantum", "state": "vehicle.masterMode" },
+        { "label": "Sternenkarte", "key": "f2", "action": "v_starmap", "icon": "map" }
+      ]
+    },
+    {
+      "id": "kampf",
+      "name": "Kampf",
+      "description": "Gimbal, Zielart, Täuschkörper, Störsender, Raketen, Ziel lösen, Schilde/Waffen an/aus, Energieverteilung",
+      "source": ["sc-4.10.2", "sc-4.7", "sc-diff"],
+      "buttons": [
+        { "label": "Gimbal-Modus", "key": "g", "action": "v_weapon_gimbals_state_toggle", "icon": "gimbal" },
+        { "label": "Zielart wechseln", "key": "ralt+g", "action": "v_weapon_aim_type_cycle", "icon": "target" },
+        { "label": "Täuschkörper", "key": "h", "action": "v_weapon_countermeasure_decoy_launch", "icon": "flare" },
+        { "label": "Störsender", "key": "j", "action": "v_weapon_countermeasure_noise_launch", "icon": "noise" },
+        { "label": "Raketen +1", "key": "g", "action": "v_weapon_increase_max_missiles", "icon": "missile" },
+        { "label": "Raketen zurück", "key": "lalt+g", "action": "v_weapon_reset_max_missiles", "icon": "reset" },
+        { "label": "Ziel lösen", "key": "lalt+t", "action": "v_target_unlock", "icon": "unlock" },
+        { "label": "Schilde an/aus", "key": "o", "action": "v_power_toggle_shields", "icon": "shieldUp" },
+        { "label": "Waffen an/aus", "key": "p", "action": "v_power_toggle_weapons", "icon": "gun" },
+        { "label": "Energie Waffen +", "key": "f5", "action": "v_engineering_assignment_weapons_increase", "icon": "battery" },
+        { "label": "Energie Schilde +", "key": "f7", "action": "v_engineering_assignment_shields_increase", "icon": "battery" },
+        { "label": "Energie zurück", "key": "f8", "action": "v_engineering_assignment_reset", "icon": "reset" }
+      ]
+    },
+    {
+      "id": "mining",
+      "name": "Mining",
+      "description": "Mining-Modus, Scan, Radar-Ping, Module 1–3, flüchtige Fracht abwerfen, Lichter",
+      "source": ["sc-4.10.2", "sc-4.7", "sc-diff"],
+      "buttons": [
+        { "label": "Mining-Modus", "key": "m", "action": "v_cycle_industrial_mode", "icon": "mine" },
+        { "label": "Scan-Modus", "key": "v", "action": "v_toggle_scan_mode", "icon": "scan" },
+        { "label": "Radar-Ping", "key": "tab", "action": "v_invoke_ping", "icon": "radar" },
+        { "label": "Modul 1", "key": "lalt+1", "action": "v_mining_use_consumable1", "icon": "flask" },
+        { "label": "Modul 2", "key": "lalt+2", "action": "v_mining_use_consumable2", "icon": "flask" },
+        { "label": "Modul 3", "key": "lalt+3", "action": "v_mining_use_consumable3", "icon": "flask" },
+        { "label": "Fracht abwerfen", "key": "lalt+j", "action": "v_jettison_volatile_cargo", "icon": "jettison" },
+        { "label": "Lichter", "key": "l", "action": "v_lights", "icon": "lights", "state": "vehicle.lights" }
+      ]
+    },
+    {
+      "id": "salvage",
+      "name": "Salvage & Fracht",
+      "description": "Salvage-Modus, Scan, Gimbal, Köpfe ausrichten, Strahlen an/aus, Fracht-Halterungen",
+      "source": ["sc-4.10.2", "sc-4.7", "sc-diff"],
+      "buttons": [
+        { "label": "Salvage-Modus", "key": "m", "action": "v_cycle_industrial_mode", "icon": "salvage" },
+        { "label": "Scan-Modus", "key": "v", "action": "v_toggle_scan_mode", "icon": "scan" },
+        { "label": "Gimbal-Modus", "key": "g", "action": "v_salvage_toggle_gimbal_mode", "icon": "gimbal" },
+        { "label": "Gimbal zurück", "key": "lalt+g", "action": "v_salvage_reset_gimbal", "icon": "reset" },
+        { "label": "Alle Köpfe", "key": "lalt+s", "action": "v_salvage_focus_all_heads", "icon": "focus" },
+        { "label": "Kopf links", "key": "lalt+a", "action": "v_salvage_focus_left", "icon": "focus" },
+        { "label": "Kopf rechts", "key": "lalt+d", "action": "v_salvage_focus_right", "icon": "focus" },
+        { "label": "Strahl links", "key": "ralt+a", "action": "v_salvage_toggle_fire_left", "icon": "bolt" },
+        { "label": "Strahl rechts", "key": "ralt+d", "action": "v_salvage_toggle_fire_right", "icon": "bolt" },
+        { "label": "Zerbrechen", "key": "ralt+w", "action": "v_salvage_toggle_fire_fracture", "icon": "salvage" },
+        { "label": "Zersetzen", "key": "ralt+s", "action": "v_salvage_toggle_fire_disintegrate", "icon": "salvage" },
+        { "label": "Halterungen", "key": "ralt+k", "action": "v_toggle_all_portlocks", "icon": "lock" }
+      ]
+    }
+  ]
+}

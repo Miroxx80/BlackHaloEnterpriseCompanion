@@ -51,9 +51,12 @@ export function newDecorId(kind, c = globalThis.crypto) {
 
 /**
  * Nicht erlaubt (wie im Server): Steuerzeichen, Zeilenumbrüche, unsichtbare Zeichen (Nullbreite, Wortverbinder,
- * BOM), Schreibrichtungs-Zeichen (auch U+200E/U+200F/U+061C) und einzelne Surrogate.
+ * BOM), wie Leerraum aussehende Zeichen (Hangul-Füllzeichen, leeres Braille), Tag-Zeichen, Schreibrichtungs-Zeichen
+ * (auch U+200E/U+200F/U+061C) und einzelne Surrogate. Ein Verbinder (ZWJ) zwischen zwei Emoji ist erlaubt.
  */
-const BAD_CHARS = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]|\p{Cs}/u;
+const BAD_CHARS = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u115f\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\u2800\u3164\ufeff\uffa0\ufff9-\ufffb\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]|\p{Cs}/u;
+const EMOJI_ZWJ = /(\p{Extended_Pictographic}(?:\ufe0f|\p{Emoji_Modifier})?)\u200d(?=\p{Extended_Pictographic})/gu;
+const hasBadChars = (v) => BAD_CHARS.test(v.replace(EMOJI_ZWJ, '$1'));
 /** Mindestens ein sichtbares Zeichen (Buchstabe, Ziffer, Satz- oder Sonderzeichen). */
 const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u;
 /** Mehr als drei Akzente hintereinander auf einem Zeichen: Text würde über seine Zeile hinaus wachsen. */
@@ -62,7 +65,7 @@ const MARK_PILE = /\p{M}{4,}/u;
 export function cleanText(v, max) {
   if (typeof v !== 'string') return { error: 'Bitte einen Text eingeben.' };
   const pasted = v.replace(/[\r\n\t]+/g, ' ');
-  if (BAD_CHARS.test(pasted)) return { error: 'Steuerzeichen und unsichtbare Zeichen sind nicht erlaubt.' };
+  if (hasBadChars(pasted)) return { error: 'Steuerzeichen und unsichtbare Zeichen sind nicht erlaubt.' };
   const t = pasted.trim(); // wie im Server erst nach der Prüfung (trim entfernt auch ein BOM am Anfang)
   if (!t) return { error: 'Bitte einen Text eingeben.' };
   if (!VISIBLE.test(t)) return { error: 'Bitte mindestens ein sichtbares Zeichen eingeben.' };
@@ -171,6 +174,48 @@ export function findFree(layout, w, h, cols, fromY = 0, gap = 0) {
     }
   }
   return null;
+}
+
+/**
+ * Freier Platz für n gleich große Buttons (tile) als geschlossener Block: Reihen von links nach rechts mit GAP
+ * Abstand wie in autoLayout, statt jeden Button einzeln in eine Lücke zu setzen (das ergab versetzte, treppenartige
+ * Reihen, z. B. nach „Vorlage laden → Ersetzen“). Gewählt wird der Block, der am weitesten oben endet, bei gleichem
+ * Ende der breiteste. gap: Abstand zu anderen Elementen. Gibt die Rechtecke in Reihenfolge zurück oder null.
+ */
+export function findFreeBlock(layout, n, tile, cols, fromY = 0, gap = 0) {
+  if (n < 1) return [];
+  const width = Math.min(Math.max(cols, tile.w), CANVAS_MAX);
+  const maxPer = Math.max(1, Math.min(n, Math.floor((width + GAP) / (tile.w + GAP))));
+  let best = null;
+  for (let per = maxPer; per >= 1; per--) {
+    const rows = Math.ceil(n / per);
+    const spot = findFree(layout, per * (tile.w + GAP) - GAP, rows * (tile.h + GAP) - GAP, width, fromY, gap);
+    if (spot && (!best || spot.y + spot.h < best.spot.y + best.spot.h)) best = { spot, per };
+  }
+  if (!best) return null;
+  const { spot, per } = best;
+  return Array.from({ length: n }, (_, i) => ({
+    x: spot.x + (i % per) * (tile.w + GAP),
+    y: spot.y + Math.floor(i / per) * (tile.h + GAP),
+    w: tile.w,
+    h: tile.h,
+  }));
+}
+
+/**
+ * Plätze für fehlende Buttons (missing), wie man sie erwartet: Sind alle Buttons neu (z. B. „Vorlage laden →
+ * Ersetzen“), wo autoLayout sie hinlegen würde, sofern dort mit gap Abstand nichts liegt; sonst als geschlossener Block
+ * (findFreeBlock). Gibt die Rechtecke in Reihenfolge von missing zurück oder null (dann einzeln platzieren).
+ */
+export function placeNewButtons(layout, elements, missing, cols, fromY = 0, gap = 0) {
+  if (missing.length < 2) return null;
+  if (missing.length === elements.filter((e) => e.kind === 'button').length) {
+    const auto = autoLayout(elements, cols);
+    const rects = missing.map((e) => auto.get(e.id));
+    if (rects.every((r) => r && inCanvas(r) && collisions(layout, grow(r, gap)).length === 0)) return rects;
+  }
+  const tile = defaultSize('button', cols);
+  return findFreeBlock(layout, missing.length, tile, cols, fromY, gap) ?? findFreeBlock(layout, missing.length, tile, cols, 0, gap);
 }
 
 /**
@@ -300,6 +345,10 @@ export function completeLayout(elements, saved, cols, decor = {}) {
     return { layout: auto, texts: addDecor(auto, decor) };
   }
   const texts = addDecor(layout, decor);
+  // Fehlende Buttons (z. B. nach einer Vorlage auf einem anderen Gerät) als Block, wie in autoLayout
+  const missing = elements.filter((e) => e.kind === 'button' && !layout.has(e.id));
+  const block = placeNewButtons(layout, elements, missing, Math.max(cols, extent(layout).w));
+  if (block) missing.forEach((e, i) => layout.set(e.id, block[i]));
   for (const e of elements) {
     if (layout.has(e.id)) continue;
     const s = defaultSize(e.kind, cols);

@@ -66,6 +66,11 @@ const ALIASES: Record<string, string> = {
   backtick: 'grave',
 };
 
+/** Alle Tastennamen, die der Treiber kennt (für Auswahllisten und die Prüfung in der Oberfläche). */
+export const KEY_NAMES: readonly string[] = Object.freeze(Object.keys(TABLE));
+/** Kurzformen und deutsche Namen -> Tastenname. */
+export const KEY_ALIASES: Readonly<Record<string, string>> = Object.freeze({ ...ALIASES });
+
 function lookupKey(raw: string): Key {
   const lower = raw.trim().toLowerCase();
   const name = ALIASES[lower] ?? lower;
@@ -76,7 +81,25 @@ function lookupKey(raw: string): Key {
   return { name, scan: entry[0], extended: entry[1] ?? false };
 }
 
-/** "lalt+n" -> [lalt, n]. Wirft bei unbekannten Tasten, doppelten Tasten oder leerer Angabe. */
+/**
+ * Kombinationen, die Windows selbst verarbeitet statt des Spiels: Alt+Tab/Alt+Esc (Fensterwechsel, die folgenden
+ * Tasten landen in einem anderen Programm), Alt+F4 (schließt Star Citizen), Alt+Leertaste (Fenstermenü), Strg+Esc
+ * (Startmenü), Strg+Umschalt+Esc (Task-Manager), Strg+Alt+Entf. Fest im Code wie die Sperrliste der Aktionen: Tasten
+ * gehen nur an StarCitizen.exe. Gibt den Grund zurück oder null. Gleiche Regel in der Oberfläche (ui/buttonDefs.js).
+ */
+export function systemComboReason(names: readonly string[]): string | null {
+  const has = (...k: string[]) => k.some((n) => names.includes(n));
+  const alt = has('lalt', 'ralt');
+  const ctrl = has('lctrl', 'rctrl');
+  if (alt && has('tab', 'escape')) return 'Fensterwechsel';
+  if (alt && has('f4')) return 'schließt das Spiel';
+  if (alt && has('space')) return 'Fenstermenü';
+  if (ctrl && has('escape')) return has('lshift', 'rshift') ? 'Task-Manager' : 'Startmenü';
+  if (ctrl && alt && has('delete', 'np_period')) return 'Sicherheitsbildschirm';
+  return null;
+}
+
+/** "lalt+n" -> [lalt, n]. Wirft bei unbekannten Tasten, doppelten Tasten, leerer Angabe oder System-Kombinationen. */
 export function parseCombo(spec: string): KeyCombo {
   if (typeof spec !== 'string' || spec.trim() === '') throw new Error('Leere Tastenangabe');
   const parts = spec.split('+');
@@ -85,5 +108,7 @@ export function parseCombo(spec: string): KeyCombo {
   const names = new Set(keys.map((k) => k.name));
   if (names.size !== keys.length) throw new Error(`Taste doppelt in "${spec}"`);
   if (keys.length > 4) throw new Error(`Höchstens 4 Tasten pro Kombination ("${spec}")`);
+  const system = systemComboReason(keys.map((k) => k.name));
+  if (system) throw new Error(`"${keys.map((k) => k.name).join('+')}" ist gesperrt: Windows verarbeitet die Kombination selbst (${system}), sie käme nicht bei Star Citizen an`);
   return { spec: keys.map((k) => k.name).join('+'), keys };
 }

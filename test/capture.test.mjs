@@ -331,6 +331,34 @@ test('Schnelle Aufnahme: eingefrorenes Bild erkennen (Vergleich mit Screenshot),
   assert.equal(meanDiff(Buffer.from([0]), Buffer.from([0, 0])), Infinity);
 });
 
+test('Schnelle Aufnahme: eingefrorenes Bild auch erkannt, wenn Radar-Band und Scan-Panel abwechselnd aufgenommen werden', async () => {
+  // Live lesen (Scan-Panel) und Radar teilen sich die Aufnahme. Der Vergleich läuft je Ausschnitt; mit einem einzigen
+  // Fingerabdruck wäre bei abwechselnden Ausschnitten nie ein Bild "gleich" und ein Standbild bliebe unbemerkt.
+  const PANEL = { x: 1152, y: 392, width: 640, height: 640 };
+  const clock = fakeClock();
+  const frozen = fakeScreen(pattern(1920, 1080));
+  let fallbacks = 0;
+  const cap = new RegionCapture({
+    open: async () => frozen.screen,
+    fallback: async (region) => {
+      fallbacks++;
+      return { width: region.width, height: region.height, channels: 3, data: Buffer.alloc(region.width * region.height * 3, 90) };
+    },
+    log: () => {},
+    now: clock.now,
+    timers: clock.timers,
+    staleMs: 3000,
+  });
+  const methods = [];
+  for (let i = 0; i < 20; i++) {
+    methods.push((await cap.capture(i % 2 ? PANEL : BAND)).method);
+    clock.advance(250);
+  }
+  assert.ok(fallbacks >= 1, 'Standbild erkannt');
+  assert.ok(methods.includes('Screenshot'));
+  assert.equal(frozen.calls.close, 1);
+});
+
 test('Schnelle Aufnahme: Ultrawide 32:9 liefert das Band so hoch wie der alte Weg (unten abgeschnitten)', async () => {
   const fake = fakeScreen(pattern(5120, 1440));
   const cap = new RegionCapture({ open: async () => fake.screen, fallback: async () => assert.fail('kein Rückfall'), log: () => {} });
