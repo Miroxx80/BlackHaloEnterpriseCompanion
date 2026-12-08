@@ -2,6 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { join } from 'node:path';
 import { isObject } from '../../core/json.js';
 import type { ProfileId } from '../../core/types.js';
+import { growMask, occupiedOverlap, type CellMask } from './ui/shapeGeometry.js';
 
 /**
  * Freie Anordnung der Controls-Seite: jedes Element (Button, Rückmeldung, Telemetrie, Schiff) ist ein Rechteck
@@ -13,6 +14,10 @@ import type { ProfileId } from '../../core/types.js';
  * Die Anordnung ändert nur Lage und Aussehen, nie Tasten oder Aktionen der Buttons (die stehen je Profil in
  * buttons-<profil>.json, siehe buttons.ts). Dazu kommt die Liste der auf diesem Gerät ausgeblendeten Buttons
  * (hidden). Die Grenzen hier müssen zu src/modules/controls/ui/canvasLayout.js passen.
+ *
+ * Überlappung: Zwei Elemente dürfen keine Rasterzelle teilen. Ein Element belegt sein ganzes Rechteck, ein Button mit
+ * eigener Form (shapes.ts) nur die Zellen seiner Maske (ui/shapeGeometry.js, shapeMask); welche Maske gilt, liefert
+ * occupancy je Profil. Ein anderes Element darf so in eine Aussparung der Form.
  */
 
 /** Dateiformat-Version. */
@@ -79,6 +84,13 @@ export interface CanvasDevice { device: string; name: string; updatedAt: string 
 
 export class CanvasError extends Error {}
 
+/**
+ * Belegung je Element: Maske (Uint8Array w*h, 1 = belegt) für ein Element mit dieser ID und Größe, oder null (ganzes
+ * Rechteck). Gestaltungselemente belegen immer ihr Rechteck.
+ */
+export type Occupancy = (id: string, w: number, h: number) => CellMask | null;
+const RECTS: Occupancy = () => null;
+
 /** Geräte-ID: nur eine UUID (wie crypto.randomUUID()), kleingeschrieben. Alles andere wird nie zu einem Pfad. */
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const DEVICE_RE = new RegExp(`^${UUID}$`);
@@ -92,7 +104,9 @@ const ITEM_KEYS = ['x', 'y', 'w', 'h'];
 const PUT_KEYS = ['version', 'items', 'cell', 'decor', 'name', 'hidden'];
 const FILE_KEYS = [...PUT_KEYS, 'updatedAt'];
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
-const overlaps = (a: CanvasRect, b: CanvasRect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+/** Platziertes Element mit seiner Belegung. */
+interface Placed { id: string; rect: CanvasRect; mask: CellMask | null }
+const hits = (placed: Placed[], rect: CanvasRect, mask: CellMask | null) => placed.find((p) => occupiedOverlap(p.rect, p.mask, rect, mask));
 /**
  * Nicht in Texten: Steuerzeichen, Zeilenumbrüche, unsichtbare Zeichen (Nullbreite, Wortverbinder, BOM), Zeichen, die
  * wie Leerraum aussehen (Hangul-Füllzeichen U+115F/U+1160/U+3164/U+FFA0, leeres Braille U+2800), Tag-Zeichen und
@@ -141,11 +155,12 @@ function checkRect(v: unknown, type: ElementType | DecorType, keys = ITEM_KEYS):
 }
 
 /**
- * Prüft eine Anordnung. known: erlaubte Element-IDs mit ihrer Art.
- * lenient (beim Laden der Datei): unbekannte, ungültige oder überlappende Einträge still weglassen.
+ * Prüft eine Anordnung. known: erlaubte Element-IDs mit ihrer Art; occ: Belegung der Elemente (Masken).
+ * lenient (beim Laden der Datei): unbekannte, ungültige oder überlappende Einträge still weglassen (in Dateireihenfolge
+ * bleibt das erste; die Oberfläche gibt den weggelassenen einen freien Platz).
  * Sonst (beim Speichern) führt jeder Fehler zu CanvasError.
  */
-function parseCanvas(raw: unknown, known: ReadonlyMap<string, ElementType>, { lenient = false } = {}): CanvasLayout {
+function parseCanvas(raw: unknown, known: ReadonlyMap<string, ElementType>, { lenient = false, occ = RECTS }: { lenient?: boolean; occ?: Occupancy } = {}): CanvasLayout {
   if (!isObject(raw)) throw new CanvasError('Anordnung muss ein Objekt sein');
   const extra = Object.keys(raw).filter((k) => !(lenient ? FILE_KEYS : PUT_KEYS).includes(k));
   if (extra.length) throw new CanvasError(`Unbekannte Felder: ${extra.slice(0, 5).join(', ')}`);
@@ -184,7 +199,7 @@ function parseCanvas(raw: unknown, known: ReadonlyMap<string, ElementType>, { le
 
   const items: Record<string, CanvasRect> = Object.create(null);
   const decor: Record<string, DecorItem> = Object.create(null);
-  const placed: CanvasRect[] = [];
+  const placed: Placed[] = [];
   const fail = (where: string, problem: string) => {
     if (!lenient) throw new CanvasError(`${where}: ${problem}`);
   };
@@ -206,11 +221,13 @@ function parseCanvas(raw: unknown, known: ReadonlyMap<string, ElementType>, { le
     }
     const { x, y, w, h } = v as unknown as CanvasRect;
     const rect = { x, y, w, h };
-    if (placed.some((p) => overlaps(p, rect))) {
-      fail(where, 'überlappt ein anderes Element');
+    const mask = occ(id, w, h);
+    const other = hits(placed, rect, mask);
+    if (other) {
+      fail(where, `überlappt "${other.id.slice(0, 64)}"`);
       continue;
     }
-    placed.push(rect);
+    placed.push({ id, rect, mask });
     items[id] = rect;
   }
   let decorCount = 0;
@@ -237,15 +254,107 @@ function parseCanvas(raw: unknown, known: ReadonlyMap<string, ElementType>, { le
       }
       item.text = t;
     }
-    if (placed.some((p) => overlaps(p, item))) {
-      fail(where, 'überlappt ein anderes Element');
+    const rect = { x, y, w, h };
+    const other = hits(placed, rect, null);
+    if (other) {
+      fail(where, `überlappt "${other.id.slice(0, 64)}"`);
       continue;
     }
-    placed.push(item);
+    placed.push({ id, rect, mask: null });
     decor[id] = item;
     decorCount++;
   }
   return { version: LAYOUT_VERSION, cell: CANVAS_CELL, name, updatedAt, items: { ...items }, decor: { ...decor }, hidden };
+}
+
+/** Element-IDs einer Anordnung in Lesereihenfolge (oben nach unten, links nach rechts, dann ID). */
+function readingOrder(entries: Placed[]): Placed[] {
+  return entries.slice().sort((a, b) => a.rect.y - b.rect.y || a.rect.x - b.rect.x || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/** Alle Elemente einer Anordnung mit Belegung nach occ (Buttons und Panels), Gestaltungselemente als Rechteck. */
+function placedOf(layout: CanvasLayout, occ: Occupancy): Placed[] {
+  return [
+    ...Object.entries(layout.items).map(([id, r]) => ({ id, rect: { x: r.x, y: r.y, w: r.w, h: r.h }, mask: occ(id, r.w, r.h) })),
+    ...Object.entries(layout.decor).map(([id, r]) => ({ id, rect: { x: r.x, y: r.y, w: r.w, h: r.h }, mask: null })),
+  ];
+}
+
+/** Paare von Elementen, die sich nach occ eine Zelle teilen (leer: Anordnung passt). */
+export function layoutConflicts(layout: CanvasLayout, occ: Occupancy): [string, string][] {
+  const all = placedOf(layout, occ);
+  const pairs: [string, string][] = [];
+  for (let i = 0; i < all.length; i++) {
+    for (let j = i + 1; j < all.length; j++) {
+      if (occupiedOverlap(all[i].rect, all[i].mask, all[j].rect, all[j].mask)) pairs.push([all[i].id, all[j].id]);
+    }
+  }
+  return pairs;
+}
+
+/**
+ * Erster freier Platz (zeilenweise ab fromY, Spalten 0 bis cols - w) für ein Element mit dieser Belegung, mit gap Zellen
+ * Abstand zu allem in placed. null, wenn nichts frei ist.
+ */
+function findSpot(placed: Placed[], rect: CanvasRect, mask: CellMask | null, cols: number, fromY: number, gap: number): CanvasRect | null {
+  const { w, h } = rect;
+  const grown = growMask(mask, w, h, gap);
+  const lastX = Math.min(cols, CANVAS_MAX) - w;
+  for (let y = Math.max(0, fromY); y + h <= CANVAS_MAX; y++) {
+    for (let x = 0; x <= lastX; x++) {
+      if (!hits(placed, { x: x - gap, y: y - gap, w: w + 2 * gap, h: h + 2 * gap }, grown)) return { x, y, w, h };
+    }
+  }
+  return null;
+}
+
+/**
+ * Überlappungen nach occ auflösen, immer gleich (deterministisch): Erst bleiben die Elemente aus fixed (z. B. der
+ * Button mit der neuen Form), dann alle anderen in Lesereihenfolge an ihrem Platz, solange dort frei ist. Was nicht
+ * frei ist, bekommt in Lesereihenfolge den ersten freien Platz ab seiner Zeile (1 Zelle Abstand, innerhalb der
+ * bisher genutzten Breite), sonst ab oben, sonst ohne Abstand irgendwo auf der Fläche. Größen bleiben.
+ * Gibt die neue Anordnung und die verschobenen IDs zurück.
+ */
+export function relocateLayout(layout: CanvasLayout, occ: Occupancy, fixed: ReadonlySet<string> = new Set()): { layout: CanvasLayout; moved: string[] } {
+  const all = readingOrder(placedOf(layout, occ));
+  const order = [...all.filter((e) => fixed.has(e.id)), ...all.filter((e) => !fixed.has(e.id))];
+  const kept: Placed[] = [];
+  const moving: Placed[] = [];
+  for (const e of order) (hits(kept, e.rect, e.mask) ? moving : kept).push(e);
+  const cols = Math.max(1, ...all.map((e) => e.rect.x + e.rect.w));
+  const moved: string[] = [];
+  for (const e of moving) {
+    const spot = findSpot(kept, e.rect, e.mask, Math.max(cols, e.rect.w), e.rect.y, 1)
+      ?? findSpot(kept, e.rect, e.mask, Math.max(cols, e.rect.w), 0, 1)
+      ?? findSpot(kept, e.rect, e.mask, CANVAS_MAX, 0, 0);
+    if (!spot) throw new CanvasError(`Kein freier Platz für "${e.id.slice(0, 64)}"`); // 400 × 400 Zellen: praktisch nie
+    kept.push({ ...e, rect: spot });
+    moved.push(e.id);
+  }
+  const rectOf = new Map(kept.map((e) => [e.id, e.rect]));
+  const items: Record<string, CanvasRect> = {};
+  for (const id of Object.keys(layout.items)) items[id] = { ...rectOf.get(id)! };
+  const decor: Record<string, DecorItem> = {};
+  for (const [id, d] of Object.entries(layout.decor)) decor[id] = { ...d, ...rectOf.get(id)! };
+  return { layout: { ...layout, items, decor, hidden: layout.hidden.slice() }, moved };
+}
+
+/** Anordnung eines Geräts, die zu einer geplanten Änderung der Belegung nicht mehr passt. */
+export interface LayoutConflict {
+  profile: ProfileId;
+  device: string;
+  /** Gerätename (leer = unbenannt). */
+  name: string;
+  /** Elemente, die sich nach der Änderung eine Zelle teilen würden. */
+  pairs: [string, string][];
+  /** Elemente, die „Betroffene Elemente neu platzieren“ verschieben würde. */
+  moved: string[];
+}
+/** Geplante Änderung der Belegung (siehe planChange). */
+export interface OccupancyPlan {
+  conflicts: LayoutConflict[];
+  /** Verschiebt die betroffenen Elemente (geprüft gegen die neue Belegung) und speichert. Gibt die Geräte zurück. */
+  apply(): string[];
 }
 
 export interface CanvasStore {
@@ -257,6 +366,11 @@ export interface CanvasStore {
   remove(device: unknown): boolean;
   /** Gespeicherte Anordnungen im laufenden Profil, neueste zuerst (nur Name, Zeit, Anzahl). */
   devices(): CanvasDevice[];
+  /**
+   * Prüft alle gespeicherten Anordnungen eines Profils gegen eine neue Belegung (z. B. neue Form eines Buttons).
+   * fixed: Elemente, die beim Neu-Platzieren bleiben, wo sie sind. Ändert nichts, bis apply() aufgerufen wird.
+   */
+  planChange(profile: ProfileId, occ: Occupancy, fixed: ReadonlySet<string>): OccupancyPlan;
 }
 
 const empty = (): CanvasLayout => ({ version: LAYOUT_VERSION, cell: CANVAS_CELL, name: '', updatedAt: null, items: {}, decor: {}, hidden: [] });
@@ -264,41 +378,44 @@ const empty = (): CanvasLayout => ({ version: LAYOUT_VERSION, cell: CANVAS_CELL,
 export function createCanvasStore(opts: {
   dataDir: string;
   profile: () => ProfileId;
-  /** Erlaubte Element-IDs mit ihrer Art; als Funktion, wenn sie sich ändern (Buttons anlegen und löschen). */
-  known: ReadonlyMap<string, ElementType> | (() => ReadonlyMap<string, ElementType>);
+  /** Erlaubte Element-IDs je Profil mit ihrer Art; als Funktion, wenn sie sich ändern (Buttons anlegen und löschen). */
+  known: ReadonlyMap<string, ElementType> | ((profile: ProfileId) => ReadonlyMap<string, ElementType>);
+  /** Belegung je Profil (Masken der Buttons mit eigener Form). Ohne: jedes Element belegt sein Rechteck. */
+  occupancy?: (profile: ProfileId) => Occupancy;
   warn: (msg: string) => void;
   /** Uhr für updatedAt (Tests). */
   now?: () => Date;
 }): CanvasStore {
   const dir = join(opts.dataDir, 'layouts');
-  const profileId = () => (opts.profile() === 'ptu' ? 'ptu' : 'live');
+  const profileId = (): ProfileId => (opts.profile() === 'ptu' ? 'ptu' : 'live');
   const now = opts.now ?? (() => new Date());
-  const known = () => (typeof opts.known === 'function' ? opts.known() : opts.known);
+  const known = (p: ProfileId) => (typeof opts.known === 'function' ? opts.known(p) : opts.known);
+  const occupancy = (p: ProfileId) => opts.occupancy?.(p) ?? RECTS;
 
   /** Pfad nur aus geprüfter UUID und fester Profil-ID, nie aus anderen Eingaben des Clients. */
-  function fileOf(device: unknown): string {
+  function fileOf(device: unknown, p = profileId()): string {
     if (!isDeviceId(device)) throw new CanvasError('Ungültige Geräte-ID');
-    return join(dir, `${device}-${profileId()}.json`);
+    return join(dir, `${device}-${p}.json`);
   }
 
-  function read(file: string): CanvasLayout {
-    return parseCanvas(JSON.parse(readFileSync(file, 'utf8')), known(), { lenient: true });
+  function read(file: string, p: ProfileId): CanvasLayout {
+    return parseCanvas(JSON.parse(readFileSync(file, 'utf8')), known(p), { lenient: true, occ: occupancy(p) });
   }
 
   /** Datei, sonst ihre Sicherung, sonst leer. warn: Meldungen zu unlesbaren Dateien (die Geräteliste meldet nichts). */
-  function load(file: string, warn = opts.warn): CanvasLayout {
+  function load(file: string, p: ProfileId, warn = opts.warn): CanvasLayout {
     const bak = `${file}.bak`;
     if (!existsSync(file) && !existsSync(bak)) return empty();
     if (existsSync(file)) {
       try {
-        return read(file);
+        return read(file, p);
       } catch (err) {
         warn(`${file} ist nicht nutzbar (${(err as Error).message}), versuche die Sicherung.`);
       }
     }
     if (existsSync(bak)) {
       try {
-        return read(bak);
+        return read(bak, p);
       } catch (err) {
         warn(`${bak} ist nicht nutzbar (${(err as Error).message}).`);
       }
@@ -307,32 +424,51 @@ export function createCanvasStore(opts: {
     return empty();
   }
 
+  /** Atomar schreiben; den vorherigen Stand als Sicherung behalten, aber nur wenn er lesbar ist. */
+  function write(file: string, p: ProfileId, layout: CanvasLayout): void {
+    mkdirSync(dir, { recursive: true });
+    // Eine kaputte Datei würde die gute Sicherung ersetzen
+    if (existsSync(file)) {
+      let usable = false;
+      try {
+        read(file, p);
+        usable = true;
+      } catch { /* kaputt: Sicherung bleibt wie sie ist */ }
+      if (usable) {
+        copyFileSync(file, `${file}.bak.tmp`);
+        renameSync(`${file}.bak.tmp`, `${file}.bak`);
+      }
+    }
+    const tmp = `${file}.tmp`;
+    writeFileSync(tmp, JSON.stringify(layout, null, 2));
+    renameSync(tmp, file);
+  }
+
+  /** Geräte mit gespeicherter Anordnung (oder nur Sicherung) in einem Profil, nach Kennung sortiert. */
+  function deviceIds(p: ProfileId): string[] {
+    if (!existsSync(dir)) return [];
+    const seen = new Set<string>();
+    for (const n of readdirSync(dir)) {
+      const m = FILE_RE.exec(n);
+      if (m && m[2] === p) seen.add(m[1]);
+    }
+    return [...seen].sort();
+  }
+
   return {
     get(device) {
-      return load(fileOf(device));
+      const p = profileId();
+      return load(fileOf(device, p), p);
     },
     put(device, raw) {
-      const file = fileOf(device);
-      const layout = { ...parseCanvas(raw, known()), updatedAt: now().toISOString() };
+      const p = profileId();
+      const file = fileOf(device, p);
+      const layout = { ...parseCanvas(raw, known(p), { occ: occupancy(p) }), updatedAt: now().toISOString() };
       mkdirSync(dir, { recursive: true });
       if (!existsSync(file) && readdirSync(dir).filter((n) => n.endsWith('.json')).length >= MAX_LAYOUT_FILES) {
         throw new CanvasError(`Zu viele gespeicherte Anordnungen (höchstens ${MAX_LAYOUT_FILES}); unter „Von Gerät übernehmen …“ alte Geräte löschen`);
       }
-      // Vorherigen Stand als Sicherung behalten, aber nur wenn er lesbar ist (eine kaputte Datei würde die gute Sicherung ersetzen)
-      if (existsSync(file)) {
-        let usable = false;
-        try {
-          read(file);
-          usable = true;
-        } catch { /* kaputt: Sicherung bleibt wie sie ist */ }
-        if (usable) {
-          copyFileSync(file, `${file}.bak.tmp`);
-          renameSync(`${file}.bak.tmp`, `${file}.bak`);
-        }
-      }
-      const tmp = `${file}.tmp`;
-      writeFileSync(tmp, JSON.stringify(layout, null, 2));
-      renameSync(tmp, file);
+      write(file, p, layout);
       return layout;
     },
     remove(device) {
@@ -342,25 +478,40 @@ export function createCanvasStore(opts: {
       return existed;
     },
     devices() {
-      if (!existsSync(dir)) return [];
-      const profile = profileId();
-      const list: CanvasDevice[] = [];
-      const seen = new Set<string>();
-      for (const n of readdirSync(dir)) {
-        const m = FILE_RE.exec(n);
-        if (!m || m[2] !== profile || seen.has(m[1])) continue;
-        seen.add(m[1]);
+      const p = profileId();
+      const list: CanvasDevice[] = deviceIds(p).map((device) => {
         // Still lesen: Die Liste wird bei jedem Öffnen des Dialogs geholt, Warnungen gibt es beim Laden des Geräts selbst
-        const layout = load(join(dir, `${m[1]}-${profile}.json`), () => {});
-        list.push({
-          device: m[1],
-          name: layout.name,
-          updatedAt: layout.updatedAt,
-          items: Object.keys(layout.items).length + Object.keys(layout.decor).length,
-        });
-      }
+        const layout = load(join(dir, `${device}-${p}.json`), p, () => {});
+        return { device, name: layout.name, updatedAt: layout.updatedAt, items: Object.keys(layout.items).length + Object.keys(layout.decor).length };
+      });
       // Neueste zuerst, Geräte ohne Zeitpunkt (ältere Dateien) am Ende
       return list.sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '') || a.device.localeCompare(b.device));
+    },
+    planChange(profile, occ, fixed) {
+      const p: ProfileId = profile === 'ptu' ? 'ptu' : 'live';
+      const changes: { device: string; layout: CanvasLayout }[] = [];
+      const conflicts: LayoutConflict[] = [];
+      for (const device of deviceIds(p)) {
+        // So, wie die Anordnung heute gilt (nachsichtig gelesen, still), dann gegen die neue Belegung prüfen
+        const current = load(join(dir, `${device}-${p}.json`), p, () => {});
+        const pairs = layoutConflicts(current, occ);
+        if (!pairs.length) continue;
+        const { layout, moved } = relocateLayout(current, occ, fixed);
+        conflicts.push({ profile: p, device, name: current.name, pairs, moved });
+        changes.push({ device, layout });
+      }
+      return {
+        conflicts,
+        apply() {
+          // Erst alle prüfen (streng, gegen die neue Belegung), dann schreiben
+          const checked = changes.map(({ device, layout }) => {
+            const { version, name, items, decor, hidden } = layout;
+            return { device, layout: { ...parseCanvas({ version, name, items, decor, hidden }, known(p), { occ }), updatedAt: now().toISOString() } };
+          });
+          for (const { device, layout } of checked) write(join(dir, `${device}-${p}.json`), p, layout);
+          return checked.map((c) => c.device);
+        },
+      };
     },
   };
 }

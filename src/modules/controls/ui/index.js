@@ -5,8 +5,9 @@ import { applyMessage, buttonState, statusLine, instrumentRows } from './telemet
 import {
   CELL, CANVAS_MAX, DECOR_TEXT_MAX, GAP, MAX_DECOR, NAME_MAX, PANEL_IDS, autoLayout, buttonKey, canPlace, cleanText, completeLayout,
   decorKind, defaultDeviceName, defaultSize, extent, findFree, fitWidth, isDeviceId, moveRect, newDecorId, newDeviceId, placeNewButtons, readingOrder, resizeBy,
-  resizeRect, rotateLine,
+  resizeRect, resolveOverlaps, rotateLine,
 } from './canvasLayout.js';
+import { clipPathOf, customShapeId, customShapeRef, labelBox, shapeMask, svgPathOf } from './shapeGeometry.js';
 import { DEFAULT_SHAPE, LABEL_MAX, MODIFIERS, SHAPES, comboOf, idOfKey, keyFromCode, normalizeKeySpec, parseAction, parseHold } from './buttonDefs.js';
 
 const ALERT_MS = 6000;
@@ -39,6 +40,9 @@ const LOCK_AFTER_MS = 600;
 /** Ein so lange gehaltener Zeiger ohne Loslassen gilt als verloren (kein Klick mehr zu erwarten). */
 const LOCK_STALE_MS = 15000;
 const CANVAS_API = '/api/controls/canvas';
+/** Experimentelle Funktion: eigene Button-Formen (src/core/experimental.ts). */
+const SHAPE_FEATURE = 'controls.shapeEditor';
+const SVG_NS = 'http://www.w3.org/2000/svg';
 const BUTTONS_API = '/api/controls/buttons';
 const buttonUrl = (id) => `${BUTTONS_API}/${encodeURIComponent(id)}`;
 /** Namen der Zustandsfelder für die Auswahl im Button-Dialog (nur Anzeige). */
@@ -311,6 +315,13 @@ export async function mount(root, api) {
   const sizeEls = new Map(); // id -> Größenanzeige im Bearbeiten-Modus
   let saved = { items: {}, decor: {}, name: '', hidden: [] }; // gespeicherter Stand dieses Geräts
   let buttons = []; // Buttons des Profils vom Server (für alle Geräte gleich)
+  let shapeLib = new Map(); // ID -> eigene Form (Bibliothek für beide Profile, auch bei ausgeschalteter Funktion)
+  const shapeOfKey = new Map(); // Schlüssel im Layout -> eigene Form des Buttons (nur Buttons mit bekannter eigener Form)
+  /** Belegung für canvasLayout.js: Buttons mit eigener Form belegen nur die Zellen ihrer Maske. */
+  const occ = (key, w, h) => {
+    const s = shapeOfKey.get(key);
+    return s ? shapeMask(s, w, h) : null;
+  };
   let info = { stateFields: [], limits: { buttons: 64 }, profile: 'live' };
   let keyInfo = null; // { keys, aliases } für den Button-Dialog (einmal geladen)
   let presetList = null; // Vorlagen (einmal geladen)
@@ -441,6 +452,12 @@ export async function mount(root, api) {
     node.style.setProperty('--w', p.w);
     node.style.setProperty('--h', p.h);
     sizeEls.get(id).textContent = `${p.w}×${p.h}`;
+    const shape = shapeOfKey.get(id);
+    if (shape) {
+      // Inhalt, Griffe und Größenanzeige liegen im Beschriftungsfeld der Form (ändert sich mit der Größe)
+      const lb = labelBox(shape, p.w, p.h);
+      for (const k of ['x', 'y', 'w', 'h']) node.style.setProperty(`--lb-${k}`, lb[k]);
+    }
     if (node.dataset.kind === 'line') {
       const vertical = p.w === 1 && p.h > 1;
       node.classList.toggle('is-vertical', vertical);
@@ -463,7 +480,7 @@ export async function mount(root, api) {
     if (!elements.length) return;
     let layout = work;
     let texts = workTexts;
-    if (!editing) ({ layout, texts } = completeLayout(elements, saved.items, cols(), saved.decor));
+    if (!editing) ({ layout, texts } = completeLayout(elements, saved.items, cols(), saved.decor, occ));
     shown = layout;
     shownTexts = texts;
     syncDecor(layout, texts);
@@ -655,9 +672,9 @@ export async function mount(root, api) {
     const size = defaultSize(kind, cols());
     // Erster freier Platz ab dem oberen Rand des sichtbaren Bereichs, sonst irgendwo
     const fromY = Math.max(0, Math.floor((viewBounds().top - canvas.getBoundingClientRect().top) / CELL));
-    const spot = findFree(work, size.w, size.h, Math.max(cols(), size.w), fromY, GAP)
-      ?? findFree(work, size.w, size.h, Math.max(cols(), size.w), fromY)
-      ?? findFree(work, size.w, size.h, CANVAS_MAX);
+    const spot = findFree(work, size.w, size.h, Math.max(cols(), size.w), fromY, GAP, occ)
+      ?? findFree(work, size.w, size.h, Math.max(cols(), size.w), fromY, 0, occ)
+      ?? findFree(work, size.w, size.h, CANVAS_MAX, 0, 0, occ);
     if (!spot) return hint('Kein freier Platz mehr auf der Fläche.');
     let id;
     do id = newDecorId(kind);
@@ -732,9 +749,20 @@ export async function mount(root, api) {
     const iconPick = el('div', { class: 'cv-pick cv-icons', role: 'radiogroup', 'aria-labelledby': 'cv-b-icon-l' },
       iconNames.map((n) => el('label', { class: 'cv-pick-opt', title: n }, el('input', { type: 'radio', name: 'cv-b-icon', value: n, checked: n === curIcon, 'aria-label': n }), icon(n))));
     const curShape = init.shape ?? DEFAULT_SHAPE;
+    // Eigene Formen: alle nur mit eingeschalteter experimenteller Funktion; die aktuelle bleibt immer wählbar (sonst würde
+    // „Speichern“ sie still durch „Eckig“ ersetzen), auch wenn sie in der Bibliothek fehlt
+    const shapeOn = api.experimental?.(SHAPE_FEATURE) === true;
+    const curCustom = customShapeId(curShape);
+    const customOpts = [...shapeLib.values()].filter((x) => shapeOn || x.id === curCustom).map((x) => ({ id: customShapeRef(x.id), label: x.name, shape: x }));
+    if (curCustom && !shapeLib.has(curCustom)) customOpts.push({ id: curShape, label: 'Eigene Form (fehlt)', shape: null });
+    const swatch = (x) => {
+      const sw = el('span', { class: 'cv-shape-swatch', 'data-shape': x.shape ? 'custom' : customShapeId(x.id) ? DEFAULT_SHAPE : x.id, 'aria-hidden': 'true' });
+      if (x.shape) sw.style.setProperty('--shape-clip', clipPathOf(x.shape));
+      return sw;
+    };
     const shapePick = el('div', { class: 'cv-pick cv-shapes', role: 'radiogroup', 'aria-labelledby': 'cv-b-shape-l' },
-      SHAPES.map((x) => el('label', { class: 'cv-pick-opt cv-shape-opt' }, el('input', { type: 'radio', name: 'cv-b-shape', value: x.id, checked: x.id === curShape }),
-        el('span', { class: 'cv-shape-swatch', 'data-shape': x.id, 'aria-hidden': 'true' }), el('span', {}, x.label))));
+      [...SHAPES, ...customOpts].map((x) => el('label', { class: 'cv-pick-opt cv-shape-opt' }, el('input', { type: 'radio', name: 'cv-b-shape', value: x.id, checked: x.id === curShape }),
+        swatch(x), el('span', {}, x.label))));
     const error = el('p', { class: 'cv-dlg-error', role: 'alert', hidden: !errorText }, errorText ?? '');
 
     // Anzeige des Tastennamens, wie er gesendet wird
@@ -846,7 +874,11 @@ export async function mount(root, api) {
     });
   }
 
-  /** Dialog, bis der Server den Button annimmt (Fehler vom Server stehen im wieder geöffneten Dialog). */
+  /**
+   * Dialog, bis der Server den Button annimmt (Fehler vom Server stehen im wieder geöffneten Dialog). send(fields, query).
+   * Überdeckt eine neue Form in gespeicherten Anordnungen andere Elemente (409 mit conflicts), fragt ein Dialog, ob
+   * diese neu platziert werden sollen (?relocate=1); sonst geht es zurück in den Button-Dialog.
+   */
   async function submitButton(title, init, send) {
     let values = init;
     let errorText = '';
@@ -855,9 +887,17 @@ export async function mount(root, api) {
       if (!res || !canEdit()) return null;
       values = { ...values, ...res.form };
       try {
-        return await send(res.fields);
+        return await send(res.fields, '');
       } catch (err) {
         errorText = err.message || String(err);
+        if (err.status !== 409 || !Array.isArray(err.body?.conflicts)) continue;
+        const ok = await confirmDialog('Form überdeckt andere Elemente', errorText, 'Betroffene Elemente neu platzieren');
+        if (!ok || !canEdit()) continue;
+        try {
+          return await send(res.fields, '?relocate=1');
+        } catch (err2) {
+          errorText = err2.message || String(err2);
+        }
       }
     }
   }
@@ -868,8 +908,8 @@ export async function mount(root, api) {
     const max = info.limits?.buttons ?? 64;
     if (buttons.length >= max) return hint(`Höchstens ${max} Buttons je Profil.`);
     const fromY = visibleTopRow();
-    const created = await submitButton('Button hinzufügen', { icon: 'key', shape: DEFAULT_SHAPE }, (f) =>
-      api.post(BUTTONS_API, Object.fromEntries(Object.entries(f).filter(([, v]) => v !== null))));
+    const created = await submitButton('Button hinzufügen', { icon: 'key', shape: DEFAULT_SHAPE }, (f, query) =>
+      api.post(`${BUTTONS_API}${query}`, Object.fromEntries(Object.entries(f).filter(([, v]) => v !== null))));
     if (!created) return;
     syncButtons(buttons.some((b) => b.id === created.id) ? buttons.map((b) => (b.id === created.id ? created : b)) : [...buttons, created]);
     if (!editing) return render();
@@ -885,9 +925,14 @@ export async function mount(root, api) {
     if (!canEdit()) return;
     const b = buttonOfKey(key);
     if (!b) return;
-    const updated = await submitButton('Button bearbeiten', b, (f) => api.patch(buttonUrl(b.id), f));
+    // Form nur schicken, wenn sie sich ändert (eine fehlende eigene Form bliebe sonst am Server hängen)
+    const updated = await submitButton('Button bearbeiten', b, (f, query) => {
+      const body = { ...f };
+      if (body.shape === (b.shape ?? DEFAULT_SHAPE)) delete body.shape;
+      return api.patch(`${buttonUrl(b.id)}${query}`, body);
+    });
     if (!updated) return;
-    syncButtons(buttons.map((x) => (x.id === updated.id ? updated : x)));
+    syncButtons(buttons.map((x) => (x.id === updated.id ? updated : x)), [key]);
     render();
     if (!editing) return;
     nodes.get(key)?.focus({ preventScroll: true });
@@ -1020,7 +1065,7 @@ export async function mount(root, api) {
   function rotate(id) {
     if (!canEdit() || decorKind(id) !== 'line' || !work.has(id)) return;
     const next = rotateLine(work.get(id));
-    if (!canPlace(work, id, next)) return hint('Drehen geht hier nicht: Die Linie würde etwas überdecken oder über den Rand ragen.');
+    if (!canPlace(work, id, next, occ)) return hint('Drehen geht hier nicht: Die Linie würde etwas überdecken oder über den Rand ragen.');
     work.set(id, next);
     changed();
     render();
@@ -1031,7 +1076,7 @@ export async function mount(root, api) {
   function fitToWidth() {
     if (!canEdit()) return;
     const c = cols();
-    const next = fitWidth(work, kindOf, c);
+    const next = fitWidth(work, kindOf, c, occ);
     const same = [...next].every(([id, p]) => {
       const o = work.get(id);
       return o && o.x === p.x && o.y === p.y && o.w === p.w && o.h === p.h;
@@ -1053,7 +1098,7 @@ export async function mount(root, api) {
     if (!ok || !editing) return;
     workHidden.clear();
     rebuildElements();
-    work = autoLayout(elements, cols());
+    work = autoLayout(elements, cols(), occ);
     workTexts = new Map();
     autoMode = true;
     render();
@@ -1133,7 +1178,7 @@ export async function mount(root, api) {
     if (!editing) return;
     workHidden = new Set((other.hidden ?? []).filter((id) => idOfKey(id, buttons) !== null));
     rebuildElements();
-    const { layout, texts } = completeLayout(elements, other.items, cols(), other.decor);
+    const { layout, texts } = completeLayout(elements, other.items, cols(), other.decor, occ);
     work = layout;
     workTexts = texts;
     autoMode = !Object.keys(other.items ?? {}).length && !Object.keys(other.decor ?? {}).length;
@@ -1156,7 +1201,7 @@ export async function mount(root, api) {
 
   function preview(rect) {
     rect = keepInside(rect);
-    const ok = canPlace(work, drag.id, rect);
+    const ok = canPlace(work, drag.id, rect, occ);
     drag.rect = rect;
     drag.ok = ok;
     place(drag.id, rect);
@@ -1359,7 +1404,7 @@ export async function mount(root, api) {
     e.preventDefault();
     const p = work.get(id);
     const next = e.shiftKey ? resizeBy(p, kindOf(id), step[0], step[1]) : { x: p.x + step[0], y: p.y + step[1], w: p.w, h: p.h };
-    if (!canPlace(work, id, next)) return hint('Geht nicht: Dort liegt schon etwas oder es ragt über den Rand.');
+    if (!canPlace(work, id, next, occ)) return hint('Geht nicht: Dort liegt schon etwas oder es ragt über den Rand.');
     work.set(id, next);
     changed();
     render();
@@ -1500,8 +1545,28 @@ export async function mount(root, api) {
 
   // ---- Buttons (je Profil vom Server, für alle Geräte gleich) ----
   /** Der Knopf selbst. Drücken schickt nur die ID; Taste und Aktion nimmt der Server aus seinem Speicher. */
+  /** Fläche und Rand einer eigenen Form (SVG im Entwurfsrahmen, auf den Button gestreckt; Rand innen, siehe shell.css). */
+  function shapeSvg(shape) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', 'key-shape');
+    svg.setAttribute('viewBox', `0 0 ${shape.w} ${shape.h}`);
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.setAttribute('aria-hidden', 'true');
+    const d = svgPathOf(shape);
+    for (const cls of ['key-shape-fill', 'key-shape-edge']) {
+      const path = document.createElementNS(SVG_NS, 'path');
+      path.setAttribute('class', cls);
+      path.setAttribute('d', d);
+      svg.append(path);
+    }
+    return svg;
+  }
+  /** Eigene Form eines Buttons aus der Bibliothek (undefined: Standardform oder Form fehlt, dann eckig). */
+  const customShapeOf = (b) => shapeLib.get(customShapeId(b.shape));
+
   function makeKey(b) {
     const gameAction = driverName === 'game-action' && b.action;
+    const shape = customShapeOf(b);
     const holdText = b.hold ? `Halten · ${fmtDec(b.hold / 1000, 1)} s` : '';
     const stateEl = telemetryOn && b.state ? el('span', { class: 'key-state' }) : null;
     const metaEl = el('span', { class: `key-meta${b.hold ? ' hold' : ''}` }, holdText);
@@ -1511,13 +1576,14 @@ export async function mount(root, api) {
         type: 'button',
         class: 'key',
         'data-id': b.id,
-        'data-shape': b.shape ?? DEFAULT_SHAPE,
+        'data-shape': shape ? 'custom' : customShapeId(b.shape) ? DEFAULT_SHAPE : b.shape ?? DEFAULT_SHAPE,
         'aria-label': `${b.label}, ${gameAction ? `Aktion ${b.action}` : `Taste ${b.keys}`}${b.hold ? ', wird gehalten' : ''}`,
         onclick: () => {
           const cur = byId.get(b.id);
           if (cur) pressButton(cur);
         },
       },
+      shape ? shapeSvg(shape) : null,
       el('span', { class: 'key-top' }, icon(b.icon ?? 'key', 'l'), el('span', { class: gameAction ? 'keycap keycap-action' : 'keycap' }, gameAction ? b.action : b.keys)),
       el('span', { class: 'key-label' }, b.label, stateEl),
       metaEl,
@@ -1541,6 +1607,11 @@ export async function mount(root, api) {
     if (node) node.querySelector(':scope > .key').replaceWith(key);
     else canvas.append((node = makeNode(id, 'button', key, b.label, buttonTools())));
     node.dataset.label = b.label;
+    // Eigene Form: Umriss für Klick- und Greiffläche (clip-path), Beschriftungsfeld setzt place()
+    const shape = customShapeOf(b);
+    node.classList.toggle('is-custom', !!shape);
+    if (shape) node.style.setProperty('--shape-clip', clipPathOf(shape));
+    else for (const k of ['--shape-clip', '--lb-x', '--lb-y', '--lb-w', '--lb-h']) node.style.removeProperty(k);
     editAttrs(node, editing);
     els.set(b.id, key);
     byId.set(b.id, b);
@@ -1548,9 +1619,10 @@ export async function mount(root, api) {
 
   /**
    * Buttons an die Liste vom Server angleichen: neue anlegen, geänderte ersetzen, gelöschte entfernen (auch aus dem
-   * Arbeitsstand beim Bearbeiten). Positionen neuer Buttons: placeMissing bzw. completeLayout.
+   * Arbeitsstand beim Bearbeiten). Positionen neuer Buttons: placeMissing bzw. completeLayout. Belegt ein Button mit
+   * neuer Form beim Bearbeiten Zellen eines anderen Elements, wird dieses neu platziert (fixed: bleiben, wo sie sind).
    */
-  function syncButtons(list) {
+  function syncButtons(list, fixed = []) {
     const ids = new Set(list.map((b) => b.id));
     for (const old of buttons) {
       if (ids.has(old.id)) continue;
@@ -1562,13 +1634,22 @@ export async function mount(root, api) {
       workHidden?.delete(id);
     }
     buttons = list;
+    shapeOfKey.clear();
     for (const b of list) {
+      const shape = customShapeOf(b);
+      if (shape) shapeOfKey.set(buttonKey(b.id), shape);
       availability.set(b.id, b.available ?? null);
       setButtonNode(b);
     }
     rebuildElements();
     refreshAvailability();
     renderTelemetry();
+    if (!editing || !work) return;
+    const resolved = resolveOverlaps(work, cols(), occ, fixed);
+    if (!resolved.moved.length) return;
+    work = resolved.layout;
+    changed();
+    hint(`Neue Form: ${resolved.moved.length === 1 ? 'ein Element' : `${resolved.moved.length} Elemente`} neu platziert. Mit „Fertig“ speichern.`, { sticky: true });
   }
 
   /**
@@ -1579,19 +1660,19 @@ export async function mount(root, api) {
   function placeMissing(fromY = 0) {
     if (!editing) return;
     if (autoMode) {
-      work = autoLayout(elements, cols());
+      work = autoLayout(elements, cols(), occ);
       return;
     }
     // Mehrere neue Buttons (Vorlage): wie bei der automatischen Anordnung bzw. als geschlossener Block, nicht einzeln
     // in Lücken (sonst versetzte, treppenartige Reihen)
     const missing = elements.filter((e) => e.kind === 'button' && !work.has(e.id));
-    const block = placeNewButtons(work, elements, missing, cols(), fromY, GAP);
+    const block = placeNewButtons(work, elements, missing, cols(), fromY, GAP, occ);
     if (block) missing.forEach((e, i) => work.set(e.id, block[i]));
     for (const e of elements) {
       if (work.has(e.id)) continue;
       const size = defaultSize(e.kind, cols());
       const c = Math.max(cols(), size.w);
-      const spot = findFree(work, size.w, size.h, c, fromY, GAP) ?? findFree(work, size.w, size.h, c, 0, GAP) ?? findFree(work, size.w, size.h, CANVAS_MAX);
+      const spot = findFree(work, size.w, size.h, c, fromY, GAP, occ, e.id) ?? findFree(work, size.w, size.h, c, 0, GAP, occ, e.id) ?? findFree(work, size.w, size.h, CANVAS_MAX, 0, 0, occ, e.id);
       if (spot) work.set(e.id, spot);
     }
   }
@@ -1602,6 +1683,7 @@ export async function mount(root, api) {
     reloadChain = reloadChain.then(async () => {
       try {
         const data = await api.get(BUTTONS_API);
+        setShapes(data.customShapes);
         syncButtons(data.buttons ?? []);
         placeMissing();
         render();
@@ -1613,6 +1695,27 @@ export async function mount(root, api) {
     return reloadChain;
   }
   api.on('buttons', () => void reloadButtons());
+  // Eigene Form geändert (auch auf einem anderen Gerät): Buttons samt Bibliothek neu holen
+  api.on('shapes', () => void reloadButtons());
+  // Gespeicherte Anordnung dieses Geräts wurde auf dem Server neu platziert (neue Form eines Buttons): neu laden
+  api.on('canvas', ({ profile, devices } = {}) => {
+    if (profile === info.profile && Array.isArray(devices) && devices.includes(device.id)) void reloadSaved();
+  });
+  async function reloadSaved() {
+    try {
+      const res = await api.get(deviceQuery(device.id));
+      saved = { items: res.items ?? {}, decor: res.decor ?? {}, name: res.name ?? '', hidden: res.hidden ?? [] };
+      if (editing) return; // Arbeitsstand bleibt; Überlappungen löst syncButtons auf
+      rebuildElements();
+      render();
+    } catch (err) {
+      showAlert(`Anordnung nicht neu geladen: ${err.message || err}`, { title: 'Anordnung' });
+    }
+  }
+  /** Bibliothek eigener Formen vom Server übernehmen (vor syncButtons, das die Formen den Buttons zuordnet). */
+  function setShapes(list) {
+    shapeLib = new Map((Array.isArray(list) ? list : []).map((x) => [x.id, x]));
+  }
 
   // ---- Buttons laden ----
   try {
@@ -1626,6 +1729,7 @@ export async function mount(root, api) {
 
     info = { ...info, ...data };
     addPanel(PANEL_IDS.log, 'log', logPanel, 'Rückmeldung');
+    setShapes(data.customShapes);
     syncButtons(data.buttons);
     if (telemetryOn) buildTelemetry(data);
 

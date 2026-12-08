@@ -7,6 +7,7 @@ import { BAD_CHARS, checkText } from './canvas.js';
 import { isBlockedAction } from './input/blocklist.js';
 import { parseCombo, type KeyCombo } from './input/keys.js';
 import { BUTTON_STATE_FIELDS } from './telemetry/model.js';
+import { CUSTOM_PREFIX, customShapeId } from './ui/shapeGeometry.js';
 
 /**
  * Buttons der Controls-Seite, je Profil (LIVE/PTU) für alle Geräte gemeinsam: <dataDir>/buttons-<profil>.json.
@@ -18,10 +19,15 @@ import { BUTTON_STATE_FIELDS } from './telemetry/model.js';
  * Speicher, nie vom Client.
  */
 
-/** Formen eines Buttons. Nur das Aussehen; Platz und Überlappung rechnen immer mit dem Rechteck. */
+/**
+ * Standardformen eines Buttons. Nur das Aussehen: Sie belegen auf der Fläche ihr ganzes Rechteck. Dazu kommen eigene
+ * Formen aus der Bibliothek (shapes.ts) als "custom:<id>"; die belegen nur die Zellen, die ihre Form berührt.
+ */
 export const BUTTON_SHAPES = ['eckig', 'schraeg', 'rund', 'abgerundet'] as const;
-export type ButtonShape = (typeof BUTTON_SHAPES)[number];
-export const DEFAULT_SHAPE: ButtonShape = 'eckig';
+export type StandardShape = (typeof BUTTON_SHAPES)[number];
+/** Standardform oder eigene Form ("custom:<id>", siehe ui/shapeGeometry.js). */
+export type ButtonShape = StandardShape | `custom:${string}`;
+export const DEFAULT_SHAPE: StandardShape = 'eckig';
 /** Höchstzahl Buttons je Profil. */
 export const MAX_BUTTONS = 64;
 /** Höchstlänge der Beschriftung (sichtbare Zeichen). */
@@ -67,9 +73,15 @@ export function isButtonId(v: unknown): v is string {
 
 /**
  * Prüft die Felder eines Buttons. partial: nur die angegebenen Felder (PATCH); null löscht dort ein optionales
- * Feld. Wirft ButtonError mit deutscher Meldung. hasIcon: bekannte Icon-Namen (web/icons.js).
+ * Feld. Wirft ButtonError mit deutscher Meldung. hasIcon: bekannte Icon-Namen (web/icons.js). hasShape: gibt es die
+ * eigene Form (ID)? Ohne hasShape gilt jede eigene Form in gültiger Schreibweise (Laden: eine fehlende Form, z. B.
+ * nach einer kaputten shapes.json, soll den Verweis nicht löschen).
  */
-export function checkButtonFields(raw: unknown, hasIcon: (name: string) => boolean, { partial = false } = {}): Partial<Fields> {
+export function checkButtonFields(
+  raw: unknown,
+  hasIcon: (name: string) => boolean,
+  { partial = false, hasShape }: { partial?: boolean; hasShape?: (id: string) => boolean } = {},
+): Partial<Fields> {
   if (!isObject(raw)) throw new ButtonError('Button muss ein Objekt sein');
   const extra = Object.keys(raw).filter((k) => !(INPUT_KEYS as readonly string[]).includes(k));
   if (extra.length) throw new ButtonError(`Unbekannte Felder: ${extra.slice(0, 5).map((k) => k.slice(0, 32)).join(', ')}`);
@@ -114,10 +126,15 @@ export function checkButtonFields(raw: unknown, hasIcon: (name: string) => boole
       if (isBlockedAction(v)) throw new ButtonError(`Spiel-Aktion "${v}" ist gesperrt (unwiderruflich)`);
       out.action = v;
     } else {
-      if (typeof v !== 'string' || !(BUTTON_SHAPES as readonly string[]).includes(v)) {
-        throw new ButtonError(`Form muss eine von ${BUTTON_SHAPES.join(', ')} sein`);
+      const custom = customShapeId(v);
+      if (custom) {
+        if (hasShape && !hasShape(custom)) throw new ButtonError(`Eigene Form "${custom}" gibt es nicht`);
+        out.shape = v as ButtonShape;
+      } else if (typeof v === 'string' && (BUTTON_SHAPES as readonly string[]).includes(v)) {
+        out.shape = v as ButtonShape;
+      } else {
+        throw new ButtonError(`Form muss eine von ${BUTTON_SHAPES.join(', ')} oder eine eigene Form (${CUSTOM_PREFIX}<id>) sein`);
       }
-      out.shape = v as ButtonShape;
     }
   }
   return out as Partial<Fields>;
@@ -189,7 +206,7 @@ function parseList(raw: unknown, hasIcon: (n: string) => boolean, warn: (m: stri
   return out;
 }
 
-export interface PresetButton extends Omit<Fields, 'shape'> { shape?: ButtonShape }
+export interface PresetButton extends Omit<Fields, 'shape'> { shape?: StandardShape }
 export interface Preset {
   id: string;
   name: string;
@@ -219,6 +236,7 @@ export function parsePresets(raw: unknown, hasIcon: (n: string) => boolean): Pre
       try {
         const f = checkButtonFields(b, hasIcon);
         if (!f.icon) throw new Error('Symbol fehlt');
+        if (customShapeId(f.shape)) throw new Error('Vorlagen haben nur Standardformen');
         return f as PresetButton;
       } catch (err) {
         throw new Error(`Vorlage "${p.id}", Button #${j + 1}: ${(err as Error).message}`);
@@ -244,11 +262,15 @@ export interface PresetResult {
 export interface ButtonStore {
   /** Buttons des laufenden Profils (Reihenfolge = Anlage). */
   list(): Button[];
+  /** Buttons eines bestimmten Profils (z. B. um Anordnungen beider Profile zu prüfen). */
+  listOf(profile: ProfileId): Button[];
   get(id: string): Button | undefined;
   /** Neuer Button (ID vom Server). Wirft ButtonError (400, 409 bei zu vielen). */
   create(raw: unknown): Button;
   /** Felder ändern. Wirft ButtonError (400, 404). */
   update(id: string, raw: unknown): Button;
+  /** Wie update, speichert aber erst mit commit() (vorher prüfen, ob die neue Form Platz hat). */
+  prepareUpdate(id: string, raw: unknown): { before: Button; after: Button; commit(): Button };
   /** Löscht den Button für alle Geräte. false, wenn es ihn nicht gab. */
   remove(id: string): boolean;
   /** Vorlage anwenden: replace ersetzt alle Buttons, add ergänzt fehlende. */
@@ -261,6 +283,8 @@ export function createButtonStore(opts: {
   /** Buttons aus der Config (modules.controls.buttons): gelten, solange es keine Datei gibt. */
   seed: unknown;
   hasIcon: (name: string) => boolean;
+  /** Gibt es die eigene Form (Bibliothek, shapes.ts)? Geprüft beim Anlegen und Ändern, nicht beim Laden. */
+  hasShape?: (id: string) => boolean;
   warn: (msg: string) => void;
   /** Zufall für neue IDs (Tests). */
   random?: (n: number) => Uint8Array;
@@ -293,12 +317,13 @@ export function createButtonStore(opts: {
     return parseList(opts.seed ?? [], opts.hasIcon, opts.warn, 'Config modules.controls.buttons');
   }
 
-  function current(): Button[] {
-    const p = profileId();
+  function listFor(p: 'live' | 'ptu'): Button[] {
     let list = cache.get(p);
     if (!list) cache.set(p, (list = load(p)));
     return list;
   }
+  const current = () => listFor(profileId());
+  const strict = { hasShape: opts.hasShape };
 
   /** Speichert atomar; der vorige lesbare Stand bleibt als .bak. Erst danach gilt die neue Liste. */
   function save(list: Button[]): void {
@@ -333,31 +358,43 @@ export function createButtonStore(opts: {
     }
   }
 
+  function prepareUpdate(id: string, raw: unknown) {
+    const list = current();
+    const i = list.findIndex((b) => b.id === id);
+    if (i < 0) throw new ButtonError('Unbekannter Button', 404);
+    const f = checkButtonFields(raw, opts.hasIcon, { partial: true, ...strict });
+    const merged: Record<string, unknown> = { ...toDef(list[i]) };
+    for (const [k, v] of Object.entries(f)) {
+      if (v === null) delete merged[k];
+      else merged[k] = v;
+    }
+    const b = build(id, merged as Partial<Fields>);
+    return {
+      before: list[i],
+      after: b,
+      commit() {
+        save(current().map((o) => (o.id === id ? b : o)));
+        return b;
+      },
+    };
+  }
+
   return {
     list: () => current().slice(),
+    listOf: (p) => listFor(p === 'ptu' ? 'ptu' : 'live').slice(),
     get: (id) => current().find((b) => b.id === id),
     create(raw) {
       const list = current();
-      const f = checkButtonFields(raw, opts.hasIcon);
+      const f = checkButtonFields(raw, opts.hasIcon, strict);
       if (list.length >= MAX_BUTTONS) throw new ButtonError(`Höchstens ${MAX_BUTTONS} Buttons je Profil`, 409);
       const b = build(newId(list), f);
       save([...list, b]);
       return b;
     },
     update(id, raw) {
-      const list = current();
-      const i = list.findIndex((b) => b.id === id);
-      if (i < 0) throw new ButtonError('Unbekannter Button', 404);
-      const f = checkButtonFields(raw, opts.hasIcon, { partial: true });
-      const merged: Record<string, unknown> = { ...toDef(list[i]) };
-      for (const [k, v] of Object.entries(f)) {
-        if (v === null) delete merged[k];
-        else merged[k] = v;
-      }
-      const b = build(id, merged as Partial<Fields>);
-      save(list.map((o, j) => (j === i ? b : o)));
-      return b;
+      return prepareUpdate(id, raw).commit();
     },
+    prepareUpdate,
     remove(id) {
       const list = current();
       if (!list.some((b) => b.id === id)) return false;

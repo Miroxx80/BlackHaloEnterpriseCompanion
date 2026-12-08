@@ -390,6 +390,15 @@ body.offline .live i { background: var(--text-faint); animation: none; }
 .key[data-shape="rund"] .key-top { justify-content: center; }
 .key[data-shape="rund"] .key-label { align-self: center; }
 .key[data-shape="abgerundet"] { --clip: inset(0 round 16px); --clip-in: inset(0 round 15px); --clip-focus: inset(0 round 13px); }
+/* Eigene Form (experimentell): Umriss aus ui/shapeGeometry.js. clip-path (--shape-clip am .cv-item) schneidet Fläche,
+   Klickfläche und Fokusring zu; Fläche und Rand zeichnet ein SVG, vom Rand bleibt nur die innere Hälfte sichtbar. So
+   bleibt alles Sichtbare in den belegten Zellen der Form. */
+.key[data-shape="custom"] { --clip: var(--shape-clip); background: transparent; }
+.key[data-shape="custom"]::before { display: none; }
+.key-shape { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; pointer-events: none; }
+.key-shape-fill { fill: var(--face); transition: fill .1s; }
+.key-shape-edge { fill: none; stroke: var(--edge); stroke-width: 2px; vector-effect: non-scaling-stroke; transition: stroke .1s; }
+.key[data-shape="custom"]:focus-visible .key-shape-edge { stroke-width: 6px; }
 .key-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .key .ic-l { color: var(--amber); stroke-width: 2; }
 .keycap { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; height: 30px; padding: 0 8px; font-family: var(--font-mono); font-size: 13px; font-weight: 600; color: var(--cap); border: var(--bw) solid currentColor; border-bottom-width: 3px; border-radius: var(--r-1); text-transform: lowercase; }
@@ -501,6 +510,7 @@ body.offline .key { opacity: .55; }
 .cv-shape-swatch[data-shape="schraeg"] { clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
 .cv-shape-swatch[data-shape="rund"] { clip-path: inset(0 round 9999px); }
 .cv-shape-swatch[data-shape="abgerundet"] { clip-path: inset(0 round 7px); }
+.cv-shape-swatch[data-shape="custom"] { clip-path: var(--shape-clip); }
 /* Löschen: zwei Wege; Vorlagen: Auswahl als Liste */
 .cv-choices { display: grid; gap: 8px; }
 .cv-choice {
@@ -630,6 +640,26 @@ body.offline .key { opacity: .55; }
 .cv-item.is-invalid { outline-color: var(--bad) !important; }
 .cv-item.is-invalid::after { background: color-mix(in srgb, var(--bad) 22%, transparent); }
 .cv-item.is-invalid .cv-size { border-color: var(--bad); color: var(--bad); }
+/* Button mit eigener Form: Das Rechteck fängt nichts ab (in einer Aussparung darf ein anderes Element liegen). Treffer
+   nur im Umriss (Knopf, Greiffläche); Inhalt, Griff, Größenanzeige und Eck-Griff im Beschriftungsfeld (--lb-*, Zellen);
+   Rahmen und Zustände folgen dem Umriss statt dem Rechteck. */
+.cv-item.is-custom { pointer-events: none; }
+.cv:not(.is-editing) .cv-item.is-custom > .key { pointer-events: auto; }
+.cv-item.is-custom > .key[data-shape="custom"] {
+  padding: calc(var(--lb-y, 0) * var(--cell) + 8px) calc((var(--w) - var(--lb-x, 0) - var(--lb-w, var(--w))) * var(--cell) + 8px)
+    calc((var(--h) - var(--lb-y, 0) - var(--lb-h, var(--h))) * var(--cell) + 8px) calc(var(--lb-x, 0) * var(--cell) + 8px);
+}
+.cv.is-editing .cv-item.is-custom::after { pointer-events: auto; clip-path: var(--shape-clip); }
+.cv.is-editing .cv-item.is-custom :is(.cv-grip, .cv-h, .cv-deco-tools) { pointer-events: auto; }
+.cv.is-editing .cv-item.is-custom, .cv-item.is-custom:is(.is-pressing, .is-dragging, .is-invalid) { outline: none !important; }
+.cv.is-editing .cv-item.is-custom .key-shape-edge { stroke: var(--line-strong); stroke-dasharray: 4 3; }
+.cv.is-editing .cv-item.is-custom:is(:focus-visible, :focus-within) .key-shape-edge { stroke: var(--focus); stroke-width: 6px; stroke-dasharray: none; }
+.cv-item.is-custom.is-dragging .key-shape-edge { stroke: var(--amber) !important; stroke-width: 6px; stroke-dasharray: none; }
+.cv-item.is-custom.is-invalid .key-shape-edge { stroke: var(--bad) !important; }
+.cv-item.is-custom .cv-grip { left: calc(var(--lb-x, 0) * var(--cell)); top: calc(var(--lb-y, 0) * var(--cell)); }
+.cv.is-editing .cv-item.is-custom :is(.cv-h-e, .cv-h-s) { display: none; }
+.cv-item.is-custom .cv-h-se { right: calc((var(--w) - var(--lb-x, 0) - var(--lb-w, var(--w))) * var(--cell)); bottom: calc((var(--h) - var(--lb-y, 0) - var(--lb-h, var(--h))) * var(--cell)); }
+.cv-item.is-custom .cv-size { right: calc((var(--w) - var(--lb-x, 0) - var(--lb-w, var(--w))) * var(--cell) + 20px); bottom: calc((var(--h) - var(--lb-y, 0) - var(--lb-h, var(--h))) * var(--cell) + 4px); }
 /* Finger: Griffe mindestens 32 px, ragen dafür etwas über den Rand des Elements */
 @media (pointer: coarse) {
   .cv.is-editing .cv-grip { width: 32px; height: 32px; }

@@ -3,6 +3,12 @@
 // Elemente: [{ id, kind }] mit kind 'button' | 'log' | 'telemetry' | 'ship'. IDs: buttonKey(Button-ID) bzw. PANEL_IDS.
 // Gestaltungselemente (kind 'heading' | 'line') gibt es nur in der Anordnung, IDs "#h-..." bzw. "#l-...".
 // Die Grenzen müssen zu src/modules/controls/canvas.ts passen (der Server prüft genauso).
+//
+// Belegung (occ): Zwei Elemente dürfen keine Rasterzelle teilen. Ohne occ belegt jedes Element sein ganzes Rechteck
+// (wie bis 0.3.8). occ(id, w, h) liefert für ein Element die Maske seiner belegten Zellen (Uint8Array w*h, siehe
+// shapeMask in shapeGeometry.js) oder null (ganzes Rechteck); so passt ein anderes Element in die Aussparung eines
+// Buttons mit eigener Form. Alle Funktionen, die Plätze prüfen oder suchen, nehmen occ als letzten Parameter.
+import { growMask, occupiedOverlap } from './shapeGeometry.js';
 
 /** IDs der festen Elemente; beginnen mit "@", damit keine Button-ID mit ihnen zusammenfällt (wie im Server). */
 export const PANEL_IDS = { log: '@log', telemetry: '@telemetry', ship: '@ship' };
@@ -82,19 +88,27 @@ export function snap(px) {
 
 export const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
+/** Maske eines Elements nach occ (null: ganzes Rechteck, auch ohne occ oder ohne ID). */
+const maskOf = (occ, id, r) => (occ && id != null ? occ(id, r.w, r.h) : null);
+
 /** Innerhalb der Fläche: nicht links/oberhalb, nicht über CANVAS_MAX hinaus. */
 const inCanvas = (r) => r.x >= 0 && r.y >= 0 && r.x + r.w <= CANVAS_MAX && r.y + r.h <= CANVAS_MAX;
 
-/** IDs, deren Fläche rect berührt (ohne exceptId). */
-export function collisions(layout, rect, exceptId) {
+/**
+ * IDs, die eine Zelle mit rect teilen (ohne exceptId). self: ID, deren Belegung für rect gilt (Standard exceptId;
+ * ohne: ganzes Rechteck); gap: rect samt Belegung um so viele Zellen vergrößert (Abstand); occ: siehe oben.
+ */
+export function collisions(layout, rect, exceptId, { occ = null, self = exceptId, gap = 0 } = {}) {
+  const cand = gap ? grow(rect, gap) : rect;
+  const mask = growMask(maskOf(occ, self, rect), rect.w, rect.h, gap);
   const out = [];
-  for (const [id, p] of layout) if (id !== exceptId && overlaps(p, rect)) out.push(id);
+  for (const [id, p] of layout) if (id !== exceptId && occupiedOverlap(p, maskOf(occ, id, p), cand, mask)) out.push(id);
   return out;
 }
 
 /** true, wenn rect für id an dieser Stelle erlaubt ist (in der Fläche, keine Überlappung). */
-export function canPlace(layout, id, rect) {
-  return inCanvas(rect) && collisions(layout, rect, id).length === 0;
+export function canPlace(layout, id, rect, occ = null) {
+  return inCanvas(rect) && collisions(layout, rect, id, { occ }).length === 0;
 }
 
 /**
@@ -161,16 +175,20 @@ export function extent(layout) {
 /**
  * Erster freier Platz für ein w×h-Rechteck, zeilenweise von oben links (ab Zeile fromY), innerhalb von cols
  * Spalten (ist das Rechteck breiter als cols, dann ganz links). gap: so viele Zellen Abstand zu anderen
- * Elementen. null, wenn die Fläche voll ist.
+ * Elementen. id: Element, das dorthin soll (seine Belegung nach occ; ohne: ganzes Rechteck). null, wenn die
+ * Fläche voll ist.
  */
-export function findFree(layout, w, h, cols, fromY = 0, gap = 0) {
+export function findFree(layout, w, h, cols, fromY = 0, gap = 0, occ = null, id = null) {
   const lastX = Math.max(0, Math.min(cols, CANVAS_MAX) - w);
+  const own = maskOf(occ, id, { w, h });
   for (let y = Math.max(0, fromY); y + h <= CANVAS_MAX; y++) {
     for (let x = 0; x <= lastX; x++) {
-      const hit = collisions(layout, { x: x - gap, y: y - gap, w: w + 2 * gap, h: h + 2 * gap });
+      const hit = collisions(layout, { x, y, w, h }, id ?? undefined, { occ, self: id, gap });
       if (hit.length === 0) return { x, y, w, h };
-      // Hinter das störende Element springen (spart Prüfungen)
-      x = Math.max(...hit.map((id) => layout.get(id).x + layout.get(id).w + gap)) - 1;
+      // Hinter das störende Element springen (spart Prüfungen); nur über Rechtecke, eine Aussparung könnte frei sein
+      if (own) continue;
+      const rects = hit.filter((o) => !maskOf(occ, o, layout.get(o)));
+      if (rects.length) x = Math.max(x, Math.max(...rects.map((o) => layout.get(o).x + layout.get(o).w + gap)) - 1);
     }
   }
   return null;
@@ -182,14 +200,14 @@ export function findFree(layout, w, h, cols, fromY = 0, gap = 0) {
  * Reihen, z. B. nach „Vorlage laden → Ersetzen“). Gewählt wird der Block, der am weitesten oben endet, bei gleichem
  * Ende der breiteste. gap: Abstand zu anderen Elementen. Gibt die Rechtecke in Reihenfolge zurück oder null.
  */
-export function findFreeBlock(layout, n, tile, cols, fromY = 0, gap = 0) {
+export function findFreeBlock(layout, n, tile, cols, fromY = 0, gap = 0, occ = null) {
   if (n < 1) return [];
   const width = Math.min(Math.max(cols, tile.w), CANVAS_MAX);
   const maxPer = Math.max(1, Math.min(n, Math.floor((width + GAP) / (tile.w + GAP))));
   let best = null;
   for (let per = maxPer; per >= 1; per--) {
     const rows = Math.ceil(n / per);
-    const spot = findFree(layout, per * (tile.w + GAP) - GAP, rows * (tile.h + GAP) - GAP, width, fromY, gap);
+    const spot = findFree(layout, per * (tile.w + GAP) - GAP, rows * (tile.h + GAP) - GAP, width, fromY, gap, occ);
     if (spot && (!best || spot.y + spot.h < best.spot.y + best.spot.h)) best = { spot, per };
   }
   if (!best) return null;
@@ -207,15 +225,15 @@ export function findFreeBlock(layout, n, tile, cols, fromY = 0, gap = 0) {
  * Ersetzen“), wo autoLayout sie hinlegen würde, sofern dort mit gap Abstand nichts liegt; sonst als geschlossener Block
  * (findFreeBlock). Gibt die Rechtecke in Reihenfolge von missing zurück oder null (dann einzeln platzieren).
  */
-export function placeNewButtons(layout, elements, missing, cols, fromY = 0, gap = 0) {
+export function placeNewButtons(layout, elements, missing, cols, fromY = 0, gap = 0, occ = null) {
   if (missing.length < 2) return null;
   if (missing.length === elements.filter((e) => e.kind === 'button').length) {
-    const auto = autoLayout(elements, cols);
+    const auto = autoLayout(elements, cols, occ);
     const rects = missing.map((e) => auto.get(e.id));
-    if (rects.every((r) => r && inCanvas(r) && collisions(layout, grow(r, gap)).length === 0)) return rects;
+    if (rects.every((r) => r && inCanvas(r) && collisions(layout, r, undefined, { occ, gap }).length === 0)) return rects;
   }
   const tile = defaultSize('button', cols);
-  return findFreeBlock(layout, missing.length, tile, cols, fromY, gap) ?? findFreeBlock(layout, missing.length, tile, cols, 0, gap);
+  return findFreeBlock(layout, missing.length, tile, cols, fromY, gap, occ) ?? findFreeBlock(layout, missing.length, tile, cols, 0, gap, occ);
 }
 
 /**
@@ -245,7 +263,7 @@ const SIDE_BY_SIDE_W = 20;
  * Platz ist, sonst untereinander); die Rückmeldung rechts daneben über die ganze Höhe (bei zu wenig
  * Breite ganz unten).
  */
-export function autoLayout(elements, cols) {
+export function autoLayout(elements, cols, occ = null) {
   cols = Math.max(TILE.w, Math.min(CANVAS_MAX, Math.floor(cols) || 0));
   const layout = new Map();
   const buttons = elements.filter((e) => e.kind === 'button');
@@ -296,7 +314,7 @@ export function autoLayout(elements, cols) {
     if (p && inCanvas(p)) continue;
     layout.delete(e.id);
     const s = defaultSize(e.kind, cols);
-    const free = findFree(layout, s.w, s.h, cols);
+    const free = findFree(layout, s.w, s.h, cols, 0, 0, occ, e.id);
     if (free) layout.set(e.id, free);
   }
   return layout;
@@ -306,7 +324,7 @@ export function autoLayout(elements, cols) {
  * Gültige Gestaltungselemente aus decor ({ id: { x, y, w, h, text? } }), die nichts in layout überdecken,
  * in layout eintragen. Gibt die Texte der übernommenen Überschriften zurück (Map id -> Text).
  */
-function addDecor(layout, decor) {
+function addDecor(layout, decor, occ) {
   const texts = new Map();
   let count = 0;
   for (const [id, p] of Object.entries(decor ?? {})) {
@@ -318,7 +336,7 @@ function addDecor(layout, decor) {
       if (typeof text !== 'string') continue;
     }
     const r = { x: p.x, y: p.y, w: p.w, h: p.h };
-    if (collisions(layout, r).length) continue;
+    if (collisions(layout, r, undefined, { occ }).length) continue;
     layout.set(id, r);
     if (kind === 'heading') texts.set(id, text);
     count++;
@@ -332,27 +350,28 @@ function addDecor(layout, decor) {
  * kein Element etwas gespeichert, gilt die automatische Anordnung. Unbekannte IDs werden ignoriert.
  * Gibt { layout, texts } zurück (texts: Map id -> Text der Überschriften).
  */
-export function completeLayout(elements, saved, cols, decor = {}) {
+export function completeLayout(elements, saved, cols, decor = {}, occ = null) {
   const layout = new Map();
   for (const e of elements) {
     const p = saved?.[e.id];
     if (!isValidRect(p, e.kind)) continue;
     const r = { x: p.x, y: p.y, w: p.w, h: p.h };
-    if (collisions(layout, r).length === 0) layout.set(e.id, r);
+    // Überlappt es (alte Datei, Form auf einem anderen Gerät geändert): weglassen, bekommt unten einen freien Platz
+    if (collisions(layout, r, e.id, { occ }).length === 0) layout.set(e.id, r);
   }
   if (layout.size === 0) {
-    const auto = autoLayout(elements, cols);
-    return { layout: auto, texts: addDecor(auto, decor) };
+    const auto = autoLayout(elements, cols, occ);
+    return { layout: auto, texts: addDecor(auto, decor, occ) };
   }
-  const texts = addDecor(layout, decor);
+  const texts = addDecor(layout, decor, occ);
   // Fehlende Buttons (z. B. nach einer Vorlage auf einem anderen Gerät) als Block, wie in autoLayout
   const missing = elements.filter((e) => e.kind === 'button' && !layout.has(e.id));
-  const block = placeNewButtons(layout, elements, missing, Math.max(cols, extent(layout).w));
+  const block = placeNewButtons(layout, elements, missing, Math.max(cols, extent(layout).w), 0, 0, occ);
   if (block) missing.forEach((e, i) => layout.set(e.id, block[i]));
   for (const e of elements) {
     if (layout.has(e.id)) continue;
     const s = defaultSize(e.kind, cols);
-    const free = findFree(layout, s.w, s.h, Math.max(cols, extent(layout).w));
+    const free = findFree(layout, s.w, s.h, Math.max(cols, extent(layout).w), 0, 0, occ, e.id);
     if (free) layout.set(e.id, free);
   }
   return { layout, texts };
@@ -366,15 +385,19 @@ const grow = (r, gap) => ({ x: r.x - gap, y: r.y - gap, w: r.w + 2 * gap, h: r.h
  * es unter das störende Element (so oft wie nötig), mit gap Zellen Abstand zu allem um es herum. Passt es unten
  * nicht mehr in die Fläche, bekommt es den ersten freien Platz. Gibt ein neues Layout zurück.
  */
-export function pushDown(layout, cols = CANVAS_MAX, gap = 0) {
+export function pushDown(layout, cols = CANVAS_MAX, gap = 0, occ = null) {
   const out = new Map();
   const moved = new Set();
   // Abstand gilt für verschobene Elemente (zu allen) und zu verschobenen; was vorher schon (auch ohne Abstand)
   // nebeneinander lag, bleibt so
   const hits = (id, r) => {
+    const mask = maskOf(occ, id, r);
     const near = grow(r, gap);
+    const nearMask = growMask(mask, r.w, r.h, gap);
     const mine = moved.has(id);
-    return [...out].filter(([o, p]) => overlaps(p, mine || moved.has(o) ? near : r)).map(([o]) => o);
+    return [...out]
+      .filter(([o, p]) => (mine || moved.has(o) ? occupiedOverlap(p, maskOf(occ, o, p), near, nearMask) : occupiedOverlap(p, maskOf(occ, o, p), r, mask)))
+      .map(([o]) => o);
   };
   for (const id of readingOrder(layout)) {
     const r = { ...layout.get(id) };
@@ -383,7 +406,7 @@ export function pushDown(layout, cols = CANVAS_MAX, gap = 0) {
       moved.add(id);
     }
     if (!inCanvas(r)) {
-      const free = findFree(out, r.w, r.h, cols, 0, gap) ?? findFree(out, r.w, r.h, cols);
+      const free = findFree(out, r.w, r.h, cols, 0, gap, occ, id) ?? findFree(out, r.w, r.h, cols, 0, 0, occ, id);
       if (!free) continue; // Fläche voll: kann praktisch nicht vorkommen (400 × 400 Zellen)
       Object.assign(r, free);
     }
@@ -401,7 +424,7 @@ const REFLOW_FACTOR = 0.6;
  * automatischen Anordnung (am Handy zwei je Reihe), Panels in ihrer Standardgröße, Überschriften und waagerechte
  * Linien über die ganze Breite (Höhe bleibt), senkrechte Linien behalten ihre Länge.
  */
-function reflow(layout, kindOf, cols) {
+function reflow(layout, kindOf, cols, occ) {
   const out = new Map();
   let fromY = 0;
   // Panels zählen mit ihrer unteren Kante: Buttons und Überschriften neben einem hohen Panel (z. B. der
@@ -423,7 +446,7 @@ function reflow(layout, kindOf, cols) {
       const d = defaultSize(kind, cols);
       size = { w: Math.min(d.w, Math.max(limitsOf(kind).minW, cols)), h: d.h };
     }
-    const spot = findFree(out, size.w, size.h, cols, fromY, GAP) ?? findFree(out, size.w, size.h, cols, 0, GAP) ?? findFree(out, size.w, size.h, cols);
+    const spot = findFree(out, size.w, size.h, cols, fromY, GAP, occ, id) ?? findFree(out, size.w, size.h, cols, 0, GAP, occ, id) ?? findFree(out, size.w, size.h, cols, 0, 0, occ, id);
     if (!spot) continue; // Fläche voll: kann praktisch nicht vorkommen
     out.set(id, spot);
     fromY = spot.y;
@@ -438,11 +461,11 @@ function reflow(layout, kindOf, cols) {
  * stark gestaucht (Faktor unter REFLOW_FACTOR oder so schmal, dass keine zwei normalen Buttons nebeneinander
  * passen), wird neu angeordnet (reflow). kindOf(id) liefert die Art eines Elements.
  */
-export function fitWidth(layout, kindOf, cols) {
+export function fitWidth(layout, kindOf, cols, occ = null) {
   cols = Math.max(1, Math.min(CANVAS_MAX, Math.floor(cols) || 0));
   const used = extent(layout).w;
   if (!used) return new Map(layout);
-  if (cols < used && (cols / used < REFLOW_FACTOR || cols < 2 * TILE.w + GAP)) return reflow(layout, kindOf, cols);
+  if (cols < used && (cols / used < REFLOW_FACTOR || cols < 2 * TILE.w + GAP)) return reflow(layout, kindOf, cols, occ);
   // Jedes Element samt Abstand rechts davon skalieren: Was vorher GAP Abstand hatte, behält ihn
   const f = (cols + GAP) / (used + GAP);
   const scaled = new Map();
@@ -456,7 +479,36 @@ export function fitWidth(layout, kindOf, cols) {
     if (x + size.w > cols) x = Math.max(0, cols - size.w);
     scaled.set(id, { x, y: p.y, ...size });
   }
-  return pushDown(scaled, cols, GAP);
+  return pushDown(scaled, cols, GAP, occ);
+}
+
+/**
+ * Überlappungen nach occ auflösen (wie relocateLayout im Server): Erst bleiben die Elemente aus fixed, dann alle
+ * anderen in Lesereihenfolge, solange ihr Platz frei ist. Die übrigen bekommen in Lesereihenfolge den ersten freien
+ * Platz ab ihrer Zeile (GAP Abstand, innerhalb von cols bzw. der genutzten Breite), sonst ab oben, sonst ohne Abstand.
+ * Größen bleiben. Gibt { layout, moved } zurück (neues Layout, verschobene IDs); ohne Überlappung dasselbe Layout.
+ */
+export function resolveOverlaps(layout, cols, occ = null, fixed = []) {
+  const order = readingOrder(layout);
+  const first = order.filter((id) => fixed.includes(id));
+  const kept = new Map();
+  const moving = [];
+  for (const id of [...first, ...order.filter((id) => !fixed.includes(id))]) {
+    const r = layout.get(id);
+    if (collisions(kept, r, id, { occ }).length) moving.push(id);
+    else kept.set(id, r);
+  }
+  if (!moving.length) return { layout, moved: [] };
+  const width = Math.max(cols, extent(layout).w);
+  for (const id of moving) {
+    const r = layout.get(id);
+    const c = Math.max(width, r.w);
+    const spot = findFree(kept, r.w, r.h, c, r.y, GAP, occ, id) ?? findFree(kept, r.w, r.h, c, 0, GAP, occ, id) ?? findFree(kept, r.w, r.h, CANVAS_MAX, 0, 0, occ, id);
+    if (spot) kept.set(id, spot);
+  }
+  const out = new Map();
+  for (const id of layout.keys()) if (kept.has(id)) out.set(id, kept.get(id));
+  return { layout: out, moved: moving };
 }
 
 /** Element-IDs in Lesereihenfolge (oben nach unten, links nach rechts). */

@@ -91,7 +91,7 @@ test('Buttons: strenge Prüfung mit deutschen Meldungen, nichts gespeichert', as
     [{ ...ok, icon: 'gibtsnicht' }, /Symbol "gibtsnicht" gibt es nicht/],
     [{ ...ok, icon: '<svg>' }, /Symbol/],
     [{ ...ok, state: 'vehicle.speed' }, /Zustand "vehicle.speed" ist kein erlaubtes Feld/],
-    [{ ...ok, shape: 'oval' }, /Form muss eine von eckig, schraeg, rund, abgerundet sein/],
+    [{ ...ok, shape: 'oval' }, /Form muss eine von eckig, schraeg, rund, abgerundet oder eine eigene Form \(custom:<id>\) sein/],
     [{ ...ok, shape: 'schräg' }, /Form/],
     [{ ...ok, hold: 5 }, /Halten muss eine ganze Zahl zwischen 10 und 10000/],
     [{ ...ok, hold: 12.5 }, /Halten/],
