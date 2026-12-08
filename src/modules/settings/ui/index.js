@@ -45,7 +45,7 @@ const MODULE_TEXTS = {
   dev: 'Entwickler-Einstellungen, z. B. Scans als Trainingsdaten speichern; zeigt auch technische Hinweise. Für normale Nutzung aus.',
 };
 const LOCAL_REASON = 'festgelegt in local.json';
-const EXPERIMENTAL_TEXT = 'Neue Funktionen vorab testen, ohne eigene Version. Sie können sich noch ändern oder wieder verschwinden. Wirkt sofort auf allen Geräten, ohne Neustart.';
+const EXPERIMENTAL_TEXT = 'Achtung: Experimentelle Funktionen befinden sich in der Testphase und können unter Umständen Fehler enthalten.';
 
 const ALL_PACKS = ['standard', 'starstrings'];
 
