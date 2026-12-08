@@ -143,7 +143,7 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [], sample =
   const stageSvg = svg('svg', { class: 'se-svg', 'aria-hidden': 'true' });
   stageSvg.append(layer.gridQ, layer.grid, layer.frame, layer.occFill, layer.fill, layer.occ, layer.label, layer.edge);
   const handles = el('div', { class: 'se-handles' });
-  const stage = el('div', { class: 'se-stage', role: 'group', 'aria-label': 'Zeichenfläche' }, stageSvg, handles);
+  const stage = el('div', { class: 'se-stage', role: 'group', 'aria-label': 'Zeichenfläche', tabindex: '-1' }, stageSvg, handles);
   const help = el('p', { class: 'se-help' },
     'Eckpunkt ziehen: verschieben. Kleiner Griff auf einer Kante: ziehen fügt einen Punkt ein, beim Bogen ändert er die Wölbung; ',
     'Doppelklick oder „Linie / Bogen“ wechselt. Tastatur: Punkt wählen, Pfeiltasten verschieben, Entf löscht.');
@@ -151,7 +151,7 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [], sample =
     'Kästchen ziehen: verschieben, Griff rechts unten: Größe (Raster ¼ Zelle). Tastatur: Kästchen mit Tab wählen, ',
     'Pfeiltasten verschieben, Umschalt+Pfeiltasten ändern die Größe.');
   const legend = el('p', { class: 'se-legend' }, el('span', { class: 'se-key-occ' }), 'Rot umrandet: belegte Zellen bei dieser Größe (dort darf nichts anderes liegen)');
-  const stageCol = el('div', { class: 'se-stage-col' }, toolbar, stage, legend);
+  const stageCol = el('div', { class: 'se-stage-col' }, toolbar, stage, legend, helpFree, help);
 
   const nameIn = el('input', { class: 'input', id: 'se-name', type: 'text', value: startName, maxlength: SHAPE_NAME_MAX * 2, autocomplete: 'off', spellcheck: 'false', placeholder: 'z. B. Haus' });
   const numIn = (id, label) => el('input', { class: 'input se-num', id, type: 'number', inputmode: 'numeric', min: FRAME_MIN, max: FRAME_MAX, step: 1, 'aria-label': label });
@@ -233,9 +233,8 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [], sample =
     field(el('span', { class: 'field-label' }, 'Vorlage', el('small', {}, 'ersetzt den Entwurf, Rückgängig holt ihn zurück')), templates),
     el('div', { class: 'field se-mode' }, el('span', { class: 'field-label' }, 'Beschriftung', el('small', {}, 'wo Symbol, Taste und Text stehen')), modeSeg.node, freeGroup),
   );
-  // Prüfung und Vorschau direkt unter der Zeichenfläche: beim Ziehen sichtbar, auch wenn die Seitenleiste lang ist
   const previewWrap = el('div', { class: 'se-preview' }, preview.box);
-  stageCol.append(status, el('div', { class: 'field se-pv-field' }, el('span', { class: 'field-label' }, 'Vorschau', previewCap), previewWrap), helpFree, help);
+  const pvField = el('div', { class: 'field se-pv-field' }, el('span', { class: 'field-label' }, 'Vorschau', previewCap), previewWrap);
   const usedNote = usedBy.length
     ? el('p', { class: 'se-used' }, `Benutzt von ${usedBy.length === 1 ? 'einem Button' : `${usedBy.length} Buttons`}: ${usedBy.slice(0, 6).map((u) => `„${u.label}“ (${String(u.profile).toUpperCase()})`).join(', ')}${usedBy.length > 6 ? ' …' : ''}. Änderungen gelten für alle.`)
     : null;
@@ -259,17 +258,29 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [], sample =
   function layout() {
     const s = cur();
     const phone = window.innerWidth <= 620;
+    placeInfo();
     const availW = Math.max(160, stageCol.clientWidth || window.innerWidth - 32);
-    // Breit: Platz für Prüfung und Vorschau unter der Zeichenfläche lassen (sichtbar ohne Scrollen ab etwa 900 px Höhe)
-    const availH = phone
-      ? Math.max(200, Math.min(window.innerHeight * 0.46, 720))
-      : Math.max(260, Math.min(window.innerHeight * 0.6, window.innerHeight - 550, 720));
+    // Höhe wie bis Controls 0.7.0 (60 % des Fensters, Handy 46 %): Zellen groß genug, dass auch die Kantengriffe
+    // kurzer Kanten (1 Zelle) neben den Eckpunkten erreichbar bleiben
+    const availH = Math.max(200, Math.min(window.innerHeight * (phone ? 0.46 : 0.6), 720));
     scale = Math.max(8, Math.min(CELL_MAX, availW / (s.w + 2 * PAD), availH / (s.h + 2 * PAD)));
     stage.style.width = `${(s.w + 2 * PAD) * scale}px`;
     stage.style.height = `${(s.h + 2 * PAD) * scale}px`;
     stage.style.setProperty('--se-cell', `${scale}px`);
   }
   const px = (v) => (v + PAD) * scale;
+  /**
+   * Prüfung und Vorschau dort, wo sie ohne Scrollen sichtbar sind, ohne Hilfe und Zeichenfläche zu verdrängen:
+   * breit (zwei Spalten) oben in der Seitenleiste unter dem Namen, schmal (eine Spalte, shell.css bis 900 px) unter
+   * der Hilfe unter der Zeichenfläche. Umgehängt wird nur beim Wechsel (darin liegt nichts Fokussierbares).
+   */
+  const narrowMq = window.matchMedia('(max-width: 900px)');
+  function placeInfo() {
+    const host = narrowMq.matches ? stageCol : side;
+    if (status.parentNode === host) return;
+    if (host === stageCol) stageCol.append(status, pvField);
+    else side.insertBefore(pvField, side.children[1] ?? null).after(status);
+  }
 
   function drawGrid(s) {
     const key = `${s.w}x${s.h}`;
@@ -475,11 +486,24 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [], sample =
   }
 
   // ---- Verlauf ----
+  /**
+   * Fokus im Dialog halten: Nimmt eine Änderung (Rückgängig auf „Automatisch“, Taste ausgeblendet) den fokussierten
+   * Griff weg, fiele der Fokus auf <body> und Strg+Z/Strg+Y kämen nicht mehr an. Ersatz: der gedrückte Modus-Knopf.
+   */
+  function keepFocus() {
+    const a = document.activeElement;
+    if (a && a !== document.body && dlg.contains(a) && !a.disabled && !a.closest('[hidden]') && a.getClientRects().length) return;
+    const btn = modeSeg.btns.find((b) => b.getAttribute('aria-pressed') === 'true');
+    (btn ?? stage).focus({ preventScroll: true });
+  }
   function commit(next) {
+    // Nur einen Fokus im Dialog halten, den die Änderung wegnimmt (nicht beim Verlassen eines Felds per Klick woandershin)
+    const hadFocus = dlg.contains(document.activeElement);
     live = null;
     if (next !== hist.present) saveError = '';
     hist = historyPush(hist, next);
     render();
+    if (hadFocus && !drag && !finished) keepFocus();
   }
   /** Rahmen ändern oder einpassen; wurden Kästchen dabei geklemmt, sagt es ein Hinweis. */
   function commitFrame(next) {
@@ -496,11 +520,13 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [], sample =
     if (drag) return;
     hist = historyUndo(hist);
     render();
+    keepFocus();
   }
   function redo() {
     if (drag) return;
     hist = historyRedo(hist);
     render();
+    keepFocus();
   }
   const dirty = () => !sameState(hist.present, start) || nameIn.value.trim() !== startName;
 
@@ -717,6 +743,17 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [], sample =
     }
   });
   dlg.addEventListener('keyup', (e) => e.stopPropagation());
+  /** Fokus außerhalb des Dialogs (<body>, z. B. nach Klick auf eine leere Stelle): nur Rückgängig/Wiederholen. */
+  const onDocKey = (e) => {
+    if (dlg.contains(e.target) || busy || confirmKind || drag) return;
+    const act = editorKey(e);
+    if (act !== 'undo' && act !== 'redo') return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (act === 'undo') undo();
+    else redo();
+  };
+  document.addEventListener('keydown', onDocKey);
   // Falls der Browser den Dialog trotzdem schließen will (Esc ohne keydown): nachfragen statt verwerfen
   dlg.addEventListener('cancel', (e) => {
     e.preventDefault();
@@ -797,6 +834,7 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [], sample =
     finished = true;
     clearTimeout(flashTimer);
     window.removeEventListener('resize', onResize);
+    document.removeEventListener('keydown', onDocKey);
     ro?.disconnect();
     if (dlg.open) dlg.close();
     dlg.remove();

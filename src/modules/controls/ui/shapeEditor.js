@@ -626,7 +626,10 @@ export function warningText(list) {
   return list.map((w) => {
     if (w.kind === 'overlap') return `${PART_NAMES[w.a]} und ${PART_NAMES[w.b]} überdecken sich.`;
     if (w.kind === 'outside') return `${PART_NAMES[w.part]} ragt aus der Form und wird abgeschnitten.`;
-    return `Text in Größe ${String(w.size).toUpperCase()} ist höher als sein Kästchen und wird abgeschnitten.`;
+    const size = String(w.size).toUpperCase();
+    return w.withSub
+      ? `Text in Größe ${size} passt mit Halten-/Zustandszeile nicht in sein Kästchen und wird dann kleiner dargestellt.`
+      : `Text in Größe ${size} ist höher als sein Kästchen und wird kleiner dargestellt.`;
   });
 }
 

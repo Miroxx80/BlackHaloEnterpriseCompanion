@@ -11,6 +11,7 @@ import { startApp } from '../dist/core/app.js';
 import { createShapeStore } from '../dist/modules/controls/shapes.js';
 import {
   ICON_SIZE_CELLS, PART_KEYS, PART_MIN, PART_NAMES, PART_SIZES, PART_STEP, TEXT_ALIGNS, TEXT_LINE_HEIGHT, TEXT_LINES, TEXT_SIZE_CELLS,
+  TEXT_SUB_BESIDE, TEXT_SUB_CELLS,
   checkShapeGeometry, geometryKey, labelBox, partPercent, partsWarnings, shapeMask,
 } from '../dist/modules/controls/ui/shapeGeometry.js';
 
@@ -50,7 +51,7 @@ const send = async (base, method, path, body) => {
 const DEV_A = '0b6f3c1e-8a2d-4f5b-9c7e-1d2e3f4a5b6c';
 const DEV_B = 'f1e2d3c4-b5a6-4978-8a9b-0c1d2e3f4a5b';
 
-/** Stern 8 × 6 mit eingezogenen Kanten (Spezifikation Abschnitt 1). */
+/** Stern 8 × 6 mit eingezogenen Kanten (Beispiel aus docs/ENTWICKLUNG.md, Freie Platzierung). */
 const STAR_POINTS = [{ x: 0, y: 0 }, { x: 4, y: 1 }, { x: 8, y: 0 }, { x: 7, y: 3 }, { x: 8, y: 6 }, { x: 4, y: 5 }, { x: 0, y: 6 }, { x: 1, y: 3 }];
 const STAR_PARTS = {
   icon: { x: 1.25, y: 1.25, w: 1.25, h: 1.25, size: 'auto' },
@@ -76,6 +77,9 @@ test('Freie Platzierung: Konstanten wie festgelegt', () => {
   assert.deepEqual(TEXT_SIZE_CELLS, { s: 0.5, m: 0.7, l: 1 });
   assert.deepEqual(ICON_SIZE_CELLS, { s: 0.75, m: 1, l: 1.5 });
   assert.equal(TEXT_LINE_HEIGHT, 1.15);
+  // Zustandszeile .kp-sub: 12 px × 1,2 bei 24 px je Zelle; daneben statt darunter bis 26 px (zweizeilig 36 px)
+  assert.equal(TEXT_SUB_CELLS, 0.6);
+  assert.deepEqual(TEXT_SUB_BESIDE, { 1: 26 / 24, 2: 36 / 24 });
 });
 
 test('Freie Platzierung: normalisiert (um ganze Zellen verschoben), Vorgaben ergänzt, feste Schlüsselreihenfolge', () => {
@@ -191,24 +195,59 @@ test('partsWarnings: Überdeckung, ragt aus dem Umriss, Texthöhe (feste Reihenf
     { kind: 'overlap', a: 'text', b: 'key' },
     { kind: 'outside', part: 'icon' },
     { kind: 'outside', part: 'key' },
-    { kind: 'textHeight', size: 'l' },
+    { kind: 'textHeight', size: 'l', withSub: false },
   ]);
   // Texthöhe: L zweizeilig braucht 2,3 Zellen, einzeilig 1,15; S einzeilig 0,575; auto nie
   const text = (t) => partsWarnings(geo({ points: RECT, parts: { icon: { x: 0, y: 0, w: 1, h: 1 }, text: { x: 1, y: 1, w: 4, ...t }, key: null } }));
-  assert.deepEqual(text({ h: 1, size: 'l', lines: 2 }), [{ kind: 'textHeight', size: 'l' }]);
-  assert.deepEqual(text({ h: 2.25, size: 'l', lines: 2 }), [{ kind: 'textHeight', size: 'l' }]);
-  assert.deepEqual(text({ h: 2.5, size: 'l', lines: 2 }), []);
-  assert.deepEqual(text({ h: 1, size: 'l', lines: 1 }), [{ kind: 'textHeight', size: 'l' }]);
-  assert.deepEqual(text({ h: 1.25, size: 'l', lines: 1 }), []);
-  assert.deepEqual(text({ h: 0.5, size: 's', lines: 1 }), [{ kind: 'textHeight', size: 's' }]);
-  assert.deepEqual(text({ h: 0.75, size: 's', lines: 1 }), []);
+  const tooLow = (size) => [{ kind: 'textHeight', size, withSub: false }];
+  const withSub = (size) => [{ kind: 'textHeight', size, withSub: true }];
+  assert.deepEqual(text({ h: 1, size: 'l', lines: 2 }), tooLow('l'));
+  assert.deepEqual(text({ h: 2.25, size: 'l', lines: 2 }), tooLow('l'));
+  assert.deepEqual(text({ h: 1, size: 'l', lines: 1 }), tooLow('l'));
+  assert.deepEqual(text({ h: 0.5, size: 's', lines: 1 }), tooLow('s'));
   assert.deepEqual(text({ h: 0.5, size: 'auto', lines: 2 }), []);
+  // Mit Halten-/Zustandszeile darunter (0,6 Zellen) passt es nicht mehr: Warnung withSub (Bugtest l2 und m1:
+  // „Waffengruppe eins und zwei“ mit Halten 1,5 s war mitten durch die Buchstaben angeschnitten)
+  assert.deepEqual(text({ h: 2.5, size: 'l', lines: 2 }), withSub('l'));
+  assert.deepEqual(text({ h: 2.75, size: 'l', lines: 2 }), withSub('l'));
+  assert.deepEqual(text({ h: 3, size: 'l', lines: 2 }), [], '3 − 0,6 = 2,4 ≥ 2,3');
+  assert.deepEqual(text({ h: 1.25, size: 'l', lines: 1 }), withSub('l'));
+  assert.deepEqual(text({ h: 1.75, size: 'l', lines: 1 }), [], '1,75 − 0,6 = 1,15');
+  assert.deepEqual(text({ h: 1.25, size: 'm', lines: 1 }), withSub('m'));
+  assert.deepEqual(text({ h: 1.5, size: 'm', lines: 1 }), [], '1,5 − 0,6 = 0,9 ≥ 0,805');
+  // Niedriges Kästchen: Zustandszeile steht daneben (bis 26 px bzw. zweizeilig 36 px) und nimmt keine Höhe weg
+  assert.deepEqual(text({ h: 0.75, size: 's', lines: 1 }), []);
+  assert.deepEqual(text({ h: 1, size: 'm', lines: 1 }), [], '1 Zelle ≤ 26 px: daneben, 0,805 passt');
+  assert.deepEqual(text({ h: 1.5, size: 's', lines: 2 }), [], '1,5 Zellen ≤ 36 px zweizeilig: daneben, 1,15 passt');
+  assert.deepEqual(text({ h: 1.75, size: 's', lines: 2 }), [], '1,75 − 0,6 = 1,15 passt genau');
   // Bogen nach innen (Wölbung −1 oben): gerechnet gegen den abgetasteten Umriss wie Beschriftungsfeld und Maske
   const arc = (icon) => partsWarnings(geo({ points: [{ x: 0, y: 0, bulge: -1 }, { x: 8, y: 0 }, { x: 8, y: 6 }, { x: 0, y: 6 }], parts: { icon, text: { x: 1, y: 3, w: 6, h: 2 }, key: null } }));
   assert.deepEqual(arc({ x: 3.5, y: 0.25, w: 1, h: 0.5 }), [{ kind: 'outside', part: 'icon' }], 'über dem Bogen');
   assert.deepEqual(arc({ x: 3.5, y: 1, w: 1, h: 1 }), [], 'berührt den tiefsten Punkt des Bogens');
   assert.deepEqual(arc({ x: 0, y: 0.5, w: 0.5, h: 0.5 }), [], 'Ecke: Bogen beginnt flach');
   assert.deepEqual(arc({ x: 1.5, y: 0.25, w: 0.5, h: 0.5 }), [{ kind: 'outside', part: 'icon' }]);
+});
+
+test('shell.css passt zu den Warnungen: Beschriftung nie angeschnitten, Zustandszeile wie TEXT_SUB_CELLS', () => {
+  const css = readFileSync(new URL('../web/shell.css', import.meta.url), 'utf8');
+  const rule = (sel) => {
+    const i = css.indexOf(`${sel} {`);
+    assert.ok(i >= 0, `Regel ${sel} fehlt`);
+    return css.slice(i, css.indexOf('}', i));
+  };
+  // Jede Textgröße ist auf die Höhe begrenzt, die der Beschriftung bleibt (.kp-lbox ohne Zustandszeile)
+  assert.match(rule('.kp-label'), new RegExp(`--kp-fit: calc\\(100cqh / \\(var\\(--kp-lines\\) \\* ${TEXT_LINE_HEIGHT}\\)\\)`));
+  for (const size of PART_SIZES) {
+    const r = rule(`.kp-text[data-size="${size}"] .kp-label`);
+    assert.match(r, /font-size: min\(.*, var\(--kp-fit\)\);/, `${size}: --kp-fit ist die äußere Grenze`);
+    if (size !== 'auto') assert.ok(r.includes(`${TEXT_SIZE_CELLS[size]} * var(--kp-cell)`.replace(/^0\./, '.')), `${size}: ${TEXT_SIZE_CELLS[size]} Zellen`);
+  }
+  // Zustandszeile: höchstens 12 px × 1,2 = 0,6 Zellen bei 24 px; daneben bis 26 bzw. 36 px
+  const sub = rule('.kp-sub');
+  assert.match(sub, /font-size: clamp\(9px, \.5 \* var\(--kp-cell\), 12px\); line-height: 1\.2;/);
+  assert.equal((12 * 1.2) / 24, TEXT_SUB_CELLS);
+  assert.ok(css.includes('@container kp-text (max-height: 26px)') && css.includes('@container kp-text (max-height: 36px)'));
+  assert.deepEqual(TEXT_SUB_BESIDE, { 1: 26 / 24, 2: 36 / 24 });
 });
 
 test('partPercent: Lage in Prozent des Buttons (höchstens 4 Nachkommastellen)', () => {
@@ -355,7 +394,7 @@ test('Keine Belegungsfolgen: parts und Wechsel Eigenes → Frei geben 200 ohne r
   });
 });
 
-test('Laden nachsichtig: label und parts zusammen -> parts gilt; ungültige parts -> Form bleibt (mit eigenem Feld, falls vorhanden), je mit Warnung', () => {
+test('Laden nachsichtig: label und parts zusammen -> parts gilt; ungültige parts -> Form bleibt (mit eigenem Feld, falls gültig, sonst automatisch), je mit Warnung', () => {
   const dir = newRoot();
   writeFileSync(
     join(dir, 'shapes.json'),
@@ -367,6 +406,8 @@ test('Laden nachsichtig: label und parts zusammen -> parts gilt; ungültige part
         { id: 's-cccccccc', name: 'Unsinn', w: 8, h: 6, points: STAR_POINTS, parts: 'frei' },
         { id: 's-dddddddd', name: 'Gut', w: 8, h: 6, points: STAR_POINTS, parts: STAR_PARTS },
         { id: 's-eeeeeeee', name: 'Ohne', w: 8, h: 6, points: STAR_POINTS, label: null, parts: null },
+        // Beides ungültig (Feld nicht ganz im Stern, Taste außerhalb des Rahmens): Form bleibt, automatisch
+        { id: 's-ffffffff', name: 'Beides kaputt', w: 8, h: 6, points: STAR_POINTS, label: { x: 0, y: 0, w: 8, h: 6 }, parts: { ...STAR_PARTS, key: { x: 7.5, y: 0, w: 2, h: 1 } } },
       ],
     }),
   );
@@ -378,9 +419,11 @@ test('Laden nachsichtig: label und parts zusammen -> parts gilt; ungültige part
     ['s-cccccccc', null, null],
     ['s-dddddddd', null, STAR_PARTS],
     ['s-eeeeeeee', null, null],
+    ['s-ffffffff', null, null],
   ]);
-  assert.equal(warns.length, 3, warns.join('\n'));
+  assert.equal(warns.length, 4, warns.join('\n'));
   assert.match(warns[0], /Form #1 \("s-aaaaaaaa"\) hat Beschriftungsfeld und freie Platzierung, das Beschriftungsfeld wird ignoriert$/);
-  assert.match(warns[1], /Form #2 \("s-bbbbbbbb"\): freie Platzierung ungültig \(Taste liegt außerhalb des Rahmens der Form \(8 × 6 Zellen\)\), Symbol, Text und Taste werden automatisch platziert$/);
-  assert.match(warns[2], /Form #3 \("s-cccccccc"\): freie Platzierung ungültig \(Freie Platzierung muss \{ icon, text, key \} sein\)/);
+  assert.match(warns[1], /Form #2 \("s-bbbbbbbb"\): freie Platzierung ungültig \(Taste liegt außerhalb des Rahmens der Form \(8 × 6 Zellen\)\), es gilt das gespeicherte Beschriftungsfeld$/);
+  assert.match(warns[2], /Form #3 \("s-cccccccc"\): freie Platzierung ungültig \(Freie Platzierung muss \{ icon, text, key \} sein\), Symbol, Text und Taste werden automatisch platziert$/);
+  assert.match(warns[3], /Form #6 \("s-ffffffff"\): freie Platzierung ungültig \(Taste liegt außerhalb des Rahmens der Form \(8 × 6 Zellen\)\) und Beschriftungsfeld ungültig \(Beschriftungsfeld liegt nicht ganz in der Form\), Symbol, Text und Taste werden automatisch platziert$/);
 });

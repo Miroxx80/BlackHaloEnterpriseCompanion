@@ -88,6 +88,16 @@ export const TEXT_SIZE_CELLS = { s: 0.5, m: 0.7, l: 1 };
 export const ICON_SIZE_CELLS = { s: 0.75, m: 1, l: 1.5 };
 /** Zeilenhöhe der Beschriftung (Vielfaches der Schriftgröße, wie .kp-label in shell.css). */
 export const TEXT_LINE_HEIGHT = 1.15;
+/**
+ * Zustandszeile unter der Beschriftung („Halten · 1,5 s“, Telemetrie) in Zellen, bei 24 px je Zelle (Maßstab 1:1):
+ * .kp-sub in shell.css, 12 px Schrift × 1,2 Zeilenhöhe. Sie nimmt der Beschriftung so viel Höhe weg.
+ */
+export const TEXT_SUB_CELLS = 0.6;
+/**
+ * Bis zu dieser Höhe (Zellen bei 24 px) steht die Zustandszeile neben statt unter der Beschriftung (Container-Queries
+ * kp-text in shell.css: 26 px, zweizeilig 36 px) und nimmt keine Höhe weg. Schlüssel: Zeilen.
+ */
+export const TEXT_SUB_BESIDE = { 1: 26 / 24, 2: 36 / 24 };
 /** Felder je Kästchen in Ausgabe-Reihenfolge. */
 const PART_FIELDS = { icon: ['x', 'y', 'w', 'h', 'size'], text: ['x', 'y', 'w', 'h', 'size', 'align', 'lines'], key: ['x', 'y', 'w', 'h'] };
 
@@ -369,9 +379,14 @@ export function partsWarnings(shape) {
     const r = p[k];
     if (r && polygonArea(clipRect(poly, r.x, r.y, r.x + r.w, r.y + r.h)) < r.w * r.h - AREA_EPS) out.push({ kind: 'outside', part: k });
   }
+  // Texthöhe bei fester Größe: alle Zeilen müssen in das Kästchen passen, auch mit Halten-/Zustandszeile darunter
+  // (withSub: passt nur ohne sie). Sonst stellt die Fläche die Schrift kleiner dar (shell.css, nie angeschnitten).
   const t = p.text;
-  if (t && t.size !== 'auto' && TEXT_SIZE_CELLS[t.size] && t.h < t.lines * TEXT_LINE_HEIGHT * TEXT_SIZE_CELLS[t.size] - EPS) {
-    out.push({ kind: 'textHeight', size: t.size });
+  if (t && t.size !== 'auto' && TEXT_SIZE_CELLS[t.size]) {
+    const need = t.lines * TEXT_LINE_HEIGHT * TEXT_SIZE_CELLS[t.size];
+    const below = t.h > (TEXT_SUB_BESIDE[t.lines] ?? TEXT_SUB_BESIDE[1]) + EPS;
+    if (t.h < need - EPS) out.push({ kind: 'textHeight', size: t.size, withSub: false });
+    else if (below && t.h - TEXT_SUB_CELLS < need - EPS) out.push({ kind: 'textHeight', size: t.size, withSub: true });
   }
   return out;
 }

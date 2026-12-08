@@ -14,7 +14,7 @@ export interface ShapeParts { icon: IconPart; text: TextPart; key: PartBox | nul
 export type PartWarning =
   | { kind: 'overlap'; a: PartKey; b: PartKey }
   | { kind: 'outside'; part: PartKey }
-  | { kind: 'textHeight'; size: Exclude<PartSize, 'auto'> };
+  | { kind: 'textHeight'; size: Exclude<PartSize, 'auto'>; withSub: boolean };
 /** Lage eines Kästchens in Prozent des Buttons. */
 export interface PartPercent { left: string; top: string; width: string; height: string }
 /** Geometrie einer Form (normalisiert). */
@@ -49,6 +49,8 @@ export const TEXT_LINES: Array<1 | 2>;
 export const TEXT_SIZE_CELLS: Record<Exclude<PartSize, 'auto'>, number>;
 export const ICON_SIZE_CELLS: Record<Exclude<PartSize, 'auto'>, number>;
 export const TEXT_LINE_HEIGHT: number;
+export const TEXT_SUB_CELLS: number;
+export const TEXT_SUB_BESIDE: Record<1 | 2, number>;
 
 export function customShapeId(shape: unknown): string | null;
 export function customShapeRef(id: string): string;

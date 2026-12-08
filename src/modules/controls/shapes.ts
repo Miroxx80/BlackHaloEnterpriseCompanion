@@ -100,9 +100,25 @@ function parseList(raw: unknown, warn: (m: string) => void, where: string): Cust
           shape = checkShape({ name: n, points, parts }, id, []);
           if (label !== undefined) warn(`${name} hat Beschriftungsfeld und freie Platzierung, das Beschriftungsfeld wird ignoriert`);
         } catch (err) {
-          // Eine ungültige freie Platzierung macht die Form nie unbrauchbar: ohne parts erneut prüfen
-          shape = checkShape({ name: n, points, label }, id, []);
-          warn(`${name}: freie Platzierung ungültig (${(err as Error).message}), Symbol, Text und Taste werden automatisch platziert`);
+          // Eine ungültige freie Platzierung macht die Form nie unbrauchbar: ohne parts erneut prüfen, zuerst mit dem
+          // gespeicherten Beschriftungsfeld; ist auch das ungültig (oder fehlt es), ohne beides (automatisch)
+          const why = `freie Platzierung ungültig (${(err as Error).message})`;
+          let withLabel: CustomShape | null = null;
+          let labelError = '';
+          if (label !== undefined) {
+            try {
+              withLabel = checkShape({ name: n, points, label }, id, []);
+            } catch (e) {
+              labelError = ` und Beschriftungsfeld ungültig (${(e as Error).message})`;
+            }
+          }
+          if (withLabel) {
+            shape = withLabel;
+            warn(`${name}: ${why}, es gilt das gespeicherte Beschriftungsfeld`);
+          } else {
+            shape = checkShape({ name: n, points }, id, []);
+            warn(`${name}: ${why}${labelError}, Symbol, Text und Taste werden automatisch platziert`);
+          }
         }
       }
       out.push(shape);

@@ -295,7 +295,7 @@ test('Name für Kopien', () => {
 
 // ---- Freie Platzierung (Modus „Frei“, Controls 0.8.0) ----
 
-// Stern 8 × 6 mit eingezogenen Kanten (Spezifikation, Abschnitt 1)
+// Stern 8 × 6 mit eingezogenen Kanten (Beispiel aus docs/ENTWICKLUNG.md, Freie Platzierung)
 const STAR = {
   w: 8, h: 6, label: null, parts: null,
   points: [{ x: 0, y: 0 }, { x: 4, y: 1 }, { x: 8, y: 0 }, { x: 7, y: 3 }, { x: 8, y: 6 }, { x: 4, y: 5 }, { x: 0, y: 6 }, { x: 1, y: 3 }],
@@ -486,7 +486,12 @@ test('Prüfen mit freier Platzierung: Warnungen auf Deutsch, Fehler mit Kästche
   assert.deepEqual(E.evaluate(E.movePart(s, 'icon', 0.25, 0.25)).warnings, ['Symbol ragt aus der Form und wird abgeschnitten.']);
   // Feste Textgröße zu hoch
   const big = E.resizePart(E.setPartProp(s, 'text', 'size', 'l'), 'text', 5.5, 1);
-  assert.deepEqual(E.evaluate(big).warnings, ['Text in Größe L ist höher als sein Kästchen und wird abgeschnitten.']);
+  assert.deepEqual(E.evaluate(big).warnings, ['Text in Größe L ist höher als sein Kästchen und wird kleiner dargestellt.']);
+  // Passt nur ohne Halten-/Zustandszeile: eigener Satz (Text wird nie angeschnitten, sondern kleiner)
+  const tight = E.resizePart(E.setPartProp(s, 'text', 'size', 'l'), 'text', 5.5, 1.25);
+  assert.deepEqual(E.evaluate(E.setPartProp(tight, 'text', 'lines', 1)).warnings, ['Text in Größe L passt mit Halten-/Zustandszeile nicht in sein Kästchen und wird dann kleiner dargestellt.']);
+  assert.deepEqual(E.evaluate(tight).warnParts, ['text']);
+  assert.deepEqual(E.warningText([{ kind: 'textHeight', size: 'm', withSub: true }]), ['Text in Größe M passt mit Halten-/Zustandszeile nicht in sein Kästchen und wird dann kleiner dargestellt.']);
   assert.deepEqual(E.warningText([{ kind: 'overlap', a: 'text', b: 'key' }]), ['Text und Taste überdecken sich.']);
   // Entwurfsrahmen 10 × 10, Umriss 8 × 6, Taste bei x 8,5: außerhalb des Rahmens der Form (Fehler, Kästchen rot)
   const wide = { w: 10, h: 10, label: null, parts: null, points: rect(8, 6).points };

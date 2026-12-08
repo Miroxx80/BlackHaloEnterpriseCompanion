@@ -635,7 +635,9 @@ body.offline .key { opacity: .55; }
 .se-part.is-sel.is-warn { border-style: solid; }
 .se-part.is-bad { border: 2px solid var(--bad); color: var(--bad); }
 .se-part-se { z-index: 5; transform: none; border-radius: 0; cursor: nwse-resize; }
-.se-part-se::before { left: var(--dx, 0px); top: var(--dy, 0px); width: 12px; height: 12px; background: var(--pc); border: 2px solid var(--bg-deep); box-shadow: 0 0 0 1px var(--pc); }
+/* Sichtbares Quadrat ganz außerhalb rechts unten an der Ecke (in der Trefferfläche des Griffs): Es deckt nie das
+   Kästchen ab, ein kleines Kästchen lässt sich auch in der Mitte anfassen und verschieben. */
+.se-part-se::before { left: calc(var(--dx, 0px) + 1px); top: calc(var(--dy, 0px) + 1px); transform: none; width: 12px; height: 12px; background: var(--pc); border: 2px solid var(--bg-deep); box-shadow: 0 0 0 1px var(--pc); }
 .se-grid-q { display: none; }
 .se-stage.is-part-drag .se-grid-q { display: inline; }
 .se-grid-q path { fill: none; stroke: color-mix(in srgb, var(--line) 80%, transparent); stroke-width: 1px; opacity: .4; }
@@ -924,16 +926,20 @@ body.offline .key { opacity: .55; }
 .kp-label {
   flex: 1 1 auto; min-width: 0; overflow: hidden; font-family: var(--font-head); font-stretch: 87.5%; font-weight: 800;
   line-height: 1.15; letter-spacing: .06em; text-transform: uppercase; text-align: var(--kp-align, left);
+  --kp-fit: calc(100cqh / (var(--kp-lines) * 1.15)); /* alle Zeilen passen in die Höhe der .kp-lbox */
 }
 .kp-text[data-align="center"] { --kp-align: center; }
 .kp-text[data-align="right"] { --kp-align: right; }
 .kp-text[data-lines="1"] .kp-label { white-space: nowrap; text-overflow: ellipsis; }
 .kp-text[data-lines="2"] .kp-label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; hyphens: auto; }
-/* auto: so groß, wie Höhe (Zeilen) und Breite (Zeichen je Zeile, --kp-len) erlauben; 9 px bis 2 Zellen */
-.kp-text[data-size="auto"] .kp-label { font-size: clamp(9px, min(100cqh / (var(--kp-lines) * 1.15), 100cqw / (var(--kp-len) * var(--kp-char))), 2 * var(--kp-cell)); }
-.kp-text[data-size="s"] .kp-label { font-size: max(9px, .5 * var(--kp-cell)); }
-.kp-text[data-size="m"] .kp-label { font-size: max(9px, .7 * var(--kp-cell)); }
-.kp-text[data-size="l"] .kp-label { font-size: max(9px, 1 * var(--kp-cell)); }
+/* Nie angeschnitten: Die Schrift ist höchstens so groß, dass alle Zeilen in die Höhe passen, die der Beschriftung
+   wirklich bleibt (.kp-lbox, ohne Zustandszeile; 100cqh). Vorrang vor der Mindestgröße 9 px und vor S/M/L.
+   auto: so groß, wie Höhe (Zeilen) und Breite (Zeichen je Zeile, --kp-len) erlauben; 9 px bis 2 Zellen.
+   S/M/L: fest relativ zur Zelle; ist das Kästchen (mit Zustandszeile) zu niedrig, kleiner (Warnung im Editor). */
+.kp-text[data-size="auto"] .kp-label { font-size: min(clamp(9px, min(var(--kp-fit), 100cqw / (var(--kp-len) * var(--kp-char))), 2 * var(--kp-cell)), var(--kp-fit)); }
+.kp-text[data-size="s"] .kp-label { font-size: min(max(9px, .5 * var(--kp-cell)), var(--kp-fit)); }
+.kp-text[data-size="m"] .kp-label { font-size: min(max(9px, .7 * var(--kp-cell)), var(--kp-fit)); }
+.kp-text[data-size="l"] .kp-label { font-size: min(max(9px, 1 * var(--kp-cell)), var(--kp-fit)); }
 .kp-sub {
   font-family: var(--font-mono); font-size: clamp(9px, .5 * var(--kp-cell), 12px); line-height: 1.2; font-weight: 600;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: var(--kp-align, left);
