@@ -234,6 +234,8 @@ Neue Funktionen lassen sich in einer normalen Version mitliefern und hinter dem 
 4. Gesperrtes immer auch im Server prüfen, nicht nur in der Oberfläche ausblenden.
 5. Wird die Funktion fester Bestandteil oder fällt sie weg: Eintrag entfernen und die Abfragen löschen. Gespeicherte Daten der Funktion müssen das überstehen.
 
+Zurzeit eingetragen: `controls.shapeEditor` (siehe [Eigene Formen](#eigene-formen-shapests-uishapegeometryjs)) und `controls.groups` (siehe [Gruppenrahmen](#gruppenrahmen-uigroupgeometryjs); der Server lehnt dann neue Rahmen und geänderte Titel/Stile in `PUT /canvas` mit 403 ab).
+
 Tests: `test/experimental.test.mjs`.
 
 ## Controls: Buttons-Konfiguration für Entwickler
@@ -291,7 +293,7 @@ Bedienung: [Anleitung, Controls-Seite frei anordnen](ANLEITUNG.md#controls-seite
 **API** (Präfix `/api/controls`, Token wie überall):
 
 - `GET /canvas?device=<uuid>`: Anordnung des Geräts im laufenden Profil; ohne Datei `{ version: 1, cell: 24, name: "", updatedAt: null, items: {}, decor: {}, hidden: [] }`.
-- `PUT /canvas?device=<uuid>`: Body `{ version: 1, name?, items, decor?, hidden? }` (höchstens 64 KB), Antwort ist der gespeicherte Stand mit `updatedAt` vom Server. `items: {}` heißt automatische Anordnung (so speichert „Zurücksetzen“).
+- `PUT /canvas?device=<uuid>`: Body `{ version: 1, name?, items, decor?, hidden? }` (höchstens 64 KB), Antwort ist der gespeicherte Stand mit `updatedAt` vom Server. `items: {}` heißt automatische Anordnung der nicht ausgeblendeten Elemente (so speichert „Zurücksetzen“); stehen alle Buttons und Panels in `hidden`, bleibt die Fläche leer („Alles löschen“).
 - `DELETE /canvas?device=<uuid>`: löscht Datei und Sicherung im laufenden Profil; 404, wenn es keine gibt.
 - `GET /canvas/devices`: `{ devices: [{ device, name, updatedAt, items }] }` aller gespeicherten Anordnungen im laufenden Profil, neueste zuerst; `items` ist die Anzahl der Einträge (Elemente und Gestaltung), sonst nichts. Liest still (keine Warnung je Aufruf) und listet auch Geräte, von denen nur noch die `.bak` da ist (lassen sich so löschen); unlesbare mit `items: 0`.
 
@@ -302,7 +304,9 @@ Fehler kommen als `400 { error }` mit deutscher Meldung (auch kaputtes JSON, `__
 ```json
 { "version": 1, "cell": 24, "name": "PC links", "updatedAt": "2026-12-07T17:38:00.000Z",
   "items": { "lights": { "x": 0, "y": 2, "w": 8, "h": 6 }, "@log": { "x": 55, "y": 0, "w": 13, "h": 16 } },
-  "decor": { "#h-start123": { "x": 0, "y": 0, "w": 12, "h": 2, "text": "Start & Landung" }, "#l-ab12cd34": { "x": 0, "y": 9, "w": 20, "h": 1 } } }
+  "decor": { "#h-start123": { "x": 0, "y": 0, "w": 12, "h": 2, "text": "Start & Landung" }, "#l-ab12cd34": { "x": 0, "y": 9, "w": 20, "h": 1 },
+             "#g-flug0001": { "x": 22, "y": 0, "w": 20, "h": 12, "text": "Flug", "style": "dashed" } },
+  "hidden": [] }
 ```
 
 - Einheiten sind Rasterzellen (24 px), `x + w` und `y + h` höchstens 400. `items`: Buttons unter ihrer ID (beginnt sie mit `@` oder `#`, mit vorangestelltem `@`, `buttonKey`), feste Elemente `@log`, `@telemetry`, `@ship` (die beiden letzten nur mit Telemetrie).
