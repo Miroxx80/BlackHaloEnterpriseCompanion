@@ -27,7 +27,7 @@ import { loadGlyphModel } from './ocr/glyphs.js';
 import { DEFAULT_TRACKER, liveFrame, readSignatures, SIGNATURE_BAND, SignatureTracker, trackerOptionsFor, type LiveContact, type LiveFrameState, type SignatureTrace } from './ocr/signatures.js';
 import { frameHash } from '../../core/frameHash.js';
 import { loadTagFont } from './ocr/tagfont.js';
-import { DEFAULT_LIVE_PACING, DEFAULT_SCAN_PACING, FrameRate, liveInterval, livePause, scanPause, ScanScheduler, type ScanOutcome, type ScanPhase, type ScanWhy } from './livePacing.js';
+import { DEFAULT_LIVE_PACING, DEFAULT_SCAN_PACING, FrameRate, liveInterval, livePause, scanPause, ScanScheduler, SharedCpu, type ScanOutcome, type ScanPhase, type ScanReadResult, type ScanWhy } from './livePacing.js';
 import { ChangeDetector } from './panelChange.js';
 import { LiveScanVoter } from './liveScan.js';
 import { PROSPECTOR_1080 } from './ocr/layout.js';
@@ -918,19 +918,8 @@ const mod: BhModule = {
           dense.pending--;
         });
     };
-    /**
-     * Radar-Bilder und Lesungen von "Live lesen" (Scan-Panel) laufen nebeneinander. process.cpuUsage zählt aber den
-     * ganzen Prozess: Ein Radar-Bild, während dessen eine Scan-Lesung lief, würde deren CPU-Zeit mitzählen und das Radar
-     * grundlos bremsen. Solche Bilder nehmen für den Takt die CPU-Zeit des letzten Bilds ohne Scan-Lesung
-     * (radarCleanCpu). Gemessen (Testrechner, 4 Kerne, je 20 s, Mittel aus 2 Läufen): nebeneinander Radar 2,45 -> 2,6
-     * Bilder/s (unverändert im Rauschen); mit einer gemeinsamen Spur (nie gleichzeitig) fiel es 2,7 -> 2,25, weil es
-     * jede Scan-Lesung (~0,8 s) abwarten musste.
-     * Die Scan-Lesung zählt dagegen Radar-Bilder mit: Sie wird bei laufendem Radar seltener (das Radar hat Vorrang).
-     */
-    /** Begonnene und gerade laufende Scan-Lesungen. */
-    let scanReads = 0;
-    let scanReadsActive = 0;
-    let radarCleanCpu = 0;
+    /** Radar-Bilder und Scan-Lesungen laufen nebeneinander: Wer zählt welche CPU (siehe SharedCpu). */
+    const sharedCpu = new SharedCpu();
     /** Live lesen: Paar vergessen (wird unten gesetzt). */
     let resetScanPair = () => {};
     /** Fehler hintereinander (für die Pause, siehe livePause). */
@@ -946,8 +935,7 @@ const mod: BhModule = {
     };
     const radarFrame = async (gen: number) => {
       if (!live.on || gen !== liveGen) return;
-      const scanAt = scanReads;
-      const scanBefore = scanReadsActive;
+      const radarMark = sharedCpu.radarBegin();
       const t0 = Date.now();
       const cpu0 = process.cpuUsage();
       let screenshot = false;
@@ -1031,8 +1019,7 @@ const mod: BhModule = {
         const used = process.cpuUsage(cpu0);
         let cpu = (used.user + used.system) / 1000;
         // Lief währenddessen eine Scan-Lesung, steckt ihre CPU-Zeit mit drin: Wert des letzten sauberen Bilds nehmen
-        if (scanBefore > 0 || scanReadsActive > 0 || scanReads !== scanAt) cpu = radarCleanCpu || cpu;
-        else radarCleanCpu = cpu;
+        cpu = sharedCpu.radarEnd(radarMark, cpu);
         liveTimer = setTimeout(liveTick, livePause(Date.now() - t0, cpu, pacing, screenshot, failed ? liveErrors : 0));
       }
     };
@@ -1199,19 +1186,20 @@ const mod: BhModule = {
      * oder umgeschaltet oder per Knopf eingelesen). Der Aufrufer hat geprüft, dass sonst nichts liest, und setzt
      * scanReading gleich nach dem Aufruf (ohne await dazwischen). changed: gelesen wegen einer Änderung (der Detektor
      * sieht seit der letzten Lesung ein anderes Bild); dann bildet diese Lesung kein Paar mit der letzten (siehe unten).
+     * moved: Das Bild ist seit der letzten Lesung anders, stand vor der Lesung nicht still oder ist nicht verglichen
+     * (Screenshot); dann bildet sie nur ein Paar, wenn sie alle sicheren Werte genauso liest (liveScan.ts, Regel 1).
      */
-    const scanRead = async (gen: number, img: PanelImage, hash: number, changed: boolean): Promise<{ phase: ScanPhase; outcome: ScanOutcome; panel: boolean; news: boolean; adopted: boolean } | null> => {
+    const scanRead = async (gen: number, img: PanelImage, hash: number, changed: boolean, moved: boolean): Promise<(ScanReadResult & { phase: ScanPhase }) | null> => {
       const engineAt = engineGen;
       const manualAt = manualApplied;
-      scanReads++;
-      scanReadsActive++;
+      sharedCpu.scanBegin();
       let read0: Awaited<ReturnType<typeof readScan>>;
       try {
         const reader = await readerNow();
         // Beispielbild nur, wenn es gespeichert werden könnte (Dev-Schalter), sonst spart das ~20 ms
         read0 = await readScan({ ...img, left: SCAN_REGION.x, top: SCAN_REGION.y }, reader, data.ores, { detector, glyphs, hint: scanHint, sampleImage: devSetting('saveOcrSamples') });
       } finally {
-        scanReadsActive--;
+        sharedCpu.scanEnd();
       }
       const { result, panelPng, nativePng } = read0;
       // Inzwischen ausgeschaltet, umgeschaltet oder per Knopf eingelesen: Lesung verwerfen
@@ -1228,11 +1216,16 @@ const mod: BhModule = {
       // Bild hat sich seit der letzten Lesung sichtbar geändert (neuer Stein, Werte eingeblendet): kein Paar über die
       // Änderung hinweg. Sonst kann die letzte Lesung des alten mit der ersten des neuen Steins ein "stabiles" Paar
       // bilden (fast alles gelb) und als derselbe Stein zählen (gemessen: Steine mit gleichen Qualitäten blieben dann
-      // bis zu ~10 s beim alten). Strenger, nie lockerer: Es braucht dann zwei Lesungen nach der Änderung. Nur bei
-      // "Änderung", nicht bei den Lesungen danach: Hintergrund und Bewegung hinter dem Panel ändern das Bild auch beim
-      // selben Stein etwas, sonst käme beim Fliegen nie ein Paar zustande.
+      // bis zu ~10 s beim alten). Strenger, nie lockerer: Es braucht dann zwei Lesungen nach der Änderung. Bei den
+      // Lesungen danach nur strenger (moved): Hintergrund und Bewegung hinter dem Panel ändern das Bild auch beim selben
+      // Stein etwas, ein Paar mit überall gleich gelesenen sicheren Werten ist dann trotzdem in Ordnung; zwei
+      // Zwischenstände hochzählender Werte (Einblenden) bilden so aber kein Paar.
+      // Liest die Lesung dasselbe wie die davor (nur für den Takt): wegen einer Änderung ein Fehlalarm, in ein bewegtes
+      // Bild nur Wackeln (kein Hochzählen).
+      const same = liveVoter.repeats(read);
+      const falseAlarm = changed && same;
       if (changed) liveVoter.forgetPair();
-      const step = liveVoter.next(read, current.scan);
+      const step = liveVoter.next(read, current.scan, moved);
       if (step.kind === 'new') {
         const sample = newOcrId();
         // Wie beim Knopf: Beispielbild nur mit Dev-Schalter, eins je Stein (nicht jede Lesung)
@@ -1250,16 +1243,17 @@ const mod: BhModule = {
         ctx.log.debug(`Live lesen: ${step.changed.join(', ')} verbessert`);
       }
       scanLive.ms = result.ms;
-      // Abstimmung offen (noch kein stabiles Paar, Stein unklar): gleich weiterlesen, Anzeige "liest"
-      const open = step.kind === 'none' && (step.why === 'wartet' || step.why === 'unklar') && result.panelFound;
+      // Abstimmung offen (noch kein stabiles Paar, Stein unklar): gleich weiterlesen, Anzeige "liest". Nach einem
+      // Fehlalarm ist sie nur offen, weil das Paar oben vergessen wurde: keine Folge-Lesungen.
+      const open = !falseAlarm && step.kind === 'none' && (step.why === 'wartet' || step.why === 'unklar') && result.panelFound;
       const phase: ScanPhase = !result.panelFound ? 'kein Panel' : !open && liveVoter.isCurrentRock(read) ? 'übernommen' : 'liest';
       const outcome: ScanOutcome = open ? 'offen' : result.panelFound && Object.keys(current.scan.marks ?? {}).length ? 'verbessern' : 'ruhig';
-      return { phase, outcome, panel: result.panelFound, news: open || step.kind !== 'none', adopted: step.kind === 'new' };
+      return { phase, outcome, panel: result.panelFound, news: step.kind !== 'none', adopted: step.kind === 'new', same };
     };
 
     /**
      * Ein Schritt von "Live lesen": aufnehmen, prüfen (Änderungsdetektor), wenn der Takt es sagt lesen. Ohne schnelle
-     * Aufnahme (Screenshot) jedes Mal lesen und danach die Pause wie bis 0.3.0 (scanPause).
+     * Aufnahme (Screenshot) lesen, wenn das CPU-Konto es zulässt, und danach die Pause wie bis 0.3.0 (scanPause).
      */
     const scanTick = async () => {
       scanTimer = null;
@@ -1288,11 +1282,14 @@ const mod: BhModule = {
           const img = await capturePanel();
           scanLive.method = img.method;
           const slow = img.method === 'Screenshot';
-          let why: ScanWhy | null = slow ? 'nachsehen' : null;
+          // Screenshot (auch ein einzelner Rückfall der schnellen Aufnahme): ohne Detektor, aber nur mit Platz im Konto
+          let why: ScanWhy | null = slow ? scanSchedule.decideSlow(Date.now()) : null;
           let changed = false;
+          let moved = true;
           if (!slow) {
             const check = panelChanges.check(img, scanSchedule.wantsSteady);
             changed = check.changed === true;
+            moved = check.changed !== false || check.steady === false;
             const now = Date.now();
             scanSchedule.tick(now, cpuSince(c0));
             why = scanSchedule.decide(now, check);
@@ -1301,9 +1298,10 @@ const mod: BhModule = {
           // Bitgleich zum zuletzt gelesenen Bild (Spiel steht): keine neue Lesung (zählt auch nicht als zweite gleiche)
           const r0 = Date.now();
           const rc = process.cpuUsage();
+          const radar0 = sharedCpu.radarInScan;
           const hash = why ? frameHash(img.data) : lastScanHash;
           if (why && hash !== lastScanHash && gen === scanGen && scanLive.on && !otherReading()) {
-            const reading = scanRead(gen, img, hash, changed && why === 'Änderung');
+            const reading = scanRead(gen, img, hash, changed && why === 'Änderung', moved);
             scanReading = reading;
             let r: Awaited<typeof reading>;
             try {
@@ -1312,12 +1310,13 @@ const mod: BhModule = {
               if (scanReading === reading) scanReading = null;
             }
             const end = Date.now();
-            const cpu = cpuSince(rc);
+            // ohne die Radar-Bilder, die ganz in dieser Lesung liefen (SharedCpu)
+            const cpu = sharedCpu.scanCpu(cpuSince(rc), radar0);
             if (r && gen === scanGen && scanLive.on) {
               scanLive.phase = r.phase;
               scanLive.status = r.phase;
               scanLive.cpuMs = Math.round(cpu);
-              scanSchedule.read(end, cpu, why, r.outcome, r.panel, r.news, r.adopted);
+              scanSchedule.read(end, cpu, why, { ...r, wall: end - r0 });
               next = slow ? scanPause(r.phase, end - t0, cpu, scanPacing, true) : scanSchedule.nextDelay(end);
             } else {
               // verworfen: CPU ist trotzdem verbraucht
