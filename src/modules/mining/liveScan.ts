@@ -22,12 +22,24 @@
  *    grün, ein leeres gelbes Feld bekommt den (gelben) Wert. Ein grünes Feld ändert sich nur bei Resistenz/
  *    Instabilität (Module verändern sie am Stein), und nur wenn Wert und Farbe in beiden Bildern sicher gleich gelesen
  *    sind. Felder, die der Nutzer für diesen Stein getippt oder bestätigt hat, bleiben immer unberührt.
+ *    Ein grünes Resistenz-/Instabilitätsfeld, dessen Wert oder Farbe das Paar in beiden Bildern sicher anders liest,
+ *    wird gelb (auch wenn der neue Wert selbst nur gelb gelesen ist: Modul am Stein, Wert knapp gelesen).
  *    Strenger, wenn das Bild sich seit der vorigen Lesung geändert hat oder gerade bewegt (next mit moved, z. B. Werte
  *    zählen beim Einblenden hoch): Dann bildet die Lesung nur ein Paar, wenn sie jeden sicher gelesenen Wert genauso
  *    liest wie die vorige (sureAgree). Sonst könnten zwei Zwischenstände ein Paar bilden und einer davon grün werden.
  * 4. Kein Panel: nichts ändern (Werte bleiben stehen).
  * 5. Erster Stein (nach dem Start oder "Scan leeren") mit Eingaben des Nutzers: Widerspricht das Paar ihnen deutlich,
  *    ersetzt es alles (wie Regel 2); sonst bleiben sie, grün aber nur, wo das Paar denselben Wert liest (first()).
+ * 6. Mit Zeiten (next mit at, so in index.ts): Ein Paar zählt erst, wenn die Werte seit PAIR_HOLD_MS gleich gelesen
+ *    werden (die Lesungen seit der ersten, die so las, bilden lauter Paare; gemessen von Beginn zu Beginn der
+ *    Lesungen). Bleibt beim Einblenden ein Zwischenstand eine Weile stehen (das Bild ändert sich dann zwischen zwei
+ *    Lesungen nicht, moved hilft nicht), lesen zwei Lesungen kurz hintereinander denselben Zwischenstand; ohne diese
+ *    Regel wurde er grün. Ein Zwischenstand, der länger als PAIR_HOLD_MS steht, ist vom Endwert nicht zu unterscheiden
+ *    (wie beim alten Takt, der alle ~3,3 s las).
+ *    Dazu je Feld: Grün wird ein Wert aus dem Paar nur, wenn alle Lesungen seit PAIR_HOLD_MS ihn genauso (auch gelb)
+ *    gelesen haben, sonst bleibt er gelb. Die Kette allein reicht nicht: Lesen Bilder fast alles gelb, bilden auch
+ *    zwei Zwischenstände ein Paar (gleiche sichere Werte gibt es dann kaum), und ein Wert der letzten Stufe, den erst
+ *    die letzten beiden Lesungen (1,5 s auseinander) sicher lasen, wurde grün.
  */
 import type { ScanDraft } from './scanState.js';
 import { confirmByWitnesses, fieldValue, sameRock, type WitnessRead } from './ocr/witness.js';
@@ -165,6 +177,12 @@ export function sameRockStrict(rock: LiveRead, prev: LiveRead, latest: LiveRead)
 /** So viele stabile Paare hintereinander, die nicht sicher zum bisherigen Stein gehören, ersetzen ihn (nur ohne Eingaben). */
 export const UNCLEAR_REPLACE = 2;
 
+/**
+ * So lange (ms, Beginn zu Beginn) müssen die Lesungen einer Kette dieselben Werte lesen, bevor ein Paar zählt (Regel 6).
+ * Wie der Abstand der Lesungen bis Mining 0.3.0 (~3,3 s), knapp darunter: Zwischenstände bis ~3 s werden nie grün.
+ */
+export const PAIR_HOLD_MS = 3000;
+
 /** Ergebnis einer Lesung für die Felder. */
 export type LiveStep =
   /** Nichts ändern. why: kein Panel, wartet (noch kein stabiles Paar), unklar (nicht sicher derselbe Stein), gleich. */
@@ -189,12 +207,23 @@ export class LiveScanVoter {
   private written: ScanDraft | null = null;
   /** Stabile Paare hintereinander, die nicht sicher zum bisherigen Stein gehören. */
   private unclear = 0;
+  /** Beginn der ersten Lesung der Kette (Lesungen, die je mit der vorigen ein Paar bilden), Regel 6; null: keine. */
+  private since: number | null = null;
+  /** Je Feld: Wert und Beginn der ersten Lesung, seit der jede Lesung ihn genauso las (Regel 6). */
+  private seen = new Map<string, { v: string; at: number }>();
   touched: UserTouch = noTouch();
 
   /** Paar vergessen (Live aus/an, andere Texterkennung: Lesungen zweier Erkennungen nicht mischen). */
   forgetPair() {
     this.prev = null;
     this.unclear = 0;
+    this.since = null;
+    this.seen.clear();
+  }
+
+  /** Ab dann (Beginn einer Lesung) kann ein Paar zählen (Regel 6); null: unbekannt (keine Kette mit Zeit). */
+  get pairFrom(): number | null {
+    return this.since === null ? null : this.since + PAIR_HOLD_MS;
   }
 
   /** Felder geleert: Der nächste stabile Stein wird wieder ganz übernommen. */
@@ -274,15 +303,31 @@ export class LiveScanVoter {
   /**
    * Neue Lesung. current: Felder, wie sie jetzt auf dem Server stehen (mit Eingaben der Geräte). moved: Das Bild hat
    * sich seit der vorigen Lesung geändert oder stand nicht still (oder das ist unbekannt); dann gilt für das Paar
-   * zusätzlich sureAgree (Regel 1). Bei 'new' muss der Aufrufer die Lesung übernehmen und danach adopt aufrufen; bei
+   * zusätzlich sureAgree (Regel 1). at: Beginn der Lesung (ms, monotone Uhr); damit gilt Regel 6 (ohne: nicht, nur für
+   * Tests der übrigen Regeln). Bei 'new' muss der Aufrufer die Lesung übernehmen und danach adopt aufrufen; bei
    * 'update' den neuen Stand übernehmen.
    */
-  next(read: LiveRead, current: ScanDraft, moved = false): LiveStep {
+  next(read: LiveRead, current: ScanDraft, moved = false, at?: number): LiveStep {
     const prev = this.prev;
     this.prev = read;
-    if (!read.panelFound) return { kind: 'none', why: 'kein Panel' };
-    if (!prev || !stablePair(prev, read) || (moved && !sureAgree(prev, read))) return { kind: 'none', why: 'wartet' };
+    if (!read.panelFound) {
+      this.since = null;
+      this.seen.clear();
+      return { kind: 'none', why: 'kein Panel' };
+    }
+    if (at !== undefined) this.see(read, at);
+    if (!prev || !stablePair(prev, read) || (moved && !sureAgree(prev, read))) {
+      // Neue Kette ab dieser Lesung
+      this.since = at ?? null;
+      return { kind: 'none', why: 'wartet' };
+    }
+    // Regel 6: Werte noch nicht lange genug gleich (z. B. ein stehender Zwischenstand beim Einblenden)
+    if (at !== undefined) {
+      this.since ??= at;
+      if (at - this.since < PAIR_HOLD_MS) return { kind: 'none', why: 'wartet' };
+    }
     const pair = pairReading(prev, read);
+    if (at !== undefined) this.holdYoung(pair, at);
     if (!this.rock || !this.written) return this.first(current, pair, prev, read);
     if (rockChanged(this.rock, prev, read)) return this.replace(pair);
     if (sameRockStrict(this.rock, prev, read)) {
@@ -301,6 +346,26 @@ export class LiveScanVoter {
     const w = this.written;
     const same = w.parts.length === pair.draft.parts.length && [...TOP, ...partKeys(w)].every((k) => fieldValue(w, k) === fieldValue(pair.draft, k));
     return same ? { kind: 'none', why: 'gleich' } : this.replace(pair);
+  }
+
+  /** Regel 6 je Feld: Seit wann liest jede Lesung den Wert so (leer zählt als anders: dazwischen ungesehen)? */
+  private see(read: LiveRead, at: number) {
+    const keys = [...TOP, ...partKeys(read.draft)];
+    for (const k of [...this.seen.keys()]) if (!keys.includes(k as never)) this.seen.delete(k);
+    for (const k of keys) {
+      const v = fieldValue(read.draft, k) ?? '';
+      const old = this.seen.get(k);
+      if (!old || old.v !== v || !v) this.seen.set(k, { v, at });
+    }
+  }
+
+  /** Regel 6 je Feld: Werte des Paars, die noch nicht PAIR_HOLD_MS so gelesen werden, bleiben gelb. */
+  private holdYoung(pair: LiveRead, at: number) {
+    for (const k of [...TOP, ...partKeys(pair.draft)]) {
+      const v = fieldValue(pair.draft, k);
+      const s = this.seen.get(k);
+      if (!pair.marks[k] && v && (!s || s.v !== v || at - s.at < PAIR_HOLD_MS)) pair.marks[k] = 'check';
+    }
   }
 
   /** Anderer Stein: Lesung ganz übernehmen, Eingaben zum alten Stein gelten nicht mehr. */
@@ -416,6 +481,12 @@ export class LiveScanVoter {
     }
     // Resistenz/Instabilität mit Farbe: nur gemeinsam und beide in beiden Bildern sicher gleich (sonst z. B. "16 %
     // weiß" statt grün). Hier darf sich auch ein grüner Wert ändern (Module am Stein).
+    // In beiden Bildern sicher gelesen und anders als das Feld (nicht leer)?
+    const sureOther = (k: string) =>
+      [prev, latest].every((r) => {
+        const v = fieldValue(r.draft, k);
+        return !r.marks[k] && v !== undefined && v !== '' && v !== fieldValue(current, k);
+      });
     for (const [value, color] of PAIRS) {
       if (edited(value) || edited(color)) continue;
       if (sureTwice(prev, latest, value) && sureTwice(prev, latest, color)) {
@@ -425,6 +496,15 @@ export class LiveScanVoter {
         }
       } else if (marks[value] && fieldValue(current, value) === '' && fieldValue(pair.draft, value)) {
         set(value, fieldValue(pair.draft, value)!, false);
+      } else if (fieldValue(current, value) !== '' && (sureOther(value) || sureOther(color)) && !(marks[value] && marks[color])) {
+        // Das Panel zeigt sicher etwas anderes (z. B. "16 %" grün statt "22 %" weiß, der Wert nur gelb gelesen): Das
+        // grüne Feld stimmt nicht mehr, also gelb (Wert bleibt, bis ein Paar ihn sicher liest)
+        for (const k of [value, color]) {
+          if (!marks[k]) {
+            marks[k] = 'check';
+            changed.push(k);
+          }
+        }
       }
     }
     // Sicher Gelesenes für Regel 2 merken (mehr sichere Anker)

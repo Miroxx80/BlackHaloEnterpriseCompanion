@@ -104,7 +104,7 @@ export class CanvasError extends Error {
   }
 }
 /** Meldung, wenn Gruppenrahmen angelegt oder in Titel/Stil geändert werden, obwohl die experimentelle Funktion aus ist. */
-export const GROUP_GATE_MESSAGE =
+const GROUP_GATE_MESSAGE =
   'Gruppenrahmen sind eine experimentelle Funktion: Neue Rahmen anlegen und Titel oder Stil ändern geht nur mit eingeschaltetem Schalter „Experimentelle Funktionen“ (Einstellungen → Allgemein). Verschieben, Größe ändern und Löschen gehen immer.';
 
 /**

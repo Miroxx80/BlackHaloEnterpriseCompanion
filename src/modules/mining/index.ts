@@ -1086,12 +1086,13 @@ const mod: BhModule = {
     // steuern: hier wird nichts an das Spiel gesendet. Läuft nur, solange eine Mining-Seite offen ist (scan-watch) und
     // Star Citizen vorne ist.
     // Takt (livePacing.ts, ScanScheduler): alle ~250 ms eine Prüfung (Bereichsaufnahme + Änderungsdetektor,
-    // panelChange.ts); gelesen wird bei einer Änderung, solange die Abstimmung offen ist, und selten ohne Anlass, alles
-    // innerhalb des CPU-Kontos (0,3 Kern je 10 s). Ohne schnelle Aufnahme (Screenshot): wie bis 0.3.0 nach jeder Lesung
-    // scanPause. Aufnahme: schnelle Bereichsaufnahme wie beim Radar (bei 1920x1080 pixelgleich zum Screenshot), sonst
-    // der Screenshot-Ausschnitt. readScan bekommt den Ausschnitt mit seiner Lage als RGB (dieselben Pixel wie ein
-    // 1920x1080-PNG damit, also gleiche Schwellen wie beim Screenshot) und die Panel-Lage der letzten Lesung (liest dann
-    // nur die Beschriftungen dort, siehe ReadScanOptions.hint).
+    // panelChange.ts); gelesen wird bei einer Änderung, solange die Abstimmung offen ist, und ohne Anlass etwa alle 5 s,
+    // alles innerhalb des CPU-Kontos (0,3 Kern je 10 s). Ohne schnelle Aufnahme (Screenshot): wie bis Mining 0.3.0 nach
+    // jeder Lesung scanPause, aufgenommen wird aber erst, wenn das Konto eine Lesung zulässt. Aufnahme: schnelle
+    // Bereichsaufnahme wie beim Radar (bei 1920x1080 pixelgleich zum Screenshot), sonst der Screenshot-Ausschnitt.
+    // readScan bekommt den Ausschnitt mit seiner Lage als RGB (dieselben Pixel wie ein 1920x1080-PNG damit, also gleiche
+    // Schwellen wie beim Screenshot) und die Panel-Lage der letzten Lesung (liest dann nur die Beschriftungen dort, siehe
+    // ReadScanOptions.hint).
     const SCAN_REGION = (() => {
       const [x, y, width, height] = PROSPECTOR_1080.wide;
       return { x, y, width, height };
@@ -1128,6 +1129,8 @@ const mod: BhModule = {
     let scanBusy = false;
     /** Fingerabdruck des zuletzt gelesenen Ausschnitts: bitgleich (Spiel steht) = keine neue Lesung. */
     let lastScanHash = -1;
+    /** Die letzte Aufnahme kam über den Screenshot: vor der nächsten erst das Konto fragen (scanTick). */
+    let scanSlow = false;
     resetScanPair = () => {
       liveVoter.forgetPair();
       lastScanHash = -1;
@@ -1188,8 +1191,10 @@ const mod: BhModule = {
      * sieht seit der letzten Lesung ein anderes Bild); dann bildet diese Lesung kein Paar mit der letzten (siehe unten).
      * moved: Das Bild ist seit der letzten Lesung anders, stand vor der Lesung nicht still oder ist nicht verglichen
      * (Screenshot); dann bildet sie nur ein Paar, wenn sie alle sicheren Werte genauso liest (liveScan.ts, Regel 1).
+     * at: Beginn der Lesung (Date.now()); ein Paar zählt erst, wenn die Werte seit PAIR_HOLD_MS gleich gelesen werden
+     * (liveScan.ts, Regel 6).
      */
-    const scanRead = async (gen: number, img: PanelImage, hash: number, changed: boolean, moved: boolean): Promise<(ScanReadResult & { phase: ScanPhase }) | null> => {
+    const scanRead = async (gen: number, img: PanelImage, hash: number, changed: boolean, moved: boolean, at: number): Promise<(ScanReadResult & { phase: ScanPhase }) | null> => {
       const engineAt = engineGen;
       const manualAt = manualApplied;
       sharedCpu.scanBegin();
@@ -1219,13 +1224,15 @@ const mod: BhModule = {
       // bis zu ~10 s beim alten). Strenger, nie lockerer: Es braucht dann zwei Lesungen nach der Änderung. Bei den
       // Lesungen danach nur strenger (moved): Hintergrund und Bewegung hinter dem Panel ändern das Bild auch beim selben
       // Stein etwas, ein Paar mit überall gleich gelesenen sicheren Werten ist dann trotzdem in Ordnung; zwei
-      // Zwischenstände hochzählender Werte (Einblenden) bilden so aber kein Paar.
+      // Zwischenstände hochzählender Werte (Einblenden) bilden so kein Paar, solange sich das Bild zwischen ihnen
+      // ändert. Bleibt ein Zwischenstand stehen, lesen zwei Lesungen dasselbe Bild: Dagegen zählt ein Paar erst, wenn
+      // die Werte seit PAIR_HOLD_MS (3 s) gleich gelesen werden (at, liveScan.ts Regel 6).
       // Liest die Lesung dasselbe wie die davor (nur für den Takt): wegen einer Änderung ein Fehlalarm, in ein bewegtes
       // Bild nur Wackeln (kein Hochzählen).
       const same = liveVoter.repeats(read);
       const falseAlarm = changed && same;
       if (changed) liveVoter.forgetPair();
-      const step = liveVoter.next(read, current.scan, moved);
+      const step = liveVoter.next(read, current.scan, moved, at);
       if (step.kind === 'new') {
         const sample = newOcrId();
         // Wie beim Knopf: Beispielbild nur mit Dev-Schalter, eins je Stein (nicht jede Lesung)
@@ -1248,12 +1255,15 @@ const mod: BhModule = {
       const open = !falseAlarm && step.kind === 'none' && (step.why === 'wartet' || step.why === 'unklar') && result.panelFound;
       const phase: ScanPhase = !result.panelFound ? 'kein Panel' : !open && liveVoter.isCurrentRock(read) ? 'übernommen' : 'liest';
       const outcome: ScanOutcome = open ? 'offen' : result.panelFound && Object.keys(current.scan.marks ?? {}).length ? 'verbessern' : 'ruhig';
-      return { phase, outcome, panel: result.panelFound, news: step.kind !== 'none', adopted: step.kind === 'new', same };
+      return { phase, outcome, panel: result.panelFound, news: step.kind !== 'none', adopted: step.kind === 'new', same, pairAt: liveVoter.pairFrom ?? undefined };
     };
 
     /**
      * Ein Schritt von "Live lesen": aufnehmen, prüfen (Änderungsdetektor), wenn der Takt es sagt lesen. Ohne schnelle
-     * Aufnahme (Screenshot) lesen, wenn das CPU-Konto es zulässt, und danach die Pause wie bis 0.3.0 (scanPause).
+     * Aufnahme (Screenshot) lesen, wenn das CPU-Konto es zulässt, und danach mindestens die Pause wie bis Mining 0.3.0
+     * (scanPause). War die letzte Aufnahme ein Screenshot, wird erst gefragt, ob gelesen werden darf, und sonst bis dahin
+     * gewartet (waitSlow): Ein Screenshot kostet im Hauptprozess ~0,7 s, die das Konto nicht sieht; in der ersten
+     * Fassung von Mining 0.3.1 wurde er oft aufgenommen und dann verworfen.
      */
     const scanTick = async () => {
       scanTimer = null;
@@ -1275,6 +1285,9 @@ const mod: BhModule = {
           // Bild danach nicht mit dem von vorher vergleichen (anderes Fenster dazwischen): erste Prüfung liest gleich
           panelChanges.reset();
           scanSchedule.reset();
+        } else if (scanSlow && !scanSchedule.decideSlow(Date.now())) {
+          // Screenshot-Weg: nicht aufnehmen, solange nicht gelesen werden darf
+          next = Math.max(100, scanSchedule.waitSlow(Date.now()));
         } else {
           if (scanLive.phase === 'pausiert' && scanLive.status !== 'liest') scanLive.status = 'liest';
           const t0 = Date.now();
@@ -1282,6 +1295,7 @@ const mod: BhModule = {
           const img = await capturePanel();
           scanLive.method = img.method;
           const slow = img.method === 'Screenshot';
+          scanSlow = slow;
           // Screenshot (auch ein einzelner Rückfall der schnellen Aufnahme): ohne Detektor, aber nur mit Platz im Konto
           let why: ScanWhy | null = slow ? scanSchedule.decideSlow(Date.now()) : null;
           let changed = false;
@@ -1301,7 +1315,7 @@ const mod: BhModule = {
           const radar0 = sharedCpu.radarInScan;
           const hash = why ? frameHash(img.data) : lastScanHash;
           if (why && hash !== lastScanHash && gen === scanGen && scanLive.on && !otherReading()) {
-            const reading = scanRead(gen, img, hash, changed && why === 'Änderung', moved);
+            const reading = scanRead(gen, img, hash, changed && why === 'Änderung', moved, r0);
             scanReading = reading;
             let r: Awaited<typeof reading>;
             try {

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { startApp } from '../dist/core/app.js';
-import { clearlyDiffer, LiveScanVoter, rockChanged, sameRockStrict, stablePair, sureAgree, UNCLEAR_REPLACE } from '../dist/modules/mining/liveScan.js';
+import { clearlyDiffer, LiveScanVoter, PAIR_HOLD_MS, rockChanged, sameRockStrict, stablePair, sureAgree, UNCLEAR_REPLACE } from '../dist/modules/mining/liveScan.js';
 import { CpuWindow, DEFAULT_SCAN_PACING, DEFAULT_SCAN_SCHEDULE, ScanScheduler, scanPause, SharedCpu } from '../dist/modules/mining/livePacing.js';
 import { ChangeDetector } from '../dist/modules/mining/panelChange.js';
 import { PROSPECTOR_1080 } from '../dist/modules/mining/ocr/layout.js';
@@ -141,6 +141,87 @@ test('Live lesen: Resistenz mit Modul nur zusammen mit der Farbe und nur zweimal
   assert.equal(r.scan.resColor, 'green');
   scan = r.scan;
   assert.deepEqual(scan.marks, {});
+});
+
+test('Live lesen: grüne Resistenz, die das Panel sicher anders zeigt, wird gelb (auch wenn der neue Wert nur gelb gelesen ist)', () => {
+  // Befund 0.3.9: "22 % weiß" grün, das Panel zeigt "16 %" (nur gelb gelesen) grün (Farbe zweimal sicher): blieb ewig grün
+  let v = new LiveScanVoter();
+  let { scan } = feed(v, empty(), [read({}), read({})]);
+  assert.deepEqual(scan.marks, {});
+  const mod = read({ resistance: '16', resColor: 'green' }, ['resistance']);
+  let r = feed(v, scan, [mod, mod, mod]);
+  assert.equal(r.steps[1].kind, 'update');
+  assert.deepEqual(r.steps[1].changed.sort(), ['resColor', 'resistance']);
+  assert.equal(r.scan.resistance, '22', 'Wert bleibt (nicht sicher gelesen)');
+  assert.equal(r.scan.resColor, 'white');
+  assert.equal(r.scan.marks.resistance, 'check');
+  assert.equal(r.scan.marks.resColor, 'check');
+  assert.equal(r.steps[2].kind, 'none', 'schon gelb: nichts mehr');
+  // Später zweimal sicher gelesen: Wert und Farbe übernommen, grün
+  r = feed(v, r.scan, [read({ resistance: '16', resColor: 'green' }), read({ resistance: '16', resColor: 'green' })]);
+  assert.equal(r.scan.resistance, '16');
+  assert.equal(r.scan.resColor, 'green');
+  assert.deepEqual(r.scan.marks, {});
+  // Wert sicher anders, Farbe unsicher: ebenfalls gelb; Instabilität genauso
+  v = new LiveScanVoter();
+  ({ scan } = feed(v, empty(), [read({}), read({})]));
+  r = feed(v, scan, [read({ instability: '12.10' }, ['instColor']), read({ instability: '12.10' }, ['instColor'])]);
+  assert.equal(r.scan.instability, '17.84');
+  assert.equal(r.scan.marks.instability, 'check');
+  assert.equal(r.scan.marks.instColor, 'check');
+  assert.equal(r.scan.marks.resistance, undefined, 'Resistenz unverändert grün');
+  // Nur in einem Bild anders oder gelb gelesen: bleibt grün (verlesen)
+  v = new LiveScanVoter();
+  ({ scan } = feed(v, empty(), [read({}), read({})]));
+  r = feed(v, scan, [read({ resistance: '16', resColor: 'green' }, ['resistance', 'resColor']), read({ resistance: '16' }, ['resistance'])]);
+  assert.deepEqual(r.scan.marks, {});
+  // Vom Nutzer getippt: bleibt unberührt
+  v = new LiveScanVoter();
+  ({ scan } = feed(v, empty(), [read({}), read({})]));
+  v.userOps([{ op: 'set', field: 'resistance', value: '22' }], scan.ocrSample);
+  r = feed(v, scan, [mod, mod]);
+  assert.deepEqual(r.scan.marks, {});
+});
+
+test('Live lesen mit Zeiten (Regel 6): ein Paar zählt erst, wenn die Werte seit PAIR_HOLD_MS gleich gelesen werden', () => {
+  // Zwei Lesungen kurz hintereinander in dasselbe stehende Bild (Zwischenstand beim Einblenden): noch kein Paar
+  const z = read({ mass: '2104', parts: [part('9.97', 'Ore_Tin', '134'), part('40.66', 'Ore_Copper', '652'), part('49.37', 'inert', '')] });
+  let v = new LiveScanVoter();
+  assert.equal(v.next(structuredClone(z), empty(), false, 10_000).why, 'wartet');
+  assert.equal(v.pairFrom, 10_000 + PAIR_HOLD_MS);
+  assert.equal(v.next(structuredClone(z), empty(), false, 10_800).why, 'wartet', 'Zwischenstand nach 0,8 s nicht grün');
+  // Endwert kommt: neue Kette, wieder PAIR_HOLD_MS
+  assert.equal(v.next(read({}), empty(), false, 12_000).why, 'wartet');
+  assert.equal(v.pairFrom, 12_000 + PAIR_HOLD_MS);
+  assert.equal(v.next(read({}), empty(), false, 12_900).why, 'wartet');
+  const step = v.next(read({}), empty(), false, 12_000 + PAIR_HOLD_MS);
+  assert.equal(step.kind, 'new');
+  assert.equal(step.scan.parts[0].quality, '537');
+  // Kette läuft weiter: die nächste gleiche Lesung zählt gleich (Folge-Paare, unklar-Pfad)
+  assert.notEqual(v.next(read({}), step.scan, false, 15_800).why, 'wartet');
+  // Kein Panel oder Paar vergessen (Änderung): neue Kette
+  v.next(noPanel(), step.scan, false, 16_000);
+  assert.equal(v.pairFrom, null);
+  v.next(read({}), step.scan, false, 17_000);
+  v.forgetPair();
+  assert.equal(v.pairFrom, null);
+  // Je Feld: Die Kette läuft über eine gelb gelesene Masse weiter (kein Widerspruch sicherer Werte), grün wird die Masse
+  // aber erst, wenn sie seit PAIR_HOLD_MS so gelesen wird
+  v = new LiveScanVoter();
+  v.next(read({ mass: '6009' }, ['mass']), empty(), false, 20_000);
+  v.next(read({ mass: '9014' }), empty(), false, 21_500);
+  let r = v.next(read({ mass: '9014' }), empty(), false, 23_100);
+  assert.equal(r.kind, 'new');
+  assert.equal(r.scan.mass, '9014');
+  assert.equal(r.scan.marks.mass, 'check', 'erst 1,6 s so gelesen: gelb');
+  assert.equal(r.scan.marks.scu, undefined, 'seit 3,1 s gleich: grün');
+  r = v.next(read({ mass: '9014' }), r.scan, false, 24_600);
+  assert.equal(r.kind, 'update');
+  assert.equal(r.scan.marks.mass, undefined, 'seit 3,1 s gleich: grün');
+  // Ohne Zeit (nur Tests der übrigen Regeln): wie bisher gleich beim zweiten Bild
+  v = new LiveScanVoter();
+  v.next(structuredClone(z), empty());
+  assert.equal(v.next(structuredClone(z), empty()).kind, 'new');
 });
 
 test('Live lesen: getippte, gewählte und bestätigte Felder bleiben für diesen Stein unberührt', () => {
@@ -480,9 +561,9 @@ test('Takt mit Änderungsdetektor: Konto hält jedes 10-s-Fenster, Reserven und 
   s = new ScanScheduler();
   s.read(500, 500, 'Änderung', { outcome: 'ruhig', panel: false, news: false });
   assert.ok(!s.wantsSteady, 'kein Panel: keine Folge-Lesungen');
-  // Ohne Anlass erst, wenn danach noch blindReserve Lesungen passen (Wechsel zu einem unklaren Stein); Prüfungen zählen
-  // dabei nur einmal (was von ihnen schon im Fenster liegt, gehört zu ihrem Teil)
-  s = new ScanScheduler();
+  // Ohne Anlass vor blindMaxMs erst, wenn danach noch blindReserve Lesungen passen (Wechsel zu einem unklaren Stein);
+  // Prüfungen zählen dabei nur einmal (was von ihnen schon im Fenster liegt, gehört zu ihrem Teil)
+  s = new ScanScheduler({ blindMaxMs: Infinity });
   for (let x = 0; x <= 1500; x += 250) s.tick(x, 7);
   s.read(700, 650, 'nachsehen', { outcome: 'ruhig', panel: true, news: true });
   s.read(1500, 650, 'nachsehen', { outcome: 'ruhig', panel: true, news: true });
@@ -494,8 +575,22 @@ test('Takt mit Änderungsdetektor: Konto hält jedes 10-s-Fenster, Reserven und 
     if (s.decide(t, { changed: false, steady: null })) first = t;
   }
   assert.equal(first, 11_650, 'erste Prüfung, nachdem beide Lesungen aus dem Fenster sind');
-  // Teure Lesung (1,4 s: die Reserve passt nie; teurer als das ganze Fenster): spätestens nach blindMaxMs trotzdem
-  for (const [cpu, at] of [[1400, 700 + o.blindMaxMs], [4000, 700 + o.blindMaxMs]]) {
+  // Ohne Anlass spätestens nach blindMaxMs, wenn danach noch Platz für eine Lesung bleibt (die erste eines Wechsels)
+  s = new ScanScheduler();
+  for (let x = 0; x <= 1500; x += 250) s.tick(x, 7);
+  s.read(700, 680, 'nachsehen', { outcome: 'ruhig', panel: true, news: true });
+  s.read(1500, 680, 'nachsehen', { outcome: 'ruhig', panel: true, news: true });
+  t = 1500;
+  first = null;
+  while (first === null && t < 30_000) {
+    t += s.nextDelay(t);
+    s.tick(t, 7);
+    if (s.decide(t, { changed: false, steady: null })) first = t;
+  }
+  assert.ok(first >= 1500 + o.blindMaxMs && first <= 1500 + o.blindMaxMs + 250, `nachsehen nach ${first - 1500} ms (Lesung 0,68 s)`);
+  // Teure Lesung (1,4 s kalt: die Reserve passt nie; 4 s: teurer als das ganze Fenster): sobald das Konto Platz hat
+  // (4 s: alter Takt, cpu / 0,3), nie erst nach 30 s wie in der ersten Fassung von Mining 0.3.1
+  for (const [cpu, at] of [[1400, 700 + 10_000], [4000, Math.ceil(700 + 4000 / 0.3)]]) {
     s = new ScanScheduler();
     s.read(700, cpu, 'nachsehen', { outcome: 'ruhig', panel: true, news: true });
     assert.equal(s.decide(at - 1, { changed: false, steady: null }), null, `${cpu}`);
@@ -578,10 +673,11 @@ test('Takt mit Änderungsdetektor: Konto hält jedes 10-s-Fenster, Reserven und 
   assert.ok(worst > 0.8 * s.window.cap, 'Bursts nutzen das Konto');
 });
 
-test('Takt auf einem langsamen PC oder mit kleinem Anteil: alter Takt, nie später als scanPause, im Mittel höchstens der Anteil', () => {
-  // Ein Paar passt nicht bequem ins Konto: Die zweite Lesung kommt nach der Pause wie scanPause, nicht erst, wenn die
-  // erste aus dem Fenster ist (vorher ~10 s); Prüfungen dazwischen nur kurz davor
-  for (const [share, cpu] of [[0.3, 1400], [0.3, 1900], [0.15, 690], [0.1, 1200], [0.2, 3000], [0.3, 5000]]) {
+test('Takt auf einem langsamen PC oder mit kleinem Anteil: alter Takt, aber jedes 10-s-Fenster hält den Anteil', () => {
+  // Ein Paar passt nicht bequem ins Konto: alter Takt (Pause wie scanPause), Prüfungen dazwischen nur kurz davor. Seit
+  // der Endprüfung von 0.3.9 gilt dabei auch das Konto: kein 10-s-Fenster über dem Anteil (vorher bis zu cap plus eine Lesung, z. B. 0,36
+  // statt 0,3 Kern bei 1,2 s je Lesung). Eine Lesung, die allein mehr kostet als das Konto, kommt nur in ein leeres.
+  for (const [share, cpu] of [[0.3, 1200], [0.3, 1400], [0.3, 1900], [0.15, 690], [0.1, 1200], [0.2, 3000], [0.3, 5000]]) {
     const s = new ScanScheduler({ cpuShare: share });
     for (let i = 0; i < 3; i++) s.read(0, cpu, 'nachsehen', { outcome: 'ruhig', panel: true, news: false });
     s.reset();
@@ -596,8 +692,9 @@ test('Takt auf einem langsamen PC oder mit kleinem Anteil: alter Takt, nie spät
       const why = s.decide(t, { changed: true, steady: true });
       if (why) {
         const end = t + cpu;
-        if (last) assert.ok(t <= last.end + scanPause('liest', cpu, cpu, { ...DEFAULT_SCAN_PACING, cpuShare: share }) + 2 * DEFAULT_SCAN_SCHEDULE.tickMs, `${share}/${cpu}: ${t - last.end} ms Pause`);
-        s.read(end, cpu, why, { outcome: 'offen', panel: true, news: false, wall: cpu });
+        // nie früher als der alte Takt (Ausnahme "entscheiden": dort hält pairAt die Lesungen auseinander)
+        if (last && why !== 'entscheiden') assert.ok(t >= last.end + scanPause('liest', cpu, cpu, { ...DEFAULT_SCAN_PACING, cpuShare: share }) - 50, `${share}/${cpu}: ${t - last.end} ms Pause`);
+        s.read(end, cpu, why, { outcome: 'offen', panel: true, news: false, wall: cpu, pairAt: end + 2000 });
         log.push([end, cpu]);
         last = { end };
         reads++;
@@ -606,9 +703,14 @@ test('Takt auf einem langsamen PC oder mit kleinem Anteil: alter Takt, nie spät
       t += s.nextDelay(t);
     }
     const mean = log.reduce((a, [, c]) => a + c, 0) / 300_000;
-    assert.ok(mean <= share * 1.01, `${share}/${cpu}: Mittel ${mean.toFixed(3)}`);
-    assert.ok(worstWindow(log) <= share * 10_000 + cpu + 50, `${share}/${cpu}: höchstens cap plus eine Lesung`);
-    assert.ok(reads >= (300_000 * share) / cpu - 3, `${share}/${cpu}: ${reads} Lesungen`);
+    const cap = share * 10_000;
+    // Teurer als das Konto: eine Lesung je leerem Fenster (Lesung plus zwei Prüfungen in 10 s + Lesung)
+    assert.ok(mean <= Math.max(share, (cpu + 14) / (10_000 + cpu)) * 1.01, `${share}/${cpu}: Mittel ${mean.toFixed(3)}`);
+    assert.ok(worstWindow(log) <= Math.max(cap, cpu + 7) + 3 * 7, `${share}/${cpu}: höchstes 10-s-Fenster ${worstWindow(log)} (cap ${cap})`);
+    // So viele Lesungen, wie das Konto zulässt: je Fenster k (mindestens eine, teure nur im alten Takt)
+    const k = Math.max(1, Math.floor((cap - 14) / cpu));
+    const want = (300_000 / Math.max(10_000 + cpu, cpu / share)) * k;
+    assert.ok(reads >= 0.85 * want, `${share}/${cpu}: ${reads} Lesungen (Konto: ~${want.toFixed(0)})`);
   }
   // Auf dem Testrechner (Lesung ~0,7 s) nie: dort hält das Konto jedes Fenster (siehe oben)
   const s = new ScanScheduler();
@@ -626,6 +728,88 @@ test('Takt ohne Prüfungen (Screenshot): gelesen wird nur mit Platz im Konto', (
   for (const end of [800, 1600, 2400, 3200]) s.read(end, 700, 'nachsehen', { outcome: 'offen', panel: true, news: false, wall: 700 });
   assert.equal(s.decideSlow(3500), null, 'Konto voll (auch ein einzelner Screenshot-Rückfall wartet)');
   assert.equal(s.decideSlow(10_900), 'nachsehen');
+});
+
+test('Takt ohne Prüfungen (Screenshot): waitSlow sagt, wann decideSlow ja sagt (erst dann aufnehmen)', () => {
+  const s = new ScanScheduler();
+  for (const end of [800, 1600, 2400, 3200]) s.read(end, 700, 'nachsehen', { outcome: 'ruhig', panel: true, news: false, wall: 700 });
+  const w = s.waitSlow(3500);
+  assert.ok(w > 0, 'Konto voll: warten statt aufnehmen');
+  assert.equal(s.decideSlow(3500 + w - 1), null);
+  assert.equal(s.decideSlow(3500 + w), 'nachsehen');
+  // Offenes Paar: nicht vor pairAt (die Lesung zählte noch nicht als Paar)
+  const o = new ScanScheduler();
+  o.read(700, 700, 'nachsehen', { outcome: 'offen', panel: true, news: false, wall: 700, pairAt: 3000 });
+  assert.equal(o.waitSlow(1000), 2000);
+  assert.equal(o.decideSlow(2999), null);
+  assert.equal(o.decideSlow(3000), 'nachsehen');
+  // Langsamer PC: ebenso (alter Takt und Konto)
+  const p = new ScanScheduler();
+  for (let i = 0; i < 3; i++) p.read(0, 1500, 'nachsehen', { outcome: 'ruhig', panel: true, news: false });
+  p.read(20_000, 1500, 'nachsehen', { outcome: 'ruhig', panel: true, news: false, wall: 1500 });
+  const pw = p.waitSlow(20_200);
+  assert.ok(pw >= 3000, `alter Takt: ${pw}`);
+  assert.equal(p.decideSlow(20_200 + pw - 1), null);
+  assert.equal(p.decideSlow(20_200 + pw), 'nachsehen');
+});
+
+test('Takt: Schätzung der Kosten gedeckelt und mit Verfall (eine teure kalte Lesung hält das Lesen nicht an)', () => {
+  // Eine kalte Lesung (Laden der Erkennung) kostete 3,5 s CPU, mehr als das Konto (3 s): In der ersten Fassung von Mining 0.3.1 passte danach
+  // nach jedem Bild ohne Panel keine Lesung mehr ins Konto, bis zum Neustart wurde nichts mehr gelesen.
+  const s = new ScanScheduler();
+  s.read(3500, 3500, 'nachsehen', { outcome: 'ruhig', panel: true, news: false, wall: 3500 });
+  s.read(10_000, 300, 'nachsehen', { outcome: 'ruhig', panel: false, news: false, wall: 300 });
+  let t = 10_000;
+  let why = null;
+  while (t < 40_000 && !why) {
+    t += s.nextDelay(t);
+    s.tick(t, 7);
+    why = s.decide(t, { changed: true, steady: true });
+  }
+  assert.equal(why, 'Änderung');
+  assert.ok(t <= 20_500, `gelesen bei ${t}`);
+  // Nach costTtlMs zählt die teure Lesung nicht mehr (die neueste bleibt immer)
+  s.read(t + 700, 700, why, { outcome: 'ruhig', panel: true, news: false, wall: 700 });
+  s.read(130_000, 300, 'nachsehen', { outcome: 'ruhig', panel: false, news: false, wall: 300 });
+  s.read(131_000, 700, 'nachsehen', { outcome: 'ruhig', panel: true, news: false, wall: 700 });
+  assert.equal(s.coldCost, 700);
+  s.read(132_000, 650, 'nachsehen', { outcome: 'ruhig', panel: true, news: false, wall: 650 });
+  assert.equal(s.warmCost, 650);
+});
+
+test('Takt: ohne warme Messung zählt eine warme Lesung warmRatio der kalten (kein alter Takt an der Kante)', () => {
+  // Erste (kalte) Lesung 1150 ms: In der ersten Fassung von Mining 0.3.1 galt sie auch als warm, das schaltete den alten Takt ein, und die
+  // zweite Lesung des Paars kam erst nach 1150 / 0,3 = 3,8 s.
+  const s = new ScanScheduler();
+  s.tick(0, 7);
+  assert.equal(s.decide(0, { changed: null, steady: null }), 'nachsehen');
+  s.read(1150, 1150, 'nachsehen', { outcome: 'offen', panel: true, news: false, wall: 1150, pairAt: PAIR_HOLD_MS });
+  assert.equal(s.warmCost, Math.round(0.7 * 1150 * 1e6) / 1e6);
+  assert.equal(s.slowPc, false);
+  s.tick(PAIR_HOLD_MS, 7);
+  assert.equal(s.decide(PAIR_HOLD_MS, { changed: false, steady: true }), 'entscheiden', 'zweite Lesung sobald das Paar zählen kann');
+  // Mit gemessenen warmen Lesungen über der Kante gilt der alte Takt weiterhin
+  s.read(PAIR_HOLD_MS + 1200, 1200, 'entscheiden', { outcome: 'ruhig', panel: true, news: true, adopted: true, wall: 1200 });
+  assert.equal(s.slowPc, true);
+});
+
+test('Takt auf einem langsamen PC: Konto-Listen wachsen nicht (1 h flackerndes Bild)', () => {
+  const s = new ScanScheduler();
+  for (let i = 0; i < 3; i++) s.read(0, 1400, 'nachsehen', { outcome: 'ruhig', panel: true, news: false });
+  let t = 0;
+  let most = 0;
+  let k = 0;
+  while (t < 3_600_000) {
+    s.tick(t, 7);
+    const why = s.decide(t, { changed: k++ % 2 === 0, steady: false });
+    if (why) {
+      s.read(t + 1400, 1400, why, { outcome: 'ruhig', panel: true, news: false, wall: 1400 });
+      t += 1400;
+    }
+    t += s.nextDelay(t);
+    most = Math.max(most, s.window.size);
+  }
+  assert.ok(most <= 10_000 / 250 + 10, `höchstens ${most} Einträge im Konto`);
 });
 
 test('CPU von Radar und Scan-Lesung: Radar-Bilder ganz in einer Lesung zählen nicht für die Lesung', () => {
@@ -715,6 +899,35 @@ test('Änderungsdetektor: gleiches Panel verschoben/verrauscht gleich, anderer S
   assert.equal(det.check(none).changed, null);
 });
 
+test('Änderungsdetektor: eine geänderte Ziffer und eine umgefärbte Resistenz-Zeile sind eine Änderung', async () => {
+  // Befund 0.3.9: Der Detektor verglich nur die Helligkeit über ganze 32er-Fenster; Resistenz weiß -> grün (Modul am
+  // Stein) lag bei 0,002 (Schwelle 0,025), in der ersten Fassung von Mining 0.3.1 also erst beim nächsten "nachsehen" gelesen.
+  const frame = await regionFrame('region-confirmed-6079kg.png');
+  const det = new ChangeDetector([REGION[0], REGION[1]], PROSPECTOR_1080.panel, PROSPECTOR_1080.search);
+  det.setReference(frame, [0, 0]);
+  // Masse "6079": letzte Ziffer (Spalten 319..329) durch die erste (288..298) ersetzen
+  const digit = { ...frame, data: Buffer.from(frame.data) };
+  for (let y = 172; y < 186; y++) {
+    for (let x = 0; x < 11; x++) for (let k = 0; k < 3; k++) digit.data[(y * 640 + 319 + x) * 3 + k] = frame.data[(y * 640 + 288 + x) * 3 + k];
+  }
+  let c = det.check(digit);
+  assert.equal(c.changed, true, `Ziffer: ${c.diffRef}`);
+  // Resistenz "0%" weiß -> grün (Rot und Blau der Schrift auf 30 %)
+  const green = { ...frame, data: Buffer.from(frame.data) };
+  for (let y = 191; y < 205; y++) {
+    for (let x = 295; x < 345; x++) {
+      const d = (y * 640 + x) * 3;
+      if (Math.max(frame.data[d], frame.data[d + 1], frame.data[d + 2]) > 110) {
+        green.data[d] = Math.floor(green.data[d] * 0.3);
+        green.data[d + 2] = Math.floor(green.data[d + 2] * 0.3);
+      }
+    }
+  }
+  c = det.check(green);
+  assert.equal(c.changed, true, `Resistenz grün: ${c.diffRef}`);
+  assert.equal(det.check(frame).changed, false, 'unverändert');
+});
+
 // ---------- Zeitlinie: Erscheinen bis Übernahme ----------
 const STONES = loadStones();
 /** Kosten wie gemessen (Mining 0.3.1, BlackHaloOCR, Median): Lesung mit Panel, Prüfung (Aufnahme + Detektor). */
@@ -737,11 +950,13 @@ function countingRead(shot, p) {
  * bis switchAt, dann Stein b. Jede Lesung liefert das nächste der 4 echten Bilder des Steins (Start bei s bzw. t). Der
  * Detektor sieht genau den Steinwechsel (detect: false: übersieht ihn immer). countMs: so lange zählen die Werte von b
  * nach dem Wechsel hoch (jede Prüfung ein anderes Bild, Zwischenstände so sicher gelesen wie im Bild: schlimmster
- * Fall). strict: false lässt die strengere Paar-Regel nach einer Änderung weg (nur zum Vergleich). old: Takt bis 0.3.0
- * (scanPause nach jeder Lesung, alte Kosten). cost/share: Kosten je Lesung und CPU-Anteil.
+ * Fall). stepMs: Werte zählen stattdessen in stepN Stufen hoch, jede steht stepMs (Zwischenstand steht still); seeFinal:
+ * false: den letzten Übergang zum Endwert sieht der Detektor nicht (nur eine Ziffer anders). strict: false lässt die
+ * strengere Paar-Regel nach einer Änderung weg, hold: false die Regel 6 (Werte 3 s gleich; beides nur zum Vergleich).
+ * old: Takt bis Mining 0.3.0 (scanPause nach jeder Lesung, alte Kosten). cost/share: Kosten je Lesung und CPU-Anteil.
  * Ergebnis: Zeit vom Wechsel bis zur Übernahme von b (null: nicht in 40 s), falsch grüne Werte, CPU-Protokoll.
  */
-function timeline(a, b, s, t, { detect = true, old = false, switchAt = 12_000, until = switchAt + 40_000, countMs = 0, strict = true, cost = old ? COST_OLD : COST, share = 0.3 } = {}) {
+function timeline(a, b, s, t, { detect = true, old = false, switchAt = 12_000, until = switchAt + 40_000, countMs = 0, stepMs = 0, stepN = 3, seeFinal = true, strict = true, hold = true, cost = old ? COST_OLD : COST, share = 0.3 } = {}) {
   const sched = new ScanScheduler({ cpuShare: share });
   const voter = new LiveScanVoter();
   let scan = empty();
@@ -755,7 +970,9 @@ function timeline(a, b, s, t, { detect = true, old = false, switchAt = 12_000, u
   let now = 0;
   while (now < until && latency === null) {
     const counting = now >= switchAt && now < switchAt + countMs;
-    const key = now < switchAt ? a : counting ? `${b}@${now}` : b;
+    const stepping = stepMs > 0 && now >= switchAt && now < switchAt + stepN * stepMs;
+    const stage = stepping ? Math.floor((now - switchAt) / stepMs) : -1;
+    const key = now < switchAt ? a : counting ? `${b}@${now}` : stepping && (seeFinal || stage < stepN - 1) ? `${b}@s${stage}` : b;
     let check = { changed: null, steady: null };
     if (ref !== null) {
       const changed = detect ? key !== ref : false;
@@ -775,14 +992,15 @@ function timeline(a, b, s, t, { detect = true, old = false, switchAt = 12_000, u
     const stone = now < switchAt ? a : b;
     const shots = STONES[stone].shots;
     const shot = shots[count[stone]++ % shots.length];
-    const r = counting ? countingRead(shot, (now - switchAt) / countMs) : shotRead(shot);
+    const r = counting ? countingRead(shot, (now - switchAt) / countMs) : stepping ? countingRead(shot, (stage + 1) / (stepN + 1)) : shotRead(shot);
     const end = now + cost.wall;
     ref = key;
     const changed = !old && check.changed === true && why === 'Änderung';
     const same = voter.repeats(r);
     const falseAlarm = changed && same;
     if (changed) voter.forgetPair();
-    const step = voter.next(structuredClone(r), scan, !old && strict && (check.changed !== false || check.steady === false));
+    // Mit Beginn der Lesung (Regel 6, wie index.ts); der alte Takt (bis Mining 0.3.0) kannte das nicht
+    const step = voter.next(structuredClone(r), scan, !old && strict && (check.changed !== false || check.steady === false), old || !hold ? undefined : now);
     if (step.kind === 'new' || step.kind === 'update') scan = structuredClone(step.scan);
     if (step.kind === 'new') {
       rock = stone;
@@ -800,7 +1018,7 @@ function timeline(a, b, s, t, { detect = true, old = false, switchAt = 12_000, u
       now = end + scanPause(open ? 'liest' : 'übernommen', cost.wall, cost.cpu, { ...DEFAULT_SCAN_PACING, cpuShare: share });
     } else {
       const outcome = open ? 'offen' : Object.keys(scan.marks ?? {}).length ? 'verbessern' : 'ruhig';
-      sched.read(end, cost.cpu, why, { outcome, panel: true, news: step.kind !== 'none', adopted: step.kind === 'new', same, wall: cost.wall });
+      sched.read(end, cost.cpu, why, { outcome, panel: true, news: step.kind !== 'none', adopted: step.kind === 'new', same, wall: cost.wall, pairAt: voter.pairFrom ?? undefined });
       now = end + sched.nextDelay(end);
     }
   }
@@ -838,16 +1056,18 @@ test('Live lesen Zeitlinie an 11 echten Steinen (alle Wechsel, alle Startbilder)
     Object.entries(res).map(([k, v]) => [k, { median: quantile(v, 0.5), p90: quantile(v, 0.9), within3s: v.filter((x) => x <= 3000).length / v.length, never: never[k], n: v.length }]),
   );
   const info = JSON.stringify(stats);
-  // Gemessen (Mining 0.3.1, Kosten wie oben): neu Median 2,15 s, 85 % bis 3 s, p90 11,0 s; alt (0.3.0) Median 5,6 s,
-  // p90 12,3 s; Detektor blind Median 11,9 s (nachsehen erst, wenn danach drei Lesungen ins Konto passen). Der Rest (p90) sind Steine, deren 4 Bilder sich paarweise widersprechen
-  // (Modul zwischen den Aufnahmen verstellt): Dort entscheidet erst ein späteres Paar, mit jedem Takt.
-  assert.ok(stats.neu.median <= 2500, info);
-  assert.ok(stats.neu.within3s >= 0.8, info);
-  assert.ok(stats.alt.median >= 2 * stats.neu.median, info);
+  // Gemessen (nach der Endprüfung von 0.3.9, Kosten wie oben): neu Median 4,7 s, p90 10,1 s; alt (0.3.0) Median 5,6 s, p90 12,3 s;
+  // Detektor blind Median 7,2 s (nachsehen ohne Anlass alle ~5 s). In der ersten Fassung von Mining 0.3.1 war neu der Median 2,15 s: Das
+  // Paar kam aus zwei Lesungen ~1 s auseinander, so konnte ein Zwischenstand, der 1–3 s still steht, grün werden. Seit
+  // Regel 6 (liveScan.ts) zählt ein Paar erst nach PAIR_HOLD_MS gleicher Lesung. Der Rest (p90) sind Steine, deren 4
+  // Bilder sich paarweise widersprechen (Modul zwischen den Aufnahmen verstellt): Dort entscheidet erst ein späteres
+  // Paar, mit jedem Takt.
+  assert.ok(stats.neu.median <= 5000, info);
+  assert.ok(stats.neu.median < stats.alt.median, info);
   assert.ok(stats.neu.p90 < stats.alt.p90, info);
   assert.ok(stats.neu.never <= stats.alt.never, info);
   // Übersieht der Detektor den Wechsel, holt "nachsehen" ihn nach (langsamer, nie falsch, nie ganz verpasst)
-  assert.ok(stats.blind.median <= DEFAULT_SCAN_SCHEDULE.windowMs + 3000, info);
+  assert.ok(stats.blind.median <= 8000, info);
   assert.equal(stats.blind.never, stats.alt.never, info);
   assert.ok(worst <= 3000, `höchstes 10-s-Fenster ${worst} ms CPU`);
 });
@@ -866,20 +1086,46 @@ test('Live lesen Zeitlinie: Werte zählen beim Einblenden 1,5–5 s hoch, nie ei
           assert.deepEqual(r.wrong, [], `${countMs} ms: grün falsch`);
           if (r.latency !== null) lat.push(r.latency);
           worst = Math.max(worst, worstWindow(r.log));
-          // Gegenprobe ohne die strengere Paar-Regel nach einer Änderung: dann werden Zwischenstände grün
-          loose += timeline(a, b, 0, t, { countMs, strict: false }).wrong.length;
+          // Gegenprobe ohne die strengere Paar-Regel nach einer Änderung und ohne Regel 6: dann werden Zwischenstände grün
+          loose += timeline(a, b, 0, t, { countMs, strict: false, hold: false }).wrong.length;
         }
       }
     }
-    // Gemessen (Kosten wie oben): Median ab dem Wechsel 1,5 s Zählen 4,6 s, 3 s 5,8 s, 5 s 11,0 s; alter Takt bei 3 s
-    // 8,9 s mit 17 falsch grünen Werten. Ohne die Regel bei 5 s 102 falsch grüne Werte.
+    // Gemessen (nach der Endprüfung von 0.3.9, Kosten wie oben): Median ab dem Wechsel 1,5 s Zählen 6,3 s, 3 s 8,3 s, 5 s 11,3 s; alter
+    // Takt 8,9 / 8,9 / 12,3 s mit 3 / 3 / 54 falsch grünen Werten. Ohne die Regel bei 5 s falsch grüne Werte.
     assert.ok(quantile(lat, 0.5) <= countMs + 6500, `${countMs} ms: Median ${quantile(lat, 0.5)}`);
     assert.ok(worst <= 3000, `${countMs} ms: höchstes 10-s-Fenster ${worst}`);
     if (countMs === 5000) assert.ok(loose > 0, 'Gegenprobe: ohne die Regel falsch grün');
   }
 });
 
-test('Live lesen Zeitlinie: langsamer PC und kleiner Anteil nicht langsamer als der alte Takt', () => {
+test('Live lesen Zeitlinie: Zwischenstand steht 1,1–2,9 s still (Werte zählen in Stufen), nie grün', () => {
+  // Befund 0.3.9: Zählen die Werte beim Einblenden in Stufen hoch und steht eine Stufe 1,1–3 s, bildeten zwei Lesungen
+  // derselben Stufe ein stabiles Paar: Der Zwischenstand wurde grün (seeFinal: false: den letzten Schritt sieht der
+  // Detektor nicht, wie bei einer einzelnen geänderten Ziffer). Regel 6 (PAIR_HOLD_MS) hält das bis 3 s.
+  const names = Object.keys(STONES);
+  let loose = 0;
+  for (const stepMs of [1100, 1400, 1800, 2400, 2900]) {
+    for (const seeFinal of [true, false]) {
+      const lat = [];
+      for (const a of names) {
+        for (const b of names) {
+          if (a === b) continue;
+          for (const t of [0, 2]) {
+            const r = timeline(a, b, 0, t, { stepMs, seeFinal });
+            assert.deepEqual(r.wrong, [], `Stufe ${stepMs} ms, Endwert gesehen ${seeFinal}: grün falsch`);
+            if (r.latency !== null) lat.push(r.latency);
+            if (stepMs >= 1800 && t === 0) loose += timeline(a, b, 0, t, { stepMs, seeFinal, hold: false }).wrong.length;
+          }
+        }
+      }
+      assert.ok(lat.length >= 0.9 * names.length * (names.length - 1) * 2, `Stufe ${stepMs}/${seeFinal}: ${lat.length} übernommen`);
+    }
+  }
+  assert.ok(loose > 0, 'Gegenprobe: ohne Regel 6 wird ein Zwischenstand grün');
+});
+
+test('Live lesen Zeitlinie: langsamer PC und kleiner Anteil halten das Konto, kaum langsamer als der alte Takt', () => {
   const names = Object.keys(STONES);
   for (const [label, neu, alt] of [
     ['Lesung 1,36 s', { cost: { wall: 1360, cpu: 1360 } }, { old: true, cost: { wall: 1900, cpu: 2000 } }],
@@ -887,6 +1133,7 @@ test('Live lesen Zeitlinie: langsamer PC und kleiner Anteil nicht langsamer als 
   ]) {
     const res = { neu: [], alt: [] };
     let worst = 0;
+    const cap = (neu.share ?? 0.3) * 10_000;
     for (const a of names) {
       for (const b of names) {
         if (a === b) continue;
@@ -896,16 +1143,19 @@ test('Live lesen Zeitlinie: langsamer PC und kleiner Anteil nicht langsamer als 
           assert.deepEqual(n.wrong, [], `${label}: grün falsch`);
           if (n.latency !== null) res.neu.push(n.latency);
           if (o.latency !== null) res.alt.push(o.latency);
-          worst = Math.max(worst, worstWindow(n.log) - worstWindow(o.log));
+          worst = Math.max(worst, worstWindow(n.log));
         }
       }
     }
-    // Gemessen: Lesung 1,36 s Median 7,7 s (alt 9,9 s mit 2 s je Lesung), Anteil 0,15 7,2 s (alt 9,0 s)
+    // Gemessen (nach der Endprüfung von 0.3.9): Lesung 1,36 s Median 12,1 s, p90 16,7 s (alt 9,9 / 23,2 s mit 2 s je Lesung), Anteil 0,15
+    // 10,0 / 14,7 s (alt 9,0 / 22,3 s). In der ersten Fassung von Mining 0.3.1 war der Median kürzer (7,7 / 7,2 s), aber ein Paar aus zwei
+    // Lesungen ~1,4 s auseinander (Zwischenstand grün möglich) und 10-s-Fenster bis cap plus eine Lesung. Jetzt hält
+    // jedes Fenster den Anteil (plus die Prüfungen), dafür etwas später im Median.
     const info = `${label}: neu ${quantile(res.neu, 0.5)}/${quantile(res.neu, 0.9)}, alt ${quantile(res.alt, 0.5)}/${quantile(res.alt, 0.9)}`;
-    assert.ok(quantile(res.neu, 0.5) <= quantile(res.alt, 0.5), info);
+    assert.ok(quantile(res.neu, 0.5) <= 1.3 * quantile(res.alt, 0.5), info);
     assert.ok(quantile(res.neu, 0.9) <= quantile(res.alt, 0.9), info);
     assert.ok(res.neu.length >= res.alt.length, info);
-    assert.ok(worst <= 200, `${label}: 10-s-Fenster höchstens wie beim alten Takt (+${worst} ms)`);
+    assert.ok(worst <= cap + 3 * COST.tick, `${label}: höchstes 10-s-Fenster ${worst} ms (cap ${cap})`);
   }
 });
 
