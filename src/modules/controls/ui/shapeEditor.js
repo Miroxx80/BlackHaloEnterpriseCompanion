@@ -392,7 +392,10 @@ export function evaluate(state) {
   if (r.error !== undefined) return { ok: false, error: r.error, errorPart: r.part ?? null, warnings: [], warnParts: [] };
   const shape = r.shape;
   const offset = { x: state.points[0].x - shape.points[0].x, y: state.points[0].y - shape.points[0].y };
-  const lb = labelBox(shape, shape.w, shape.h);
+  // Beschriftungsfeld in Formzellen (24 px): Blockraster auf der doppelt so feinen Fläche, halbiert (gerade Größen,
+  // also genau die Regel bis 0.3.9)
+  const fine = labelBox(shape, 2 * shape.w, 2 * shape.h);
+  const lb = { x: fine.x / 2, y: fine.y / 2, w: fine.w / 2, h: fine.h / 2 };
   const warnList = partsWarnings(shape);
   return {
     ok: true, shape, offset, mask: shapeMask(shape, shape.w, shape.h), label: { x: lb.x + offset.x, y: lb.y + offset.y, w: lb.w, h: lb.h },

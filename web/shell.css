@@ -411,7 +411,9 @@ body.offline .live i { background: var(--text-faint); animation: none; }
 .key.failed { --edge: var(--bad); --face: color-mix(in srgb, var(--bad) 18%, var(--s1)); }
 .key.failed .ic-l, .key.failed .kp-ic { color: var(--bad); }
 .key.failed .key-meta, .key.failed .kp-meta { color: var(--bad); }
-.key.failed { animation: shake .3s; }
+/* Wackeln bei Fehler bewegt nur den Inhalt, nie Klickfläche, Fläche oder Rand: sonst ragte der Knopf für einen Moment
+   bis 3 px in die Zellen des Nachbarn (ein Klick dort träfe diesen Knopf) */
+.key.failed > :not(.key-shape) { animation: shake .3s; }
 @keyframes shake { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
 body.offline .key { opacity: .55; }
 .keycap-action { min-width: 0; max-width: 100%; height: auto; min-height: 22px; padding: 2px 6px; font-size: 10px; line-height: 1.15; text-transform: none; overflow-wrap: anywhere; text-align: right; }
@@ -424,7 +426,8 @@ body.offline .key { opacity: .55; }
 .key[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
 .key-meta.na, .kp-meta.na { color: var(--warn); }
 
-/* Freie Anordnung: die ganze Fläche rechts der Seitenleiste unter dem Seitenkopf, Raster 24 px (wie CELL in canvasLayout.js) */
+/* Freie Anordnung: die ganze Fläche rechts der Seitenleiste unter dem Seitenkopf, Raster 12 px (CELL in canvasLayout.js),
+   jede zweite Linie kräftiger (24 px). Feste Größen von Griffen und Werkzeugen stehen in px, nicht in Zellen. */
 .view.is-canvas { max-width: none; display: flex; flex-direction: column; }
 .cv-top { position: relative; } /* Bezug für das Menü „Element hinzufügen“; ab 521 px und am Handy beim Anordnen: sticky */
 @media (min-width: 521px) {
@@ -705,13 +708,16 @@ body.offline .key { opacity: .55; }
 
 /* Eigener seitlicher Scrollbereich: Eine breite Anordnung macht nie die Seite breiter (Handy: kein Herauszoomen) */
 .cv-wrap { display: flex; flex-direction: column; flex: 1 0 auto; min-width: 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
-.cv { --cell: 24px; position: relative; flex: 1 0 auto; min-width: var(--cv-w, 0px); min-height: var(--cv-h, 0px); }
+.cv { --cell: 12px; position: relative; flex: 1 0 auto; min-width: var(--cv-w, 0px); min-height: var(--cv-h, 0px); }
 .cv.is-editing {
   overflow-x: clip; /* Touch-Griffe ragen etwas über den Rand, die Seite soll deshalb nicht seitlich scrollen */
+  /* Raster: kräftige Linien alle 24 px (wie bis 0.3.9), dazwischen schwache Linien für die 12-px-Schritte */
   background-image:
     linear-gradient(to right, color-mix(in srgb, var(--line) 55%, transparent) 1px, transparent 1px),
-    linear-gradient(to bottom, color-mix(in srgb, var(--line) 55%, transparent) 1px, transparent 1px);
-  background-size: var(--cell) var(--cell);
+    linear-gradient(to bottom, color-mix(in srgb, var(--line) 55%, transparent) 1px, transparent 1px),
+    linear-gradient(to right, color-mix(in srgb, var(--line) 22%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--line) 22%, transparent) 1px, transparent 1px);
+  background-size: calc(2 * var(--cell)) calc(2 * var(--cell)), calc(2 * var(--cell)) calc(2 * var(--cell)), var(--cell) var(--cell), var(--cell) var(--cell);
 }
 .cv-item {
   position: absolute; container-type: size;
@@ -739,7 +745,7 @@ body.offline .key { opacity: .55; }
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px;
   border: var(--bw) dashed var(--line); color: var(--text-faint); font-size: var(--fs-s); text-align: center;
 }
-/* Überschrift: Schrift wächst mit der Höhe des Elements; Trennlinie: 2 px in der Mitte der Zelle */
+/* Überschrift: Schrift wächst mit der Höhe des Elements; Trennlinie: 2 px in der Mitte ihres 24 px breiten Streifens */
 .cv-heading-text {
   position: absolute; inset: 0; display: flex; align-items: center; gap: .5em; min-width: 0; margin: 0;
   font-family: var(--font-head); font-stretch: 87.5%; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
@@ -754,9 +760,9 @@ body.offline .key { opacity: .55; }
 }
 .cv-line.is-vertical .cv-line-bar { left: 50%; right: auto; top: 0; bottom: 0; width: 2px; height: auto; transform: translateX(-50%); background: linear-gradient(to bottom, var(--amber) 0 14px, var(--line-strong) 14px); }
 /* Gruppenrahmen (ui/groupGeometry.js): Rahmen im Hintergrund (z-index 0, alle anderen Elemente 1), Titelleiste oben
-   (2 Zellen = 48 px; im normalen Modus ein Knopf zum Einklappen, Tippziel am Handy), Körper durchsichtig und ohne Zeiger:
+   (GROUP_TITLE_H = 4 Zellen = 48 px; im normalen Modus ein Knopf zum Einklappen, Tippziel am Handy), Körper durchsichtig und ohne Zeiger:
    Klicks gehen an die Elemente darin. Stile ohne Farbwahl: durchgezogen, gestrichelt, Warnstreifen (--hazard wie
-   .hazard-strip). Eingeklappt ist der Knoten nur 2 Zellen hoch, der Rahmen schließt unter der Titelleiste. */
+   .hazard-strip). Eingeklappt ist der Knoten nur so hoch wie die Titelleiste, der Rahmen schließt darunter. */
 .cv-item { z-index: 1; }
 .cv-item.cv-group { --gb: 2px; z-index: 0; pointer-events: none; }
 .cv-group[data-style="hazard"] { --gb: 4px; }
@@ -764,7 +770,7 @@ body.offline .key { opacity: .55; }
 .cv-group[data-style="dashed"] > .cv-group-frame { border-style: dashed; }
 .cv-group[data-style="hazard"] > .cv-group-frame { border-image: var(--hazard) 4; }
 .cv-group-title {
-  position: absolute; top: 0; left: 0; right: 0; height: calc(2 * var(--cell)); pointer-events: auto;
+  position: absolute; top: 0; left: 0; right: 0; height: calc(var(--group-title-h, 4) * var(--cell)); pointer-events: auto;
   display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0; padding: 0 12px 0 0; -webkit-tap-highlight-color: transparent;
   border: var(--gb) solid transparent; border-bottom: var(--bw) solid var(--line); border-radius: 0; background: var(--s2); background-clip: padding-box;
   color: var(--text); cursor: pointer; text-align: left; font: inherit;
@@ -812,12 +818,12 @@ body.offline .key { opacity: .55; }
 .cv.is-editing .cv-line .cv-h-s, .cv.is-editing .cv-line .cv-h-se, .cv.is-editing .cv-line.is-vertical .cv-h-e { display: none; }
 .cv.is-editing .cv-line.is-vertical .cv-h-s { display: block; right: 0; }
 .cv.is-editing .cv-line .cv-h-e { bottom: 0; }
-.cv.is-editing .cv-line .cv-grip { width: var(--cell); height: var(--cell); }
+.cv.is-editing .cv-line .cv-grip { width: calc(2 * var(--cell)); height: calc(2 * var(--cell)); }
 .cv.is-editing .cv-line.is-vertical .cv-grip { border-right: 0; }
 /* Werkzeuge am gewählten Element (Button, Überschrift, Linie). Lage aus toolbarSpot (ui/canvasLayout.js) als data-tools:
    innen oben rechts, außen auf freien Zellen (unten, oben, rechts, links) oder kompakt innen. Sie verdecken nie ein
-   anderes Element, ein Klick darauf trifft also nur die Leiste. Reservierter Platz: 4 × 2 Zellen (Leiste 76 × 40 px),
-   kompakt 2 × 1 bzw. 1 × 2 Zellen (24-px-Werkzeuge). --tb-t/--tb-r: Zellen ab Oberkante bzw. rechter Kante. */
+   anderes Element, ein Klick darauf trifft also nur die Leiste. Reservierter Platz: 8 × 4 Zellen = 96 × 48 px (Leiste
+   76 × 40 px), kompakt 4 × 2 bzw. 2 × 4 Zellen (24-px-Werkzeuge). --tb-t/--tb-r: Zellen ab Oberkante bzw. rechter Kante. */
 .cv.is-editing :is(.cv-deco, .cv-button):is(:hover, :focus, :focus-within) .cv-deco-tools { display: flex; }
 .cv-deco-tools { position: absolute; top: calc(100% + 4px); right: 0; z-index: 6; gap: 4px; padding: 3px; background: var(--s2); border: var(--bw) solid var(--line-strong); border-radius: var(--r-1); }
 .cv-item[data-tools="above"] > .cv-deco-tools { top: auto; bottom: calc(100% + 4px); }
@@ -846,7 +852,7 @@ body.offline .key { opacity: .55; }
    liegt immer innen in der Titelleiste (toolbarSpot), der Titel macht ihr rechts Platz. */
 .cv.is-editing .cv-item.cv-group { outline-color: transparent; }
 .cv.is-editing .cv-item.cv-group:focus-visible { outline-color: var(--focus); }
-.cv.is-editing .cv-group::after { bottom: auto; height: calc(2 * var(--cell)); pointer-events: auto; }
+.cv.is-editing .cv-group::after { bottom: auto; height: calc(var(--group-title-h, 4) * var(--cell)); pointer-events: auto; }
 .cv.is-editing .cv-group :is(.cv-grip, .cv-h, .cv-deco-tools) { pointer-events: auto; }
 .cv.is-editing .cv-group:is(:hover, :focus, :focus-within) .cv-deco-tools { display: flex; }
 /* Rechts nur Platz für die Leiste, solange sie zu sehen ist: sonst bliebe bei schmalen Rahmen kein Platz für den Titel */
@@ -896,18 +902,19 @@ body.offline .key { opacity: .55; }
 .cv-item.is-custom.is-invalid .key-shape-edge { stroke: var(--bad) !important; }
 .cv-item.is-custom .cv-grip { left: calc(var(--lb-x, 0) * var(--cell)); top: calc(var(--lb-y, 0) * var(--cell)); }
 .cv.is-editing .cv-item.is-custom :is(.cv-h-e, .cv-h-s) { display: none; }
-/* Gewählter Button mit eigener Form: belegte Zellen rot umrandet (wie im Formen-Editor) */
+/* Gewählter Button mit eigener Form: belegte 12-px-Zellen rot umrandet und leicht gefüllt (wie im Formen-Editor), damit
+   auch schmale Stufen am Rand sichtbar sind */
 .cv-mask { display: none; }
 .cv.is-editing .cv-item.is-custom:is(:focus, :focus-within, .is-dragging) > .cv-mask { display: block; position: absolute; inset: 0; z-index: 4; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.cv-mask path { fill: none; stroke: var(--bad); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.cv-mask path { fill: color-mix(in srgb, var(--bad) 12%, transparent); stroke: var(--bad); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
 .cv-item.is-custom .cv-h-se { right: calc((var(--w) - var(--lb-x, 0) - var(--lb-w, var(--w))) * var(--cell)); bottom: calc((var(--h) - var(--lb-y, 0) - var(--lb-h, var(--h))) * var(--cell)); }
 .cv-item.is-custom .cv-size { right: calc((var(--w) - var(--lb-x, 0) - var(--lb-w, var(--w))) * var(--cell) + 20px); bottom: calc((var(--h) - var(--lb-y, 0) - var(--lb-h, var(--h))) * var(--cell) + 4px); }
 /* Freie Platzierung (shape.parts, ui/keyFace.js): Symbol, Text und Taste je in einem eigenen Kästchen, Lage in Prozent
    des Buttons (--kp-x/y/w/h aus partPercent, Bezug: ganzer Knopf, Padding spielt keine Rolle). --kp-cell = gestreckte
-   Zelle (24 px bei 1:1). Größen rechnet nur CSS aus Zelle und Kästchen (Container-Queries), bei jeder Buttongröße und
+   Formzelle (24 px bei 1:1 = 2 Zellen der Fläche). Größen rechnet nur CSS aus Zelle und Kästchen (Container-Queries), bei jeder Buttongröße und
    auf jedem Gerät. Nichts ragt aus seinem Kästchen (overflow), was aus dem Umriss ragt, schneidet clip-path am Knopf
    ab. Keine Klassen der Standardanordnung (key-top, key-label, key-meta, ic-l, keycap): deren Größenstufen greifen nicht. */
-.key[data-layout="free"] { --kp-cell: calc(min(var(--w, 8) / var(--sw), var(--h, 6) / var(--sh)) * var(--cell, 24px)); --kp-char: .63; }
+.key[data-layout="free"] { --kp-cell: calc(min(var(--w, 16) / var(--sw), var(--h, 12) / var(--sh)) * var(--cell, 12px)); --kp-char: .63; }
 .kp {
   position: absolute; left: var(--kp-x); top: var(--kp-y); width: var(--kp-w); height: var(--kp-h);
   min-width: 0; min-height: 0; overflow: hidden; pointer-events: none; container-type: size;
@@ -988,10 +995,10 @@ body.offline .key { opacity: .55; }
   .cv.is-editing .cv-heading-text { padding-left: 36px; }
   .cv.is-editing .cv-group-title { padding: 0 12px 0 32px; }
   .cv.is-editing .cv-group:is(:hover, :focus, :focus-within) > .cv-group-title { padding-right: 108px; }
-  /* Rahmen: große Griffe je Seite nach groupGrips (ui/canvasLayout.js): eine Zelle außen, wenn dort nichts liegt
+  /* Rahmen: große Griffe je Seite nach groupGrips (ui/canvasLayout.js): 24 px außen, wenn dort nichts liegt
      (data-grip-*="out"), sonst innen in der freien untersten Zeile bzw. rechten Spalte ("in"), sonst ein schmaler Streifen
      innen ("thin"). Sie fangen so nie die Berührung eines Nachbarn ab. */
-  .cv-group .cv-h-e { top: calc(2 * var(--cell)); bottom: 24px; right: -24px; width: 24px; }
+  .cv-group .cv-h-e { top: calc(var(--group-title-h, 4) * var(--cell)); bottom: 24px; right: -24px; width: 24px; }
   .cv-group .cv-h-s { left: 24px; right: 24px; bottom: -24px; height: 24px; }
   .cv-group .cv-h-se { right: -24px; bottom: -24px; width: 24px; height: 24px; }
   .cv-group .cv-h-se::before { right: 6px; bottom: 6px; }
@@ -1051,6 +1058,10 @@ body.offline .key { opacity: .55; }
 .alert .ic { color: var(--bad); }
 .alert p { margin: 0; flex: 1; font-size: 14px; }
 .alert b { font-family: var(--font-head); letter-spacing: .08em; text-transform: uppercase; color: var(--bad); margin-right: 4px; }
+/* Controls: Seite passt nicht mehr zur Version des Servers (Raster geändert), nur Neuladen hilft */
+.alert.cv-stale { background: color-mix(in srgb, var(--warn) 12%, var(--s1)); border-color: color-mix(in srgb, var(--warn) 60%, transparent); }
+.alert.cv-stale::before { background: repeating-linear-gradient(-45deg, var(--warn) 0 5px, var(--bg) 5px 10px); }
+.alert.cv-stale .ic { color: var(--warn); }
 
 .log { list-style: none; margin: 0; padding: 6px 0; font-size: var(--fs-s); }
 .log li { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 16px; }

@@ -8,7 +8,7 @@ import { el, icon } from '/ui.js';
 import {
   BULGE_STEP, FRAME_MAX, FRAME_MIN, PART_KEYS, PART_NAMES, POINTS_MAX, POINTS_MIN, SHAPE_NAME_MAX, clipPathOf, labelBox, svgPathOf,
 } from './shapeGeometry.js';
-import { cleanText } from './canvasLayout.js';
+import { CELL, cleanText } from './canvasLayout.js';
 import { fillKey } from './keyFace.js';
 import {
   NEW_FRAME, TEMPLATES, applyTemplate, bulgeAt, bulgeLimit, createHistory, deletePoint, edgeHandle, editorKey, evaluate, fitFrame, growPart,
@@ -27,8 +27,8 @@ const CELL_MAX = 56;
 const DRAG_SLOP = 6;
 /** Zwei Klicks bzw. Antippen auf denselben Kantengriff innerhalb dieser Zeit: Linie <-> Bogen. */
 const DOUBLE_TAP_MS = 450;
-/** Zellgröße der Vorschau, wenn sie hineinpasst (wie auf der Fläche). */
-const PREVIEW_CELL = 24;
+/** Zellgröße der Vorschau, wenn sie hineinpasst (wie auf der Fläche: 12 px). */
+const PREVIEW_CELL = CELL;
 
 const svg = (tag, attrs = {}) => {
   const e = document.createElementNS(SVG_NS, tag);
@@ -59,14 +59,14 @@ function previewKey(sample) {
   let lastKey = '';
   return {
     box,
-    /** Größe der Vorschau in Zellen für diese Form. */
-    size: (shape) => (sample.w > 0 && sample.h > 0 ? { w: sample.w, h: sample.h } : { w: shape.w, h: shape.h }),
+    /** Größe der Vorschau in Zellen der Fläche (12 px) für diese Form; ohne Beispiel der Rahmen (1 Formzelle = 2 Zellen). */
+    size: (shape) => (sample.w > 0 && sample.h > 0 ? { w: sample.w, h: sample.h } : { w: 2 * shape.w, h: 2 * shape.h }),
     /** shape: normalisierte Form (mit label bzw. parts) oder null (ungültig). maxW/maxH: verfügbarer Platz in px. */
     update(shape, maxW, maxH) {
       box.hidden = !shape;
       if (!shape) return;
       const { w: W, h: H } = this.size(shape);
-      const cell = Math.max(6, Math.min(PREVIEW_CELL, Math.floor(maxW / W), Math.floor(maxH / H)));
+      const cell = Math.max(3, Math.min(PREVIEW_CELL, Math.floor(maxW / W), Math.floor(maxH / H)));
       box.style.setProperty('--cell', `${cell}px`);
       box.style.width = `${W * cell}px`;
       box.style.height = `${H * cell}px`;

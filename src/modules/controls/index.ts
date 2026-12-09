@@ -217,7 +217,7 @@ const mod: BhModule = {
   manifest: {
     id: 'controls',
     name: 'Controls',
-    version: '0.8.0',
+    version: '0.9.0',
     roles: ['companion'],
     nav: { label: 'Controls', icon: 'controls', description: 'Fernbedienung' },
     ui: true,
@@ -564,6 +564,8 @@ const mod: BhModule = {
     });
 
     const deviceOf = (req: { query: unknown }) => (req.query as { device?: unknown } | undefined)?.device;
+    /** Antwort zu einem CanvasError: Meldung und (falls gesetzt) Kennung für die Oberfläche. */
+    const canvasFail = (err: CanvasError) => (err.code ? { error: err.message, code: err.code } : { error: err.message });
     ctx.http.get('/canvas', async (req, reply) => {
       try {
         return canvas.get(deviceOf(req));
@@ -579,7 +581,7 @@ const mod: BhModule = {
         if (!canvas.remove(deviceOf(req))) return reply.code(404).send({ error: 'Für dieses Gerät ist keine Anordnung gespeichert' });
         return { ok: true };
       } catch (err) {
-        if (err instanceof CanvasError) return reply.code(400).send({ error: err.message });
+        if (err instanceof CanvasError) return reply.code(err.status ?? 400).send(canvasFail(err));
         ctx.log.error('Anordnung nicht gelöscht:', err);
         return reply.code(500).send({ error: `Anordnung nicht gelöscht: ${(err as Error).message}` });
       }
@@ -589,7 +591,8 @@ const mod: BhModule = {
       try {
         return canvas.put(deviceOf(req), req.body, { groupEdits: groupsOn() });
       } catch (err) {
-        if (err instanceof CanvasError) return reply.code(err.status ?? 400).send({ error: err.message });
+        // 409 mit code 'veraltet': Seite einer älteren Version (Raster 24 px), sie soll neu laden
+        if (err instanceof CanvasError) return reply.code(err.status ?? 400).send(canvasFail(err));
         ctx.log.error('Anordnung nicht gespeichert:', err);
         return reply.code(500).send({ error: `Anordnung nicht gespeichert: ${(err as Error).message}` });
       }

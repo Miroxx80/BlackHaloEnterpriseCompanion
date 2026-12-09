@@ -288,19 +288,58 @@ export function shapeMask(shape, W, H) {
   return mask;
 }
 
+/** Kantenlänge eines Blocks für das automatische Beschriftungsfeld in Zellen der Fläche (24 px, siehe labelBox). */
+export const LABEL_BLOCK = 2;
+const boxCache = new WeakMap();
+
 /**
  * Beschriftungsfeld in Zellen des W × H-Buttons ({ x, y, w, h }, auch Bruchteile): das der Form (gestreckt), sonst
- * das größte achsenparallele Rechteck aus vollen Zellen (gleich groß: das mit der längeren kurzen Seite, dann oben,
- * dann links). Ohne volle Zelle das ganze Rechteck. Bei freier Platzierung (parts) gibt es kein label. Das automatische
- * Feld dient dann nur noch Griffen, Größenanzeige und Werkzeugleiste im Anordnen-Modus.
+ * automatisch nach dem Blockraster des Buttons (auch bei freier Platzierung, parts: dann nur für Griffe, Größenanzeige
+ * und Werkzeugleiste im Anordnen-Modus).
+ *
+ * Blockraster (ab 0.3.10, Zellen zu 12 px): Spalten und Zeilen werden von links oben in Blöcke zu LABEL_BLOCK Zellen
+ * (24 px) geteilt, bei ungerader Breite bzw. Höhe ist der letzte Block 1 Zelle breit bzw. hoch. Ein Block ist voll,
+ * wenn alle seine Zellen ganz in der Form liegen. Das Feld ist das größte Rechteck aus vollen Blöcken (Fläche in
+ * Zellen; gleich groß: das mit der längeren kurzen Seite, dann oben, dann links); ohne vollen Block das ganze
+ * Rechteck. Eigenschaften: Bei gerader Breite und Höhe ist das Feld genau das Doppelte der Regel bis 0.3.9 (volle
+ * 24-px-Zellen), umgerechnete Buttons springen also nicht. Die Kanten liegen immer auf dem 24-px-Raster des Buttons
+ * oder an seinem Rand; beim Ändern der Größe in 12-px-Schritten pendelt das Feld nicht um einzelne Zellen.
+ * Zwischengespeichert; das Ergebnis ist eine Kopie.
  */
 export function labelBox(shape, W, H) {
   if (shape.label) {
     const l = shape.label;
     return { x: (l.x * W) / shape.w, y: (l.y * H) / shape.h, w: (l.w * W) / shape.w, h: (l.h * H) / shape.h };
   }
+  let byShape = boxCache.get(shape);
+  if (!byShape) boxCache.set(shape, (byShape = new Map()));
+  const key = `${W}x${H}`;
+  let box = byShape.get(key);
+  if (!box) byShape.set(key, (box = autoLabelBox(shape, W, H)));
+  return { ...box };
+}
+
+/** Grenzen der Blöcke einer Seite mit n Zellen: [0, 2, 4, ..., n] (letzter Block 1 Zelle bei ungeradem n). */
+function blockEdges(n) {
+  const out = [];
+  for (let v = 0; v < n; v += LABEL_BLOCK) out.push(v);
+  out.push(n);
+  return out;
+}
+
+/** Automatisches Beschriftungsfeld (Blockraster, siehe labelBox). */
+function autoLabelBox(shape, W, H) {
   const areas = cellAreas(shape, W, H);
-  const full = (x, y) => areas[y * W + x] >= 1 - AREA_EPS;
+  const xs = blockEdges(W);
+  const ys = blockEdges(H);
+  const bw = xs.length - 1;
+  const bh = ys.length - 1;
+  const fullBlock = (bx, by) => {
+    for (let y = ys[by]; y < ys[by + 1]; y++) for (let x = xs[bx]; x < xs[bx + 1]; x++) if (areas[y * W + x] < 1 - AREA_EPS) return false;
+    return true;
+  };
+  const full = [];
+  for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) full[by * bw + bx] = fullBlock(bx, by);
   let best = null;
   const better = (r) => {
     if (!best) return true;
@@ -312,19 +351,19 @@ export function labelBox(shape, W, H) {
     if (ma !== mb) return ma > mb;
     return r.y < best.y || (r.y === best.y && r.x < best.x);
   };
-  // Größtes Rechteck: für jede obere Zeile y0 und untere Zeile y1 die längste Folge voller Spalten
-  for (let y0 = 0; y0 < H; y0++) {
-    const col = new Array(W).fill(true);
-    for (let y1 = y0; y1 < H; y1++) {
+  // Größtes Rechteck: für jede obere Blockzeile b0 und untere b1 die längsten Folgen voller Blockspalten
+  for (let b0 = 0; b0 < bh; b0++) {
+    const col = new Array(bw).fill(true);
+    for (let b1 = b0; b1 < bh; b1++) {
       let run = 0;
-      for (let x = 0; x <= W; x++) {
-        if (x < W) col[x] = col[x] && full(x, y1);
-        if (x < W && col[x]) {
+      for (let bx = 0; bx <= bw; bx++) {
+        if (bx < bw) col[bx] = col[bx] && full[b1 * bw + bx];
+        if (bx < bw && col[bx]) {
           run++;
           continue;
         }
         if (run) {
-          const r = { x: x - run, y: y0, w: run, h: y1 - y0 + 1 };
+          const r = { x: xs[bx - run], y: ys[b0], w: xs[bx] - xs[bx - run], h: ys[b1 + 1] - ys[b0] };
           if (better(r)) best = r;
         }
         run = 0;

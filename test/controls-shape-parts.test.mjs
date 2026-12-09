@@ -358,8 +358,8 @@ test('Keine Belegungsfolgen: parts und Wechsel Eigenes → Frei geben 200 ohne r
     const shape = (await send(base, 'POST', '/shapes', { name: 'Haus', points: HOUSE_POINTS, label: { x: 4, y: 2, w: 6, h: 6 } })).body;
     assert.equal((await send(base, 'PATCH', '/buttons/gear', { shape: `custom:${shape.id}` })).status, 200);
     // Dicht gepackt: Lichter in der Aussparung direkt an der Maske, Scan rechts ohne Abstand
-    const items = { gear: { x: 2, y: 0, w: 7, h: 5 }, lights: { x: 0, y: 3, w: 4, h: 3 }, scan: { x: 9, y: 0, w: 4, h: 3 } };
-    for (const dev of [DEV_A, DEV_B]) assert.equal((await send(base, 'PUT', `/canvas?device=${dev}`, { version: 1, items })).status, 200);
+    const items = { gear: { x: 4, y: 0, w: 14, h: 10 }, lights: { x: 0, y: 6, w: 8, h: 6 }, scan: { x: 18, y: 0, w: 8, h: 6 } };
+    for (const dev of [DEV_A, DEV_B]) assert.equal((await send(base, 'PUT', `/canvas?device=${dev}`, { version: 2, items })).status, 200);
     const before = snapshotFiles(join(dataRoot, 'controls'));
     assert.ok(Object.keys(before).length >= 2, Object.keys(before).join(', '));
 

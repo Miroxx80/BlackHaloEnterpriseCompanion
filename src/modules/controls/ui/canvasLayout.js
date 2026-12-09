@@ -1,5 +1,7 @@
 // Freie Anordnung der Controls-Seite: reine Rechenfunktionen ohne DOM (in Node testbar).
-// Ein Layout ist eine Map id -> { x, y, w, h } in Rasterzellen (0-basiert, Zelle = CELL Pixel im Quadrat).
+// Ein Layout ist eine Map id -> { x, y, w, h } in Rasterzellen (0-basiert, Zelle = CELL = 12 Pixel im Quadrat, ab
+// Layout-Version 2; bis 0.3.9 waren es 24 px, siehe migrateV1 in canvas.ts). Grenzen werden in Pixeln gedacht und
+// dokumentiert (z. B. Button mindestens 96 × 72 px), im Code stehen sie als Zellen.
 // Elemente: [{ id, kind }] mit kind 'button' | 'log' | 'telemetry' | 'ship'. IDs: buttonKey(Button-ID) bzw. PANEL_IDS.
 // Gestaltungselemente (kind 'heading' | 'line' | 'group') gibt es nur in der Anordnung, IDs "#h-...", "#l-..." bzw. "#g-...".
 // Die Grenzen müssen zu src/modules/controls/canvas.ts passen (der Server prüft genauso).
@@ -28,30 +30,48 @@ export const PANEL_IDS = { log: '@log', telemetry: '@telemetry', ship: '@ship' }
 export const buttonKey = (id) => (id.startsWith('@') || id.startsWith('#') ? `@${id}` : id);
 
 /** Kantenlänge einer Zelle in Pixeln. */
-export const CELL = 24;
-/** Größte Ausdehnung in Zellen (x + w und y + h). */
-export const CANVAS_MAX = 400;
-/** Kleinste und größte Größe je Elementart. Panels: Rückmeldung, Telemetrie, Schiff. */
+export const CELL = 12;
+/** Version der gespeicherten Anordnung (wie LAYOUT_VERSION in canvas.ts): 2 = Zellen zu 12 px. */
+export const LAYOUT_VERSION = 2;
+/** Größte Ausdehnung in Zellen (x + w und y + h): 800 Zellen = 9600 px. */
+export const CANVAS_MAX = 800;
+/**
+ * Kleinste und größte Größe je Elementart in Zellen (wie SIZE_LIMITS in canvas.ts). Panels: Rückmeldung, Telemetrie,
+ * Schiff. In px: Button 96 × 72 bis 1920 × 1440, Panel 192 × 144 bis 1920 × 1440, Überschrift 72 × 24 bis 1920 × 96.
+ */
 const LIMITS = {
-  button: { minW: 4, minH: 3, maxW: 80, maxH: 60 },
-  panel: { minW: 8, minH: 6, maxW: 80, maxH: 60 },
-  heading: { minW: 3, minH: 1, maxW: 80, maxH: 4 },
-  // Trennlinie: genau 1 Zelle dick, waagerecht oder senkrecht je nach Größe (siehe clampSize)
-  line: { minW: 1, minH: 1, maxW: 80, maxH: 60 },
+  button: { minW: 8, minH: 6, maxW: 160, maxH: 120 },
+  panel: { minW: 16, minH: 12, maxW: 160, maxH: 120 },
+  heading: { minW: 6, minH: 2, maxW: 160, maxH: 8 },
+  // Trennlinie: genau LINE_THICK Zellen (24 px) dick, mindestens LINE_MIN (48 px) lang, waagerecht oder senkrecht je
+  // nach Größe (siehe clampSize)
+  line: { minW: 2, minH: 2, maxW: 160, maxH: 120 },
   group: GROUP_LIMITS,
 };
+/** Dicke einer Trennlinie in Zellen (24 px) und ihre Mindestlänge (48 px). */
+export const LINE_THICK = 2;
+const LINE_MIN = 4;
 /** Höchstzahl Überschriften und Trennlinien (Gruppenrahmen zählen getrennt, MAX_GROUPS), Textlängen (wie im Server). */
 export const MAX_DECOR = 100;
 export const DECOR_TEXT_MAX = 60;
 export const NAME_MAX = 40;
-/** Standardgröße neuer Gestaltungselemente. */
-const DECOR_SIZE = { heading: { w: 12, h: 2 }, line: { w: 12, h: 1 }, group: { w: 16, h: 8 } };
+/** Standardgröße neuer Gestaltungselemente (Überschrift 288 × 48 px, Linie 288 × 24 px, Rahmen 384 × 192 px). */
+const DECOR_SIZE = { heading: { w: 24, h: 4 }, line: { w: 24, h: 2 }, group: { w: 32, h: 16 } };
 /** Standardgröße eines Buttons (192 × 144 px). */
-const TILE = { w: 8, h: 6 };
+const TILE = { w: 16, h: 12 };
 /** Breite der Rückmeldung, wenn sie rechts neben den Buttons steht (312 px). */
-const LOG_W = 13;
-/** Abstand zwischen Elementen der automatischen Anordnung. */
-export const GAP = 1;
+const LOG_W = 26;
+/** Abstand zwischen Elementen der automatischen Anordnung (24 px). */
+export const GAP = 2;
+/**
+ * Höchstzahl geprüfter Lagen je Vorgang der Platzsuche (findFree, mehrere Aufrufe teilen sich ein Budget, siehe
+ * newBudget). Erschöpft heißt „kein Platz“ (wie eine volle Fläche). Deterministisch (kein Zeitlimit), damit Server und
+ * Oberfläche gleich entscheiden; schützt den Server vor sekundenlangen Suchen auf einer vollen Fläche (Tastendrücke
+ * laufen über denselben Prozess). Gemessen: siehe ENTWICKLUNG.md (Platzsuche).
+ */
+export const SEARCH_BUDGET = 200_000;
+/** Neues Prüfbudget für einen Vorgang (ein Objekt, das alle Suchen des Vorgangs gemeinsam aufbrauchen). */
+export const newBudget = (left = SEARCH_BUDGET) => ({ left });
 
 const limitsOf = (kind) => LIMITS[kind] ?? LIMITS.panel;
 
@@ -99,6 +119,15 @@ export function snap(px) {
   return n === 0 ? 0 : n; // kein -0
 }
 
+/**
+ * Einrasten mit Hysterese (Finger, Stift): Die Zelle wechselt von prev erst, wenn der Weg px mehr als eine halbe Zelle
+ * plus slop Pixel von prev · CELL entfernt ist. Zittern um eine Grenze lässt die Lage so stehen.
+ */
+export function snapSticky(px, prev, slop) {
+  if (Math.abs(px - prev * CELL) <= CELL / 2 + slop) return prev;
+  return snap(px);
+}
+
 /** Schneiden sich zwei Rechtecke (gemeinsame Fläche)? Dieselbe Funktion wie rectsIntersect in groupGeometry.js. */
 export const overlaps = rectsIntersect;
 
@@ -114,21 +143,38 @@ const inCanvas = (r) => r.x >= 0 && r.y >= 0 && r.x + r.w <= CANVAS_MAX && r.y +
  * Rechteck, kein Rahmen); gap: rect samt Belegung um so viele Zellen vergrößert (Abstand, dieselben Regeln); occ: siehe
  * oben; groupsSolid: Rahmen belegen ihr ganzes Rechteck (automatische Platzierung).
  */
-export function collisions(layout, rect, exceptId, { occ = null, self = exceptId, gap = 0, groupsSolid = false } = {}) {
-  const cand = gap ? grow(rect, gap) : rect;
-  const mask = growMask(maskOf(occ, self, rect), rect.w, rect.h, gap);
+export function collisions(layout, rect, exceptId, opts = {}) {
+  return collider(layout, rect.w, rect.h, exceptId, opts)(rect.x, rect.y);
+}
+
+/**
+ * collisions für viele Lagen eines w × h-Rechtecks (Platzsuche): Masken und Arten der anderen Elemente werden einmal
+ * bestimmt, nicht je Lage. Gibt (x, y) => IDs zurück, Ergebnis wie collisions(layout, { x, y, w, h }, exceptId, opts).
+ */
+function collider(layout, w, h, exceptId, { occ = null, self = exceptId, gap = 0, groupsSolid = false } = {}) {
+  const mask = growMask(maskOf(occ, self, { w, h }), w, h, gap);
   const selfGroup = isGroupId(self);
   const test = groupsSolid ? solidConflict : pairConflict;
-  const out = [];
-  for (const [id, p] of layout) {
-    if (id === exceptId) continue;
-    const group = isGroupId(id);
-    const hit = group || selfGroup
-      ? test({ rect: p, mask: null, group }, { rect: cand, mask, group: selfGroup })
-      : occupiedOverlap(p, maskOf(occ, id, p), cand, mask);
-    if (hit) out.push(id);
-  }
-  return out;
+  const others = [];
+  for (const [id, p] of layout) if (id !== exceptId) others.push({ id, p, group: isGroupId(id), m: maskOf(occ, id, p) });
+  // Jede Regel verlangt, dass sich die Rechtecke schneiden: je Zeile nur die Elemente, die ihre Höhe schneiden
+  let bandY = null;
+  let band = others;
+  return (x, y) => {
+    const cand = { x: x - gap, y: y - gap, w: w + 2 * gap, h: h + 2 * gap };
+    if (y !== bandY) {
+      bandY = y;
+      band = others.filter(({ p }) => p.y < cand.y + cand.h && cand.y < p.y + p.h);
+    }
+    const out = [];
+    for (const { id, p, group, m } of band) {
+      const hit = group || selfGroup
+        ? test({ rect: p, mask: null, group }, { rect: cand, mask, group: selfGroup })
+        : occupiedOverlap(p, m, cand, mask);
+      if (hit) out.push(id);
+    }
+    return out;
+  };
 }
 
 /** true, wenn rect für id an dieser Stelle erlaubt ist (in der Fläche, keine Überlappung, Regeln der Gruppenrahmen). */
@@ -136,15 +182,18 @@ export function canPlace(layout, id, rect, occ = null) {
   return inCanvas(rect) && collisions(layout, rect, id, { occ }).length === 0;
 }
 
+/** Senkrechte Trennlinie (schmal und höher als breit)? */
+export const isVerticalLine = (r) => r.w === LINE_THICK && r.h > LINE_THICK;
+
 /**
  * Größe auf die Grenzen der Elementart begrenzen. Trennlinie: die längere Seite bestimmt die Richtung,
- * die andere ist genau 1 Zelle (mindestens 2 Zellen lang).
+ * die andere ist genau LINE_THICK Zellen (mindestens LINE_MIN Zellen lang).
  */
 export function clampSize(kind, w, h) {
   const l = limitsOf(kind);
   const cw = (v) => Math.min(l.maxW, Math.max(l.minW, v));
   const ch = (v) => Math.min(l.maxH, Math.max(l.minH, v));
-  if (kind === 'line') return w >= h ? { w: Math.max(2, cw(w)), h: 1 } : { w: 1, h: Math.max(2, ch(h)) };
+  if (kind === 'line') return w >= h ? { w: Math.max(LINE_MIN, cw(w)), h: LINE_THICK } : { w: LINE_THICK, h: Math.max(LINE_MIN, ch(h)) };
   return { w: cw(w), h: ch(h) };
 }
 
@@ -152,7 +201,7 @@ export function clampSize(kind, w, h) {
 function isValidRect(r, kind) {
   if (!r || typeof r !== 'object' || ![r.x, r.y, r.w, r.h].every(Number.isInteger)) return false;
   const l = limitsOf(kind);
-  if (kind === 'line' && (Math.min(r.w, r.h) !== 1 || Math.max(r.w, r.h) < 2)) return false;
+  if (kind === 'line' && (Math.min(r.w, r.h) !== LINE_THICK || Math.max(r.w, r.h) < LINE_MIN)) return false;
   return r.w >= l.minW && r.h >= l.minH && r.w <= l.maxW && r.h <= l.maxH && inCanvas(r);
 }
 
@@ -168,10 +217,9 @@ export function moveRect(orig, dx, dy) {
 export function resizeBy(orig, kind, dw, dh) {
   if (kind === 'line') {
     const l = LIMITS.line;
-    const vertical = orig.w === 1 && orig.h > 1;
-    return vertical
-      ? { x: orig.x, y: orig.y, w: 1, h: Math.min(l.maxH, Math.max(2, orig.h + dh)) }
-      : { x: orig.x, y: orig.y, w: Math.min(l.maxW, Math.max(2, orig.w + dw)), h: 1 };
+    return isVerticalLine(orig)
+      ? { x: orig.x, y: orig.y, w: LINE_THICK, h: Math.min(l.maxH, Math.max(LINE_MIN, orig.h + dh)) }
+      : { x: orig.x, y: orig.y, w: Math.min(l.maxW, Math.max(LINE_MIN, orig.w + dw)), h: LINE_THICK };
   }
   return { x: orig.x, y: orig.y, ...clampSize(kind, orig.w + dw, orig.h + dh) };
 }
@@ -222,28 +270,47 @@ export function extent(layout) {
   return { w, h };
 }
 
+/** Kleinstes Vielfaches von step, das mindestens v ist. */
+const ceilTo = (v, step) => Math.ceil(v / step) * step;
+
 /**
  * Erster freier Platz für ein w×h-Rechteck, zeilenweise von oben links (ab Zeile fromY), innerhalb von cols
  * Spalten (ist das Rechteck breiter als cols, dann ganz links). gap: so viele Zellen Abstand zu anderen
  * Elementen. id: Element, das dorthin soll (seine Belegung nach occ; ohne: ganzes Rechteck). null, wenn die
- * Fläche voll ist. Optionen: groupsSolid (Standard: an, automatische Platzierung legt nie etwas in einen Rahmen),
- * x0/y0/maxY: kleinerer Suchbereich (Spalten x0 bis cols - w, Zeilen y0 bis maxY - h, z. B. Körper eines Rahmens).
+ * Fläche voll ist oder das Prüfbudget aufgebraucht. Optionen: groupsSolid (Standard: an, automatische Platzierung legt
+ * nie etwas in einen Rahmen), x0/y0/maxY: kleinerer Suchbereich (Spalten x0 bis cols - w, Zeilen y0 bis maxY - h, z. B.
+ * Körper eines Rahmens), budget: gemeinsames Prüfbudget des Vorgangs (newBudget; ohne: eigenes mit SEARCH_BUDGET).
+ * Suchraster: erst nur gerade x und y (24-px-Raster wie bis 0.3.9: automatisch platzierte Elemente landen dort, wo sie
+ * früher lagen), danach, wenn dort nichts frei ist, jede Zelle (feine Lücken). Zeilen werden höchstens bis unter das
+ * unterste Element (plus Abstand) geprüft: Ab dort ist jede Lage frei, das ändert kein Ergebnis.
  */
-export function findFree(layout, w, h, cols, fromY = 0, gap = 0, occ = null, id = null, { groupsSolid = true, x0 = 0, y0 = 0, maxY = CANVAS_MAX } = {}) {
+export function findFree(layout, w, h, cols, fromY = 0, gap = 0, occ = null, id = null, { groupsSolid = true, x0 = 0, y0 = 0, maxY = CANVAS_MAX, budget = newBudget() } = {}) {
   const lastX = Math.max(x0, Math.min(cols, CANVAS_MAX) - w);
   const own = maskOf(occ, id, { w, h });
   // Überspringen ist nur sicher, wo jede Lage bis hinter das störende Element ebenfalls stört: nicht bei Masken und im
   // Regelmodus nicht bei Rahmen (weiter rechts kann ein Element ganz im Körper liegen)
   const skip = !own && (groupsSolid || !isGroupId(id));
-  const bottom = Math.min(maxY, CANVAS_MAX);
-  for (let y = Math.max(y0, fromY); y + h <= bottom; y++) {
-    for (let x = x0; x <= lastX; x++) {
-      const hit = collisions(layout, { x, y, w, h }, id ?? undefined, { occ, self: id, gap, groupsSolid });
-      if (hit.length === 0) return { x, y, w, h };
-      // Hinter das störende Element springen (spart Prüfungen); nur über Rechtecke, eine Aussparung könnte frei sein
-      if (!skip) continue;
-      const rects = hit.filter((o) => !maskOf(occ, o, layout.get(o)) && (groupsSolid || !isGroupId(o)));
-      if (rects.length) x = Math.max(x, Math.max(...rects.map((o) => layout.get(o).x + layout.get(o).w + gap)) - 1);
+  const lastRow = Math.min(maxY, CANVAS_MAX) - h;
+  const start = Math.max(y0, fromY);
+  // Unterkante aller Elemente plus Abstand: Eine Lage ab dieser Zeile schneidet nichts mehr
+  let below = 0;
+  for (const p of layout.values()) below = Math.max(below, p.y + p.h + gap);
+  const hits = collider(layout, w, h, id ?? undefined, { occ, self: id, gap, groupsSolid });
+  for (const step of [2, 1]) {
+    const lastY = Math.min(lastRow, Math.max(ceilTo(start, step), ceilTo(below, step)));
+    for (let y = ceilTo(start, step); y <= lastY; y += step) {
+      for (let x = ceilTo(x0, step); x <= lastX; x += step) {
+        // Gerade Lagen hat der erste Durchgang schon geprüft
+        if (step === 1 && x % 2 === 0 && y % 2 === 0) continue;
+        if (budget.left <= 0) return null;
+        budget.left--;
+        const hit = hits(x, y);
+        if (hit.length === 0) return { x, y, w, h };
+        // Hinter das störende Element springen (spart Prüfungen); nur über Rechtecke, eine Aussparung könnte frei sein
+        if (!skip) continue;
+        const rects = hit.filter((o) => !maskOf(occ, o, layout.get(o)) && (groupsSolid || !isGroupId(o)));
+        if (rects.length) x = Math.max(x, ceilTo(Math.max(...rects.map((o) => layout.get(o).x + layout.get(o).w + gap)), step) - step);
+      }
     }
   }
   return null;
@@ -255,14 +322,14 @@ export function findFree(layout, w, h, cols, fromY = 0, gap = 0, occ = null, id 
  * Reihen, z. B. nach „Vorlage laden → Ersetzen“). Gewählt wird der Block, der am weitesten oben endet, bei gleichem
  * Ende der breiteste. gap: Abstand zu anderen Elementen. Gibt die Rechtecke in Reihenfolge zurück oder null.
  */
-export function findFreeBlock(layout, n, tile, cols, fromY = 0, gap = 0, occ = null) {
+export function findFreeBlock(layout, n, tile, cols, fromY = 0, gap = 0, occ = null, budget = newBudget()) {
   if (n < 1) return [];
   const width = Math.min(Math.max(cols, tile.w), CANVAS_MAX);
   const maxPer = Math.max(1, Math.min(n, Math.floor((width + GAP) / (tile.w + GAP))));
   let best = null;
   for (let per = maxPer; per >= 1; per--) {
     const rows = Math.ceil(n / per);
-    const spot = findFree(layout, per * (tile.w + GAP) - GAP, rows * (tile.h + GAP) - GAP, width, fromY, gap, occ);
+    const spot = findFree(layout, per * (tile.w + GAP) - GAP, rows * (tile.h + GAP) - GAP, width, fromY, gap, occ, null, { budget });
     if (spot && (!best || spot.y + spot.h < best.spot.y + best.spot.h)) best = { spot, per };
   }
   if (!best) return null;
@@ -278,9 +345,10 @@ export function findFreeBlock(layout, n, tile, cols, fromY = 0, gap = 0, occ = n
 /**
  * Plätze für fehlende Buttons (missing), wie man sie erwartet: Sind alle Buttons neu (z. B. „Vorlage laden →
  * Ersetzen“), wo autoLayout sie hinlegen würde, sofern dort mit gap Abstand nichts liegt; sonst als geschlossener Block
- * (findFreeBlock). Gibt die Rechtecke in Reihenfolge von missing zurück oder null (dann einzeln platzieren).
+ * (findFreeBlock). Gibt die Rechtecke in Reihenfolge von missing zurück oder null (dann einzeln platzieren). budget:
+ * Prüfbudget des Vorgangs (siehe findFree).
  */
-export function placeNewButtons(layout, elements, missing, cols, fromY = 0, gap = 0, occ = null) {
+export function placeNewButtons(layout, elements, missing, cols, fromY = 0, gap = 0, occ = null, budget = newBudget()) {
   if (missing.length < 2) return null;
   if (missing.length === elements.filter((e) => e.kind === 'button').length) {
     const auto = autoLayout(elements, cols, occ);
@@ -288,32 +356,33 @@ export function placeNewButtons(layout, elements, missing, cols, fromY = 0, gap 
     if (rects.every((r) => r && inCanvas(r) && collisions(layout, r, undefined, { occ, gap, groupsSolid: true }).length === 0)) return rects;
   }
   const tile = defaultSize('button', cols);
-  return findFreeBlock(layout, missing.length, tile, cols, fromY, gap, occ) ?? findFreeBlock(layout, missing.length, tile, cols, 0, gap, occ);
+  return findFreeBlock(layout, missing.length, tile, cols, fromY, gap, occ, budget) ?? findFreeBlock(layout, missing.length, tile, cols, 0, gap, occ, budget);
 }
 
 /**
- * Buttongröße der automatischen Anordnung: TILE, auf schmalen Flächen (Handy) so, dass zwei nebeneinander passen.
+ * Buttongröße der automatischen Anordnung: TILE, auf schmalen Flächen (Handy) so, dass zwei nebeneinander passen; die
+ * Breite auf ganze 24 px abgerundet (gleiche Größen wie bis 0.3.9).
  */
 export function tileFor(cols) {
   if (cols >= 2 * TILE.w + GAP) return { ...TILE };
-  return { w: Math.max(LIMITS.button.minW, Math.floor((cols - GAP) / 2)), h: 5 };
+  return { w: Math.max(LIMITS.button.minW, 2 * Math.floor((cols - GAP) / 4)), h: 10 };
 }
 
 /** Standardgröße eines Elements für die automatische Platzierung (cols: verfügbare Breite in Zellen). */
 export function defaultSize(kind, cols) {
-  const wide = Math.max(LIMITS.panel.minW, Math.min(cols, 48));
+  const wide = Math.max(LIMITS.panel.minW, Math.min(cols, 96));
   if (kind === 'button') return tileFor(cols);
   if (kind === 'heading' || kind === 'line' || kind === 'group') return clampSize(kind, Math.min(cols, DECOR_SIZE[kind].w), DECOR_SIZE[kind].h);
-  if (kind === 'log') return clampSize('log', LOG_W, 16);
-  if (kind === 'telemetry') return clampSize(kind, wide, wide >= 40 ? 14 : 20);
-  return clampSize(kind, wide, 16); // ship
+  if (kind === 'log') return clampSize('log', LOG_W, 32);
+  if (kind === 'telemetry') return clampSize(kind, wide, wide >= 80 ? 28 : 40);
+  return clampSize(kind, wide, 32); // ship
 }
 
-/** Instrumente und Schiff nebeneinander, wenn jedes mindestens so viele Zellen breit wird. */
-const SIDE_BY_SIDE_W = 20;
+/** Instrumente und Schiff nebeneinander, wenn jedes mindestens so viele Zellen (480 px) breit wird. */
+const SIDE_BY_SIDE_W = 40;
 
 /**
- * Automatische Anordnung für eine Fläche mit cols Spalten: oben links die Buttons in Reihen (TILE, 1 Zelle
+ * Automatische Anordnung für eine Fläche mit cols Spalten: oben links die Buttons in Reihen (TILE, GAP
  * Abstand; am Handy zwei je Reihe), damit sie ohne Scrollen sichtbar sind; darunter Instrumente und Schiff (nebeneinander, wenn
  * Platz ist, sonst untereinander); die Rückmeldung rechts daneben über die ganze Höhe (bei zu wenig
  * Breite ganz unten).
@@ -330,7 +399,7 @@ export function autoLayout(elements, cols, occ = null) {
   const left = sideLog ? cols - LOG_W - GAP : cols;
   const panelW = Math.max(LIMITS.panel.minW, Math.min(LIMITS.panel.maxW, left));
   // Statuszeile und eine Reihe Instrumente; ist es schmal, brechen die Instrumente in mehrere Reihen um
-  const telH = (w) => (w >= 40 ? 14 : 20);
+  const telH = (w) => (w >= 80 ? 28 : 40);
   let y = 0;
 
   const tile = tileFor(cols);
@@ -343,9 +412,9 @@ export function autoLayout(elements, cols, occ = null) {
   if (buttons.length) y += Math.ceil(buttons.length / perRow) * (tile.h + GAP);
 
   if (telId && shipId && left - GAP >= 2 * SIDE_BY_SIDE_W) {
-    const tw = Math.min(LIMITS.panel.maxW, Math.ceil((left - GAP) / 2));
+    const tw = Math.min(LIMITS.panel.maxW, 2 * Math.ceil((left - GAP) / 4)); // auf 24 px (wie bis 0.3.9)
     const sw = Math.min(LIMITS.panel.maxW, left - GAP - tw);
-    const h = Math.max(telH(tw), 16);
+    const h = Math.max(telH(tw), 32);
     layout.set(telId, { x: 0, y, w: tw, h });
     layout.set(shipId, { x: tw + GAP, y, w: sw, h });
     y += h + GAP;
@@ -355,21 +424,22 @@ export function autoLayout(elements, cols, occ = null) {
       y += telH(panelW) + GAP;
     }
     if (shipId) {
-      layout.set(shipId, { x: 0, y, w: panelW, h: 16 });
-      y += 16 + GAP;
+      layout.set(shipId, { x: 0, y, w: panelW, h: 32 });
+      y += 32 + GAP;
     }
   }
   if (logId) {
-    if (sideLog) layout.set(logId, { x: left + GAP, y: 0, w: LOG_W, h: Math.max(16, Math.min(LIMITS.panel.maxH, y - GAP)) });
-    else layout.set(logId, { x: 0, y, w: Math.max(LIMITS.panel.minW, Math.min(left, 32)), h: 10 });
+    if (sideLog) layout.set(logId, { x: left + GAP, y: 0, w: LOG_W, h: Math.max(32, Math.min(LIMITS.panel.maxH, y - GAP)) });
+    else layout.set(logId, { x: 0, y, w: Math.max(LIMITS.panel.minW, Math.min(left, 64)), h: 20 });
   }
   // Was nicht in die Fläche passt (sehr viele Buttons), bekommt einen freien Platz
+  const budget = newBudget();
   for (const e of elements) {
     const p = layout.get(e.id);
     if (p && inCanvas(p)) continue;
     layout.delete(e.id);
     const s = defaultSize(e.kind, cols);
-    const free = findFree(layout, s.w, s.h, cols, 0, 0, occ, e.id);
+    const free = findFree(layout, s.w, s.h, cols, 0, 0, occ, e.id, { budget });
     if (free) layout.set(e.id, free);
   }
   return layout;
@@ -444,13 +514,14 @@ export function completeLayout(elements, saved, cols, decor = {}, occ = null) {
     }
   }
   // Fehlende Buttons (z. B. nach einer Vorlage auf einem anderen Gerät) als Block, wie in autoLayout
+  const budget = newBudget();
   const missing = elements.filter((e) => e.kind === 'button' && !layout.has(e.id));
-  const block = placeNewButtons(layout, elements, missing, Math.max(cols, extent(layout).w), 0, 0, occ);
+  const block = placeNewButtons(layout, elements, missing, Math.max(cols, extent(layout).w), 0, 0, occ, budget);
   if (block) missing.forEach((e, i) => layout.set(e.id, block[i]));
   for (const e of elements) {
     if (layout.has(e.id)) continue;
     const s = defaultSize(e.kind, cols);
-    const free = findFree(layout, s.w, s.h, Math.max(cols, extent(layout).w), 0, 0, occ, e.id);
+    const free = findFree(layout, s.w, s.h, Math.max(cols, extent(layout).w), 0, 0, occ, e.id, { budget });
     if (free) layout.set(e.id, free);
   }
   return { layout, texts, groups };
@@ -503,7 +574,7 @@ export function pushDown(layout, cols = CANVAS_MAX, gap = 0, occ = null, members
     }
     if (!inCanvas(r)) {
       const free = findFree(top, r.w, r.h, cols, 0, gap, occ, id) ?? findFree(top, r.w, r.h, cols, 0, 0, occ, id);
-      if (!free) continue; // Fläche voll: kann praktisch nicht vorkommen (400 × 400 Zellen)
+      if (!free) continue; // Fläche voll: kann praktisch nicht vorkommen (800 × 800 Zellen) oder Prüfbudget aufgebraucht
       Object.assign(r, free);
     }
     out.set(id, r);
@@ -542,7 +613,7 @@ function reflow(layout, kindOf, cols, occ) {
   const isPanel = (id) => !isGroupId(id) && !['button', 'heading', 'line'].includes(kindOf(id));
   const key = (id) => {
     const p = layout.get(id);
-    return isPanel(id) ? p.y + p.h - 1 : p.y;
+    return isPanel(id) ? p.y + p.h - GAP : p.y; // Beginn der untersten 24-px-Zeile (Reihenfolge wie bis 0.3.9)
   };
   const spotFor = (id, w, h) => findFree(out, w, h, cols, fromY, GAP, occ, id) ?? findFree(out, w, h, cols, 0, GAP, occ, id) ?? findFree(out, w, h, cols, 0, 0, occ, id);
   const placeOne = (id) => {
@@ -551,7 +622,7 @@ function reflow(layout, kindOf, cols, occ) {
     let size;
     if (kind === 'button') size = tileFor(cols);
     else if (kind === 'heading') size = clampSize(kind, cols, p.h);
-    else if (kind === 'line') size = p.w === 1 && p.h > 1 ? { w: 1, h: p.h } : clampSize(kind, cols, 1);
+    else if (kind === 'line') size = isVerticalLine(p) ? { w: LINE_THICK, h: p.h } : clampSize(kind, cols, LINE_THICK);
     else {
       const d = defaultSize(kind, cols);
       size = { w: Math.min(d.w, Math.max(limitsOf(kind).minW, cols)), h: d.h };
@@ -595,17 +666,21 @@ function fitTo(layout, kindOf, cols, used, occ) {
   if (cols < used && (cols / used < REFLOW_FACTOR || cols < 2 * TILE.w + GAP)) return reflow(layout, kindOf, cols, occ);
   const { members } = membership(layout);
   const inGroup = new Set([...members.values()].flat());
-  // Jedes Element samt Abstand rechts davon skalieren: Was vorher GAP Abstand hatte, behält ihn
+  // Jedes Element samt Abstand rechts davon skalieren: Was vorher GAP Abstand hatte, behält ihn. Liegt alles auf dem
+  // 24-px-Raster (gerade x und Breiten, z. B. jede Anordnung aus 0.3.9), wird auch auf 24 px gerundet: gleiche Ergebnisse
+  // wie bis 0.3.9. Sonst auf 12 px.
   const f = (cols + GAP) / (used + GAP);
+  const u = [...layout.values()].every((p) => p.x % 2 === 0 && p.w % 2 === 0) ? 2 : 1;
+  const round = (v) => u * Math.round(v / u);
   const scaled = new Map();
   for (const [id, p] of layout) {
     if (inGroup.has(id)) continue;
     const kind = isGroupId(id) ? 'group' : kindOf(id);
-    let x = Math.round(p.x * f);
-    const right = Math.round((p.x + p.w + GAP) * f) - GAP;
+    let x = round(p.x * f);
+    const right = round((p.x + p.w + GAP) * f) - GAP;
     let size;
-    if (kind === 'line' && p.w === 1) size = { w: 1, h: p.h }; // senkrechte Linie bleibt 1 Zelle breit
-    else size = clampSize(kind, Math.max(1, right - x), kind === 'line' ? 1 : p.h);
+    if (kind === 'line' && isVerticalLine(p)) size = { w: LINE_THICK, h: p.h }; // senkrechte Linie bleibt schmal
+    else size = clampSize(kind, Math.max(1, right - x), kind === 'line' ? LINE_THICK : p.h);
     if (x + size.w > cols) x = Math.max(0, cols - size.w);
     scaled.set(id, { x, y: p.y, ...size });
   }
@@ -649,8 +724,10 @@ export function fitWidth(layout, kindOf, cols, occ = null) {
  * 2. Oberste Ebene (Rahmen als ganzes Rechteck samt Inhalt, freie Elemente, Wanderer) genauso, mit Platz ab ihrer Zeile
  *    innerhalb von cols bzw. der genutzten Breite, sonst ab oben, sonst ohne Abstand. Ein Rahmen nimmt seinen Inhalt mit.
  * Größen bleiben. Gibt { layout, moved } zurück (neues Layout, verschobene IDs); ohne Überlappung dasselbe Layout.
+ * budget: Prüfbudget des ganzen Vorgangs (siehe findFree); ist es aufgebraucht, fällt ein Element ohne Platz weg wie
+ * bei voller Fläche.
  */
-export function resolveOverlaps(layout, cols, occ = null, fixed = []) {
+export function resolveOverlaps(layout, cols, occ = null, fixed = [], budget = newBudget()) {
   const order = readingOrder(layout);
   const fixedFirst = (ids) => [...ids.filter((id) => fixed.includes(id)), ...ids.filter((id) => !fixed.includes(id))];
   const { members, owner } = membership(layout);
@@ -671,7 +748,7 @@ export function resolveOverlaps(layout, cols, occ = null, fixed = []) {
       const r = layout.get(id);
       // Der Rahmen gehört zur Prüfung (Regelmodus): Abstand heißt auch Abstand zum Rahmenrand
       const around = new Map([[gid, g], ...kept]);
-      const area = { groupsSolid: false, x0: body.x, y0: body.y, maxY: body.y + body.h };
+      const area = { groupsSolid: false, x0: body.x, y0: body.y, maxY: body.y + body.h, budget };
       const right = body.x + body.w;
       const spot = findFree(around, r.w, r.h, right, r.y, GAP, occ, id, area)
         ?? findFree(around, r.w, r.h, right, body.y, GAP, occ, id, area)
@@ -696,7 +773,8 @@ export function resolveOverlaps(layout, cols, occ = null, fixed = []) {
   for (const id of [...moving, ...wanderers]) {
     const r = layout.get(id);
     const c = Math.max(width, r.w);
-    const spot = findFree(kept, r.w, r.h, c, r.y, GAP, occ, id) ?? findFree(kept, r.w, r.h, c, 0, GAP, occ, id) ?? findFree(kept, r.w, r.h, CANVAS_MAX, 0, 0, occ, id);
+    const opt = { budget };
+    const spot = findFree(kept, r.w, r.h, c, r.y, GAP, occ, id, opt) ?? findFree(kept, r.w, r.h, c, 0, GAP, occ, id, opt) ?? findFree(kept, r.w, r.h, CANVAS_MAX, 0, 0, occ, id, opt);
     if (!spot) {
       inner.delete(id); // Fläche voll (praktisch nie): Rahmen fällt samt Inhalt weg wie jedes andere Element
       continue;
@@ -742,8 +820,8 @@ export function canMoveGroup(layout, gid, rect) {
  * überlappt: Kein anderes sichtbares Element (auch kein anderer Rahmen) schneidet die frei werdenden Zeilen
  * [y + GROUP_TITLE_H, y + h) irgendwo über die ganze Breite. Dann rücken alle sichtbaren Elemente ab y + h (Rahmen samt
  * Inhalt) um h - GROUP_TITLE_H nach oben; sonst bleibt der Platz frei.
- * Beweis: Unter der Bedingung liegt jedes sichtbare Element ganz über y + 2 oder ganz ab y + h. Die untere Menge wird
- * gleichmäßig verschoben (ihre Lage untereinander bleibt) und landet in Zeilen ab y + 2, die obere liegt in Zeilen
+ * Beweis: Unter der Bedingung liegt jedes sichtbare Element ganz über y + GROUP_TITLE_H oder ganz ab y + h. Die untere Menge wird
+ * gleichmäßig verschoben (ihre Lage untereinander bleibt) und landet in Zeilen ab y + GROUP_TITLE_H, die obere liegt in Zeilen
  * darüber: getrennte Zeilenbereiche, also keine Überlappung, unabhängig von Masken. Jeder Schritt startet von einer
  * überlappungsfreien Ansicht, das gilt also auch für mehrere Rahmen (in Lesereihenfolge des vollen Layouts).
  * collapsed: IDs eingeklappter Rahmen (Unbekanntes wird ignoriert). Gibt { view, hiddenIds } zurück (neues Layout, Set).
@@ -774,13 +852,16 @@ export function collapseView(layout, collapsed) {
 
 // ---- Schwebende Werkzeugleiste eines gewählten Elements (Anordnen-Modus) ----
 
-/** Platz der Werkzeugleiste (Bearbeiten, Löschen; 76 × 40 px) in Zellen. */
-export const TOOLBAR = { w: 4, h: 2 };
+/** Platz der Werkzeugleiste (Bearbeiten, Löschen; 76 × 40 px) in Zellen: 96 × 48 px. */
+export const TOOLBAR = { w: 8, h: 4 };
 /**
- * Leiste innen oben rechts, wenn das Element (bzw. das Beschriftungsfeld einer eigenen Form) mindestens so breit ist:
- * Griff links (bis 32 px am Finger), Leiste (76 px) und rechts Abstand zum Größen-Griff (bis 24 px) passen nebeneinander.
+ * Leiste innen oben rechts, wenn das Element (bzw. das Beschriftungsfeld einer eigenen Form) mindestens so breit ist
+ * (144 px): Griff links (bis 32 px am Finger), Leiste (76 px) und rechts Abstand zum Größen-Griff (bis 24 px) passen
+ * nebeneinander.
  */
-export const TOOLBAR_IN_W = 6;
+export const TOOLBAR_IN_W = 12;
+/** Kompakte Werkzeuge (zwei 24-px-Knöpfe ohne Polster): 48 × 24 px in Zellen. */
+const COMPACT = { w: 4, h: 2 };
 
 /**
  * Wohin die Werkzeugleiste des Elements id kommt, ohne je ein anderes Element zu verdecken (ein Klick darauf trifft so nie
@@ -788,12 +869,13 @@ export const TOOLBAR_IN_W = 6;
  * Beschriftungsfeld, nie die Aussparung; ohne: das ganze Rechteck); cols: sichtbare Breite in Zellen.
  * Reihenfolge:
  *   1. 'in': innen oben rechts (inner mindestens TOOLBAR_IN_W × 2).
- *   2. 'below', 'above', 'right', 'left': außen bündig, nur wenn die 4 × 2 Zellen in der Fläche liegen (rechts höchstens
- *      bis cols bzw. zur genutzten Breite) und keine belegte Zelle eines anderen Elements schneiden (Masken zählen).
- *   3. 'compact' (24-px-Werkzeuge ohne Polster): 2 × 1 Zellen innen oben rechts neben dem Griff (inner.w ≥ 3);
- *      senkrechte Linie: 1 × 2 unter dem Griff (Länge ≥ 3).
+ *   2. 'below', 'above', 'right', 'left': außen bündig, nur wenn die TOOLBAR-Zellen (96 × 48 px) in der Fläche liegen
+ *      (rechts höchstens bis cols bzw. zur genutzten Breite) und keine belegte Zelle eines anderen Elements schneiden
+ *      (Masken zählen).
+ *   3. 'compact' (24-px-Werkzeuge ohne Polster): 4 × 2 Zellen (48 × 24 px) innen oben rechts neben dem Griff;
+ *      senkrechte Linie: 2 × 4 unter dem Griff (Länge ≥ 6 Zellen).
  *   4. sonst 'compact' innen über dem Griff (Ziehen dann per Langdruck oder Pfeiltasten); bei einer eigenen Form mit
- *      sehr kleinem Beschriftungsfeld auf zwei benachbarten eigenen Zellen.
+ *      sehr kleinem Beschriftungsfeld auf einem 4 × 2 bzw. 2 × 4 Zellen großen Stück eigener Zellen.
  * Gruppenrahmen: Von ihnen zählt nur die Titelleiste, der Körper ist Hintergrund. Ein Rahmen selbst bekommt seine Leiste
  * immer innen in der Titelleiste ('in', mindestens 6 Zellen breit).
  * Gibt { mode, dir, x, y, w, h } zurück: dir 'h' (nebeneinander) oder 'v' (untereinander), x/y/w/h das Rechteck der
@@ -815,20 +897,25 @@ export function toolbarSpot(layout, id, occ = null, { cols = CANVAS_MAX, inner =
     const t = { x, y, w, h };
     if (x >= 0 && y >= 0 && x + w <= maxX && y + h <= CANVAS_MAX && !covers(t)) return at(mode, 'h', x, y, w, h);
   }
-  const vertical = decorKind(id) === 'line' && r.w === 1 && r.h > 1;
-  if (vertical) return r.h >= 3 ? at('compact', 'v', r.x, r.y + 1, 1, 2) : at('compact', 'v', r.x, r.y, 1, 2);
-  if (box.w >= 2 && box.h >= 1) return at('compact', 'h', right - 2, top, 2, 1);
-  if (box.h >= 2 && box.w >= 1) return at('compact', 'v', right - 1, top, 1, 2);
-  // Eigene Form mit winzigem Beschriftungsfeld: zwei benachbarte eigene Zellen, oben rechts zuerst
+  const C = COMPACT;
+  if (decorKind(id) === 'line' && isVerticalLine(r)) return at('compact', 'v', r.x, r.h >= C.w + LINE_THICK ? r.y + LINE_THICK : r.y, C.h, C.w);
+  if (box.w >= C.w && box.h >= C.h) return at('compact', 'h', right - C.w, top, C.w, C.h);
+  if (box.h >= C.w && box.w >= C.h) return at('compact', 'v', right - C.h, top, C.h, C.w);
+  // Eigene Form mit winzigem Beschriftungsfeld: ein Stück eigener Zellen in der Größe der kompakten Leiste, oben rechts
+  // zuerst
   const mask = maskOf(occ, id, r);
-  const own = (cx, cy) => cx >= 0 && cy >= 0 && cx < r.w && cy < r.h && (!mask || mask[cy * r.w + cx] === 1);
+  const own = (cx, cy, w, h) => {
+    if (cx < 0 || cy < 0 || cx + w > r.w || cy + h > r.h) return false;
+    for (let y = cy; y < cy + h; y++) for (let x = cx; x < cx + w; x++) if (mask && mask[y * r.w + x] !== 1) return false;
+    return true;
+  };
   for (let cy = 0; cy < r.h; cy++) {
     for (let cx = r.w - 1; cx >= 0; cx--) {
-      if (own(cx - 1, cy) && own(cx, cy)) return at('compact', 'h', r.x + cx - 1, r.y + cy, 2, 1);
-      if (own(cx, cy) && own(cx, cy + 1)) return at('compact', 'v', r.x + cx, r.y + cy, 1, 2);
+      if (own(cx - C.w + 1, cy, C.w, C.h)) return at('compact', 'h', r.x + cx - C.w + 1, r.y + cy, C.w, C.h);
+      if (own(cx - C.h + 1, cy, C.h, C.w)) return at('compact', 'v', r.x + cx - C.h + 1, r.y + cy, C.h, C.w);
     }
   }
-  return at('compact', 'h', r.x + Math.max(0, r.w - 2), r.y, Math.min(2, r.w), 1);
+  return at('compact', 'h', r.x + Math.max(0, r.w - C.w), r.y, Math.min(C.w, r.w), C.h);
 }
 
 /** Schneidet das Zellrechteck t eine belegte Zelle eines anderen Elements als id (bei Rahmen: nur ihre Titelleiste)? */
@@ -840,9 +927,12 @@ function coversOther(layout, id, t, occ) {
   return false;
 }
 
+/** Breite der großen Größen-Griffe eines Rahmens am Finger in Zellen (24 px). */
+const GRIP = 2;
+
 /**
  * Lage der großen Größen-Griffe eines gewählten Rahmens am Finger (je Seite s = unten, e = rechts, se = Ecke):
- * 'out' eine Zelle außen am Rand, wenn dort keine belegte Zelle eines anderen Elements liegt (Rahmen: Titelleiste);
+ * 'out' GRIP Zellen (24 px) außen am Rand, wenn dort keine belegte Zelle eines anderen Elements liegt (Rahmen: Titelleiste);
  * sonst 'in' in der untersten Zeile bzw. rechten Spalte des Körpers, wenn dort kein Inhalt liegt; sonst 'thin' (schmaler
  * Streifen innen am Rand). So fängt ein Griff nie die Berührung eines Nachbarn ab, höchstens einen schmalen Rand des
  * eigenen Inhalts. cols: sichtbare Breite in Zellen (außen rechts nur innerhalb, keine seitliche Überbreite).
@@ -855,11 +945,11 @@ export function groupGrips(layout, gid, occ = null, { cols = CANVAS_MAX } = {}) 
   const pick = (out, inner) => (free(out) ? 'out' : free(inner) ? 'in' : 'thin');
   const right = g.x + g.w;
   const bottom = g.y + g.h;
-  const sideH = g.h - GROUP_TITLE_H - 1; // rechter Griff: unter der Titelleiste bis vor die Ecke
+  const sideH = g.h - GROUP_TITLE_H - GRIP; // rechter Griff: unter der Titelleiste bis vor die Ecke
   return {
-    s: pick({ x: g.x + 1, y: bottom, w: g.w - 2, h: 1 }, { x: g.x + 1, y: bottom - 1, w: g.w - 2, h: 1 }),
-    e: pick({ x: right, y: g.y + GROUP_TITLE_H, w: 1, h: sideH }, { x: right - 1, y: g.y + GROUP_TITLE_H, w: 1, h: sideH }),
-    se: pick({ x: right, y: bottom, w: 1, h: 1 }, { x: right - 1, y: bottom - 1, w: 1, h: 1 }),
+    s: pick({ x: g.x + GRIP, y: bottom, w: g.w - 2 * GRIP, h: GRIP }, { x: g.x + GRIP, y: bottom - GRIP, w: g.w - 2 * GRIP, h: GRIP }),
+    e: pick({ x: right, y: g.y + GROUP_TITLE_H, w: GRIP, h: sideH }, { x: right - GRIP, y: g.y + GROUP_TITLE_H, w: GRIP, h: sideH }),
+    se: pick({ x: right, y: bottom, w: GRIP, h: GRIP }, { x: right - GRIP, y: bottom - GRIP, w: GRIP, h: GRIP }),
   };
 }
 

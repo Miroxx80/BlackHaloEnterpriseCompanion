@@ -71,3 +71,4 @@ export function checkShapeGeometry(raw: unknown):
   | { error: string; part?: PartKey; shape?: undefined };
 export function occupiedOverlap(a: ShapeRect, ma: CellMask | null, b: ShapeRect, mb: CellMask | null): boolean;
 export function growMask(mask: CellMask | null, w: number, h: number, g: number): CellMask | null;
+export const LABEL_BLOCK: number;
