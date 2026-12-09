@@ -151,8 +151,8 @@ test('Freie Platzierung: ungültig mit deutscher Meldung und Kästchen', () => {
   const r = checkShapeGeometry({ points: [{ x: 2, y: 2 }, { x: 12, y: 2 }, { x: 12, y: 6 }, { x: 2, y: 6 }], parts: { ...STAR_PARTS, key: { x: 2, y: 2, w: 2, h: 1 } } });
   assert.equal(r.error, 'Symbol liegt außerhalb des Rahmens der Form (10 × 4 Zellen)');
   // Fehler in den Punkten kommen zuerst
-  const both = checkShapeGeometry({ points: [{ x: 0, y: 0 }, { x: 4.5, y: 0 }, { x: 4, y: 3 }], parts: 'x', label: { x: 0, y: 0, w: 1, h: 1 } });
-  assert.match(both.error, /ganze Zahlen/);
+  const both = checkShapeGeometry({ points: [{ x: 0, y: 0 }, { x: 4.25, y: 0 }, { x: 4, y: 3 }], parts: 'x', label: { x: 0, y: 0, w: 1, h: 1 } });
+  assert.match(both.error, /Vielfache von 0,5/);
   assert.equal(both.part, undefined);
 });
 

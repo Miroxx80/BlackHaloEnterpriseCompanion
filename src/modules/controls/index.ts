@@ -23,7 +23,7 @@ import { createTelemetryHub } from './telemetry/hub.js';
 import { loadShipIndex, resolveShip } from './telemetry/ships.js';
 import { BUTTON_STATE_FIELDS, parseFieldmap, type FieldMap } from './telemetry/model.js';
 import type { TelemetrySource } from './telemetry/source.js';
-import { BULGE_STEP, customShapeId, customShapeRef, FRAME_MAX, geometryKey, FRAME_MIN, MAX_SHAPES, POINTS_MAX, POINTS_MIN, SHAPE_NAME_MAX, shapeMask } from './ui/shapeGeometry.js';
+import { BULGE_STEP, POINT_STEP, customShapeId, customShapeRef, FRAME_MAX, geometryKey, FRAME_MIN, MAX_SHAPES, POINTS_MAX, POINTS_MIN, SHAPE_NAME_MAX, shapeMask } from './ui/shapeGeometry.js';
 
 /** Button aus der Config (modules.controls.buttons): nur noch Vorgabe, bis es buttons-<profil>.json gibt. */
 interface ConfigButton {
@@ -501,7 +501,7 @@ const mod: BhModule = {
     const shapeBody = { bodyLimit: 16 * 1024, errorHandler: bodyErrorHandler('Form', '16 KB', ctx.log) };
     ctx.http.get('/shapes', async () => ({
       experimental: shapeEditorOn(),
-      limits: { shapes: MAX_SHAPES, name: SHAPE_NAME_MAX, frameMin: FRAME_MIN, frameMax: FRAME_MAX, pointsMin: POINTS_MIN, pointsMax: POINTS_MAX, bulgeStep: BULGE_STEP },
+      limits: { shapes: MAX_SHAPES, name: SHAPE_NAME_MAX, frameMin: FRAME_MIN, frameMax: FRAME_MAX, pointsMin: POINTS_MIN, pointsMax: POINTS_MAX, pointStep: POINT_STEP, bulgeStep: BULGE_STEP },
       shapes: shapes.list().map((x) => ({ ...x, usedBy: usersOf(x.id) })),
     }));
     ctx.http.post('/shapes', shapeBody, async (req, reply) => {
