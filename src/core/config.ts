@@ -119,3 +119,20 @@ export function localModuleSwitches(localConfigPath: string): Record<string, boo
   }
   return out;
 }
+
+/**
+ * Schalter für experimentelle Funktionen aus der lokalen Config (`"experimental": { "enabled": true }`). enabled nur,
+ * wenn true/false dasteht; invalid, wenn dort etwas anderes steht (wird mit Warnung ignoriert).
+ */
+export function localExperimental(localConfigPath: string): { enabled?: boolean; invalid: boolean } {
+  let local: Json;
+  try {
+    local = readJson(localConfigPath);
+  } catch {
+    return { invalid: false };
+  }
+  const ex = local.experimental;
+  if (ex === undefined) return { invalid: false };
+  if (isObject(ex) && typeof ex.enabled === 'boolean') return { enabled: ex.enabled, invalid: false };
+  return { invalid: !(isObject(ex) && !('enabled' in ex)) };
+}

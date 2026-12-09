@@ -122,6 +122,20 @@ function setProfile(p) {
   }
 }
 
+// ---- Experimentelle Funktionen (Einstellungen -> Allgemein, src/core/experimental.ts) ----
+// Stand kommt mit /api/modules, core:hello und bei jeder Änderung als core:experimental (ohne Neustart).
+let experimental = { enabled: false, features: [] };
+const experimentalSubs = new Set();
+
+function setExperimental(x) {
+  const next = { enabled: x?.enabled === true, features: Array.isArray(x?.features) ? x.features : [] };
+  if (JSON.stringify(next) === JSON.stringify(experimental)) return;
+  experimental = next;
+  for (const fn of experimentalSubs) {
+    try { fn(experimental); } catch (err) { console.error(err); }
+  }
+}
+
 // ---- WebSocket mit Auto-Reconnect ----
 const listeners = new Map(); // type -> Set<fn>
 /** Bei jedem (Wieder-)Verbinden aufgerufen: Module holen dann nach, was sie ohne Verbindung verpasst haben. */
@@ -150,11 +164,13 @@ function connect() {
     try { msg = JSON.parse(ev.data); } catch { return; }
     if (msg.type === 'core:hello') {
       setProfile(msg.payload.profile);
+      setExperimental(msg.payload.experimental);
       buildNav(msg.payload.modules);
       document.getElementById('rail-foot').textContent = `BHE-COMPANION v${msg.payload.version ?? '?'} · ${msg.payload.role}`;
       get('/api/status/update').then(showUpdateBadge).catch(() => {});
     }
     if (msg.type === 'settings:changed') setProfile(msg.payload?.current);
+    if (msg.type === 'core:experimental') setExperimental(msg.payload);
     // Der Server meldet so kaputte Nachrichten und Fehler in WS-Handlern; nur für die Fehlersuche in der Konsole
     if (msg.type === 'core:error') console.warn('Server:', msg.payload?.message);
     if (msg.type === 'status:update') showUpdateBadge(msg.payload);
@@ -196,6 +212,13 @@ function createApi(moduleId, subs, meta) {
     onProfile(fn) {
       profileSubs.add(fn);
       subs.push(() => profileSubs.delete(fn));
+    },
+    /** Ist die experimentelle Funktion frei (z. B. 'controls.shapeEditor')? Ohne Verbindung oder im Hub: false. */
+    experimental: (id) => experimental.enabled && experimental.features.includes(id),
+    /** Ruft fn({ enabled, features }) bei jeder Änderung auf (alle Geräte, ohne Neustart). Beim Verlassen entfernt. */
+    onExperimental(fn) {
+      experimentalSubs.add(fn);
+      subs.push(() => experimentalSubs.delete(fn));
     },
     /** Sendet "<modul>:<name>". Gibt false zurück, wenn keine Verbindung besteht. */
     send(name, payload) {
@@ -324,6 +347,7 @@ window.addEventListener('hashchange', route);
 get('/api/modules')
   .then((d) => {
     setProfile(d.profile);
+    setExperimental(d.experimental);
     buildNav(d.modules);
   })
   .catch((err) => {

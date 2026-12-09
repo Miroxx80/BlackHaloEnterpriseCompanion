@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { isObject } from './json.js';
+import { experimentalView, isExperimentalFeature, type ExperimentalService, type ExperimentalView } from './experimental.js';
 import {
   DEFAULT_GRPC_PORT,
   type ControlsDriver,
@@ -37,6 +38,7 @@ const PROFILE_IDS = Object.keys(CHANNELS) as ProfileId[];
 /**
  * Version der Datei. 1 (bis 0.3.7): Controls an/aus je Profil. 2 (ab 0.3.8): alle Modul-Schalter allgemein unter
  * general.modules. Eine Datei mit Version 1 wird gelesen und beim nächsten Speichern als Version 2 geschrieben.
+ * Ab 0.3.9 optional general.experimental.enabled (fehlt es, gilt aus; deshalb weiter Version 2).
  */
 const SETTINGS_VERSION = 2;
 
@@ -65,6 +67,7 @@ const DEFAULT_SETTINGS: SettingsFile = {
       status: { enabled: true },
       dev: { enabled: false },
     },
+    experimental: { enabled: false },
   },
 };
 
@@ -98,9 +101,13 @@ interface UserValues {
   port?: number;
 }
 type UserProfiles = Record<ProfileId, UserValues>;
-/** Allgemeine Werte, die der Nutzer selbst gesetzt hat (in der Datei unter "general.modules.<id>.enabled"). */
+/**
+ * Allgemeine Werte, die der Nutzer selbst gesetzt hat (in der Datei unter "general.modules.<id>.enabled" und
+ * "general.experimental.enabled"; experimental ist optional, ältere Dateien mit Version 2 bleiben gültig).
+ */
 interface UserGeneral {
   modules: Partial<Record<SwitchableModuleId, boolean>>;
+  experimental?: boolean;
 }
 interface State {
   activeProfile: ProfileId;
@@ -168,6 +175,8 @@ function pickGeneral(raw: Record<string, unknown>, profiles: Record<string, unkn
       const m = isObject(gm[id]) ? gm[id] : null;
       if (typeof m?.enabled === 'boolean') general.modules[id] = m.enabled;
     }
+    const ex = isObject(g.experimental) ? g.experimental : null;
+    if (typeof ex?.enabled === 'boolean') general.experimental = ex.enabled;
     return { general, migrated };
   }
   // Version 1
@@ -206,7 +215,7 @@ function resolveProfile(id: ProfileId, u: UserValues): ProfileSettings {
 function resolveGeneral(g: UserGeneral): GeneralSettings {
   const modules = {} as GeneralSettings['modules'];
   for (const id of SWITCHABLE_MODULES) modules[id] = { enabled: g.modules[id] ?? DEFAULT_SETTINGS.general.modules[id].enabled };
-  return { modules };
+  return { modules, experimental: { enabled: g.experimental ?? DEFAULT_SETTINGS.general.experimental.enabled } };
 }
 
 function resolveAll(s: State): SettingsFile {
@@ -288,10 +297,19 @@ function validatePatch(id: ProfileId, patch: unknown): UserValues {
 }
 
 /** Prüft einen Patch der allgemeinen Einstellungen strikt; wirft SettingsError. */
-function validateGeneralPatch(patch: unknown): UserGeneral['modules'] {
+function validateGeneralPatch(patch: unknown): UserGeneral {
   if (!isObject(patch)) throw new SettingsError('Erwartet ein Objekt mit Einstellungen');
-  checkKeys(patch, ['modules'], 'Allgemein');
-  const out: UserGeneral['modules'] = {};
+  checkKeys(patch, ['modules', 'experimental'], 'Allgemein');
+  const out: UserGeneral = { modules: {} };
+  if ('experimental' in patch) {
+    const e = patch.experimental;
+    if (!isObject(e)) throw new SettingsError('experimental muss ein Objekt sein');
+    checkKeys(e, ['enabled'], 'experimental');
+    if ('enabled' in e) {
+      if (typeof e.enabled !== 'boolean') throw new SettingsError('enabled muss true oder false sein');
+      out.experimental = e.enabled;
+    }
+  }
   if ('modules' in patch) {
     const m = patch.modules;
     if (!isObject(m)) throw new SettingsError('modules muss ein Objekt sein');
@@ -303,7 +321,7 @@ function validateGeneralPatch(patch: unknown): UserGeneral['modules'] {
       checkKeys(v, ['enabled'], `modules.${id}`);
       if ('enabled' in v) {
         if (typeof v.enabled !== 'boolean') throw new SettingsError('enabled muss true oder false sein');
-        out[id as SwitchableModuleId] = v.enabled;
+        out.modules[id as SwitchableModuleId] = v.enabled;
       }
     }
   }
@@ -324,11 +342,13 @@ export function createCoreSettings(opts: {
   role: Role;
   file: string;
   localSwitches: Record<string, boolean>;
+  /** experimental.enabled aus local.json (legt den Schalter fest), sonst undefined. */
+  localExperimental?: boolean;
   requestRestart?: () => void;
   restartDelayMs?: number;
   log: Logger;
-}): { service: CoreSettingsService; moduleLayer(): Record<string, Record<string, unknown>> } {
-  const { role, file, localSwitches, requestRestart, log } = opts;
+}): { service: CoreSettingsService; experimental: ExperimentalService; moduleLayer(): Record<string, Record<string, unknown>> } {
+  const { role, file, localSwitches, localExperimental, requestRestart, log } = opts;
   const companion = role === 'companion';
   let state: State = { activeProfile: 'live', user: emptyUser(), general: emptyGeneral() };
   if (companion && existsSync(file)) {
@@ -351,6 +371,7 @@ export function createCoreSettings(opts: {
   }
   const running: ProfileId = state.activeProfile;
   const listeners = new Set<(p: ResolvedProfile) => void>();
+  const experimentalListeners = new Set<(v: ExperimentalView) => void>();
   const bootId = randomUUID();
   let restartScheduled = false;
   const scheduleRestart = (): boolean => {
@@ -375,6 +396,12 @@ export function createCoreSettings(opts: {
     }
     return out;
   };
+  /** Experimentelle Funktionen, wie sie gelten: local.json vor settings.json; im Hub immer aus. */
+  const experimentalOf = (g: UserGeneral): ExperimentalView => {
+    if (!companion) return experimentalView(false, 'settings');
+    if (typeof localExperimental === 'boolean') return experimentalView(localExperimental, 'local');
+    return experimentalView(resolveGeneral(g).experimental.enabled, 'settings');
+  };
 
   function get(): ResolvedProfile {
     const p = resolveProfile(running, state.user[running]);
@@ -394,19 +421,28 @@ export function createCoreSettings(opts: {
       const v = next.general.modules[id];
       if (v !== undefined) modules[id] = { enabled: v };
     }
-    if (Object.keys(modules).length) data.general = { modules };
+    const general: Record<string, unknown> = {};
+    if (Object.keys(modules).length) general.modules = modules;
+    if (next.general.experimental !== undefined) general.experimental = { enabled: next.general.experimental };
+    if (Object.keys(general).length) data.general = general;
     mkdirSync(dirname(file), { recursive: true });
     const tmp = `${file}.tmp`;
     writeFileSync(tmp, JSON.stringify(data, null, 2));
     renameSync(tmp, file);
+    const exBefore = experimentalOf(state.general).enabled;
     state = next;
-    for (const fn of listeners) {
-      try {
-        fn(get());
-      } catch (err) {
-        log.warn(`Einstellungen: Listener fehlgeschlagen: ${(err as Error).message}`);
+    const notify = <T>(fns: Set<(v: T) => void>, v: T) => {
+      for (const fn of fns) {
+        try {
+          fn(v);
+        } catch (err) {
+          log.warn(`Einstellungen: Listener fehlgeschlagen: ${(err as Error).message}`);
+        }
       }
-    }
+    };
+    notify(listeners, get());
+    const ex = experimentalOf(state.general);
+    if (ex.enabled !== exBefore) notify(experimentalListeners, ex);
   }
 
   const requireCompanion = () => {
@@ -447,7 +483,7 @@ export function createCoreSettings(opts: {
         restartAvailable: !!requestRestart && companion,
         current: get(),
         profiles,
-        general: { modules: switchesView(state.general) },
+        general: { modules: switchesView(state.general), experimental: experimentalOf(state.general) },
       };
     },
     update(profileId, patch: ProfilePatch) {
@@ -474,8 +510,10 @@ export function createCoreSettings(opts: {
       const values = validateGeneralPatch(patch);
       // Ist ein Schalter in local.json festgelegt, wird der Wert trotzdem gespeichert, wirkt aber erst, wenn local.json
       // ihn nicht mehr festlegt. Module werden nur beim Start geladen: Neustart, wenn sich ein geltender Wert ändert.
+      // Experimentelle Funktionen wirken ohne Neustart (Listener in commit).
       const before = switchesView(state.general);
-      const general: UserGeneral = { modules: { ...state.general.modules, ...values } };
+      const general: UserGeneral = { ...state.general, modules: { ...state.general.modules, ...values.modules } };
+      if (values.experimental !== undefined) general.experimental = values.experimental;
       commit({ ...state, general });
       const after = switchesView(general);
       const needed = SWITCHABLE_MODULES.some((id) => after[id].enabled !== before[id].enabled);
@@ -487,8 +525,19 @@ export function createCoreSettings(opts: {
     },
   };
 
+  const experimental: ExperimentalService = {
+    enabled: () => experimentalOf(state.general).enabled,
+    isOn: (id) => isExperimentalFeature(id) && experimentalOf(state.general).enabled,
+    view: () => experimentalOf(state.general),
+    onChange(fn) {
+      experimentalListeners.add(fn);
+      return () => experimentalListeners.delete(fn);
+    },
+  };
+
   return {
     service,
+    experimental,
     // Module des laufenden Profils (Controls: Treiber, Telemetrie) plus die allgemeinen Modul-Schalter, so wie der
     // Modul-Lader sie erwartet (modules.<id>.enabled)
     moduleLayer: () => {

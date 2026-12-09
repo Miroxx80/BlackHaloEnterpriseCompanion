@@ -37,6 +37,9 @@ const ICONS = {
   save: '<path d="M4 3h13l3 3v15H4z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/>',
   trash: '<path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15"/><path d="M10 10v7M14 10v7"/>',
   copy: '<path d="M8 8h13v13H8z"/><path d="M16 8V3H3v13h5"/>',
+  undo: '<path d="M9 4 4 9l5 5"/><path d="M4 9h10a5 5 0 0 1 0 10h-4"/>',
+  redo: '<path d="M15 4l5 5-5 5"/><path d="M20 9H10a5 5 0 0 0 0 10h4"/>',
+  shape: '<path d="M4 9l7-5 6 3v6l3 3v4H9v-6H4z"/>',
 
   // Controls (Spielfunktionen)
   key: '<path d="M3 6h18v12H3z"/><path d="M7 10h2M11 10h2M15 10h2M8 14h8"/>',

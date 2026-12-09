@@ -636,7 +636,7 @@ export async function mount(root, api) {
   phoneMq.addEventListener('change', applyTab);
   wideMq.addEventListener('change', applyTab);
 
-  // Handy: Ergebnis-Leiste unten (Urteil und Kernzahlen), Tippen öffnet den Reiter Ergebnis. Ersetzt das frühere Kurz-Urteil.
+  // Handy: Ergebnis-Leiste unten (Urteil und Kernzahlen), Tippen öffnet den Reiter Ergebnis.
   const resultBarWord = el('b', {});
   const resultBarText = el('span', {});
   const resultBar = el(

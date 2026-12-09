@@ -1,4 +1,4 @@
-// Nachbesserungen Plan 2: Kanal-Backoff, Client-Race, PTU-Standardkombination, Sperrliste, gRPC-Codes, Testmodus-Flag.
+// Controls-Robustheit: Kanal-Backoff, Client-Race, PTU-Standardkombination, Sperrliste, gRPC-Codes, Testmodus-Flag.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
@@ -34,8 +34,8 @@ const base = (app) => `http://127.0.0.1:${app.port}/api/controls`;
 const modStatus = async (app) => (await (await fetch(`http://127.0.0.1:${app.port}/api/modules`)).json()).modules.find((m) => m.id === 'controls');
 const telemetry = async (app) => (await fetch(`${base(app)}/telemetry`)).json();
 
-// I1
-test('I1: Kanal bekommt kurze Reconnect-Backoff-Werte', async () => {
+// Kanal-Backoff
+test('Kanal bekommt kurze Reconnect-Backoff-Werte', async () => {
   const game = await startFakeGame();
   const client = createGameClient({ protoDir: FIXTURE_PROTO, host: '127.0.0.1', port: game.port });
   const c = await client.get();
@@ -45,7 +45,7 @@ test('I1: Kanal bekommt kurze Reconnect-Backoff-Werte', async () => {
   client.close(); await game.close();
 });
 
-test('I1: Spiel startet erst nach mehreren Fehlversuchen -> Quelle ist in wenigen Sekunden verbunden', async () => {
+test('Spiel startet erst nach mehreren Fehlversuchen -> Quelle ist in wenigen Sekunden verbunden', async () => {
   const probe = await startFakeGame(); const port = probe.port; await probe.close();
   const client = createGameClient({ protoDir: FIXTURE_PROTO, host: '127.0.0.1', port });
   const src = createGrpcSource({ client, log: silentLog, backoff: () => 200 });
@@ -60,8 +60,8 @@ test('I1: Spiel startet erst nach mehreren Fehlversuchen -> Quelle ist in wenige
   await src.stop(); client.close(); await game.close();
 });
 
-// I2
-test('I2: zwei gleichzeitige get() liefern denselben Client, nach close() ist kein Kanal offen', async () => {
+// Client-Race
+test('zwei gleichzeitige get() liefern denselben Client, nach close() ist kein Kanal offen', async () => {
   const game = await startFakeGame();
   const client = createGameClient({ protoDir: FIXTURE_PROTO, host: '127.0.0.1', port: game.port });
   const [a, b] = await Promise.all([client.get(), client.get()]);
@@ -71,7 +71,7 @@ test('I2: zwei gleichzeitige get() liefern denselben Client, nach close() ist ke
   await game.close();
 });
 
-test('I2: close() während get() läuft -> get wirft, neuer Kanal wird sofort geschlossen', async () => {
+test('close() während get() läuft -> get wirft, neuer Kanal wird sofort geschlossen', async () => {
   const game = await startFakeGame();
   const client = createGameClient({ protoDir: FIXTURE_PROTO, host: '127.0.0.1', port: game.port });
   const p = client.get();
@@ -80,8 +80,8 @@ test('I2: close() während get() läuft -> get wirft, neuer Kanal wird sofort ge
   await game.close();
 });
 
-// I3
-test('I3: PTU-Standard grpc + game-action in einer App: verbunden, Druck kommt an, stop räumt auf, Neustart des Spiels', async () => {
+// PTU-Standardkombination
+test('PTU-Standard grpc + game-action in einer App: verbunden, Druck kommt an, stop räumt auf, Neustart des Spiels', async () => {
   const game = await startFakeGame({ actions: [{ action_name: 'v_lights', category: 'x', holdable: false }] });
   const port = game.port;
   const dataRoot = root();
@@ -111,13 +111,13 @@ test('I3: PTU-Standard grpc + game-action in einer App: verbunden, Druck kommt a
   }
 });
 
-// M1
-test('M1: Sperrliste erkennt Schreibweisen ohne Unterstrich', () => {
+// Sperrliste
+test('Sperrliste erkennt Schreibweisen ohne Unterstrich', () => {
   for (const n of ['v_selfdestruct', 'v_emergencyexit', 'v_self-destruct', 'V_SelfDestruct', 'v_EJECT', 'v_Emergency Exit']) assert.equal(isBlockedAction(n), true, n);
   assert.equal(isBlockedAction('v_lights'), false);
 });
 
-test('M1: gesperrte Variante in der Config -> Start scheitert mit Buttonname; Treiber sendet nie', async () => {
+test('gesperrte Variante in der Config -> Start scheitert mit Buttonname; Treiber sendet nie', async () => {
   for (const action of ['v_selfdestruct', 'v_emergencyexit']) {
     const dataRoot = root();
     const app = await startApp(opts(dataRoot, { driver: 'mock', telemetry: { source: 'off' }, buttons: [{ id: 'boom', label: 'B', key: 'b', action }] }));
@@ -136,8 +136,8 @@ test('M1: gesperrte Variante in der Config -> Start scheitert mit Buttonname; Tr
   await d.stop();
 });
 
-// M2
-test('M2: gRPC UNIMPLEMENTED -> 409 mit user.cfg-Hinweis, andere Codes -> 409 mit Code', async () => {
+// gRPC-Codes
+test('gRPC UNIMPLEMENTED -> 409 mit user.cfg-Hinweis, andere Codes -> 409 mit Code', async () => {
   const mk = (code) => createGameActionDriver({
     log: silentLog, refreshMs: 100000,
     transport: { list: async () => [], trigger: async () => { throw Object.assign(new Error(`${code} X`), { code }); }, close() {} },
@@ -150,8 +150,8 @@ test('M2: gRPC UNIMPLEMENTED -> 409 mit user.cfg-Hinweis, andere Codes -> 409 mi
   await d2.stop();
 });
 
-// M3
-test('M3: Tasten-Mock meldet testMode, game-action mit echtem Spiel nicht', async () => {
+// Testmodus-Flag
+test('Tasten-Mock meldet testMode, game-action mit echtem Spiel nicht', async () => {
   const app = await startApp(opts(root(), { driver: 'mock', buttons: [{ id: 'l', label: 'L', key: 'l', action: 'v_lights' }] }));
   try {
     const b = await (await fetch(`${base(app)}/buttons`)).json();

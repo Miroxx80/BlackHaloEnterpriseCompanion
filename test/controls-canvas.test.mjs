@@ -12,7 +12,9 @@ import { createSettingsStore, shellUrl } from '../dist/desktop/settings.js';
 import {
   CELL, PANEL_IDS, autoLayout, buttonKey, canPlace, clampSize, cleanText, collisions, completeLayout, decorKind, defaultDeviceName, extent, findFree,
   findFreeBlock, fitWidth, isDeviceId, moveRect, newDecorId, newDeviceId, overlaps, placeNewButtons, pushDown, readingOrder, resizeBy, resizeRect, rotateLine, snap, tileFor,
+  TOOLBAR, TOOLBAR_IN_W, toolbarSpot,
 } from '../dist/modules/controls/ui/canvasLayout.js';
+import { checkShapeGeometry, labelBox, occupiedOverlap, shapeMask } from '../dist/modules/controls/ui/shapeGeometry.js';
 
 const roots = [];
 const newRoot = () => {
@@ -725,11 +727,16 @@ test('UI: Gestaltungselemente (IDs, Texte, Linie drehen und verlängern)', () =>
   assert.equal(layout.has(H2), false);
   assert.equal(layout.has(L1), false);
   assert.ok(layout.has('b1') && layout.has('@log'));
-  // nur Gestaltungselemente gespeichert: automatische Anordnung, Überdecktes fällt weg
-  const auto = completeLayout(elements, {}, 40, { [H1]: { x: 0, y: 0, w: 4, h: 1, text: 'A' }, [L1]: { x: 0, y: 30, w: 4, h: 1 } }).layout;
+  // nur Gestaltungselemente gespeichert (z. B. nach „Alles löschen“): Sie bleiben alle, die automatische Anordnung rückt
+  // als Block so weit nach unten, bis sie mit Abstand frei liegt (die Überschrift fällt nicht auf b0 weg)
+  const deco = { [H1]: { x: 0, y: 0, w: 4, h: 1, text: 'A' }, [L1]: { x: 0, y: 30, w: 4, h: 1 } };
+  const auto = completeLayout(elements, {}, 40, deco).layout;
   assert.ok(noOverlap(auto));
-  assert.equal(auto.has(H1), false, 'liegt auf b0');
-  assert.ok(auto.has(L1));
+  assert.ok(auto.has(H1) && auto.has(L1));
+  const plain = autoLayout(elements, 40);
+  const dy = auto.get('b0').y - plain.get('b0').y;
+  assert.ok(dy >= 2, `Block versetzt (${dy})`);
+  for (const [id, p] of plain) assert.deepEqual(auto.get(id), { ...p, y: p.y + dy }, id);
 });
 
 /** Paare, die sich ohne Abstand berühren (Kante an Kante); only: nur diese IDs zählen. */
@@ -847,4 +854,177 @@ test('UI: Gerätename aus dem User-Agent', () => {
   assert.equal(defaultDeviceName(ua.win), 'PC (Browser)');
   assert.equal(defaultDeviceName(''), 'Gerät');
   for (const n of Object.values(ua).map((u) => defaultDeviceName(u))) assert.equal(typeof cleanText(n, 40), 'string', n);
+});
+
+// ---- „Alles löschen“: Panels in hidden, leere Arbeitsfläche ----
+
+test('Canvas: „Alles löschen“ – leere Anordnung mit allen Buttons und Panels in hidden wird gespeichert und unverändert geladen', async () => {
+  const dataRoot = newRoot();
+  await withApp(dataRoot, async (base) => {
+    const buttons = (await (await fetch(`${base}/buttons`)).json()).buttons.map((b) => buttonKey(b.id));
+    assert.ok(buttons.length > 2);
+    const body = { version: 1, name: 'Handy', items: {}, decor: {}, hidden: [...buttons, '@log'] };
+    let r = await put(base, DEV_A, body);
+    assert.equal(r.status, 200);
+    const stored = await r.json();
+    assert.deepEqual({ ...stored, updatedAt: null }, { ...body, cell: 24, updatedAt: null });
+    // Laden (nachsichtig) macht daraus nicht wieder die Standardanordnung
+    assert.deepEqual(await getCanvas(base, DEV_A), stored);
+    // Nur das Panel ausgeblendet, Buttons an ihrem Platz
+    r = await put(base, DEV_A, { version: 1, items: { lights: { x: 0, y: 0, w: 8, h: 6 } }, hidden: ['@log'] });
+    assert.equal(r.status, 200);
+    assert.deepEqual((await r.json()).hidden, ['@log']);
+    // Panels in hidden: nur bekannte (LIVE ohne Telemetrie kennt kein "@ship"), nicht zugleich mit Position, nicht doppelt
+    const bad = [
+      [{ hidden: ['@ship'] }, /Unbekanntes Element "@ship" in hidden/],
+      [{ hidden: ['@telemetry'] }, /Unbekanntes Element "@telemetry" in hidden/],
+      [{ hidden: ['@log'], items: { '@log': { x: 0, y: 0, w: 13, h: 16 } } }, /Element "@log": ist auf diesem Gerät ausgeblendet/],
+      [{ hidden: ['@log', '@log'] }, /"@log" ist doppelt ausgeblendet/],
+    ];
+    for (const [extra, re] of bad) {
+      r = await put(base, DEV_A, { version: 1, items: {}, ...extra });
+      assert.equal(r.status, 400, JSON.stringify(extra));
+      assert.match((await r.json()).error, re);
+    }
+    assert.deepEqual((await getCanvas(base, DEV_A)).hidden, ['@log'], 'unverändert');
+  });
+  // Datei mit Panels in hidden, die es nicht (mehr) gibt: beim Laden still weg, bekannte bleiben
+  const file = join(layoutsDir(dataRoot), `${DEV_A}-live.json`);
+  writeFileSync(file, JSON.stringify({ version: 1, items: {}, hidden: ['@ship', '@log', '@telemetry', 'lights'] }));
+  await withApp(dataRoot, async (base) => {
+    assert.deepEqual((await getCanvas(base, DEV_A)).hidden, ['@log', 'lights']);
+  });
+});
+
+test('UI: leere Arbeitsfläche bleibt leer, ein später neuer Button erscheint allein', () => {
+  // Alles ausgeblendet: keine Elemente, nichts gespeichert -> leer (keine Standardanordnung)
+  assert.equal(completeLayout([], {}, 40).layout.size, 0);
+  assert.equal(autoLayout([], 40).size, 0);
+  // Danach auf einem anderen Gerät angelegt: nur dieser Button, oben links
+  const l = completeLayout([{ id: 'neu', kind: 'button' }], {}, 40).layout;
+  assert.deepEqual([...l], [['neu', { x: 0, y: 0, w: 8, h: 6 }]]);
+  // Überschrift auf sonst leerer Fläche bleibt erhalten
+  const h = completeLayout([], {}, 40, { '#h-abcdefgh': { x: 2, y: 3, w: 12, h: 2, text: 'Leer' } });
+  assert.deepEqual([...h.layout.keys()], ['#h-abcdefgh']);
+});
+
+// ---- Schwebende Werkzeugleiste (toolbarSpot) ----
+
+/** Belegte Zellen der Leiste (Rechteck auf ganze Zellen nach außen gerundet). */
+const toolCells = (t) => {
+  const x = Math.floor(t.x + 1e-9);
+  const y = Math.floor(t.y + 1e-9);
+  return { x, y, w: Math.ceil(t.x + t.w - 1e-9) - x, h: Math.ceil(t.y + t.h - 1e-9) - y };
+};
+/** Andere Elemente, deren belegte Zellen die Leiste schneidet. */
+const toolHits = (layout, id, t, occ) => collisions(layout, toolCells(t), id, { occ, self: null });
+const HOUSE = checkShapeGeometry({ name: 'Haus', points: [{ x: 0, y: 2 }, { x: 6, y: 0 }, { x: 11, y: 1, bulge: 3 }, { x: 11, y: 10 }, { x: 4, y: 10 }, { x: 4, y: 6 }, { x: 0, y: 6 }] }).shape;
+
+test('UI: Werkzeugleiste – innen, außen auf freien Zellen, sonst kompakt innen', () => {
+  const spot = (layout, id, opts = {}, occ = null) => toolbarSpot(layout, id, occ, { cols: 40, ...opts });
+  assert.deepEqual(TOOLBAR, { w: 4, h: 2 });
+  // Großer Button: innen oben rechts (verdeckt nie etwas, liegt auf dem eigenen Element)
+  const big = new Map([['a', { x: 2, y: 3, w: 8, h: 6 }]]);
+  assert.deepEqual(spot(big, 'a'), { mode: 'in', dir: 'h', x: 6, y: 3, w: 4, h: 2 });
+  // Schmaler Button: außen unten (rechtsbündig), sonst oben, rechts, links
+  const small = { x: 4, y: 4, w: TOOLBAR_IN_W - 1, h: 3 };
+  assert.deepEqual(spot(new Map([['a', small]]), 'a'), { mode: 'below', dir: 'h', x: 5, y: 7, w: 4, h: 2 });
+  const blockBelow = new Map([['a', small], ['u', { x: 0, y: 7, w: 12, h: 3 }]]);
+  assert.equal(spot(blockBelow, 'a').mode, 'above');
+  const blockAbove = new Map([...blockBelow, ['o', { x: 0, y: 0, w: 12, h: 4 }]]);
+  assert.deepEqual(spot(blockAbove, 'a'), { mode: 'right', dir: 'h', x: 9, y: 4, w: 4, h: 2 });
+  const blockRight = new Map([...blockAbove, ['r', { x: 9, y: 4, w: 4, h: 3 }]]);
+  assert.deepEqual(spot(blockRight, 'a'), { mode: 'left', dir: 'h', x: 0, y: 4, w: 4, h: 2 });
+  // Links kein Platz (Rand der Fläche): kompakt innen oben rechts, 2 × 1 Zellen
+  const atEdge = new Map([...blockRight].map(([id, r]) => [id, id === 'a' ? { ...r, x: 0 } : id === 'r' ? { ...r, x: 5 } : r]));
+  assert.deepEqual(spot(atEdge, 'a'), { mode: 'compact', dir: 'h', x: 3, y: 4, w: 2, h: 1 });
+  // Rechts nur bis zur sichtbaren bzw. genutzten Breite (kein seitliches Überbreit am Handy)
+  const right = new Map([['a', { x: 10, y: 0, w: 4, h: 3 }], ['u', { x: 0, y: 3, w: 14, h: 3 }]]);
+  assert.equal(spot(right, 'a', { cols: 14 }).mode, 'left');
+  assert.equal(spot(right, 'a', { cols: 18 }).mode, 'right');
+  // Trennlinien: waagerecht außen; senkrecht ringsum belegt -> 1 × 2 unter dem Griff, Länge 2 -> über dem Griff
+  const hline = new Map([['#l-aaaaaaaa', { x: 0, y: 0, w: 2, h: 1 }], ['x', { x: 0, y: 1, w: 6, h: 3 }], ['y', { x: 2, y: 0, w: 4, h: 1 }]]);
+  assert.deepEqual(spot(hline, '#l-aaaaaaaa'), { mode: 'compact', dir: 'h', x: 0, y: 0, w: 2, h: 1 });
+  const vline = (h) => new Map([['#l-bbbbbbbb', { x: 0, y: 0, w: 1, h }], ['x', { x: 1, y: 0, w: 6, h: 8 }], ['y', { x: 0, y: h, w: 6, h: 3 }]]);
+  assert.deepEqual(spot(vline(5), '#l-bbbbbbbb'), { mode: 'compact', dir: 'v', x: 0, y: 1, w: 1, h: 2 });
+  assert.deepEqual(spot(vline(2), '#l-bbbbbbbb'), { mode: 'compact', dir: 'v', x: 0, y: 0, w: 1, h: 2 });
+  // Überschrift 12 × 2: innen
+  assert.equal(spot(new Map([['#h-cccccccc', { x: 0, y: 0, w: 12, h: 2 }]]), '#h-cccccccc').mode, 'in');
+  // Unbekannte ID
+  assert.equal(spot(big, 'gibtsnicht'), null);
+});
+
+test('UI: Werkzeugleiste – Fall „Lichter“ in der Aussparung einer eigenen Form über „Scan-Modus“', () => {
+  // Haus 14 × 10: Aussparung unten links 4 × 4 Zellen; „Lichter“ (4 × 3) liegt darin, „Scan-Modus“ direkt darunter.
+  // Früher stand die Leiste unter „Lichter“ auf „Scan-Modus“ (Klick dort hätte das falsche Element getroffen).
+  const occ = (id, w, h) => (id === 'house' ? shapeMask(HOUSE, w, h) : null);
+  const layout = new Map([['house', { x: 0, y: 0, w: 14, h: 10 }], ['lights', { x: 0, y: 7, w: 4, h: 3 }], ['scan', { x: 0, y: 10, w: 8, h: 6 }]]);
+  assert.equal(collisions(layout, layout.get('lights'), 'lights', { occ }).length, 0, 'Lichter passt in die Aussparung');
+  const t = toolbarSpot(layout, 'lights', occ, { cols: 16 });
+  assert.deepEqual(t, { mode: 'compact', dir: 'h', x: 2, y: 7, w: 2, h: 1 }, 'kompakt innen, nicht auf Scan-Modus');
+  assert.deepEqual(toolHits(layout, 'lights', t, occ), []);
+  // Breiter Bildschirm ändert nichts: rechts ist das Haus, links der Rand
+  assert.equal(toolbarSpot(layout, 'lights', occ, { cols: 80 }).mode, 'compact');
+  // Die Form selbst: innen im Beschriftungsfeld (nie in der Aussparung)
+  const lb = labelBox(HOUSE, 14, 10);
+  const th = toolbarSpot(layout, 'house', occ, { cols: 16, inner: lb });
+  assert.equal(th.mode, 'in');
+  assert.ok(th.x >= lb.x && th.y >= lb.y && th.x + th.w <= lb.x + lb.w && th.y + th.h <= lb.y + lb.h, 'im Beschriftungsfeld');
+  assert.deepEqual(toolHits(layout, 'house', th, occ), []);
+  // „Scan-Modus“ 8 × 6: innen
+  assert.equal(toolbarSpot(layout, 'scan', occ, { cols: 16 }).mode, 'in');
+});
+
+test('UI: Werkzeugleiste – Zufallstest: verdeckt nie eine belegte Zelle eines anderen Elements, bleibt in der Fläche', () => {
+  let seed = 7;
+  const rnd = (n) => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed % n;
+  };
+  const shapes = { house: HOUSE };
+  const modes = new Set();
+  for (let round = 0; round < 400; round++) {
+    const cols = 8 + rnd(40);
+    const layout = new Map();
+    const kinds = new Map();
+    const shapeOf = new Map();
+    const occ = (id, w, h) => (shapeOf.has(id) ? shapeMask(shapeOf.get(id), w, h) : null);
+    const n = 1 + rnd(14);
+    for (let i = 0; i < n; i++) {
+      const kind = ['button', 'button', 'custom', 'heading', 'line', 'line'][rnd(6)];
+      const id = kind === 'heading' ? `#h-${String(i).padStart(8, '0')}` : kind === 'line' ? `#l-${String(i).padStart(8, '0')}` : `k${i}`;
+      let size;
+      if (kind === 'line') size = rnd(2) ? { w: 2 + rnd(10), h: 1 } : { w: 1, h: 2 + rnd(8) };
+      else if (kind === 'heading') size = { w: 3 + rnd(12), h: 1 + rnd(3) };
+      else if (kind === 'custom') size = { w: 6 + rnd(12), h: 4 + rnd(8) };
+      else size = { w: 4 + rnd(8), h: 3 + rnd(5) };
+      if (kind === 'custom') shapeOf.set(id, shapes.house);
+      const spot = findFree(layout, size.w, size.h, Math.max(cols, size.w), rnd(6), 0, occ, id);
+      if (!spot) continue;
+      layout.set(id, spot);
+      kinds.set(id, kind);
+    }
+    for (const [id, p] of layout) {
+      const inner = shapeOf.has(id) ? labelBox(shapeOf.get(id), p.w, p.h) : null;
+      const t = toolbarSpot(layout, id, occ, { cols, inner });
+      modes.add(t.mode);
+      assert.deepEqual(toolHits(layout, id, t, occ), [], `Runde ${round}: Leiste von ${id} (${t.mode}) verdeckt etwas`);
+      assert.ok(t.x >= 0 && t.y >= 0, `Runde ${round}: ${id} links/oben in der Fläche`);
+      if (!['in', 'compact'].includes(t.mode)) {
+        assert.ok(t.x + t.w <= Math.max(cols, extent(layout).w), `Runde ${round}: ${id} nicht breiter als die Fläche`);
+      } else {
+        // innen: im eigenen Rechteck (eigene Form: auf eigenen Zellen, siehe toolHits mit der Maske der anderen)
+        assert.ok(t.x >= p.x && t.y >= p.y && t.x + t.w <= p.x + p.w + 1e-9 && t.y + t.h <= p.y + p.h + 1e-9, `Runde ${round}: ${id} innen`);
+        if (shapeOf.has(id)) {
+          const c = toolCells(t);
+          const own = occupiedOverlap(p, null, c, null) && !occupiedOverlap({ x: c.x - p.x, y: c.y - p.y, w: c.w, h: c.h }, null, { x: 0, y: 0, w: p.w, h: p.h }, (() => {
+            const m = shapeMask(shapeOf.get(id), p.w, p.h);
+            return m.map((v) => 1 - v); // freie Zellen der Form
+          })());
+          assert.ok(own, `Runde ${round}: Leiste von ${id} liegt in der Aussparung`);
+        }
+      }
+    }
+  }
+  for (const m of ['in', 'below', 'above', 'right', 'left', 'compact']) assert.ok(modes.has(m), `Modus ${m} kam im Zufallstest vor`);
 });

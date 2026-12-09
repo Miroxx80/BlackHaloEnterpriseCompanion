@@ -6,7 +6,7 @@ import type { ScanDraft } from '../scanState.js';
 import { emptyDraft } from '../scanState.js';
 import type { Ore } from '../types.js';
 import { noDetector, type LineReader, type ReadKind, type ReadResult, type TextDetector } from './engine.js';
-import { blockArtifacts, crop, cropPadded, findBand, inkGap, loadScreen, rescaleRegion, suppressBlue, textColor, toPng, type Rgb } from './image.js';
+import { blockArtifacts, crop, cropPadded, findBand, inkGap, loadScreen, rescaleRegion, suppressBlue, textColor, toPng, type RawRegion, type Rgb } from './image.js';
 import { PANEL_LABELS, PROSPECTOR_1080, type Box, type HudLayout, type PanelLabel } from './layout.js';
 import { findRows } from './rows.js';
 import { judgeDigits, validModel, type DigitJudgement, type GlyphModel } from './glyphs.js';
@@ -84,6 +84,15 @@ interface ReadScanOptions {
    * geringe Sicherheit), ändert nie einen Wert. Ohne: jede zweifelhafte Ziffer bleibt markiert.
    */
   glyphs?: GlyphModel | null;
+  /**
+   * Lage des Panels aus der vorigen Lesung (Versatz bei Maßstab 1, wie OcrResult.offset), z. B. bei "Live lesen": Von
+   * den Kästen der Detektion werden zuerst nur die nahe dieser Lage als Beschriftung gelesen (wenige statt ~34 Lesungen).
+   * Das Ergebnis gilt nur, wenn die volle Suche nachweislich dieselbe Lage fände (siehe readScan); sonst wird wie ohne
+   * Hinweis gesucht. Detektion, Kästen und alle Prüfungen der Werte bleiben gleich.
+   */
+  hint?: [number, number] | null;
+  /** false: kein Beispielbild erzeugen (panelPng ist dann leer), spart ~20 ms. Standard: true. */
+  sampleImage?: boolean;
 }
 
 /** Ausschnitt zum Lesen, mit seiner Lage in Standard-Koordinaten (links, Breite). */
@@ -141,7 +150,7 @@ interface PanelFit {
  * bestimmen, auf die sich die meisten verschiedenen Beschriftungen einigen. Ein einzelner Treffer reicht nicht.
  * Der Maßstab kommt aus dem senkrechten Abstand der Beschriftungen (RESULTS -> MASS -> RES -> INST -> COMP.):
  * Das HUD wird mit dem Sichtfeld (FOV) kleiner oder größer. near: nur Kästen höchstens so weit (px) von der
- * Standard-Lage einer Beschriftung betrachten.
+ * Standard-Lage einer Beschriftung (verschoben um [nx, ny]) betrachten.
  */
 async function locatePanel(
   img: Rgb,
@@ -149,9 +158,10 @@ async function locatePanel(
   reader: LineReader,
   boxes: Box[],
   near?: number,
+  [nx, ny]: [number, number] = [0, 0],
 ): Promise<PanelFit | null> {
   const candidates: { key: PanelLabel; box: Box }[] = [];
-  const anchors = Object.values(layout.anchors);
+  const anchors = Object.values(layout.anchors).map(([ax, ay]) => [ax + nx, ay + ny]);
   for (const box of boxes) {
     if (box[2] > 100 * SCALE_RANGE[1] || box[3] > 32 * SCALE_RANGE[1] || box[2] < 12 * SCALE_RANGE[0]) continue; // Beschriftungen sind kurz
     // Nur Kästen nahe der Standard-Lage einer Beschriftung lesen (nach dem Umrechnen; spart Zeit)
@@ -256,11 +266,24 @@ const charWidth = (c: string) => (c === '.' ? 0.5 : c === '%' ? 1.5 : 1);
 /** Nach dem Umrechnen darf das Panel höchstens so weit (px) von der Standard-Lage abweichen. */
 const RESCALE_TOLERANCE = 10;
 
+/**
+ * Beschriftungen nur nahe der Lage aus der vorigen Lesung lesen (ReadScanOptions.hint): so weit (px) um jede verschobene
+ * Standard-Lage. Gemessen an 44 echten Aufnahmen (Maßstab 1): Lesung ~0,7 statt ~1,0 s CPU (ein paar statt ~34
+ * Beschriftungs-Lesungen); der Hinweis darf dabei bis HINT_NEAR - ANCHOR_TOLERANCE (14 px) neben der echten Lage liegen.
+ */
+const HINT_NEAR = 20;
+/** So viele Beschriftungen muss die Suche nahe dem Hinweis mindestens finden (von 5; gemessen: 4 von 44 Aufnahmen nur 4). */
+const HINT_MIN_LABELS = 4;
+
+/**
+ * Bild lesen. input: Screenshot (PNG, JPG, WebP) oder verlustfreier Ausschnitt in 1920x1080 mit seiner Lage (RawRegion,
+ * gleiche Pixel wie ein daraus gebautes PNG, gleiches Ergebnis).
+ */
 export async function readScan(
-  input: Buffer,
+  input: Buffer | RawRegion,
   reader: LineReader,
   ores: Ore[],
-  { detector = noDetector, trace, glyphs }: ReadScanOptions = {},
+  { detector = noDetector, trace, glyphs, hint, sampleImage = true }: ReadScanOptions = {},
 ): Promise<{ result: OcrResult; panelPng: Buffer; nativePng?: Buffer }> {
   // Es gibt nur ein Layout (Prospector-Panel bei 1920x1080)
   const layout = PROSPECTOR_1080;
@@ -283,9 +306,9 @@ export async function readScan(
   const withDetection = detector !== noDetector;
   // Beispielbild: der ganze Suchbereich, damit auch verschobene Panels vollständig drin sind
   const sampleBox = withDetection ? layout.wide : layout.panel;
-  const panelPng = await toPng(crop(screen, sampleBox));
+  const panelPng = sampleImage ? await toPng(crop(screen, sampleBox)) : Buffer.alloc(0);
   // Screenshot in höherer Auflösung: derselbe Bereich zusätzlich unverkleinert (Lerndaten in voller Schärfe)
-  const nativePng = screen.native
+  const nativePng = screen.native && sampleImage
     ? await toPng(crop(screen.native, clampBox(screen.native, sampleBox.map((v) => v * screen.nativeScale) as Box)))
     : undefined;
   /**
@@ -330,7 +353,25 @@ export async function readScan(
     // Zuerst im gewohnten Bereich (bei FOV 86 steht das Panel immer darin), sonst im erweiterten (anderes FOV)
     let region = layout.search;
     boxes = await detect(img, region);
-    let found = await locatePanel(img, layout, reader, boxes);
+    let found: PanelFit | null = null;
+    if (hint) {
+      // Lage aus der vorigen Lesung: zuerst nur die Kästen dort als Beschriftung lesen. Das Ergebnis gilt nur, wenn die
+      // volle Suche nachweislich dieselbe Gruppe fände: Maßstab sicher und ~1, mindestens HINT_MIN_LABELS
+      // Beschriftungen, und jede Beschriftung (auch eine nicht gefundene) läge laut dieser Lage samt Toleranz innerhalb
+      // von HINT_NEAR um den Hinweis. Dann wurde jeder Kasten, der zu dieser Lage passen könnte, schon gelesen (gleiche
+      // Kästen, gleiche Lesungen); mehr Beschriftungen fände die volle Suche nur an ganz anderer Stelle (ein zweites
+      // Panel). Sonst (Panel weiter gewandert, anderes FOV, zu wenig gelesen) wie ohne Hinweis über alle Kästen.
+      const near = await locatePanel(img, layout, reader, boxes, HINT_NEAR, hint);
+      const inside =
+        near &&
+        (Object.keys(layout.anchors) as PanelLabel[]).every((k) => {
+          const [ax, ay] = layout.anchors[k];
+          const off = Math.max(Math.abs(near.scale * ax + near.tx - (ax + hint[0])), Math.abs(near.scale * ay + near.ty - (ay + hint[1])));
+          return off + ANCHOR_TOLERANCE * near.scale <= HINT_NEAR;
+        });
+      if (near && inside && near.scaleSure && Math.abs(near.scale - 1) <= SCALE_SNAP && Object.keys(near.labels).length >= HINT_MIN_LABELS) found = near;
+    }
+    found ??= await locatePanel(img, layout, reader, boxes);
     if (!found) {
       region = layout.wide;
       boxes = await detect(img, region);

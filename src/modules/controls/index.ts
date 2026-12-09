@@ -1,10 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { EXPERIMENTAL_SERVICE, type ExperimentalService } from '../../core/experimental.js';
 import { isObject } from '../../core/json.js';
-import { CONTROLS_TELEMETRY_SERVICE, CORE_SETTINGS_SERVICE, type BhModule, type ControlsTelemetryService, type CoreSettingsService, type Logger } from '../../core/types.js';
+import { CONTROLS_TELEMETRY_SERVICE, CORE_SETTINGS_SERVICE, type BhModule, type ControlsTelemetryService, type CoreSettingsService, type Logger, type ProfileId } from '../../core/types.js';
 import { ACTION_RE, BUTTON_SHAPES, ButtonError, createButtonStore, HOLD_MAX, HOLD_MIN, LABEL_MAX, MAX_BUTTONS, parsePresets, toDef, type Button, type Preset } from './buttons.js';
-import { buttonKey, CanvasError, createCanvasStore, PANEL_IDS, type ElementType } from './canvas.js';
+import { buttonKey, CanvasError, createCanvasStore, PANEL_IDS, type ElementType, type LayoutConflict, type Occupancy } from './canvas.js';
 import { createGameClient, type GameClient } from './game/client.js';
 import { createGrpcActionTransport } from './input/actionTransport.js';
 import { isBlockedAction } from './input/blocklist.js';
@@ -14,6 +15,7 @@ import { DEFAULT_FOREGROUND, TargetError } from './input/foreground.js';
 import { KEY_ALIASES, KEY_NAMES, parseCombo, type KeyCombo } from './input/keys.js';
 import { createMockDriver } from './input/mockDriver.js';
 import { DEFAULT_TIMING } from './input/sequence.js';
+import { createShapeStore, ShapeError, type CustomShape } from './shapes.js';
 import { createWindowsDriver } from './input/windowsDriver.js';
 import { parseTelemetryConfig } from './telemetry/config.js';
 import { createGrpcSource } from './telemetry/grpc.js';
@@ -21,6 +23,7 @@ import { createTelemetryHub } from './telemetry/hub.js';
 import { loadShipIndex, resolveShip } from './telemetry/ships.js';
 import { BUTTON_STATE_FIELDS, parseFieldmap, type FieldMap } from './telemetry/model.js';
 import type { TelemetrySource } from './telemetry/source.js';
+import { BULGE_STEP, customShapeId, customShapeRef, FRAME_MAX, geometryKey, FRAME_MIN, MAX_SHAPES, POINTS_MAX, POINTS_MIN, SHAPE_NAME_MAX, shapeMask } from './ui/shapeGeometry.js';
 
 /** Button aus der Config (modules.controls.buttons): nur noch Vorgabe, bis es buttons-<profil>.json gibt. */
 interface ConfigButton {
@@ -47,6 +50,9 @@ const drivers: Record<string, DriverFactory> = {
 const MAX_QUEUE = 5;
 
 class BusyError extends Error {}
+
+/** Ergebnis einer Belegungsänderung: Geräte je Profil, deren gespeicherte Anordnung neu platziert wurde. */
+interface OccupancyResult { devices: Partial<Record<ProfileId, string[]>> }
 
 function num(raw: unknown, name: string, min: number, max: number, fallback?: number): number | undefined {
   if (raw === undefined) return fallback;
@@ -136,6 +142,24 @@ function loadPresets(moduleDir: string, hasIcon: (n: string) => boolean, log: Lo
   }
 }
 
+/** Meldung, wenn eigene Formen gesperrt sind (experimentelle Funktion aus). */
+const SHAPES_OFF = 'Eigene Formen sind eine experimentelle Funktion: erst unter Einstellungen → Allgemein „Experimentelle Funktionen“ einschalten.';
+const PROFILES: ProfileId[] = ['live', 'ptu'];
+
+/** Belegung der Elemente einer Anordnung: Buttons mit eigener Form belegen die Zellen ihrer Maske. */
+function occupancyOf(buttons: readonly Button[], shapeOf: (id: string) => CustomShape | undefined): Occupancy {
+  const byKey = new Map<string, CustomShape>();
+  for (const b of buttons) {
+    const sid = customShapeId(b.shape);
+    const shape = sid ? shapeOf(sid) : undefined;
+    if (shape) byKey.set(buttonKey(b.id), shape);
+  }
+  return (id, w, h) => {
+    const shape = byKey.get(id);
+    return shape ? shapeMask(shape, w, h) : null;
+  };
+}
+
 /** Fastify-Fehler beim Einlesen eines Körpers (kein JSON, zu groß, …) als deutsche Meldung. what: z. B. "Anordnung". */
 function bodyErrorHandler(what: string, limit: string, log: Logger) {
   return (err: { statusCode?: number; message: string }, _req: unknown, reply: { code(n: number): { send(b: unknown): unknown } }) => {
@@ -193,7 +217,7 @@ const mod: BhModule = {
   manifest: {
     id: 'controls',
     name: 'Controls',
-    version: '0.5.0',
+    version: '0.8.0',
     roles: ['companion'],
     nav: { label: 'Controls', icon: 'controls', description: 'Fernbedienung' },
     ui: true,
@@ -245,11 +269,20 @@ const mod: BhModule = {
     const settings = ctx.services.get<CoreSettingsService>(CORE_SETTINGS_SERVICE);
     const profile = () => settings?.get().profile ?? 'live';
     const hasIcon = await loadIconCheck(ctx.dir, ctx.log);
+    // Eigene Formen (experimentell): Bibliothek für beide Profile; anlegen, ändern und wählen nur mit eingeschaltetem
+    // Schalter, vorhandene Buttons mit eigener Form bleiben immer sichtbar und belegen ihre Zellen
+    const experimental = ctx.services.get<ExperimentalService>(EXPERIMENTAL_SERVICE);
+    const shapeEditorOn = () => experimental?.isOn('controls.shapeEditor') === true;
+    /** Gruppenrahmen anlegen und Titel/Stil ändern (experimentell); vorhandene verschieben, Größe, löschen geht immer. */
+    const groupsOn = () => experimental?.isOn('controls.groups') === true;
+    const shapes = createShapeStore({ dataDir: ctx.dataDir, warn: (m) => ctx.log.warn(m) });
+    const shapeOf = (id: string) => shapes.get(id);
     const store = createButtonStore({
       dataDir: ctx.dataDir,
       profile,
       seed: configButtons.map(({ combo, ...b }) => ({ ...b, key: combo.spec })),
       hasIcon,
+      hasShape: (id) => !!shapes.get(id),
       warn: (m) => ctx.log.warn(m),
     });
     const presets = loadPresets(ctx.dir, hasIcon, ctx.log);
@@ -299,6 +332,8 @@ const mod: BhModule = {
       profile: profile(),
       limits: { buttons: MAX_BUTTONS, label: LABEL_MAX },
       shapes: BUTTON_SHAPES,
+      /** Bibliothek eigener Formen (zum Zeichnen der Buttons, auch wenn die experimentelle Funktion aus ist). */
+      customShapes: shapes.list(),
       stateFields: BUTTON_STATE_FIELDS,
       buttons: store.list().map(view),
     }));
@@ -309,12 +344,14 @@ const mod: BhModule = {
     const changed = (removed: string[] = []) => ctx.ws.broadcast('buttons', { profile: profile(), removed });
     const buttonFail = (err: unknown, reply: { code(n: number): { send(b: unknown): unknown } }, what: string) => {
       if (err instanceof ButtonError) return reply.code(err.status).send({ error: err.message });
+      if (err instanceof CanvasError) return reply.code(409).send({ error: `${what}: ${err.message}` });
       ctx.log.error(`${what}:`, err);
       return reply.code(500).send({ error: `${what}: ${(err as Error).message}` });
     };
     const buttonBody = { bodyLimit: 8 * 1024, errorHandler: bodyErrorHandler('Button', '8 KB', ctx.log) };
     ctx.http.post('/buttons', buttonBody, async (req, reply) => {
       try {
+        if (customShapeId((req.body as { shape?: unknown } | null)?.shape) && !shapeEditorOn()) return reply.code(403).send({ error: SHAPES_OFF });
         const b = store.create(req.body);
         changed();
         return view(b);
@@ -322,10 +359,23 @@ const mod: BhModule = {
         return buttonFail(err, reply, 'Button nicht angelegt');
       }
     });
+    // Neue Form: belegt der Button andere Zellen, werden alle gespeicherten Anordnungen des Profils geprüft (409 bei
+    // Überlappung, mit ?relocate=1 werden die betroffenen Elemente verschoben). Zurück zur Standardform geht immer.
     ctx.http.patch<{ Params: { id: string } }>('/buttons/:id', buttonBody, async (req, reply) => {
       try {
-        const b = store.update(req.params.id, req.body);
+        const change = store.prepareUpdate(req.params.id, req.body);
+        let moved: OccupancyResult = { devices: {} };
+        if (change.before.shape !== change.after.shape) {
+          if (customShapeId(change.after.shape) && !shapeEditorOn()) return reply.code(403).send({ error: SHAPES_OFF });
+          const p = profile();
+          const next = store.list().map((b) => (b.id === change.after.id ? change.after : b));
+          const result = changeOccupancy([{ profile: p, occ: occupancyOf(next, shapeOf), fixed: new Set([buttonKey(change.after.id)]) }], relocateWanted(req), 'Die neue Form');
+          if ('conflict' in result) return reply.code(409).send(result.conflict);
+          moved = result;
+        }
+        const b = change.commit();
         changed();
+        announceMoves(moved);
         return view(b);
       } catch (err) {
         return buttonFail(err, reply, 'Button nicht geändert');
@@ -370,9 +420,149 @@ const mod: BhModule = {
     const canvas = createCanvasStore({
       dataDir: ctx.dataDir,
       profile,
-      known: () => new Map<string, ElementType>([...store.list().map((b): [string, ElementType] => [buttonKey(b.id), 'button']), ...panels]),
+      known: (p) => new Map<string, ElementType>([...store.listOf(p).map((b): [string, ElementType] => [buttonKey(b.id), 'button']), ...panels]),
+      occupancy: (p) => occupancyOf(store.listOf(p), shapeOf),
       warn: (m) => ctx.log.warn(m),
     });
+    // ---- Belegung ändern (neue Form eines Buttons, geänderte eigene Form) ----
+    /** Bestätigt: betroffene Elemente neu platzieren (?relocate=1). */
+    const relocateWanted = (req: { query: unknown }) => (req.query as { relocate?: unknown } | undefined)?.relocate === '1';
+    /** Name eines Elements für Meldungen. */
+    function elementName(p: ProfileId, id: string): string {
+      if (id === PANEL_IDS.log) return 'Rückmeldung';
+      if (id === PANEL_IDS.telemetry) return 'Instrumente';
+      if (id === PANEL_IDS.ship) return 'Schiff';
+      if (id.startsWith('#h-')) return 'eine Überschrift';
+      if (id.startsWith('#l-')) return 'eine Trennlinie';
+      if (id.startsWith('#g-')) return 'ein Gruppenrahmen';
+      const b = store.listOf(p).find((x) => buttonKey(x.id) === id);
+      return b ? `„${b.label}“` : id;
+    }
+    /**
+     * Prüft eine geplante Belegung je Profil gegen alle gespeicherten Anordnungen. Ohne Überlappung oder mit relocate:
+     * betroffene Elemente verschieben und speichern (erst alle Anordnungen, danach speichert der Aufrufer die Änderung;
+     * bricht es dazwischen ab, ist höchstens etwas verschoben, nie überlappend). Sonst { conflict } für eine 409.
+     * Findet ein betroffenes Element keinen freien Platz, gibt es immer die 409, aber ohne relocate (Neu-Platzieren
+     * ginge nicht): Der Nutzer muss erst selbst Platz schaffen.
+     */
+    function changeOccupancy(plans: { profile: ProfileId; occ: Occupancy; fixed: ReadonlySet<string> }[], relocate: boolean, what: string): OccupancyResult | { conflict: unknown } {
+      const planned = plans.map((x) => ({ profile: x.profile, plan: canvas.planChange(x.profile, x.occ, x.fixed) }));
+      const conflicts: LayoutConflict[] = planned.flatMap((x) => x.plan.conflicts);
+      const stuck = conflicts.filter((c) => c.unplaced.length);
+      if (conflicts.length && (!relocate || stuck.length)) {
+        const both = new Set(conflicts.map((c) => c.profile)).size > 1;
+        const devName = (c: LayoutConflict) => `${c.name ? `„${c.name}“` : 'unbenanntes Gerät'}${both ? ` (${c.profile.toUpperCase()})` : ''}`;
+        const where = conflicts.map((c) => {
+          const pairs = c.pairs.slice(0, 3).map(([a, b]) => `${elementName(c.profile, a)} und ${elementName(c.profile, b)}`);
+          return `${devName(c)}: ${pairs.join(', ')}${c.pairs.length > 3 ? ' …' : ''}`;
+        });
+        const n = conflicts.length;
+        const head = `${what} überdeckt in ${n === 1 ? 'einer gespeicherten Anordnung' : `${n} gespeicherten Anordnungen`} andere Elemente (${where.join('; ')}).`;
+        const tail = stuck.length
+          ? ` Neu platzieren geht nicht: Auf der Fläche ist kein freier Platz für ${stuck.map((c) => `${c.unplaced.slice(0, 3).map((id) => elementName(c.profile, id)).join(', ')}${c.unplaced.length > 3 ? ' …' : ''} (${devName(c)})`).join('; ')}. Erst in der Anordnung Platz schaffen (Elemente ausblenden oder verkleinern) oder eine kleinere Form wählen.`
+          : ' „Betroffene Elemente neu platzieren“ verschiebt sie auf freie Plätze.';
+        return {
+          conflict: {
+            error: head + tail,
+            ...(stuck.length ? {} : { relocate: 'relocate=1' }),
+            conflicts: conflicts.map((c) => ({
+              ...c,
+              names: Object.fromEntries([...new Set([...c.pairs.flat(), ...c.moved, ...c.unplaced])].map((id) => [id, elementName(c.profile, id)])),
+            })),
+          },
+        };
+      }
+      const devices: Partial<Record<ProfileId, string[]>> = {};
+      for (const x of planned) {
+        const written = x.plan.apply();
+        if (written.length) devices[x.profile] = written;
+      }
+      return { devices };
+    }
+    /** Geräte, deren gespeicherte Anordnung verschoben wurde, laden sie neu (WS controls:canvas). */
+    function announceMoves(result: OccupancyResult): void {
+      for (const [p, devices] of Object.entries(result.devices)) {
+        ctx.log.info(`Anordnung neu platziert (${p.toUpperCase()}): ${devices.length} Gerät(e)`);
+        ctx.ws.broadcast('canvas', { profile: p, devices });
+      }
+    }
+
+    // ---- Eigene Formen (experimentell, Bibliothek für beide Profile) ----
+    const shapeFail = (err: unknown, reply: { code(n: number): { send(b: unknown): unknown } }, what: string) => {
+      if (err instanceof ShapeError) return reply.code(err.status).send({ error: err.message });
+      if (err instanceof CanvasError) return reply.code(409).send({ error: err.message });
+      ctx.log.error(`${what}:`, err);
+      return reply.code(500).send({ error: `${what}: ${(err as Error).message}` });
+    };
+    /** Buttons beider Profile, die eine Form benutzen. */
+    const usersOf = (id: string) =>
+      PROFILES.flatMap((p) => store.listOf(p).filter((b) => b.shape === customShapeRef(id)).map((b) => ({ profile: p, id: b.id, label: b.label })));
+    const shapesChanged = (ids: string[]) => ctx.ws.broadcast('shapes', { ids });
+    const shapeBody = { bodyLimit: 16 * 1024, errorHandler: bodyErrorHandler('Form', '16 KB', ctx.log) };
+    ctx.http.get('/shapes', async () => ({
+      experimental: shapeEditorOn(),
+      limits: { shapes: MAX_SHAPES, name: SHAPE_NAME_MAX, frameMin: FRAME_MIN, frameMax: FRAME_MAX, pointsMin: POINTS_MIN, pointsMax: POINTS_MAX, bulgeStep: BULGE_STEP },
+      shapes: shapes.list().map((x) => ({ ...x, usedBy: usersOf(x.id) })),
+    }));
+    ctx.http.post('/shapes', shapeBody, async (req, reply) => {
+      if (!shapeEditorOn()) return reply.code(403).send({ error: SHAPES_OFF });
+      try {
+        const shape = shapes.prepareCreate(req.body);
+        shapes.save(shape);
+        shapesChanged([shape.id]);
+        return shape;
+      } catch (err) {
+        return shapeFail(err, reply, 'Form nicht angelegt');
+      }
+    });
+    /** Ändern: PUT ersetzt Name und Geometrie, PATCH nur die angegebenen Felder. Benutzte Formen: wie beim Button. */
+    const updateShape = (partial: boolean) => async (req: { params: { id: string }; body: unknown; query: unknown }, reply: { code(n: number): { send(b: unknown): unknown } }) => {
+      if (!shapeEditorOn()) return reply.code(403).send({ error: SHAPES_OFF });
+      try {
+        const id = req.params.id;
+        const next = shapes.prepareUpdate(id, req.body, { partial });
+        const old = shapes.get(id)!;
+        let moved: OccupancyResult = { devices: {} };
+        if (geometryKey(old) !== geometryKey(next)) {
+          const plans = PROFILES.flatMap((p) => {
+            const buttons = store.listOf(p);
+            const users = buttons.filter((b) => b.shape === customShapeRef(id));
+            if (!users.length) return [];
+            const occ = occupancyOf(buttons, (sid) => (sid === id ? next : shapeOf(sid)));
+            return [{ profile: p, occ, fixed: new Set(users.map((b) => buttonKey(b.id))) }];
+          });
+          const result = changeOccupancy(plans, relocateWanted(req), 'Die geänderte Form');
+          if ('conflict' in result) return reply.code(409).send(result.conflict);
+          moved = result;
+        }
+        shapes.save(next);
+        shapesChanged([id]);
+        announceMoves(moved);
+        return next;
+      } catch (err) {
+        return shapeFail(err, reply, 'Form nicht geändert');
+      }
+    };
+    ctx.http.put<{ Params: { id: string } }>('/shapes/:id', shapeBody, updateShape(false));
+    ctx.http.patch<{ Params: { id: string } }>('/shapes/:id', shapeBody, updateShape(true));
+    ctx.http.delete<{ Params: { id: string } }>('/shapes/:id', async (req, reply) => {
+      if (!shapeEditorOn()) return reply.code(403).send({ error: SHAPES_OFF });
+      try {
+        const id = req.params.id;
+        if (!shapes.get(id)) return reply.code(404).send({ error: 'Unbekannte Form' });
+        const users = usersOf(id);
+        if (users.length) {
+          const list = users.slice(0, 8).map((u) => `„${u.label}“ (${u.profile.toUpperCase()})`).join(', ');
+          return reply.code(409).send({ error: `Die Form wird noch benutzt von ${list}${users.length > 8 ? ' …' : ''}. Erst diesen Buttons eine andere Form geben.`, buttons: users });
+        }
+        shapes.remove(id);
+        shapesChanged([id]);
+        return { ok: true };
+      } catch (err) {
+        return shapeFail(err, reply, 'Form nicht gelöscht');
+      }
+    });
+
     const deviceOf = (req: { query: unknown }) => (req.query as { device?: unknown } | undefined)?.device;
     ctx.http.get('/canvas', async (req, reply) => {
       try {
@@ -397,9 +587,9 @@ const mod: BhModule = {
     // Fehler beim Einlesen des Körpers (kein JSON, __proto__, zu groß) mit deutscher Meldung statt der von Fastify
     ctx.http.put('/canvas', { bodyLimit: 64 * 1024, errorHandler: bodyErrorHandler('Anordnung', '64 KB', ctx.log) }, async (req, reply) => {
       try {
-        return canvas.put(deviceOf(req), req.body);
+        return canvas.put(deviceOf(req), req.body, { groupEdits: groupsOn() });
       } catch (err) {
-        if (err instanceof CanvasError) return reply.code(400).send({ error: err.message });
+        if (err instanceof CanvasError) return reply.code(err.status ?? 400).send({ error: err.message });
         ctx.log.error('Anordnung nicht gespeichert:', err);
         return reply.code(500).send({ error: `Anordnung nicht gespeichert: ${(err as Error).message}` });
       }

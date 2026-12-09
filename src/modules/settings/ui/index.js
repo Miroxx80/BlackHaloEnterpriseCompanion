@@ -23,6 +23,10 @@ const STYLE = `
 .st-active { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
 .st-chev { width: 9px; height: 9px; margin: 0 6px 3px 2px; border-right: 2px solid var(--text-dim); border-bottom: 2px solid var(--text-dim); transform: rotate(45deg); transition: transform .15s; }
 .st-prof[open] > .st-sum .st-chev { transform: rotate(-135deg) translate(-2px, -2px); }
+.st-sub-ex { margin-top: 24px; }
+.st-feat { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; font-size: var(--fs-s); color: var(--text-dim); }
+.st-feat li { padding-left: 12px; border-left: 2px solid var(--amber); }
+.st-feat b { color: var(--text); font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .st-chev { transition: none; } }
 `;
 
@@ -41,6 +45,7 @@ const MODULE_TEXTS = {
   dev: 'Entwickler-Einstellungen, z. B. Scans als Trainingsdaten speichern; zeigt auch technische Hinweise. Für normale Nutzung aus.',
 };
 const LOCAL_REASON = 'festgelegt in local.json';
+const EXPERIMENTAL_TEXT = 'Achtung: Experimentelle Funktionen befinden sich in der Testphase und können unter Umständen Fehler enthalten.';
 
 const ALL_PACKS = ['standard', 'starstrings'];
 
@@ -112,25 +117,31 @@ export function mount(root, api) {
     );
   }
 
+  /** Aus/An-Schalter; in local.json festgelegt: gesperrt mit Grund. */
+  function onOffRow(title, text, ariaLabel, sw, patchFor) {
+    const local = sw.enabledSource === 'local';
+    return row(
+      title,
+      text,
+      seg(
+        ariaLabel,
+        [
+          { value: false, label: 'Aus', disabled: local, reason: LOCAL_REASON },
+          { value: true, label: 'An', disabled: local, reason: LOCAL_REASON },
+        ],
+        sw.enabled,
+        (v) => saveGeneral(patchFor(v)),
+      ),
+      local ? LOCAL_REASON : null,
+    );
+  }
+
   /** Allgemeine Optionen: gelten in jedem Profil (LIVE und PTU). Ein Schalter je Modul, außer den Einstellungen. */
   function generalPanel() {
-    const rows = Object.entries(view.general.modules).map(([id, m]) => {
-      const local = m.enabledSource === 'local';
-      return row(
-        m.label,
-        MODULE_TEXTS[id] ?? null,
-        seg(
-          `Modul ${m.label}`,
-          [
-            { value: false, label: 'Aus', disabled: local, reason: LOCAL_REASON },
-            { value: true, label: 'An', disabled: local, reason: LOCAL_REASON },
-          ],
-          m.enabled,
-          (v) => saveGeneral({ modules: { [id]: { enabled: v } } }),
-        ),
-        local ? LOCAL_REASON : null,
-      );
-    });
+    const rows = Object.entries(view.general.modules).map(([id, m]) =>
+      onOffRow(m.label, MODULE_TEXTS[id] ?? null, `Modul ${m.label}`, m, (v) => ({ modules: { [id]: { enabled: v } } })),
+    );
+    const ex = view.general.experimental;
     const note = waiting ? 'Tool startet neu ...' : view.restartAvailable ? 'Tool startet beim Umschalten kurz neu.' : 'Gilt nach dem nächsten Start.';
     return panel(
       { idx: '02', title: 'Allgemein', id: 'st-h-general', tag: 'alle Profile' },
@@ -140,6 +151,12 @@ export function mount(root, api) {
         el('h3', { class: 'st-sub' }, 'Module'),
         el('ul', { class: 'opt-list' }, rows),
         el('p', { class: `st-hint${waiting ? ' is-warn' : ''}` }, `Ein ausgeschaltetes Modul wird nicht geladen und verschwindet aus dem Menü. ${note} Die Einstellungen selbst bleiben immer an.`),
+        el('h3', { class: 'st-sub st-sub-ex' }, 'Experimentell'),
+        el('ul', { class: 'opt-list' }, onOffRow('Experimentelle Funktionen', EXPERIMENTAL_TEXT, 'Experimentelle Funktionen', ex, (v) => ({ experimental: { enabled: v } }))),
+        el('p', { class: 'st-hint', id: 'st-ex-list' }, ex.features.length ? 'Aktuell:' : 'Aktuell keine experimentellen Funktionen.'),
+        ex.features.length
+          ? el('ul', { class: 'st-feat', 'aria-labelledby': 'st-ex-list' }, ex.features.map((f) => el('li', {}, el('b', {}, f.label), ` – ${f.description}`)))
+          : null,
       ),
     );
   }
@@ -336,10 +353,11 @@ export function mount(root, api) {
     // Optionen am laufenden Profil wirken erst nach einem Start; ohne automatischen Neustart sagen wir das
     if (ok && !waiting && patch.modules && profileId === view.running && !view.restartAvailable) msg.textContent = 'Gilt nach dem nächsten Start.';
   };
-  // Allgemeine Optionen gelten im laufenden Profil: wie eine Modul-Option am laufenden Profil
+  // Modul-Schalter gelten im laufenden Profil: wie eine Modul-Option am laufenden Profil. Experimentelle Funktionen
+  // wirken sofort (kein Neustart).
   const saveGeneral = async (patch) => {
     const ok = await run(() => api.patch('/api/settings/general', patch));
-    if (ok && !waiting && !view.restartAvailable) msg.textContent = 'Gilt nach dem nächsten Start.';
+    if (ok && !waiting && patch.modules && !view.restartAvailable) msg.textContent = 'Gilt nach dem nächsten Start.';
   };
   const switchProfile = (id) => run(() => api.post('/api/settings/active', { profile: id }));
 

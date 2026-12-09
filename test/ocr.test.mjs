@@ -452,7 +452,7 @@ test('API: "Alles geprüft" nach einer OCR speichert den korrigierten Scan als W
   }
 });
 
-test('Fremder Text direkt neben dem Panel wird nicht in Werte oder Qualität gelesen (Review-Fund)', async () => {
+test('Fremder Text direkt neben dem Panel wird nicht in Werte oder Qualität gelesen', async () => {
   // Echtes Bild; die Ziffern der Masse ("2296") werden rechts neben das Panel kopiert, in die INST-Zeile und Zeile 2
   const truth = REGIONS['region-dark-ice-2296kg.png'];
   const base = await pcTestScreen('region-dark-ice-2296kg.png');
@@ -480,7 +480,7 @@ test('Erznamen: eindeutige Abkürzung nur sicher, wenn kein anderes Erz einen Bu
   if (lara) assert.equal(lara.exact, false, 'TARA (Taranite) ist einen Buchstaben entfernt');
 });
 
-test('Farbe: leicht grün/rot getöntes Weiß ist unsicher (Review-Fund)', () => {
+test('Farbe: leicht grün/rot getöntes Weiß ist unsicher', () => {
   const solid = (r, g, b) => {
     const data = Buffer.alloc(30 * 20 * 3);
     for (let i = 0; i < 30 * 20; i++) {
@@ -1898,7 +1898,7 @@ function forgingReader(change) {
 
 test('Ziffernerkennung hebt keinen Zweifel auf, wenn zwei gleiche Ziffern zu einer verschmolzen sind ("22.65" -> "2.65")', async () => {
   // Gieriges CTC: "22" wird als eine 2 gelesen, die übrige Ziffer ist unsicher. Die Ziffernerkennung sieht dort eine
-  // gute 2; sie darf den Zweifel nur aufheben, wo die Zahl der Ziffern anders geprüft ist (Review-Fund).
+  // gute 2; sie darf den Zweifel nur aufheben, wo die Zahl der Ziffern anders geprüft ist.
   const merge = forgingReader((chars) => {
     const i = chars.findIndex((c, k) => k > 0 && /\d/.test(c.c) && c.c === chars[k - 1].c);
     if (i < 0) return null;
@@ -1913,7 +1913,7 @@ test('Ziffernerkennung hebt keinen Zweifel auf, wenn zwei gleiche Ziffern zu ein
 });
 
 test('Ziffernerkennung widerspricht einer sicher, aber falsch gelesenen 0/8 (glyph)', async () => {
-  // PaddleOCR liest manchmal eine durchgestrichene 0 mit über 0,995 als 8 (Review-Fund): nachgestellt, indem die
+  // PaddleOCR liest manchmal eine durchgestrichene 0 mit über 0,995 als 8: nachgestellt, indem die
   // erste 0 bzw. 8 einer Zahl sicher zur anderen wird
   const swap = forgingReader((chars) => {
     const i = chars.findIndex((c) => c.c === '0' || c.c === '8');
@@ -2002,12 +2002,12 @@ test('Führende 0 statt 8 ("055" statt 855): ersetzt, bleibt gelb; falsch gerate
   assert.match(wrong.draft.mass, /^8\d{3}$/);
   assert.ok(wrong.reasons.mass.includes('format') && wrong.marks.scu, JSON.stringify(wrong.reasons));
   assert.deepEqual(silentErrors(wrong, truths['region-confirmed-6859kg.png']), []);
-  // SCU bleibt gelb: der Hinweis nennt sie mit (Review)
+  // SCU bleibt gelb: der Hinweis nennt sie mit
   assert.ok(wrong.notes.some((n) => /Führende 0 durch 8 ersetzt.*Masse.*Masse und SCU/.test(n)), wrong.notes.join(' | '));
 });
 
 test('Führende 0 bei Anteilen: geht die Summe nur wie gelesen auf, bleibt die Lesung und mit ihr die Dichte-Prüfung', async () => {
-  // Review: "00.55"/"04.14" -> 80.55/84.14 ergab 179.98 %, damit fiel die Dichte-Prüfung weg und die Masse wurde grün.
+  // Fall: "00.55"/"04.14" -> 80.55/84.14 ergab 179.98 %, damit fiel die Dichte-Prüfung weg und die Masse wurde grün.
   // Hier jeden einstelligen Anteil mit führender 0 lesen ("4.54" -> "04.54"): ersetzt ginge die Summe weit daneben.
   const file = 'region-confirmed-10323kg.png'; // 4.54/3.95/9.87/62.88/18.74, Instabilität 22.65, SCU 18.62
   const truths = REGIONS;
@@ -2084,4 +2084,33 @@ test('API: Korrektur nach "Alles geprüft" landet in der Wahrheit; eine neue Les
   } finally {
     await app.stop();
   }
+});
+
+test('Live lesen (Mining 0.3.1): RGB-Ausschnitt mit Lage und Lage-Hinweis lesen genau wie das PNG von bisher', async () => {
+  // Bis 0.3.0 baute "Live lesen" aus dem 640x640-Ausschnitt ein schwarzes 1920x1080-PNG; jetzt bekommt readScan den
+  // Ausschnitt direkt (gleiche Pixel) und die Panel-Lage der letzten Lesung. Ergebnis muss gleich sein (bis auf ms),
+  // auch wenn der Hinweis ein paar Pixel daneben liegt oder ganz falsch ist (dann volle Suche).
+  const [wx, wy, ww, wh] = PROSPECTOR_1080.wide;
+  const files = Object.keys(REGIONS).filter((f) => f.endsWith('.png'));
+  assert.ok(files.length >= 8);
+  const strip = (r) => ({ ...r, ms: 0 });
+  for (const file of files) {
+    const screen = await pcTestScreen(file);
+    const px = await sharp(screen).extract({ left: wx, top: wy, width: ww, height: wh }).removeAlpha().raw().toBuffer();
+    const region = { width: ww, height: wh, data: px, left: wx, top: wy };
+    const oldPng = await sharp({ create: { width: 1920, height: 1080, channels: 3, background: { r: 0, g: 0, b: 0 } } })
+      .composite([{ input: px, raw: { width: ww, height: wh, channels: 3 }, left: wx, top: wy }])
+      .png({ compressionLevel: 1 })
+      .toBuffer();
+    const opts = { detector: paddle.detector, glyphs: paddle.glyphs };
+    const before = (await readScan(oldPng, paddle.reader, data.ores, opts)).result;
+    assert.ok(before.panelFound, file);
+    const [dx, dy] = before.offset;
+    for (const hint of [null, [dx, dy], [dx + 6, dy - 5], [dx - 60, dy + 80]]) {
+      const now = await readScan(region, paddle.reader, data.ores, { ...opts, hint, sampleImage: false });
+      assert.deepEqual(strip(now.result), strip(before), `${file} Hinweis ${hint}`);
+      assert.equal(now.panelPng.length, 0, 'kein Beispielbild ohne Bedarf');
+    }
+  }
+  await assert.rejects(readScan({ width: 640, height: 640, data: Buffer.alloc(10), left: 0, top: 0 }, noReader, data.ores), /passt nicht/);
 });

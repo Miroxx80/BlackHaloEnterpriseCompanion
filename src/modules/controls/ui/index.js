@@ -3,10 +3,15 @@ import { BUTTON_ICONS } from '/icons.js';
 import { createShipView } from './shipView.js';
 import { applyMessage, buttonState, statusLine, instrumentRows } from './telemetryView.js';
 import {
-  CELL, CANVAS_MAX, DECOR_TEXT_MAX, GAP, MAX_DECOR, NAME_MAX, PANEL_IDS, autoLayout, buttonKey, canPlace, cleanText, completeLayout,
-  decorKind, defaultDeviceName, defaultSize, extent, findFree, fitWidth, isDeviceId, moveRect, newDecorId, newDeviceId, placeNewButtons, readingOrder, resizeBy,
-  resizeRect, rotateLine,
+  CELL, CANVAS_MAX, DECOR_TEXT_MAX, GAP, GROUP_STYLES, GROUP_TEXT_MAX, MAX_DECOR, MAX_GROUPS, NAME_MAX, PANEL_IDS, autoLayout, buttonKey, canMoveGroup,
+  canPlace, cleanText, collapseView, collisions, completeLayout, decorKind, defaultDeviceName, defaultSize, extent, findFree, fitWidth, groupGrips, groupOf, isDeviceId,
+  isGroupId, keyStep, membersOf, moveGroupBy, moveRect, newDecorId, newDeviceId, placeNewButtons, readingOrder, resizeBy, resizeRect, resolveOverlaps, rotateLine,
+  toolbarSpot,
 } from './canvasLayout.js';
+import { SHAPE_NAME_MAX, clipPathOf, customShapeId, customShapeRef, geometryKey, labelBox, shapeMask } from './shapeGeometry.js';
+import { copyName, maskOutline } from './shapeEditor.js';
+import { openShapeEditor, shapeThumb } from './shapeEditorView.js';
+import { fillKey } from './keyFace.js';
 import { DEFAULT_SHAPE, LABEL_MAX, MODIFIERS, SHAPES, comboOf, idOfKey, keyFromCode, normalizeKeySpec, parseAction, parseHold } from './buttonDefs.js';
 
 const ALERT_MS = 6000;
@@ -17,6 +22,10 @@ const HINT_MS = 4000;
 /** Freie Zellen unten, damit man im Bearbeiten-Modus nach unten über den Rand hinaus ziehen kann. */
 const EDIT_ROOM = 8;
 const DEVICE_KEY = 'bh-device-id';
+/** Eingeklappte Gruppenrahmen dieses Browsers je Profil (nur Ansicht, nie in der gespeicherten Anordnung). */
+const COLLAPSE_KEY = 'bh-cv-collapsed-';
+/** Rahmenstile mit Namen (Reihenfolge wie GROUP_STYLES). */
+const GROUP_STYLE_NAMES = { solid: 'Durchgezogen', dashed: 'Gestrichelt', hazard: 'Warnstreifen' };
 /** Touch: so lange auf einem Element liegen bleiben, bis es mitgeht; vorher scrollt der Finger die Seite. */
 const LONG_PRESS_MS = 400;
 /** Bewegt sich der Finger vorher weiter als so viele Pixel, ist es Scrollen. */
@@ -39,8 +48,17 @@ const LOCK_AFTER_MS = 600;
 /** Ein so lange gehaltener Zeiger ohne Loslassen gilt als verloren (kein Klick mehr zu erwarten). */
 const LOCK_STALE_MS = 15000;
 const CANVAS_API = '/api/controls/canvas';
+/** Experimentelle Funktion: eigene Button-Formen (src/core/experimental.ts). */
+const SHAPE_FEATURE = 'controls.shapeEditor';
+/** Experimentelle Funktion: Gruppenrahmen anlegen und Titel/Stil ändern (vorhandene gehen immer). */
+const GROUP_FEATURE = 'controls.groups';
+const SVG_NS = 'http://www.w3.org/2000/svg';
 const BUTTONS_API = '/api/controls/buttons';
+const SHAPES_API = '/api/controls/shapes';
+const shapeUrl = (id) => `${SHAPES_API}/${encodeURIComponent(id)}`;
 const buttonUrl = (id) => `${BUTTONS_API}/${encodeURIComponent(id)}`;
+/** Namen der Panels (Arten wie in elements), z. B. im Dialog „Ausgeblendete Elemente“. */
+const PANEL_NAMES = { log: 'Rückmeldung', telemetry: 'Instrumente', ship: 'Schiff' };
 /** Namen der Zustandsfelder für die Auswahl im Button-Dialog (nur Anzeige). */
 const STATE_NAMES = {
   'vehicle.lights': 'Lichter', 'vehicle.landed': 'Gelandet', 'vehicle.gear': 'Fahrwerk', 'vehicle.vtol': 'VTOL',
@@ -104,14 +122,21 @@ export async function mount(root, api) {
   const menuItem = (onclick, label, hint) =>
     el('button', { type: 'button', role: 'menuitem', class: 'cv-menu-item', onclick }, el('b', {}, label), el('small', {}, hint));
   const hiddenItemHint = el('small', {}, 'keine');
-  const hiddenItem = el('button', { type: 'button', role: 'menuitem', class: 'cv-menu-item', onclick: () => openHidden() }, el('b', {}, 'Ausgeblendete Buttons'), hiddenItemHint);
+  const hiddenItem = el('button', { type: 'button', role: 'menuitem', class: 'cv-menu-item', onclick: () => openHidden() }, el('b', {}, 'Ausgeblendete Elemente'), hiddenItemHint);
+  // Nur mit eingeschalteten experimentellen Funktionen sichtbar (siehe onShapeSwitch)
+  const shapesItem = menuItem(() => void openShapeLibrary(), 'Formen verwalten …', 'Eigene Button-Formen (experimentell), für alle Profile');
+  shapesItem.hidden = true;
+  const groupItem = menuItem(() => void addGroup(), 'Gruppenrahmen', 'Rahmen mit Titel, Inhalt hineinziehen (experimentell)');
+  groupItem.hidden = true;
   const addMenu = el(
     'div',
     { class: 'cv-menu', role: 'menu', 'aria-label': 'Element hinzufügen', hidden: true },
     menuItem(() => addButton(), 'Button', 'Taste, Symbol, Form – für alle Geräte dieses Profils'),
     menuItem(() => addDecor('heading'), 'Überschrift', 'Text, z. B. „Start & Landung“'),
     menuItem(() => addDecor('line'), 'Trennlinie', 'waagerecht oder senkrecht'),
+    groupItem,
     hiddenItem,
+    shapesItem,
   );
   const nameText = el('b', { class: 'cv-device-name' });
   const tools = el(
@@ -122,6 +147,7 @@ export async function mount(root, api) {
     button('An Breite anpassen', { iconName: 'width', onclick: fitToWidth }),
     button('Von Gerät übernehmen …', { iconName: 'copy', onclick: openDevices }),
     button('Zurücksetzen', { iconName: 'reset', onclick: resetLayout }),
+    button('Alles löschen', { iconName: 'trash', onclick: clearAll }),
     el('span', { class: 'cv-device' }, el('span', { class: 'cv-device-label' }, 'Gerät'), nameText,
       button('Gerät umbenennen', { variant: 'ghost', iconName: 'pen', iconOnly: true, onclick: renameDevice })),
   );
@@ -153,7 +179,7 @@ export async function mount(root, api) {
   const editLine = el('p', { class: 'cv-editline', title: `${device.persistent ? '' : `${storageWarn} `}${helpText}` }, help, barHint);
   const metaRow = el('div', { class: 'cv-metarow' }, meta, editLine);
   head.querySelector('.page-title').append(metaRow);
-  const emptyNote = el('p', { class: 'empty', hidden: true }, 'Noch keine Buttons: „Anordnen“, dann „Vorlage laden …“ oder „Element hinzufügen“ → „Button“.');
+  const emptyNote = el('p', { class: 'empty', hidden: true });
   const top = el('div', { class: 'cv-top' }, head, tools, addMenu, alertEl, emptyNote);
   const canvas = el('div', { class: 'cv' });
   // Eigener Scrollbereich für die Breite: Eine Anordnung breiter als das Fenster macht nie die ganze Seite breiter
@@ -283,6 +309,133 @@ export async function mount(root, api) {
 
   const confirmDialog = (title, text, okLabel) => openDialog(title, [el('p', { class: 'cv-dlg-text' }, text)], { okLabel, danger: true });
 
+  // ---- Eigene Formen (experimentell): Editor, Bibliothek, Schalter ----
+  /** Experimentelle Funktion „eigene Button-Formen“ frei? (Schalter unter Einstellungen → Allgemein, ohne Neustart) */
+  const shapeOn = () => api.experimental?.(SHAPE_FEATURE) === true;
+  const groupsOn = () => api.experimental?.(GROUP_FEATURE) === true;
+  /** Offener Formen-Editor ({ done, close }) oder null. Solange er offen ist, sendet pressButton nichts. */
+  let activeEditor = null;
+  /** „Formen verwalten“ ist gerade offen (wird beim Ausschalten geschlossen). */
+  let libraryOpen = false;
+  /** Offene Button-Dialoge, die ihre Formen-Auswahl bei Änderungen neu aufbauen (Argument: Schalter geändert). */
+  const shapeWatchers = new Set();
+
+  /** Beispiel für die Vorschau im Formen-Editor aus einem Button (Beschriftung, Symbol, Taste, Halten, Größe in Zellen). */
+  const sampleOf = (b, size) => {
+    const gameAction = driverName === 'game-action' && b.action;
+    return {
+      label: b.label,
+      iconName: b.icon ?? 'key',
+      keyText: gameAction ? b.action : b.keys,
+      isAction: !!gameAction,
+      holdText: b.hold ? `Halten · ${fmtDec(b.hold / 1000, 1)} s` : '',
+      w: size?.w,
+      h: size?.h,
+    };
+  };
+  /**
+   * Editor öffnen (shape: vorhandene Form oder null = neu). Gibt die gespeicherte Form oder null zurück. Vorschau:
+   * sample, sonst der erste Nutzer der Form im laufenden Profil (mit seiner Größe), sonst nur dessen Beschriftung.
+   */
+  async function editShape(shape, usedBy = [], sample = null) {
+    if (activeEditor || !shapeOn()) return null;
+    if (!sample && usedBy.length) {
+      const mine = usedBy.find((u) => u.profile === (info.profile ?? 'live') && byId.has(u.id));
+      sample = mine ? sampleOf(byId.get(mine.id), (editing ? work : shown)?.get(mine.id)) : { label: usedBy[0].label };
+    }
+    activeEditor = openShapeEditor({ host: root, api, shape, usedBy, sample });
+    try {
+      return await activeEditor.done;
+    } finally {
+      activeEditor = null;
+    }
+  }
+
+  /** Formen verwalten: Liste mit Vorschau und Verwendung; neu, bearbeiten, duplizieren, umbenennen, löschen. */
+  async function openShapeLibrary() {
+    closeMenu();
+    let errorText = '';
+    let errorButtons = [];
+    for (;;) {
+      if (!canEdit() || !shapeOn()) return;
+      let data;
+      try {
+        data = await api.get(SHAPES_API);
+      } catch (err) {
+        return showAlert(err.message || String(err), { title: 'Formen' });
+      }
+      if (!canEdit() || !shapeOn()) return;
+      const list = data.shapes ?? [];
+      const max = data.limits?.shapes ?? 50;
+      const act = (a, x, label, iconName, cls = '') =>
+        el('button', { type: 'button', class: `btn ${cls}`.trim(), 'aria-label': `${label}: ${x.name}`, title: label, onclick: () => closeDialog?.({ act: a, id: x.id }) },
+          icon(iconName, 's'), el('span', { class: 'lbl' }, label));
+      const ul = el('ul', { class: 'cv-devlist cv-shapelist' });
+      for (const x of list) {
+        const users = x.usedBy ?? [];
+        const usage = users.length ? `von ${users.length === 1 ? 'einem Button' : `${users.length} Buttons`} benutzt` : 'nicht benutzt';
+        const who = users.map((u) => `${u.label} (${String(u.profile).toUpperCase()})`).join(', ');
+        ul.append(el('li', {},
+          shapeThumb(x),
+          el('div', { class: 'cv-dev-text' }, el('b', {}, x.name), el('small', { title: who || null }, `${x.w} × ${x.h} Zellen · ${usage}`)),
+          el('div', { class: 'cv-dev-actions' },
+            act('edit', x, 'Bearbeiten', 'pen'),
+            act('copy', x, 'Duplizieren', 'copy'),
+            act('rename', x, 'Umbenennen', 'swap'),
+            act('delete', x, 'Löschen', 'trash', 'btn-ghost'))));
+      }
+      const newBtn = el('button', { type: 'button', class: 'btn btn-primary', disabled: list.length >= max, onclick: () => closeDialog?.({ act: 'new' }) },
+        icon('plus', 's'), el('span', { class: 'lbl' }, 'Neue Form …'));
+      const error = el('div', { class: 'cv-dlg-error', role: 'alert', hidden: !errorText },
+        el('p', { class: 'cv-dlg-error' }, errorText),
+        errorButtons.length ? el('ul', {}, errorButtons.map((b) => el('li', {}, `„${b.label}“ (${String(b.profile).toUpperCase()})`))) : null);
+      libraryOpen = true;
+      const choice = await openDialog('Formen verwalten', [
+        el('p', { class: 'cv-dlg-text' }, 'Eigene Button-Formen (experimentell), gemeinsam für LIVE und PTU. Zuweisen: Button bearbeiten → „Form“ → „Eigene Form …“.'),
+        el('div', { class: 'cv-shapelist-head' }, newBtn, el('small', { class: 'cv-small' }, `${list.length} von ${max} Formen`)),
+        list.length ? ul : el('p', { class: 'cv-dlg-text empty' }, 'Noch keine eigenen Formen.'),
+        error,
+      ]);
+      libraryOpen = false;
+      errorText = '';
+      errorButtons = [];
+      if (!choice || !canEdit() || !shapeOn()) return;
+      const x = list.find((s) => s.id === choice.id);
+      try {
+        if (choice.act === 'new') await editShape(null);
+        else if (!x) continue;
+        else if (choice.act === 'edit') await editShape(x, x.usedBy ?? []);
+        else if (choice.act === 'copy') await api.post(SHAPES_API, { name: copyName(x.name, list.map((s) => s.name)), points: x.points, label: x.label ?? null, parts: x.parts ?? null });
+        else if (choice.act === 'rename') {
+          const name = await askText('Form umbenennen', 'Name der Form', x.name, SHAPE_NAME_MAX);
+          if (name !== null && name !== x.name && shapeOn()) await api.patch(shapeUrl(x.id), { name });
+        } else if (choice.act === 'delete') {
+          // Benutzt: nicht erst fragen, der Server lehnt ab und nennt die Buttons
+          const ok = (x.usedBy ?? []).length || await confirmDialog('Form löschen?', `„${x.name}“ wird aus der Bibliothek gelöscht (für LIVE und PTU).`, 'Löschen');
+          if (ok && shapeOn()) await api.del(shapeUrl(x.id));
+        }
+      } catch (err) {
+        errorText = err.message || String(err);
+        errorButtons = Array.isArray(err.body?.buttons) ? err.body.buttons : [];
+      }
+    }
+  }
+
+  /** Schalter geändert (auch auf einem anderen Gerät): Einträge zeigen/verstecken, Editor und Bibliothek schließen. */
+  function onShapeSwitch() {
+    const on = shapeOn();
+    shapesItem.hidden = !on;
+    if (!on && activeEditor) {
+      // Schließen statt nur lesen: Speichern ginge ohnehin nicht mehr (Server antwortet 403)
+      activeEditor.close();
+      showAlert('Experimentelle Funktionen wurden ausgeschaltet: Der Formen-Editor ist geschlossen, ungespeicherte Änderungen sind verworfen. Vorhandene Formen bleiben.', { title: 'Formen', autoHide: false });
+    }
+    if (!on && libraryOpen) closeDialog?.(null);
+    for (const fn of shapeWatchers) fn(true);
+  }
+  api.onExperimental?.(() => onShapeSwitch());
+  onShapeSwitch();
+
   // ---- Rückmeldung (Log) ----
   const logList = el('ul', { class: 'log', hidden: true });
   const logEmpty = el('p', { class: 'panel-body empty' }, 'Noch keine Eingaben.');
@@ -311,14 +464,23 @@ export async function mount(root, api) {
   const sizeEls = new Map(); // id -> Größenanzeige im Bearbeiten-Modus
   let saved = { items: {}, decor: {}, name: '', hidden: [] }; // gespeicherter Stand dieses Geräts
   let buttons = []; // Buttons des Profils vom Server (für alle Geräte gleich)
+  let shapeLib = new Map(); // ID -> eigene Form (Bibliothek für beide Profile, auch bei ausgeschalteter Funktion)
+  const shapeOfKey = new Map(); // Schlüssel im Layout -> eigene Form des Buttons (nur Buttons mit bekannter eigener Form)
+  /** Belegung für canvasLayout.js: Buttons mit eigener Form belegen nur die Zellen ihrer Maske. */
+  const occ = (key, w, h) => {
+    const s = shapeOfKey.get(key);
+    return s ? shapeMask(s, w, h) : null;
+  };
   let info = { stateFields: [], limits: { buttons: 64 }, profile: 'live' };
   let keyInfo = null; // { keys, aliases } für den Button-Dialog (einmal geladen)
   let presetList = null; // Vorlagen (einmal geladen)
   let workHidden = null; // im Bearbeiten-Modus: auf diesem Gerät ausgeblendete Buttons (Schlüssel wie im Layout)
   let shown = new Map(); // zuletzt gezeigtes Layout
   let shownTexts = new Map(); // Texte der gezeigten Überschriften
+  let shownGroups = new Map(); // Titel und Stil der gezeigten Gruppenrahmen (id -> { text, style })
   let work = null; // Layout im Bearbeiten-Modus (Elemente und Gestaltungselemente)
   let workTexts = null; // Texte der Überschriften im Bearbeiten-Modus
+  let workGroups = null; // Titel und Stil der Gruppenrahmen im Bearbeiten-Modus
   let workName = '';
   /** true: beim Speichern keine Positionen schicken, die Seite ordnet weiter automatisch nach der Fensterbreite an. */
   let autoMode = false;
@@ -332,6 +494,76 @@ export async function mount(root, api) {
   /** Touch und schmale Fenster: Ziehen und Größe nur innerhalb der Fensterbreite (kein seitliches Wischen nötig). */
   const limitToWindow = () => coarse || window.innerWidth <= 520;
 
+  // ---- Gruppenrahmen: Schalter, Einklappen (Ansicht dieses Browsers) ----
+  /** Dialog für Titel und Stil eines Rahmens ist offen (wird beim Ausschalten geschlossen). */
+  let groupDialogOpen = false;
+  /** IDs eingeklappter Rahmen (Normalmodus). Ohne nutzbaren Browser-Speicher gilt der Zustand nur für diese Sitzung. */
+  let collapsed = new Set();
+  const collapseKey = () => `${COLLAPSE_KEY}${info.profile ?? 'live'}`;
+  function loadCollapsed() {
+    try {
+      const v = JSON.parse(localStorage.getItem(collapseKey()) ?? '[]');
+      collapsed = new Set(Array.isArray(v) ? v.filter(isGroupId) : []);
+    } catch { /* Speicher gesperrt oder kaputt: Zustand der Sitzung behalten */ }
+  }
+  function storeCollapsed() {
+    try {
+      localStorage.setItem(collapseKey(), JSON.stringify([...collapsed]));
+    } catch { /* ohne Speicher nur für diese Sitzung */ }
+  }
+  /** Nach dem Laden einer Anordnung: eingeklappte IDs ohne Rahmen vergessen. */
+  function pruneCollapsed() {
+    const keep = [...collapsed].filter((id) => isGroupId(id) && saved.decor?.[id]);
+    if (keep.length === collapsed.size) return;
+    collapsed = new Set(keep);
+    storeCollapsed();
+  }
+  /** Rahmen im Normalmodus ein- oder ausklappen (Titelleiste antippen). */
+  function toggleCollapse(id) {
+    if (editing || !shown.has(id)) return;
+    if (collapsed.has(id)) collapsed.delete(id);
+    else collapsed.add(id);
+    storeCollapsed();
+    render();
+  }
+
+  /**
+   * Schalter „Experimentelle Funktionen“ geändert (ohne Neustart, auch von einem anderen Gerät): Menüeintrag und Stift
+   * zeigen/verstecken. Aus beim Anordnen: offenen Rahmen-Dialog schließen, neue Rahmen entfernen (Inhalt bleibt), Titel
+   * und Stil der übrigen auf den gespeicherten Stand zurück; sonst lehnte der Server „Fertig“ ab (403). Verschieben,
+   * Größe und Löschen gehen weiter.
+   */
+  function onGroupSwitch() {
+    const on = groupsOn();
+    groupItem.hidden = !on;
+    canvas.classList.toggle('cv-groups-locked', !on);
+    if (on) return;
+    const dialogWasOpen = groupDialogOpen;
+    if (groupDialogOpen) closeDialog?.(null);
+    let changes = 0;
+    if (editing && work && workGroups) {
+      for (const id of [...workGroups.keys()]) {
+        const s = saved.decor?.[id];
+        if (!s || !isGroupId(id)) {
+          if (drag?.id === id) cancelDrag();
+          work.delete(id);
+          workGroups.delete(id);
+          changes++;
+          continue;
+        }
+        const g = workGroups.get(id);
+        if (g.text !== s.text || g.style !== s.style) {
+          workGroups.set(id, { text: s.text, style: s.style });
+          changes++;
+        }
+      }
+      if (changes) render();
+    }
+    if (dialogWasOpen || changes) {
+      showAlert('Experimentelle Funktionen aus: neue Gruppenrahmen entfernt, Titel/Stil zurückgesetzt. Verschieben, Größe und Löschen gehen weiter.', { title: 'Gruppenrahmen', autoHide: false });
+    }
+  }
+
   function hint(text, { sticky = false } = {}) {
     clearTimeout(hintTimer);
     barHint.textContent = text;
@@ -344,7 +576,7 @@ export async function mount(root, api) {
    * (Knopf, Panel) ist dann inert: weder per Tab noch per Klick erreichbar.
    */
   function editAttrs(node, on) {
-    const content = node.querySelector(':scope > .key, :scope > .panel');
+    const content = node.querySelector(':scope > .key, :scope > .panel, :scope > .cv-group-title');
     if (content) content.inert = on;
     if (on) {
       node.setAttribute('tabindex', '0');
@@ -360,7 +592,7 @@ export async function mount(root, api) {
     const handles = ['e', 's', 'se'].map((edge) => el('span', { class: `cv-h cv-h-${edge}`, 'data-edge': edge, 'aria-hidden': 'true' }));
     const grip = el('span', { class: 'cv-grip', 'aria-hidden': 'true', title: 'Ziehen zum Verschieben' }, icon('grip', 's'));
     const size = el('span', { class: 'cv-size', 'aria-hidden': 'true' });
-    const cls = kind === 'button' ? 'button' : kind === 'heading' || kind === 'line' ? `deco cv-${kind}` : 'panel';
+    const cls = kind === 'button' ? 'button' : kind === 'heading' || kind === 'line' ? `deco cv-${kind}` : kind === 'group' ? 'group' : 'panel';
     const node = el('div', { class: `cv-item cv-${cls}`, 'data-id': id, 'data-kind': kind, 'data-label': label }, content, extra, grip, size, handles);
     nodes.set(id, node);
     sizeEls.set(id, size);
@@ -374,17 +606,32 @@ export async function mount(root, api) {
     rebuildElements();
   }
 
-  /** Ausgeblendete Buttons dieses Geräts (beim Bearbeiten der Arbeitsstand). */
+  /** Ausgeblendete Buttons und Panels dieses Geräts (beim Bearbeiten der Arbeitsstand). */
   const hiddenNow = () => (editing ? workHidden : new Set(saved.hidden ?? []));
+  /** Schlüssel eines bekannten Buttons oder Panels (nur diese dürfen in hidden, sonst lehnt der Server ab). */
+  const isElementKey = (id) => idOfKey(id, buttons) !== null || panels.some((p) => p.id === id);
   /** Sichtbare Buttons und Panels neu zusammenstellen (nach Änderungen an Buttons oder Ausblenden). */
   function rebuildElements() {
     const hidden = hiddenNow();
     elements.length = 0;
     for (const b of buttons) if (!hidden.has(buttonKey(b.id))) elements.push({ id: buttonKey(b.id), kind: 'button' });
-    elements.push(...panels);
-    const n = buttons.filter((b) => hidden.has(buttonKey(b.id))).length;
+    elements.push(...panels.filter((p) => !hidden.has(p.id)));
+    const n = buttons.filter((b) => hidden.has(buttonKey(b.id))).length + panels.filter((p) => hidden.has(p.id)).length;
     hiddenItemHint.textContent = n ? `${n} auf diesem Gerät ausgeblendet` : 'keine';
-    emptyNote.hidden = buttons.length > 0;
+    updateEmptyNote();
+  }
+  /** Hinweis bei leerer Seite: noch keine Buttons im Profil, oder Arbeitsfläche geleert („Alles löschen“). */
+  function updateEmptyNote() {
+    let text = '';
+    if (!panels.length) text = ''; // noch nicht geladen
+    else if (!buttons.length) text = 'Noch keine Buttons: „Anordnen“, dann „Vorlage laden …“ oder „Element hinzufügen“ → „Button“.';
+    else if (!elements.length && !(editing ? work : shown)?.size) {
+      text = editing
+        ? 'Arbeitsfläche ist leer: „Element hinzufügen“ → „Ausgeblendete Elemente“ holt Buttons und Panels zurück.'
+        : 'Arbeitsfläche ist leer: „Anordnen“ → „Element hinzufügen“ → „Ausgeblendete Elemente“.';
+    }
+    if (emptyNote.textContent !== text) emptyNote.textContent = text;
+    emptyNote.hidden = !text;
   }
   const buttonOfKey = (key) => byId.get(idOfKey(key, buttons));
 
@@ -406,8 +653,27 @@ export async function mount(root, api) {
     return node;
   }
 
-  /** Knoten der Überschriften und Trennlinien an layout/texts angleichen (anlegen, Text setzen, entfernen). */
-  function syncDecor(layout, texts) {
+  /**
+   * Gruppenrahmen: Rahmen, Titelleiste (im Normalmodus ein Knopf zum Einklappen, überall: der Zustand gilt ohnehin je
+   * Gerät, und ein einheitliches Verhalten braucht keine Medienabfragen), Werkzeuge im Anordnen-Modus. Die Titelleiste ist
+   * kein .key und geht nie über pressButton.
+   */
+  function makeGroupNode(id) {
+    const title = el('button', { type: 'button', class: 'cv-group-title', 'aria-expanded': 'true', onclick: () => toggleCollapse(id) },
+      el('span', { class: 'cv-group-label' }), icon('up', 's'));
+    const toolsEl = el(
+      'span',
+      { class: 'cv-deco-tools' },
+      decorTool('edit-group', 'Titel und Stil ändern', 'pen'),
+      decorTool('delete', 'Rahmen löschen (Inhalt bleibt)', 'trash'),
+    );
+    const node = makeNode(id, 'group', [el('span', { class: 'cv-group-frame', 'aria-hidden': 'true' }), title], 'Gruppenrahmen', toolsEl);
+    if (editing) editAttrs(node, true);
+    return node;
+  }
+
+  /** Knoten der Überschriften, Trennlinien und Gruppenrahmen an layout/texts/groups angleichen (anlegen, Text, entfernen). */
+  function syncDecor(layout, texts, groups) {
     for (const [id, node] of nodes) {
       if (!decorKind(id) || layout.has(id)) continue;
       node.remove();
@@ -418,7 +684,18 @@ export async function mount(root, api) {
       const kind = decorKind(id);
       if (!kind) continue;
       let node = nodes.get(id);
-      if (!node) canvas.append((node = makeDecorNode(id, kind)));
+      if (!node) canvas.append((node = kind === 'group' ? makeGroupNode(id) : makeDecorNode(id, kind)));
+      if (kind === 'group') {
+        const g = groups?.get(id) ?? { text: '', style: 'solid' };
+        if (node.dataset.style !== g.style) node.dataset.style = g.style;
+        const t = node.querySelector('.cv-group-label');
+        if (t.textContent !== g.text) t.textContent = g.text;
+        const tb = node.querySelector('.cv-group-title');
+        if (tb.title !== g.text) tb.title = g.text; // voller Titel, wenn er gekürzt ist (schmaler Rahmen)
+        node.dataset.label = `Gruppenrahmen „${g.text}“`;
+        if (editing) node.setAttribute('aria-label', `${node.dataset.label} verschieben (mit Inhalt)`);
+        continue;
+      }
       if (kind === 'heading') {
         const text = texts.get(id) ?? '';
         const t = node.querySelector('.cv-heading-label');
@@ -441,6 +718,24 @@ export async function mount(root, api) {
     node.style.setProperty('--w', p.w);
     node.style.setProperty('--h', p.h);
     sizeEls.get(id).textContent = `${p.w}×${p.h}`;
+    const shape = shapeOfKey.get(id);
+    if (shape) {
+      // Inhalt, Griffe und Größenanzeige liegen im Beschriftungsfeld der Form (ändert sich mit der Größe)
+      const lb = labelBox(shape, p.w, p.h);
+      for (const k of ['x', 'y', 'w', 'h']) node.style.setProperty(`--lb-${k}`, lb[k]);
+      // Belegte Zellen (im Bearbeiten-Modus am gewählten Element sichtbar, siehe shell.css .cv-mask)
+      let m = node.querySelector(':scope > .cv-mask');
+      if (!m) {
+        m = document.createElementNS(SVG_NS, 'svg');
+        m.setAttribute('class', 'cv-mask');
+        m.setAttribute('preserveAspectRatio', 'none');
+        m.setAttribute('aria-hidden', 'true');
+        m.append(document.createElementNS(SVG_NS, 'path'));
+        node.append(m);
+      }
+      m.setAttribute('viewBox', `0 0 ${p.w} ${p.h}`);
+      m.firstChild.setAttribute('d', maskOutline(shapeMask(shape, p.w, p.h), p.w, p.h));
+    }
     if (node.dataset.kind === 'line') {
       const vertical = p.w === 1 && p.h > 1;
       node.classList.toggle('is-vertical', vertical);
@@ -459,20 +754,58 @@ export async function mount(root, api) {
     canvas.style.setProperty('--cv-h', `${(Math.min(CANVAS_MAX, ext.h) + room) * CELL}px`);
   }
 
+  /**
+   * Werkzeugleisten (Bearbeiten, Löschen) so legen, dass sie kein anderes Element verdecken (toolbarSpot): Modus als
+   * data-tools (eine CSS-Regel je Modus), Lage innen über --tb-t/--tb-r (Zellen ab Oberkante bzw. rechter Kante).
+   */
+  function placeTools(layout) {
+    if (!editing) return;
+    const c = cols();
+    for (const [id, node] of nodes) {
+      const p = layout.get(id);
+      if (!p || !node.querySelector(':scope > .cv-deco-tools')) continue;
+      if (isGroupId(id)) {
+        const grips = groupGrips(layout, id, occ, { cols: c });
+        for (const side of ['s', 'e', 'se']) node.setAttribute(`data-grip-${side}`, grips[side]);
+      }
+      const shape = shapeOfKey.get(id);
+      const spot = toolbarSpot(layout, id, occ, { cols: c, inner: shape ? labelBox(shape, p.w, p.h) : null });
+      node.dataset.tools = spot.mode;
+      node.dataset.toolsDir = spot.dir;
+      node.style.setProperty('--tb-t', spot.y - p.y);
+      node.style.setProperty('--tb-r', p.x + p.w - (spot.x + spot.w));
+    }
+  }
+
   function render() {
-    if (!elements.length) return;
     let layout = work;
     let texts = workTexts;
-    if (!editing) ({ layout, texts } = completeLayout(elements, saved.items, cols(), saved.decor));
+    let groups = workGroups;
+    if (!editing) ({ layout, texts, groups } = completeLayout(elements, saved.items, cols(), saved.decor, occ));
     shown = layout;
     shownTexts = texts;
-    syncDecor(layout, texts);
-    for (const [id, node] of nodes) node.hidden = !layout.has(id); // ausgeblendete Buttons
-    for (const [id, p] of layout) place(id, p);
+    shownGroups = groups;
+    syncDecor(layout, texts, groups);
+    // Normalmodus: eingeklappte Rahmen nur in der Ansicht (collapseView rückt nach, wenn garantiert nichts überlappt);
+    // beim Anordnen ist alles ausgeklappt. Eingeklappter Inhalt ist hidden: nicht klickbar, nicht fokussierbar.
+    const { view, hiddenIds } = editing ? { view: layout, hiddenIds: new Set() } : collapseView(layout, collapsed);
+    const focusedItem = canvas.contains(document.activeElement) ? document.activeElement.closest('.cv-item') : null;
+    for (const [id, node] of nodes) node.hidden = !view.has(id) || hiddenIds.has(id); // ausgeblendet oder eingeklappt
+    for (const [id, p] of view) place(id, p);
+    for (const id of view.keys()) {
+      if (!isGroupId(id)) continue;
+      const node = nodes.get(id);
+      const folded = !editing && collapsed.has(id);
+      node.classList.toggle('is-collapsed', folded);
+      const title = node.querySelector('.cv-group-title');
+      title.setAttribute('aria-expanded', String(!folded));
+      title.setAttribute('aria-label', `Gruppe „${groups?.get(id)?.text ?? ''}“ ${folded ? 'ausklappen' : 'einklappen'}`);
+    }
+    placeTools(layout);
     // DOM in Lesereihenfolge: Tab-Reihenfolge und Vorlesen passen zum Bild. Nur die sichtbaren Knoten vergleichen
     // (ausgeblendete Buttons fehlen in der Lesereihenfolge, sonst würde bei jedem render() alles neu angehängt), und
     // nur umhängen, wenn sich die Reihenfolge wirklich geändert hat. Umhängen nimmt den Fokus weg: zurückgeben.
-    const ids = readingOrder(layout);
+    const ids = readingOrder(view).filter((id) => nodes.has(id) && !hiddenIds.has(id));
     const current = [...canvas.children].filter((n) => !n.hidden).map((n) => n.dataset.id);
     if (ids.join('\n') !== current.join('\n')) {
       const focused = canvas.contains(document.activeElement) ? document.activeElement : null;
@@ -484,9 +817,14 @@ export async function mount(root, api) {
         if (ref === node) ref = node.nextElementSibling;
         else canvas.insertBefore(node, ref);
       }
-      if (focused?.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
+      if (focused?.isConnected && !focused.closest('[hidden]') && document.activeElement !== focused) focused.focus({ preventScroll: true });
     }
-    sizeCanvas(layout);
+    // Fokus lag auf eingeklapptem Inhalt: an die Titelleiste seines Rahmens
+    if (focusedItem?.hidden && hiddenIds.has(focusedItem.dataset.id)) {
+      nodes.get(groupOf(layout, focusedItem.dataset.id))?.querySelector('.cv-group-title')?.focus({ preventScroll: true });
+    }
+    sizeCanvas(view);
+    updateEmptyNote();
   }
 
   /** Etwas an der Anordnung wurde geändert: ab jetzt werden die Positionen gespeichert. */
@@ -501,8 +839,10 @@ export async function mount(root, api) {
     top.style.setProperty('--cv-stick', `${h}px`);
   }
 
+  /** „Anordnen“ gibt es, sobald Buttons oder Panels geladen sind (auch bei leerer Arbeitsfläche). */
+  const canArrange = () => buttons.length > 0 || panels.length > 0;
+
   function setEditing(on) {
-    if (on && !elements.length) return;
     // Fokus liegt auf etwas, das gleich verschwindet oder nicht mehr fokussierbar ist: danach gezielt weitergeben
     const ae = document.activeElement;
     const focusLost = !ae || ae === document.body || [arrangeBtn, doneBtn, cancelBtn].includes(ae) || canvas.contains(ae) || tools.contains(ae);
@@ -516,18 +856,19 @@ export async function mount(root, api) {
     if (on) {
       work = new Map([...shown].map(([id, p]) => [id, { ...p }]));
       workTexts = new Map(shownTexts);
+      workGroups = new Map([...shownGroups].map(([id, g]) => [id, { ...g }]));
       workName = saved.name || defaultName;
       nameText.textContent = workName;
       // Ohne gespeicherte Positionen bleibt die Anordnung automatisch, solange nichts verschoben wird
       autoMode = !Object.keys(saved.items).length && !Object.keys(saved.decor).length;
       placeMissing(); // z. B. ein Button, der gerade auf einem anderen Gerät angelegt wurde
     } else {
-      work = workTexts = null;
+      work = workTexts = workGroups = null;
     }
     canvas.classList.toggle('is-editing', on);
     top.classList.toggle('is-editing', on);
     for (const node of nodes.values()) editAttrs(node, on);
-    arrangeBtn.hidden = on || !elements.length;
+    arrangeBtn.hidden = on || !canArrange();
     doneBtn.hidden = cancelBtn.hidden = !on;
     tools.hidden = !on;
     metaRow.classList.toggle('is-editing', on);
@@ -558,13 +899,15 @@ export async function mount(root, api) {
         for (const [id, p] of work) {
           const kind = decorKind(id);
           if (kind === 'heading') decor[id] = { ...p, text: workTexts.get(id) ?? '' };
+          else if (kind === 'group') decor[id] = { ...p, ...workGroups.get(id) };
           else if (kind) decor[id] = { ...p };
           else items[id] = p;
         }
       }
-      const hidden = [...workHidden].filter((id) => idOfKey(id, buttons) !== null);
+      const hidden = [...workHidden].filter(isElementKey);
       const res = await api.put(deviceQuery(device.id), { version: 1, name: workName, items, decor, hidden });
       saved = { items: res.items ?? {}, decor: res.decor ?? {}, name: res.name ?? '', hidden: res.hidden ?? [] };
+      pruneCollapsed();
       setEditing(false);
     } catch (err) {
       showAlert(err.message || String(err), { title: 'Anordnung', autoHide: false });
@@ -596,14 +939,14 @@ export async function mount(root, api) {
     const t = top.getBoundingClientRect();
     addMenu.style.left = `${Math.max(0, Math.min(b.left - t.left, t.width - addMenu.offsetWidth))}px`;
     addMenu.style.top = `${b.bottom - t.top + 4}px`;
-    addMenu.querySelector('button').focus();
+    addMenu.querySelector('button:not([hidden])').focus();
   }
   const onDocPointer = (e) => {
     if (!addMenu.hidden && !addMenu.contains(e.target) && !addBtn.contains(e.target)) closeMenu();
   };
   document.addEventListener('pointerdown', onDocPointer);
   addMenu.addEventListener('keydown', (e) => {
-    const items = [...addMenu.querySelectorAll('button')];
+    const items = [...addMenu.querySelectorAll('button:not([hidden])')];
     const i = items.indexOf(document.activeElement);
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -634,10 +977,15 @@ export async function mount(root, api) {
   function reveal(node) {
     if (!node) return;
     const b = viewBounds();
-    const r = node.getBoundingClientRect();
-    const below = node.classList.contains('cv-deco') ? 2 * CELL : 0; // Werkzeuge stehen unter Überschrift und Linie
+    const e = node.getBoundingClientRect();
+    // Werkzeugleiste außen (siehe placeTools) gehört mit in den sichtbaren Bereich
+    const mode = editing ? node.dataset.tools : '';
+    const r = {
+      top: e.top - (mode === 'above' ? 2 * CELL : 0), bottom: e.bottom + (mode === 'below' ? 2 * CELL : 0),
+      left: e.left - (mode === 'left' ? 4 * CELL : 0), right: e.right + (mode === 'right' ? 4 * CELL : 0),
+    };
     if (r.top < b.top) window.scrollBy(0, r.top - b.top - CELL);
-    else if (r.bottom + below > b.bottom) window.scrollBy(0, Math.min(r.bottom + below - b.bottom + CELL, r.top - b.top - CELL));
+    else if (r.bottom > b.bottom) window.scrollBy(0, Math.min(r.bottom - b.bottom + CELL, r.top - b.top - CELL));
     if (r.left < b.left) wrap.scrollLeft += r.left - b.left - CELL;
     else if (r.right > b.right) wrap.scrollLeft += Math.min(r.right - b.right + CELL, r.left - b.left - CELL);
   }
@@ -645,7 +993,7 @@ export async function mount(root, api) {
   async function addDecor(kind) {
     closeMenu();
     if (!canEdit()) return;
-    const count = [...work.keys()].filter((id) => decorKind(id)).length;
+    const count = [...work.keys()].filter((id) => decorKind(id) && decorKind(id) !== 'group').length;
     if (count >= MAX_DECOR) return hint(`Höchstens ${MAX_DECOR} Überschriften und Trennlinien.`);
     let text = '';
     if (kind === 'heading') {
@@ -655,9 +1003,9 @@ export async function mount(root, api) {
     const size = defaultSize(kind, cols());
     // Erster freier Platz ab dem oberen Rand des sichtbaren Bereichs, sonst irgendwo
     const fromY = Math.max(0, Math.floor((viewBounds().top - canvas.getBoundingClientRect().top) / CELL));
-    const spot = findFree(work, size.w, size.h, Math.max(cols(), size.w), fromY, GAP)
-      ?? findFree(work, size.w, size.h, Math.max(cols(), size.w), fromY)
-      ?? findFree(work, size.w, size.h, CANVAS_MAX);
+    const spot = findFree(work, size.w, size.h, Math.max(cols(), size.w), fromY, GAP, occ)
+      ?? findFree(work, size.w, size.h, Math.max(cols(), size.w), fromY, 0, occ)
+      ?? findFree(work, size.w, size.h, CANVAS_MAX, 0, 0, occ);
     if (!spot) return hint('Kein freier Platz mehr auf der Fläche.');
     let id;
     do id = newDecorId(kind);
@@ -687,10 +1035,98 @@ export async function mount(root, api) {
     const next = order[order.indexOf(id) + 1] ?? order[order.indexOf(id) - 1];
     work.delete(id);
     workTexts.delete(id);
+    workGroups.delete(id);
     changed();
     render();
     nodes.get(next)?.focus({ preventScroll: true });
-    hint('Gelöscht. „Abbrechen“ holt es zurück.');
+    hint(isGroupId(id) ? 'Rahmen gelöscht, Inhalt bleibt. „Abbrechen“ holt ihn zurück.' : 'Gelöscht. „Abbrechen“ holt es zurück.');
+  }
+
+  // ---- Gruppenrahmen anlegen und ändern (experimentell; verschieben, Größe, löschen gehen immer) ----
+  /** Dialog: Titel und Rahmenstil. Gibt { text, style } zurück oder null bei Abbruch. */
+  async function groupDialog(title, init) {
+    const input = el('input', { class: 'input', id: 'cv-g-text', type: 'text', value: init.text ?? '', maxlength: GROUP_TEXT_MAX * 2, autocomplete: 'off', spellcheck: 'false', autofocus: true });
+    const error = el('p', { class: 'cv-dlg-error', role: 'alert', hidden: true });
+    const pick = el('div', { class: 'cv-pick cv-gstyles', role: 'radiogroup', 'aria-labelledby': 'cv-g-style-l' },
+      GROUP_STYLES.map((v) => el('label', { class: 'cv-pick-opt cv-shape-opt cv-gstyle-opt' },
+        el('input', { type: 'radio', name: 'cv-g-style', value: v, checked: v === (init.style ?? 'solid') }),
+        el('span', { class: 'cv-gstyle-swatch', 'data-style': v, 'aria-hidden': 'true' }),
+        el('span', {}, GROUP_STYLE_NAMES[v] ?? v))));
+    groupDialogOpen = true;
+    try {
+      return await openDialog(title, [
+        el('div', { class: 'field' }, el('label', { class: 'field-label', for: 'cv-g-text' }, 'Titel', el('small', {}, `höchstens ${GROUP_TEXT_MAX} Zeichen`)), input),
+        el('div', { class: 'field' }, el('span', { class: 'field-label', id: 'cv-g-style-l' }, 'Rahmenstil'), pick),
+        el('p', { class: 'cv-dlg-text cv-small' }, 'Elemente gehören zum Rahmen, wenn sie ganz darin unter der Titelleiste liegen. Im normalen Modus klappt Antippen der Titelleiste den Rahmen ein (nur auf diesem Gerät).'),
+        error,
+      ], {
+        okLabel: 'Übernehmen',
+        validate: () => {
+          const v = cleanText(input.value, GROUP_TEXT_MAX);
+          if (typeof v !== 'string') {
+            error.textContent = v.error;
+            error.hidden = false;
+            input.setAttribute('aria-invalid', 'true');
+            input.focus();
+            return null;
+          }
+          return { text: v, style: pick.querySelector('input:checked')?.value ?? 'solid' };
+        },
+      });
+    } finally {
+      groupDialogOpen = false;
+    }
+  }
+
+  /** Neuer Rahmen (Standardgröße) auf einer leeren Stelle ab dem sichtbaren Bereich: nichts liegt darin. */
+  async function addGroup() {
+    closeMenu();
+    if (!canEdit() || !groupsOn()) return;
+    if ([...work.keys()].filter(isGroupId).length >= MAX_GROUPS) return hint(`Höchstens ${MAX_GROUPS} Gruppenrahmen.`);
+    const fromY = visibleTopRow();
+    const res = await groupDialog('Gruppenrahmen hinzufügen', { text: 'Gruppe', style: 'solid' });
+    if (!res || !canEdit() || !groupsOn()) return;
+    let id;
+    do id = newDecorId('group');
+    while (work.has(id));
+    const size = defaultSize('group', cols());
+    const c = Math.max(cols(), size.w);
+    // Solid-Modus (Standard von findFree): das ganze Rechteck ist leer, der Rahmen schluckt nichts
+    const spot = findFree(work, size.w, size.h, c, fromY, GAP, occ, id) ?? findFree(work, size.w, size.h, c, fromY, 0, occ, id)
+      ?? findFree(work, size.w, size.h, c, 0, GAP, occ, id) ?? findFree(work, size.w, size.h, c, 0, 0, occ, id);
+    if (!spot) return hint('Kein freier Platz für einen Rahmen: erst Platz schaffen, dann erneut versuchen.');
+    work.set(id, spot);
+    workGroups.set(id, res);
+    changed();
+    render();
+    const node = nodes.get(id);
+    reveal(node);
+    node?.focus({ preventScroll: true });
+    hint('Gruppenrahmen hinzugefügt: Elemente ganz hineinziehen (unter die Titelleiste). Am Titel ziehen verschiebt den Rahmen mit Inhalt.', { sticky: true });
+  }
+
+  async function editGroup(id) {
+    if (!canEdit() || !groupsOn() || !workGroups.has(id)) return;
+    const res = await groupDialog('Gruppenrahmen ändern', workGroups.get(id));
+    if (!res || !canEdit() || !groupsOn() || !work.has(id)) return;
+    workGroups.set(id, res);
+    changed();
+    render();
+    reveal(nodes.get(id));
+    nodes.get(id)?.focus({ preventScroll: true });
+  }
+
+  /** Klare Meldung, warum eine Lage nicht geht (resize: Größe statt Verschieben). */
+  function failText(id, rect, resize) {
+    if (isGroupId(id)) {
+      return resize
+        ? 'Größe nicht übernommen: Inhalt des Rahmens würde abgeschnitten oder ein Element ragt hinein.'
+        : 'Nicht verschoben: Der Rahmen würde ein anderes Element oder einen anderen Rahmen überdecken oder über den Rand ragen.';
+    }
+    const head = resize ? 'Größe nicht übernommen' : 'Nicht verschoben';
+    const hit = work ? collisions(work, rect, id, { occ }) : [];
+    if (hit.length && hit.every(isGroupId)) return `${head}: Ein Element liegt ganz in einem Rahmen (unter der Titelleiste) oder ganz außerhalb, nie halb darin.`;
+    return resize ? `${head}: Das Element würde ein anderes überdecken.` : `${head}: Dort liegt schon etwas oder es ragt über den Rand.`;
   }
 
   // ---- Buttons anlegen, bearbeiten, ausblenden, löschen (nur im Bearbeiten-Modus) ----
@@ -732,10 +1168,81 @@ export async function mount(root, api) {
     const iconPick = el('div', { class: 'cv-pick cv-icons', role: 'radiogroup', 'aria-labelledby': 'cv-b-icon-l' },
       iconNames.map((n) => el('label', { class: 'cv-pick-opt', title: n }, el('input', { type: 'radio', name: 'cv-b-icon', value: n, checked: n === curIcon, 'aria-label': n }), icon(n))));
     const curShape = init.shape ?? DEFAULT_SHAPE;
-    const shapePick = el('div', { class: 'cv-pick cv-shapes', role: 'radiogroup', 'aria-labelledby': 'cv-b-shape-l' },
-      SHAPES.map((x) => el('label', { class: 'cv-pick-opt cv-shape-opt' }, el('input', { type: 'radio', name: 'cv-b-shape', value: x.id, checked: x.id === curShape }),
-        el('span', { class: 'cv-shape-swatch', 'data-shape': x.id, 'aria-hidden': 'true' }), el('span', {}, x.label))));
     const error = el('p', { class: 'cv-dlg-error', role: 'alert', hidden: !errorText }, errorText ?? '');
+    // Form: Standardformen, dazu (nur mit eingeschalteten experimentellen Funktionen) „Eigene Form …“ mit der Bibliothek
+    // und „Neue Form …“. Die aktuelle eigene Form bleibt immer wählbar (sonst würde „Speichern“ sie still durch „Eckig“
+    // ersetzen), auch bei ausgeschalteter Funktion oder wenn sie in der Bibliothek fehlt.
+    const shapeField = el('div', { class: 'field', role: 'radiogroup', 'aria-labelledby': 'cv-b-shape-l' });
+    let customOpen = !!customShapeId(curShape);
+    const shapeOpt = (value, label, visual, checkedValue) =>
+      el('label', { class: 'cv-pick-opt cv-shape-opt' }, el('input', { type: 'radio', name: 'cv-b-shape', value, checked: value === checkedValue }), visual, el('span', {}, label));
+    const stdSwatch = (id) => el('span', { class: 'cv-shape-swatch', 'data-shape': id, 'aria-hidden': 'true' });
+    const customOpt = (value, checkedValue) => {
+      const x = shapeLib.get(customShapeId(value));
+      return shapeOpt(value, x?.name ?? 'Eigene Form (fehlt)', x ? shapeThumb(x) : stdSwatch(DEFAULT_SHAPE), checkedValue);
+    };
+    const buildShapes = () => {
+      const on = shapeOn();
+      let value = shapeField.querySelector('input[name="cv-b-shape"]:checked')?.value ?? curShape;
+      // Ausgeschaltet: eine eben gewählte andere eigene Form nähme der Server nicht an, zurück zur bisherigen Form
+      if (!on && customShapeId(value) && value !== curShape) value = curShape;
+      const row = el('div', { class: 'cv-pick cv-shapes' }, SHAPES.map((x) => shapeOpt(x.id, x.label, stdSwatch(x.id), value)));
+      if (!on) {
+        if (customShapeId(curShape)) row.append(customOpt(curShape, value));
+        shapeField.replaceChildren(el('span', { class: 'field-label', id: 'cv-b-shape-l' }, 'Form'), row);
+        return;
+      }
+      const panelId = 'cv-b-custom';
+      const more = el('button', { type: 'button', class: 'cv-pick-opt cv-shape-opt cv-shape-more', 'aria-expanded': String(customOpen), 'aria-controls': panelId, onclick: () => {
+        customOpen = !customOpen;
+        more.setAttribute('aria-expanded', String(customOpen));
+        panel.hidden = !customOpen;
+      } }, icon('shape', 's'), el('span', {}, 'Eigene Form …'));
+      row.append(more);
+      const opts = [...shapeLib.values()].map((x) => customOpt(customShapeRef(x.id), value));
+      if (customShapeId(curShape) && !shapeLib.has(customShapeId(curShape))) opts.push(customOpt(curShape, value));
+      const newBtn = el('button', { type: 'button', class: 'btn se-small', onclick: () => void newShapeFromDialog() }, icon('plus', 's'), el('span', { class: 'lbl' }, 'Neue Form …'));
+      const panel = el('div', { class: 'cv-custom-shapes', id: panelId, hidden: !customOpen },
+        opts.length ? el('div', { class: 'cv-pick' }, opts) : el('p', { class: 'cv-custom-empty' }, 'Noch keine eigenen Formen.'),
+        el('div', {}, newBtn));
+      shapeField.replaceChildren(el('span', { class: 'field-label', id: 'cv-b-shape-l' }, 'Form', el('small', {}, 'eigene Formen experimentell')), row, panel);
+    };
+    const newShapeFromDialog = async () => {
+      // Vorschau mit den aktuellen Feldern des Button-Dialogs (Beschriftung, Symbol, Taste, Halten)
+      const hold = Number(holdIn.value);
+      const sample = sampleOf({
+        label: labelIn.value.trim(),
+        icon: iconPick.querySelector('input:checked')?.value ?? 'key',
+        keys: keyIn.value.trim(),
+        action: actionIn.value.trim(),
+        hold: Number.isFinite(hold) && hold > 0 ? hold : 0,
+      });
+      const saved = await editShape(null, [], sample);
+      if (!saved || !shapeField.isConnected) return;
+      shapeLib.set(saved.id, saved);
+      customOpen = true;
+      shownKey = libKey();
+      buildShapes();
+      const radio = shapeField.querySelector(`input[name="cv-b-shape"][value="${customShapeRef(saved.id)}"]`);
+      if (radio) {
+        radio.checked = true;
+        radio.focus({ preventScroll: true });
+      }
+    };
+    buildShapes();
+    // Schalter oder Bibliothek ändern sich, während der Dialog offen ist (auch auf einem anderen Gerät)
+    const libKey = () => `${shapeOn()}|${JSON.stringify([...shapeLib.values()])}`;
+    let shownKey = libKey();
+    const watchShapes = (switched) => {
+      if (!shapeField.isConnected || libKey() === shownKey) return;
+      shownKey = libKey();
+      buildShapes();
+      if (switched && !shapeOn()) {
+        error.textContent = 'Experimentelle Funktionen wurden ausgeschaltet: Neue eigene Formen sind nicht mehr wählbar.';
+        error.hidden = false;
+      }
+    };
+    shapeWatchers.add(watchShapes);
 
     // Anzeige des Tastennamens, wie er gesendet wird
     let pressedText = '';
@@ -813,7 +1320,7 @@ export async function mount(root, api) {
       return null;
     };
     const checked = (name) => document.querySelector(`.cv-dialog input[name="${name}"]:checked`)?.value;
-    return openDialog(title, [
+    const result = openDialog(title, [
       field('cv-b-label', 'Beschriftung', labelIn, `höchstens ${LABEL_MAX} Zeichen`),
       el('div', { class: 'field' },
         el('label', { class: 'field-label', for: 'cv-b-key' }, 'Taste', el('small', {}, 'Name oder Kombination, z. B. lalt+n')),
@@ -823,7 +1330,7 @@ export async function mount(root, api) {
         field('cv-b-state', 'Zustand anzeigen', stateSel, 'nur Anzeige')),
       field('cv-b-action', 'Spiel-Aktion', el('div', {}, actionIn, actionList), 'optional, nur Treiber game-action'),
       el('div', { class: 'field' }, el('span', { class: 'field-label', id: 'cv-b-icon-l' }, 'Symbol'), iconPick),
-      el('div', { class: 'field' }, el('span', { class: 'field-label', id: 'cv-b-shape-l' }, 'Form'), shapePick),
+      shapeField,
       error,
     ], {
       okLabel: 'Speichern',
@@ -844,9 +1351,18 @@ export async function mount(root, api) {
         return { fields, form: { ...fields, keys: key } };
       },
     });
+    try {
+      return await result;
+    } finally {
+      shapeWatchers.delete(watchShapes);
+    }
   }
 
-  /** Dialog, bis der Server den Button annimmt (Fehler vom Server stehen im wieder geöffneten Dialog). */
+  /**
+   * Dialog, bis der Server den Button annimmt (Fehler vom Server stehen im wieder geöffneten Dialog). send(fields, query).
+   * Überdeckt eine neue Form in gespeicherten Anordnungen andere Elemente (409 mit relocate), fragt ein Dialog, ob
+   * diese neu platziert werden sollen (?relocate=1); sonst geht es zurück in den Button-Dialog.
+   */
   async function submitButton(title, init, send) {
     let values = init;
     let errorText = '';
@@ -855,9 +1371,17 @@ export async function mount(root, api) {
       if (!res || !canEdit()) return null;
       values = { ...values, ...res.form };
       try {
-        return await send(res.fields);
+        return await send(res.fields, '');
       } catch (err) {
         errorText = err.message || String(err);
+        if (err.status !== 409 || !err.body?.relocate) continue;
+        const ok = await confirmDialog('Form überdeckt andere Elemente', errorText, 'Betroffene Elemente neu platzieren');
+        if (!ok || !canEdit()) continue;
+        try {
+          return await send(res.fields, '?relocate=1');
+        } catch (err2) {
+          errorText = err2.message || String(err2);
+        }
       }
     }
   }
@@ -868,8 +1392,8 @@ export async function mount(root, api) {
     const max = info.limits?.buttons ?? 64;
     if (buttons.length >= max) return hint(`Höchstens ${max} Buttons je Profil.`);
     const fromY = visibleTopRow();
-    const created = await submitButton('Button hinzufügen', { icon: 'key', shape: DEFAULT_SHAPE }, (f) =>
-      api.post(BUTTONS_API, Object.fromEntries(Object.entries(f).filter(([, v]) => v !== null))));
+    const created = await submitButton('Button hinzufügen', { icon: 'key', shape: DEFAULT_SHAPE }, (f, query) =>
+      api.post(`${BUTTONS_API}${query}`, Object.fromEntries(Object.entries(f).filter(([, v]) => v !== null))));
     if (!created) return;
     syncButtons(buttons.some((b) => b.id === created.id) ? buttons.map((b) => (b.id === created.id ? created : b)) : [...buttons, created]);
     if (!editing) return render();
@@ -885,9 +1409,14 @@ export async function mount(root, api) {
     if (!canEdit()) return;
     const b = buttonOfKey(key);
     if (!b) return;
-    const updated = await submitButton('Button bearbeiten', b, (f) => api.patch(buttonUrl(b.id), f));
+    // Form nur schicken, wenn sie sich ändert (eine fehlende eigene Form bliebe sonst am Server hängen)
+    const updated = await submitButton('Button bearbeiten', b, (f, query) => {
+      const body = { ...f };
+      if (body.shape === (b.shape ?? DEFAULT_SHAPE)) delete body.shape;
+      return api.patch(`${buttonUrl(b.id)}${query}`, body);
+    });
     if (!updated) return;
-    syncButtons(buttons.map((x) => (x.id === updated.id ? updated : x)));
+    syncButtons(buttons.map((x) => (x.id === updated.id ? updated : x)), [key]);
     render();
     if (!editing) return;
     nodes.get(key)?.focus({ preventScroll: true });
@@ -910,7 +1439,7 @@ export async function mount(root, api) {
         icon(danger ? 'trash' : 'ban', 's'), el('span', {}, el('b', {}, label), el('small', {}, text)));
     const choice = await openDialog(`„${b.label}“ löschen`, [
       el('div', { class: 'cv-choices' },
-        choiceBtn('hide', 'Nur auf diesem Gerät ausblenden', 'Andere Geräte behalten ihn. Zurückholen: „Element hinzufügen“ → „Ausgeblendete Buttons“.'),
+        choiceBtn('hide', 'Nur auf diesem Gerät ausblenden', 'Andere Geräte behalten ihn. Zurückholen: „Element hinzufügen“ → „Ausgeblendete Elemente“.'),
         choiceBtn('delete', 'Überall löschen …', `Löscht den Button im Profil ${profileName()} auf allen Geräten.`, true)),
     ], { cancelLabel: 'Abbrechen' });
     if (!choice || !canEdit() || !work.has(key)) return;
@@ -940,19 +1469,23 @@ export async function mount(root, api) {
     hint(`„${b.label}“ gelöscht.`);
   }
 
-  /** Auf diesem Gerät ausgeblendete Buttons wieder zeigen. */
+  /** Auf diesem Gerät ausgeblendete Buttons und Panels wieder zeigen. */
   async function openHidden() {
     closeMenu();
     if (!canEdit()) return;
-    const list = buttons.filter((b) => workHidden.has(buttonKey(b.id)));
-    const none = el('p', { class: 'cv-dlg-text empty' }, 'Auf diesem Gerät ist kein Button ausgeblendet.');
+    const list = [
+      ...buttons.filter((b) => workHidden.has(buttonKey(b.id)))
+        .map((b) => ({ key: buttonKey(b.id), name: b.label, info: `Button · Taste ${b.keys}${b.action ? ` · ${b.action}` : ''}` })),
+      ...panels.filter((p) => workHidden.has(p.id)).map((p) => ({ key: p.id, name: PANEL_NAMES[p.kind] ?? p.kind, info: 'Panel' })),
+    ];
+    const none = el('p', { class: 'cv-dlg-text empty' }, 'Auf diesem Gerät ist nichts ausgeblendet.');
     const ul = el('ul', { class: 'cv-devlist' });
-    for (const b of list) {
+    for (const x of list) {
       const li = el('li', {},
-        el('div', { class: 'cv-dev-text' }, el('b', {}, b.label), el('small', {}, `Taste ${b.keys}${b.action ? ` · ${b.action}` : ''}`)),
-        el('div', { class: 'cv-dev-actions' }, el('button', { type: 'button', class: 'btn', onclick: () => {
+        el('div', { class: 'cv-dev-text' }, el('b', {}, x.name), el('small', {}, x.info)),
+        el('div', { class: 'cv-dev-actions' }, el('button', { type: 'button', class: 'btn', 'aria-label': `${x.name} einblenden`, onclick: () => {
           if (!canEdit()) return;
-          workHidden.delete(buttonKey(b.id));
+          workHidden.delete(x.key);
           rebuildElements();
           placeMissing(visibleTopRow());
           render();
@@ -961,8 +1494,8 @@ export async function mount(root, api) {
         } }, icon('plus', 's'), el('span', { class: 'lbl' }, 'Einblenden'))));
       ul.append(li);
     }
-    await openDialog('Ausgeblendete Buttons', [
-      el('p', { class: 'cv-dlg-text' }, 'Diese Buttons gibt es im Profil, auf diesem Gerät sind sie ausgeblendet. Eingeblendete bekommen einen freien Platz; gespeichert wird mit „Fertig“.'),
+    await openDialog('Ausgeblendete Elemente', [
+      el('p', { class: 'cv-dlg-text' }, 'Diese Buttons und Panels gibt es im Profil, auf diesem Gerät sind sie ausgeblendet. Eingeblendete bekommen einen freien Platz; gespeichert wird mit „Fertig“.'),
       list.length ? ul : none,
     ]);
   }
@@ -1020,7 +1553,7 @@ export async function mount(root, api) {
   function rotate(id) {
     if (!canEdit() || decorKind(id) !== 'line' || !work.has(id)) return;
     const next = rotateLine(work.get(id));
-    if (!canPlace(work, id, next)) return hint('Drehen geht hier nicht: Die Linie würde etwas überdecken oder über den Rand ragen.');
+    if (!canPlace(work, id, next, occ)) return hint('Drehen geht hier nicht: Die Linie würde etwas überdecken oder über den Rand ragen.');
     work.set(id, next);
     changed();
     render();
@@ -1031,33 +1564,62 @@ export async function mount(root, api) {
   function fitToWidth() {
     if (!canEdit()) return;
     const c = cols();
-    const next = fitWidth(work, kindOf, c);
+    const next = fitWidth(work, kindOf, c, occ);
     const same = [...next].every(([id, p]) => {
       const o = work.get(id);
       return o && o.x === p.x && o.y === p.y && o.w === p.w && o.h === p.h;
     });
-    if (same) return hint('Passt schon zur Breite dieses Fensters.');
+    if (same && next.size === work.size) return hint('Passt schon zur Breite dieses Fensters.');
+    // Ein Rahmen, dessen Inhalt bei dieser Breite höher als erlaubt würde, wird aufgelöst (Inhalt bleibt frei)
+    const dissolved = [...work.keys()].filter((id) => isGroupId(id) && !next.has(id));
+    for (const id of dissolved) workGroups.delete(id);
     work = next;
     changed();
     render();
-    hint(`An die Breite angepasst (${c} Spalten). Mit „Fertig“ speichern.`);
+    const gone = dissolved.length ? ` ${dissolved.length === 1 ? 'Ein Gruppenrahmen wurde' : `${dissolved.length} Gruppenrahmen wurden`} aufgelöst (zu hoch), der Inhalt bleibt.` : '';
+    hint(`An die Breite angepasst (${c} Spalten).${gone} Mit „Fertig“ speichern.`, { sticky: !!gone });
   }
 
   async function resetLayout() {
     if (!canEdit()) return;
     const ok = await confirmDialog(
       'Anordnung zurücksetzen?',
-      'Dieses Gerät bekommt wieder die automatische Anordnung, die sich nach der Fensterbreite richtet. Überschriften und Trennlinien werden entfernt, ausgeblendete Buttons wieder gezeigt. Gespeichert wird erst mit „Fertig“; „Abbrechen“ behält die bisherige Anordnung.',
+      'Dieses Gerät bekommt wieder die automatische Anordnung, die sich nach der Fensterbreite richtet. Überschriften, Trennlinien und Gruppenrahmen werden entfernt, ausgeblendete Buttons und Panels wieder gezeigt. Gespeichert wird erst mit „Fertig“; „Abbrechen“ behält die bisherige Anordnung.',
       'Zurücksetzen',
     );
     if (!ok || !editing) return;
     workHidden.clear();
     rebuildElements();
-    work = autoLayout(elements, cols());
+    work = autoLayout(elements, cols(), occ);
     workTexts = new Map();
+    workGroups = new Map();
     autoMode = true;
     render();
     hint('Automatische Anordnung. Mit „Fertig“ speichern.', { sticky: true });
+  }
+
+  /**
+   * „Alles löschen“: Arbeitsfläche dieses Geräts leeren. Buttons und Panels werden hier nur ausgeblendet (Definitionen
+   * und eigene Formen bleiben, „Ausgeblendete Elemente“ holt sie zurück), alle Gestaltungselemente (decor) entfernt.
+   * Wie jede Änderung beim Anordnen erst mit „Fertig“ gespeichert; „Abbrechen“ holt alles zurück.
+   */
+  async function clearAll() {
+    if (!canEdit()) return;
+    const ok = await confirmDialog(
+      'Arbeitsfläche leeren?',
+      'Alle Elemente verschwinden von der Arbeitsfläche dieses Geräts: Buttons und Panels (Rückmeldung, Instrumente, Schiff) werden hier ausgeblendet, Überschriften, Trennlinien und Gruppenrahmen gelöscht. Die Buttons selbst und eigene Formen bleiben erhalten, andere Geräte behalten ihre Anordnung. Zurückholen: „Element hinzufügen“ → „Ausgeblendete Elemente“. Gespeichert wird erst mit „Fertig“; „Abbrechen“ holt alles zurück.',
+      'Alles löschen',
+    );
+    if (!ok || !canEdit()) return;
+    cancelDrag();
+    workHidden = new Set([...buttons.map((b) => buttonKey(b.id)), ...panels.map((p) => p.id)]);
+    work = new Map();
+    workTexts = new Map();
+    workGroups = new Map();
+    changed();
+    rebuildElements();
+    render();
+    hint('Arbeitsfläche geleert. Mit „Fertig“ speichern, „Abbrechen“ holt alles zurück.', { sticky: true });
   }
 
   async function renameDevice() {
@@ -1131,15 +1693,21 @@ export async function mount(root, api) {
       return showAlert(err.message || String(err), { title: 'Übernehmen' });
     }
     if (!editing) return;
-    workHidden = new Set((other.hidden ?? []).filter((id) => idOfKey(id, buttons) !== null));
+    workHidden = new Set((other.hidden ?? []).filter(isElementKey));
     rebuildElements();
-    const { layout, texts } = completeLayout(elements, other.items, cols(), other.decor);
+    // Gruppenrahmen eines anderen Geräts sind hier neu: ohne die experimentelle Funktion lehnt der Server sie ab
+    const decor = { ...(other.decor ?? {}) };
+    const dropped = groupsOn() ? [] : Object.keys(decor).filter((id) => decorKind(id) === 'group');
+    for (const id of dropped) delete decor[id];
+    const { layout, texts, groups } = completeLayout(elements, other.items, cols(), decor, occ);
     work = layout;
     workTexts = texts;
-    autoMode = !Object.keys(other.items ?? {}).length && !Object.keys(other.decor ?? {}).length;
+    workGroups = groups;
+    autoMode = !Object.keys(other.items ?? {}).length && !Object.keys(decor).length;
     render();
     const wide = extent(work).w > cols() ? ' Breiter als dieses Fenster: „An Breite anpassen“ holt alles herein.' : '';
-    hint(`Anordnung von „${d.name || 'Unbenanntes Gerät'}“ übernommen, mit „Fertig“ speichern.${wide}`, { sticky: true });
+    const noGroups = dropped.length ? ' Gruppenrahmen nicht übernommen (experimentelle Funktion aus).' : '';
+    hint(`Anordnung von „${d.name || 'Unbenanntes Gerät'}“ übernommen, mit „Fertig“ speichern.${noGroups}${wide}`, { sticky: true });
   }
 
   // ---- Ziehen und Größe ändern (Maus, Stift, Touch) ----
@@ -1156,13 +1724,28 @@ export async function mount(root, api) {
 
   function preview(rect) {
     rect = keepInside(rect);
-    const ok = canPlace(work, drag.id, rect);
+    const next = new Map(work).set(drag.id, rect);
+    let ok;
+    if (drag.carry) {
+      // Rahmen verschieben: Inhalt wandert mit; frei ist es nur, wenn das neue Rechteck nichts Fremdes schneidet
+      ok = canMoveGroup(work, drag.id, rect);
+      const dx = rect.x - drag.orig.x;
+      const dy = rect.y - drag.orig.y;
+      for (const m of drag.members) {
+        const p = work.get(m);
+        const q = { ...p, x: p.x + dx, y: p.y + dy };
+        next.set(m, q);
+        place(m, q);
+      }
+    } else {
+      ok = canPlace(work, drag.id, rect, occ);
+    }
     drag.rect = rect;
     drag.ok = ok;
     place(drag.id, rect);
     drag.node.classList.toggle('is-invalid', !ok);
     // Fläche wächst mit, wenn über den rechten oder unteren Rand hinaus gezogen wird
-    sizeCanvas(new Map(work).set(drag.id, rect));
+    sizeCanvas(next);
   }
 
   /** Zeigerposition relativ zur Fläche (unabhängig davon, ob Seite oder Fläche gescrollt sind). */
@@ -1218,7 +1801,10 @@ export async function mount(root, api) {
       px0: p.x, py0: p.y, sx: clientX, sy: clientY, cx: clientX, cy: clientY,
       armed: { up: false, down: false, left: false, right: false },
       orig: { ...work.get(id) }, rect: work.get(id), ok: true,
+      // Rahmen am Titel/Griff ziehen: Mitglieder (ganz im Körper) wandern mit
+      carry: isGroupId(id) && !edge, members: isGroupId(id) && !edge ? membersOf(work, id) : [],
     };
+    for (const m of drag.members) nodes.get(m)?.classList.add('is-carried');
     try {
       node.setPointerCapture(pointerId);
     } catch { /* Zeiger schon weg */ }
@@ -1244,16 +1830,18 @@ export async function mount(root, api) {
     cancelAnimationFrame(scrollFrame);
     scrollFrame = 0;
     d.node.classList.remove('is-dragging', 'is-invalid');
+    for (const m of d.members) nodes.get(m)?.classList.remove('is-carried');
     canvas.classList.remove('is-moving');
     // drag ist schon null: das folgende lostpointercapture-Ereignis tut nichts mehr
     if (d.node.hasPointerCapture?.(d.pointerId)) d.node.releasePointerCapture(d.pointerId);
-    if (commit && d.ok) {
+    if (commit && d.ok && work?.has(d.id)) {
       const o = d.orig;
       const r = d.rect;
       if (o.x !== r.x || o.y !== r.y || o.w !== r.w || o.h !== r.h) changed();
-      work.set(d.id, r);
-    } else if (commit) {
-      hint(d.edge ? 'Größe nicht übernommen: Das Element würde ein anderes überdecken.' : 'Nicht verschoben: Dort liegt schon etwas oder es ragt über den Rand.');
+      if (d.carry) work = moveGroupBy(work, d.id, r.x - o.x, r.y - o.y);
+      else work.set(d.id, r);
+    } else if (commit && work?.has(d.id)) {
+      hint(failText(d.id, d.rect, !!d.edge));
     }
     render();
   }
@@ -1324,6 +1912,7 @@ export async function mount(root, api) {
     if (!tool || !canEdit()) return;
     const id = tool.closest('.cv-item')?.dataset.id;
     if (tool.dataset.act === 'edit') void editHeading(id);
+    else if (tool.dataset.act === 'edit-group') void editGroup(id);
     else if (tool.dataset.act === 'rotate') rotate(id);
     else if (tool.dataset.act === 'delete') removeDecor(id);
     else if (tool.dataset.act === 'edit-button') void editButton(id);
@@ -1333,6 +1922,7 @@ export async function mount(root, api) {
     if (!canEdit() || e.target.closest?.('.cv-tool')) return;
     const node = e.target.closest?.('.cv-item');
     if (node?.dataset.kind === 'heading') void editHeading(node.dataset.id);
+    else if (node?.dataset.kind === 'group') void editGroup(node.dataset.id);
     else if (node?.dataset.kind === 'button') void editButton(node.dataset.id);
   });
   canvas.addEventListener('keydown', (e) => {
@@ -1345,6 +1935,10 @@ export async function mount(root, api) {
     if ((e.key === 'Delete' || e.key === 'Backspace') && (decorKind(id) || isButton)) {
       e.preventDefault();
       return isButton ? void askDelete(id) : removeDecor(id);
+    }
+    if ((e.key === 'Enter' || e.key === 'F2') && isGroupId(id)) {
+      e.preventDefault();
+      return void editGroup(id); // tut bei ausgeschaltetem Schalter nichts
     }
     if ((e.key === 'Enter' || e.key === 'F2') && (decorKind(id) === 'heading' || isButton)) {
       e.preventDefault();
@@ -1359,8 +1953,16 @@ export async function mount(root, api) {
     e.preventDefault();
     const p = work.get(id);
     const next = e.shiftKey ? resizeBy(p, kindOf(id), step[0], step[1]) : { x: p.x + step[0], y: p.y + step[1], w: p.w, h: p.h };
-    if (!canPlace(work, id, next)) return hint('Geht nicht: Dort liegt schon etwas oder es ragt über den Rand.');
-    work.set(id, next);
+    if (isGroupId(id) && !e.shiftKey) {
+      // Rahmen mit Inhalt verschieben
+      if (!canMoveGroup(work, id, next)) return hint(failText(id, next, false));
+      work = moveGroupBy(work, id, step[0], step[1]);
+    } else {
+      // Über eine Rahmengrenze springt der Schritt ganz hinein bzw. hinaus (halb darin ist nie erlaubt)
+      const to = keyStep(work, id, kindOf(id), step[0], step[1], e.shiftKey, occ);
+      if (!to) return hint(failText(id, next, e.shiftKey));
+      work.set(id, to);
+    }
     changed();
     render();
     reveal(node);
@@ -1419,7 +2021,7 @@ export async function mount(root, api) {
    */
   function pressButton(b) {
     // Auch nie, solange ein Dialog offen ist (z. B. beim Erfassen einer Taste im Button-Dialog)
-    if (editing || saving || drag || press || closeDialog || document.querySelector('dialog[open]') || gestureLocked()) return;
+    if (editing || saving || drag || press || closeDialog || activeEditor || document.querySelector('dialog[open]') || gestureLocked()) return;
     if (availability.get(b.id) === false) {
       showAlert('Diese Aktion ist im Spiel gerade nicht verfügbar', { title: b.label });
       blink(b.id, 'failed', FAILED_MS);
@@ -1434,7 +2036,7 @@ export async function mount(root, api) {
 
   // ---- Verfügbarkeit (Treiber game-action) ----
   const stateEls = new Map(); // id -> .key-state
-  const metaEls = new Map(); // id -> .key-meta
+  const metaEls = new Map(); // id -> .key-meta bzw. .kp-meta (freie Platzierung)
   const availability = new Map(); // id -> true | false | null
   function refreshAvailability() {
     for (const [id, key] of els) {
@@ -1499,29 +2101,38 @@ export async function mount(root, api) {
   }
 
   // ---- Buttons (je Profil vom Server, für alle Geräte gleich) ----
+  /** Eigene Form eines Buttons aus der Bibliothek (undefined: Standardform oder Form fehlt, dann eckig). */
+  const customShapeOf = (b) => shapeLib.get(customShapeId(b.shape));
+
   /** Der Knopf selbst. Drücken schickt nur die ID; Taste und Aktion nimmt der Server aus seinem Speicher. */
   function makeKey(b) {
     const gameAction = driverName === 'game-action' && b.action;
+    const shape = customShapeOf(b);
     const holdText = b.hold ? `Halten · ${fmtDec(b.hold / 1000, 1)} s` : '';
-    const stateEl = telemetryOn && b.state ? el('span', { class: 'key-state' }) : null;
-    const metaEl = el('span', { class: `key-meta${b.hold ? ' hold' : ''}` }, holdText);
     const key = el(
       'button',
       {
         type: 'button',
         class: 'key',
         'data-id': b.id,
-        'data-shape': b.shape ?? DEFAULT_SHAPE,
+        'data-shape': shape ? 'custom' : customShapeId(b.shape) ? DEFAULT_SHAPE : b.shape ?? DEFAULT_SHAPE,
         'aria-label': `${b.label}, ${gameAction ? `Aktion ${b.action}` : `Taste ${b.keys}`}${b.hold ? ', wird gehalten' : ''}`,
         onclick: () => {
           const cur = byId.get(b.id);
           if (cur) pressButton(cur);
         },
       },
-      el('span', { class: 'key-top' }, icon(b.icon ?? 'key', 'l'), el('span', { class: gameAction ? 'keycap keycap-action' : 'keycap' }, gameAction ? b.action : b.keys)),
-      el('span', { class: 'key-label' }, b.label, stateEl),
-      metaEl,
     );
+    // Inhalt: Standardanordnung oder freie Platzierung (shape.parts), dieselbe Funktion wie die Vorschau im Formen-Editor
+    const { stateEl, metaEl } = fillKey(key, {
+      shape,
+      label: b.label,
+      iconName: b.icon ?? 'key',
+      keyText: gameAction ? b.action : b.keys,
+      isAction: !!gameAction,
+      holdText,
+      withState: !!(telemetryOn && b.state),
+    });
     key.dataset.hold = holdText;
     if (stateEl) stateEls.set(b.id, stateEl);
     else stateEls.delete(b.id);
@@ -1541,6 +2152,14 @@ export async function mount(root, api) {
     if (node) node.querySelector(':scope > .key').replaceWith(key);
     else canvas.append((node = makeNode(id, 'button', key, b.label, buttonTools())));
     node.dataset.label = b.label;
+    // Eigene Form: Umriss für Klick- und Greiffläche (clip-path), Beschriftungsfeld setzt place()
+    const shape = customShapeOf(b);
+    node.classList.toggle('is-custom', !!shape);
+    if (shape) node.style.setProperty('--shape-clip', clipPathOf(shape));
+    else {
+      for (const k of ['--shape-clip', '--lb-x', '--lb-y', '--lb-w', '--lb-h']) node.style.removeProperty(k);
+      node.querySelector(':scope > .cv-mask')?.remove();
+    }
     editAttrs(node, editing);
     els.set(b.id, key);
     byId.set(b.id, b);
@@ -1548,9 +2167,10 @@ export async function mount(root, api) {
 
   /**
    * Buttons an die Liste vom Server angleichen: neue anlegen, geänderte ersetzen, gelöschte entfernen (auch aus dem
-   * Arbeitsstand beim Bearbeiten). Positionen neuer Buttons: placeMissing bzw. completeLayout.
+   * Arbeitsstand beim Bearbeiten). Positionen neuer Buttons: placeMissing bzw. completeLayout. Belegt ein Button mit
+   * neuer Form beim Bearbeiten Zellen eines anderen Elements, wird dieses neu platziert (fixed: bleiben, wo sie sind).
    */
-  function syncButtons(list) {
+  function syncButtons(list, fixed = []) {
     const ids = new Set(list.map((b) => b.id));
     for (const old of buttons) {
       if (ids.has(old.id)) continue;
@@ -1562,13 +2182,27 @@ export async function mount(root, api) {
       workHidden?.delete(id);
     }
     buttons = list;
+    const before = new Map(shapeOfKey);
+    shapeOfKey.clear();
     for (const b of list) {
+      const shape = customShapeOf(b);
+      if (shape) shapeOfKey.set(buttonKey(b.id), shape);
       availability.set(b.id, b.available ?? null);
       setButtonNode(b);
     }
+    // Buttons, deren Belegung sich geändert hat (neue oder geänderte eigene Form), bleiben; andere weichen aus
+    const geo = (x) => (x ? geometryKey(x) : '');
+    const reshaped = [...new Set([...before.keys(), ...shapeOfKey.keys()])].filter((k) => geo(before.get(k)) !== geo(shapeOfKey.get(k)));
+    fixed = [...new Set([...fixed, ...reshaped])];
     rebuildElements();
     refreshAvailability();
     renderTelemetry();
+    if (!editing || !work) return;
+    const resolved = resolveOverlaps(work, cols(), occ, fixed);
+    if (!resolved.moved.length) return;
+    work = resolved.layout;
+    changed();
+    hint(`Neue Form: ${resolved.moved.length === 1 ? 'ein Element' : `${resolved.moved.length} Elemente`} neu platziert. Mit „Fertig“ speichern.`, { sticky: true });
   }
 
   /**
@@ -1579,19 +2213,19 @@ export async function mount(root, api) {
   function placeMissing(fromY = 0) {
     if (!editing) return;
     if (autoMode) {
-      work = autoLayout(elements, cols());
+      work = autoLayout(elements, cols(), occ);
       return;
     }
     // Mehrere neue Buttons (Vorlage): wie bei der automatischen Anordnung bzw. als geschlossener Block, nicht einzeln
     // in Lücken (sonst versetzte, treppenartige Reihen)
     const missing = elements.filter((e) => e.kind === 'button' && !work.has(e.id));
-    const block = placeNewButtons(work, elements, missing, cols(), fromY, GAP);
+    const block = placeNewButtons(work, elements, missing, cols(), fromY, GAP, occ);
     if (block) missing.forEach((e, i) => work.set(e.id, block[i]));
     for (const e of elements) {
       if (work.has(e.id)) continue;
       const size = defaultSize(e.kind, cols());
       const c = Math.max(cols(), size.w);
-      const spot = findFree(work, size.w, size.h, c, fromY, GAP) ?? findFree(work, size.w, size.h, c, 0, GAP) ?? findFree(work, size.w, size.h, CANVAS_MAX);
+      const spot = findFree(work, size.w, size.h, c, fromY, GAP, occ, e.id) ?? findFree(work, size.w, size.h, c, 0, GAP, occ, e.id) ?? findFree(work, size.w, size.h, CANVAS_MAX, 0, 0, occ, e.id);
       if (spot) work.set(e.id, spot);
     }
   }
@@ -1602,10 +2236,12 @@ export async function mount(root, api) {
     reloadChain = reloadChain.then(async () => {
       try {
         const data = await api.get(BUTTONS_API);
+        setShapes(data.customShapes);
         syncButtons(data.buttons ?? []);
         placeMissing();
         render();
-        arrangeBtn.hidden = editing || !elements.length;
+        arrangeBtn.hidden = editing || !canArrange();
+        for (const fn of shapeWatchers) fn(false);
       } catch (err) {
         showAlert(`Buttons nicht neu geladen: ${err.message || err}`, { title: 'Buttons' });
       }
@@ -1613,6 +2249,31 @@ export async function mount(root, api) {
     return reloadChain;
   }
   api.on('buttons', () => void reloadButtons());
+  // Eigene Form geändert (auch auf einem anderen Gerät): Buttons samt Bibliothek neu holen
+  api.on('shapes', () => void reloadButtons());
+  // Gespeicherte Anordnung dieses Geräts wurde auf dem Server neu platziert (neue Form eines Buttons): neu laden
+  api.on('canvas', ({ profile, devices } = {}) => {
+    if (profile === info.profile && Array.isArray(devices) && devices.includes(device.id)) void reloadSaved();
+  });
+  async function reloadSaved() {
+    try {
+      const res = await api.get(deviceQuery(device.id));
+      saved = { items: res.items ?? {}, decor: res.decor ?? {}, name: res.name ?? '', hidden: res.hidden ?? [] };
+      pruneCollapsed();
+      if (editing) return; // Arbeitsstand bleibt; Überlappungen löst syncButtons auf
+      rebuildElements();
+      render();
+    } catch (err) {
+      showAlert(`Anordnung nicht neu geladen: ${err.message || err}`, { title: 'Anordnung' });
+    }
+  }
+  /** Bibliothek eigener Formen vom Server übernehmen (vor syncButtons, das die Formen den Buttons zuordnet). */
+  function setShapes(list) {
+    shapeLib = new Map((Array.isArray(list) ? list : []).map((x) => [x.id, x]));
+  }
+
+  api.onExperimental?.(() => onGroupSwitch());
+  onGroupSwitch();
 
   // ---- Buttons laden ----
   try {
@@ -1625,19 +2286,22 @@ export async function mount(root, api) {
     );
 
     info = { ...info, ...data };
+    loadCollapsed();
     addPanel(PANEL_IDS.log, 'log', logPanel, 'Rückmeldung');
+    setShapes(data.customShapes);
     syncButtons(data.buttons);
     if (telemetryOn) buildTelemetry(data);
 
     try {
       const res = await api.get(deviceQuery(device.id));
       saved = { items: res.items ?? {}, decor: res.decor ?? {}, name: res.name ?? '', hidden: res.hidden ?? [] };
+      pruneCollapsed();
       rebuildElements();
     } catch (err) {
       showAlert(`Anordnung nicht geladen, Elemente stehen in der Standard-Anordnung (${err.message || err})`, { title: 'Anordnung' });
     }
     render();
-    arrangeBtn.hidden = !elements.length;
+    arrangeBtn.hidden = !canArrange();
     refreshAvailability();
     if (telemetryOn) await startTelemetry(data);
   } catch (err) {
@@ -1647,6 +2311,7 @@ export async function mount(root, api) {
 
   return () => {
     cancelDrag();
+    activeEditor?.close();
     closeDialog?.(null);
     window.removeEventListener('resize', onResize);
     document.removeEventListener('pointerdown', onDocPointer);

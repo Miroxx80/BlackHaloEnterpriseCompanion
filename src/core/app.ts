@@ -5,13 +5,14 @@ import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
-import { invalidLocalSwitches, loadConfig, localModuleSwitches } from './config.js';
+import { invalidLocalSwitches, loadConfig, localExperimental, localModuleSwitches } from './config.js';
 import { createEventBus, createServiceRegistry } from './events.js';
 import { createLogger } from './logger.js';
 import { loadModules } from './moduleLoader.js';
 import { createCoreSettings } from './settings.js';
 import { createWsHub, type RawSocket } from './ws.js';
 import { CORE_SETTINGS_SERVICE, type AppConfig, type ResolvedProfile } from './types.js';
+import { EXPERIMENTAL_SERVICE, type ExperimentalView } from './experimental.js';
 
 export interface BhApp {
   config: AppConfig;
@@ -83,10 +84,13 @@ export async function startApp(options: CreateAppOptions = {}): Promise<BhApp> {
   for (const id of invalidLocalSwitches(localPath)) {
     log.warn(`modules.${id}.enabled in ${localPath} ist kein true/false und wird ignoriert (es gilt der Schalter unter „Allgemein“).`);
   }
+  const localEx = localExperimental(localPath);
+  if (localEx.invalid) log.warn(`experimental.enabled in ${localPath} ist kein true/false und wird ignoriert (es gilt der Schalter unter „Allgemein“).`);
   const settings = createCoreSettings({
     role: base.role,
     file: join(dataRoot, 'core', 'settings.json'),
     localSwitches: localModuleSwitches(localPath),
+    localExperimental: localEx.enabled,
     requestRestart: options.requestRestart,
     log: createLogger('settings'),
   });
@@ -102,7 +106,15 @@ export async function startApp(options: CreateAppOptions = {}): Promise<BhApp> {
   const services = createServiceRegistry();
   for (const [name, impl] of Object.entries(options.services ?? {})) services.provide(name, impl);
   services.provide(CORE_SETTINGS_SERVICE, settings.service);
+  services.provide(EXPERIMENTAL_SERVICE, settings.experimental);
   const ws = createWsHub(log);
+  // Experimentelle Funktionen: Stand in /api/modules und core:hello, Änderungen als core:experimental an alle Geräte
+  const experimental = (): { enabled: boolean; features: string[] } => {
+    const v: ExperimentalView = settings.experimental.view();
+    return { enabled: v.enabled, features: v.enabled ? v.features.map((f) => f.id) : [] };
+  };
+  const coreWs = ws.forModule('core');
+  const offExperimental = settings.experimental.onChange(() => coreWs.broadcast('experimental', experimental()));
 
   const app = Fastify({ logger: false });
   await app.register(fastifyWebsocket, { options: { maxPayload: 64 * 1024 } });
@@ -130,10 +142,10 @@ export async function startApp(options: CreateAppOptions = {}): Promise<BhApp> {
     log,
   });
 
-  app.get('/api/modules', async () => ({ role: config.role, version, profile: profile(), modules: result.statuses }));
+  app.get('/api/modules', async () => ({ role: config.role, version, profile: profile(), experimental: experimental(), modules: result.statuses }));
 
   app.get('/ws', { websocket: true }, (socket) => {
-    ws.attach(socket as unknown as RawSocket, () => ({ role: config.role, version, profile: profile(), modules: result.statuses }));
+    ws.attach(socket as unknown as RawSocket, () => ({ role: config.role, version, profile: profile(), experimental: experimental(), modules: result.statuses }));
   });
 
   // UI-Dateien der Module unter /modules/<id>/
@@ -161,6 +173,7 @@ export async function startApp(options: CreateAppOptions = {}): Promise<BhApp> {
     config,
     port,
     async stop() {
+      offExperimental();
       await result.stopAll();
       await app.close();
     },
