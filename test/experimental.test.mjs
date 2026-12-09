@@ -14,9 +14,9 @@ beforeEach(() => {
   file = join(mkdtempSync(join(tmpdir(), 'bh-exp-')), 'core', 'settings.json');
 });
 const make = (extra = {}) => createCoreSettings({ role: 'companion', file, localSwitches: {}, log, ...extra });
-const FEATURE_IDS = ['controls.shapeEditor', 'controls.groups'];
+const FEATURE_IDS = ['controls.shapeEditor', 'controls.groups', 'controls.buttonStyle'];
 
-test('Registry: IDs eindeutig (Formen-Editor, Gruppenrahmen), mit Name und Beschreibung', () => {
+test('Registry: IDs eindeutig (Formen-Editor, Gruppenrahmen, Button-Gestaltung), mit Name und Beschreibung', () => {
   assert.deepEqual(EXPERIMENTAL_FEATURES.map((f) => f.id), FEATURE_IDS);
   for (const f of EXPERIMENTAL_FEATURES) {
     assert.match(f.id, /^[a-z]+\.[A-Za-z]+$/);
@@ -25,6 +25,7 @@ test('Registry: IDs eindeutig (Formen-Editor, Gruppenrahmen), mit Name und Besch
   assert.equal(new Set(EXPERIMENTAL_FEATURES.map((f) => f.id)).size, EXPERIMENTAL_FEATURES.length);
   assert.equal(isExperimentalFeature('controls.shapeEditor'), true);
   assert.equal(isExperimentalFeature('controls.groups'), true);
+  assert.equal(isExperimentalFeature('controls.buttonStyle'), true);
   assert.match(EXPERIMENTAL_FEATURES.find((f) => f.id === 'controls.groups').description, /Warnstreifen.*einklappen/);
   assert.equal(isExperimentalFeature('controls.gibtsnicht'), false);
 });
@@ -38,6 +39,7 @@ test('Standard: aus, Funktionen gelistet, nichts geschrieben', () => {
   assert.equal(experimental.enabled(), false);
   assert.equal(experimental.isOn('controls.shapeEditor'), false);
   assert.equal(experimental.isOn('controls.groups'), false);
+  assert.equal(experimental.isOn('controls.buttonStyle'), false);
   assert.equal(existsSync(file), false);
 });
 

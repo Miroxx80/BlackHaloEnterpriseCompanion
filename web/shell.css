@@ -361,7 +361,11 @@ body.offline .live i { background: var(--text-faint); animation: none; }
 
 /* ===================== Controls ===================== */
 .key {
-  --edge: var(--line-strong); --face: var(--s1); --fg: var(--text); --cap: var(--text-dim);
+  /* Farben über Variablen: --st-* setzt nur die Button-Gestaltung (ui/buttonStyle.js styleVars), ohne sie gilt das
+     Standardaussehen. Zustände (hover, gedrückt, Fokus, Fehler) setzen --edge/--face/--fg/--cap wie bisher und gewinnen. */
+  --edge: var(--st-edge, var(--line-strong)); --face: var(--st-face, var(--s1));
+  --fg: var(--st-text, var(--st-ink, var(--text))); --cap: var(--st-cap, var(--text-dim));
+  --ic: var(--st-icon, var(--st-ic-auto, var(--amber)));
   position: relative; isolation: isolate;
   display: grid; grid-template-rows: auto 1fr auto; gap: 10px;
   min-height: 140px; padding: 16px 16px 18px;
@@ -372,7 +376,7 @@ body.offline .live i { background: var(--text-faint); animation: none; }
 }
 .key::before { content: ""; position: absolute; inset: 1px; z-index: -1; background: var(--face); transition: background .1s;
   clip-path: var(--clip-in, polygon(0 0, 100% 0, 100% calc(100% - 17.6px), calc(100% - 17.6px) 100%, 0 100%)); }
-.key:hover { --edge: var(--text-faint); --face: var(--s2); }
+.key:hover { --edge: var(--st-edge-hi, var(--text-faint)); --face: var(--st-face-hi, var(--s2)); }
 .key:focus-visible { outline: none; --edge: var(--focus); }
 .key:focus-visible::before { inset: 3px; clip-path: var(--clip-focus, polygon(0 0, 100% 0, 100% calc(100% - 16.8px), calc(100% - 16.8px) 100%, 0 100%)); }
 /* Formen (Button-Dialog „Form“). clip-path schneidet auch die Klickfläche zu: Ecken außerhalb der Form lösen nichts
@@ -400,7 +404,7 @@ body.offline .live i { background: var(--text-faint); animation: none; }
 .key-shape-edge { fill: none; stroke: var(--edge); stroke-width: 2px; vector-effect: non-scaling-stroke; transition: stroke .1s; }
 .key[data-shape="custom"]:focus-visible .key-shape-edge { stroke-width: 6px; }
 .key-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-.key .ic-l, .key .kp-ic { color: var(--amber); stroke-width: 2; }
+.key .ic-l, .key .kp-ic { color: var(--ic); stroke-width: 2; }
 .keycap { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; height: 30px; padding: 0 8px; font-family: var(--font-mono); font-size: 13px; font-weight: 600; color: var(--cap); border: var(--bw) solid currentColor; border-bottom-width: 3px; border-radius: var(--r-1); text-transform: lowercase; }
 .key-label { align-self: end; font-family: var(--font-head); font-stretch: 87.5%; font-weight: 800; font-size: 20px; line-height: 1.1; letter-spacing: .06em; text-transform: uppercase; }
 .key-meta { font-size: var(--fs-xs); color: var(--text-faint); font-family: var(--font-head); letter-spacing: .14em; text-transform: uppercase; font-weight: 600; min-height: 16px; }
@@ -425,6 +429,37 @@ body.offline .key { opacity: .55; }
 .key:active .key-state, .key.flash .key-state { color: var(--on-amber); }
 .key[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
 .key-meta.na, .kp-meta.na { color: var(--warn); }
+/* Button-Gestaltung (experimentell, ui/buttonStyle.js): Fläche, Leuchten und Rand zeichnet ein SVG in px aus demselben
+   Umriss wie der clip-path (outlinePath, keyFace.js sizeKeyShape), für jede Form. Rand nach innen: Der Strich ist doppelt
+   so breit wie die gewählte Stärke (--st-bw) und liegt mittig auf dem Umriss, der Clip schneidet die äußere Hälfte ab.
+   Ebenso das Leuchten (unscharfer breiter Strich in Randfarbe). Nichts ragt aus dem Umriss, also nichts aus den belegten
+   Zellen. Zustände bleiben erkennbar: gedrückt (Amber, dunkler Rand, durchgezogen), Fokus (Doppelring), Fehler (roter
+   Rand), nicht verfügbar (Schraffur), Systemtexte (Halten, Telemetrie, nicht verfügbar) auf dunkler Plakette. */
+.key[data-styled] { background: transparent; }
+.key[data-styled]::before { display: none; }
+.key-shape-px path { vector-effect: none; }
+.key-shape-px .key-shape-fill { fill: var(--face); }
+.key-shape-px :is(.key-shape-glow, .key-shape-gap, .key-shape-edge) { fill: none; }
+.key-shape-px .key-shape-edge { stroke: var(--edge); stroke-width: calc(2 * var(--st-bw, 1px)); stroke-dasharray: var(--st-dash, none); }
+.key[data-line="dotted"] .key-shape-edge { stroke-linecap: round; }
+.key[data-border="none"] .key-shape-edge, .key-shape-glow, .key-shape-gap { display: none; }
+.key[data-glow] .key-shape-glow { display: block; stroke: var(--edge); stroke-width: calc(2 * var(--st-bw, 1px) + 12px); opacity: .45; filter: url(#bh-key-glow); }
+.key-shape-gap { stroke: var(--bg); stroke-width: 10px; }
+.key[data-styled]:is(:active, .flash) { --edge: var(--on-amber); }
+.key[data-styled]:is(:active, .flash) .key-shape-edge { display: block; stroke-width: calc(2 * max(var(--st-bw, 1px), 2px)); stroke-dasharray: none; }
+.key[data-styled].failed .key-shape-edge { display: block; stroke-width: 4px; stroke-dasharray: none; }
+.key[data-styled]:is(:focus-visible, .pv-focus) .key-shape-edge { display: block; stroke: var(--focus); stroke-width: 6px; stroke-dasharray: none; }
+.key[data-styled]:is(:focus-visible, .pv-focus) .key-shape-gap { display: block; }
+.key[data-styled]:is(:active, .flash, .failed, :focus-visible, .pv-focus, [aria-disabled="true"]) .key-shape-glow { display: none; }
+.key[data-styled][aria-disabled="true"]::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: repeating-linear-gradient(135deg, rgb(14 16 18 / .55) 0 6px, transparent 6px 12px);
+}
+.key[data-styled-face]:not(:active, .flash) :is(.key-meta, .key-state, .kp-meta):not(:empty) { background: rgb(14 16 18 / .82); padding: 0 4px; border-radius: var(--r-1); width: fit-content; }
+/* Anordnen: Rand zeigt die Signale des Anordnen-Modus (wie bei eigenen Formen, Regeln dort), kein Leuchten
+   (:where: niedrige Spezifität, damit Ziehen/Fokus/ungültig der eigenen Formen weiter gewinnen) */
+.cv.is-editing :where(.key[data-styled]) .key-shape-glow { display: none; }
+.cv.is-editing :where(.key[data-styled]) .key-shape-edge { display: block; stroke: var(--line-strong); stroke-width: 2px; stroke-dasharray: none; }
 
 /* Freie Anordnung: die ganze Fläche rechts der Seitenleiste unter dem Seitenkopf, Raster 12 px (CELL in canvasLayout.js),
    jede zweite Linie kräftiger (24 px). Feste Größen von Griffen und Werkzeugen stehen in px, nicht in Zellen. */
@@ -519,6 +554,64 @@ body.offline .key { opacity: .55; }
 .cv-shape-swatch[data-shape="rund"] { clip-path: inset(0 round 9999px); }
 .cv-shape-swatch[data-shape="abgerundet"] { clip-path: inset(0 round 7px); }
 .cv-shape-swatch[data-shape="custom"] { clip-path: var(--shape-clip); }
+/* Button-Gestaltung im Dialog (experimentell, ui/buttonStyleView.js): aufklappbar, Vorschau mit Zuständen, Farbfelder
+   28 px (Maus) bzw. 40 px mit 4 px Abstand (Finger), Rand als Segmente. Die Vorschau ist inert (löst nie etwas aus). */
+.cv-st { border: var(--bw) solid var(--line); border-radius: var(--r-1); background: var(--bg); }
+.cv-st-sum { display: flex; align-items: baseline; gap: 10px; min-height: 44px; padding: 10px 14px; cursor: pointer; list-style: none;
+  font-family: var(--font-head); font-stretch: 87.5%; font-weight: 600; font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: var(--text-dim); }
+.cv-st-sum::-webkit-details-marker { display: none; }
+.cv-st-sum::before { content: ""; align-self: center; width: 8px; height: 8px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .15s; }
+.cv-st[open] > .cv-st-sum::before { transform: rotate(45deg); }
+.cv-st-sum small { font-family: var(--font-body); font-size: var(--fs-xs); letter-spacing: 0; text-transform: none; font-weight: 400; color: var(--text-faint); }
+.cv-st-sum:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.cv-st-body { display: grid; gap: 14px; padding: 4px 14px 14px; }
+.cv-st-pv { display: grid; justify-items: center; gap: 10px; padding: 14px; background: var(--bg-deep); border: var(--bw) solid var(--line); }
+.cv-st-pvbox { position: relative; overflow: hidden; }
+.cv.cv-st-stage { position: absolute; top: 0; left: 0; flex: none; min-width: 0; min-height: 0; transform-origin: 0 0; pointer-events: none; }
+.cv.cv-st-stage * { pointer-events: none !important; }
+.cv-st-states { justify-content: center; }
+.cv-st-warn { display: grid; gap: 6px; justify-self: stretch; }
+.cv-st-warn p { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 6px 10px; font-size: 13px; color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 10%, var(--bg)); border-left: 3px solid var(--warn); }
+.cv-st-warn .ic { flex: none; margin-top: 2px; }
+.cv-st-colors, .cv-st-border { display: grid; gap: 12px; }
+.cv-st-row { display: grid; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.cv-st-row > legend { padding: 0; margin-bottom: 6px; }
+.cv-pick-opt.cv-st-txt { width: auto; height: 36px; padding: 0 12px; font-size: 13px; white-space: nowrap; }
+.cv-pick-opt:has(input:disabled) { opacity: .45; cursor: not-allowed; }
+.cv-pick-opt input:disabled { cursor: not-allowed; }
+.cv-st-swatches { gap: 6px; align-items: center; }
+.cv-pick-opt.cv-st-sw { width: 28px; height: 28px; padding: 2px; }
+.cv-st-chip { display: block; width: 100%; height: 100%; border-radius: 1px; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .12); }
+.cv-pick-opt.cv-st-sw:has(input:checked) { border-width: 2px; padding: 1px; background: var(--bg); }
+.cv-pick-opt.cv-st-std, .cv-st-custom .cv-pick-opt { height: 28px; padding: 0 8px; font-size: 12px; }
+.cv-st-custom { display: flex; align-items: center; gap: 6px; }
+.cv-st-color { width: 36px; height: 28px; padding: 0; background: var(--bg); border: var(--bw) solid var(--line); border-radius: var(--r-1); cursor: pointer; }
+.cv-st-color::-webkit-color-swatch-wrapper { padding: 2px; }
+.cv-st-color::-webkit-color-swatch { border: 0; border-radius: 1px; }
+.cv-st-hex.input { width: 92px; min-height: 0; height: 28px; padding: 0 8px; font-family: var(--font-mono); font-size: 13px; }
+.cv-st-hex[aria-invalid] { border-color: var(--bad); }
+.cv-st-msg { margin: 0; font-size: 13px; color: var(--bad); }
+.cv-st-check { display: flex; align-items: center; gap: 10px; min-height: 36px; cursor: pointer; }
+.cv-st-check input { width: 20px; height: 20px; margin: 0; accent-color: var(--amber); cursor: pointer; }
+.cv-st-check small { color: var(--text-faint); font-size: var(--fs-xs); }
+.cv-st-check.is-off { opacity: .45; cursor: not-allowed; }
+.cv-st-actions { display: flex; justify-content: flex-start; }
+.cv-st-off { display: flex; gap: 8px; align-items: center; margin: 0; font-size: 13px; color: var(--text-dim); }
+/* Handy: ohne seitlichen Innenabstand, damit 7 Felder à 40 px in eine Zeile passen (390 px breit) */
+@media (max-width: 520px) {
+  .cv-st { border-width: var(--bw) 0 0; background: transparent; }
+  .cv-st-sum { padding: 10px 0; }
+  .cv-st-body { padding: 4px 0 12px; }
+}
+@media (pointer: coarse) {
+  .cv-st-swatches { gap: 4px; }
+  .cv-pick-opt.cv-st-sw { width: 40px; height: 40px; }
+  .cv-pick-opt.cv-st-std, .cv-st-custom .cv-pick-opt, .cv-pick-opt.cv-st-txt { height: 40px; }
+  .cv-st-color { width: 44px; height: 40px; }
+  .cv-st-hex.input { height: 40px; }
+  .cv-st-check { min-height: 44px; }
+}
 /* Löschen: zwei Wege; Vorlagen: Auswahl als Liste */
 .cv-choices { display: grid; gap: 8px; }
 .cv-choice {

@@ -62,6 +62,8 @@ test('Buttons: ohne Datei gelten die Config-Buttons, gespeichert wird erst bei d
     assert.equal(disk.version, 1);
     assert.deepEqual(disk.buttons.map((x) => x.id), ['landing-gear', 'lights', made.id]);
     assert.equal(disk.buttons[0].shape, undefined, 'Standardform steht nicht in der Datei');
+    assert.ok(disk.buttons.every((x) => !('style' in x)), 'ohne Gestaltung kein style in der Datei');
+    assert.equal(made.style, undefined);
   }, { buttons: CONFIG });
   // Nach dem Neustart gilt die Datei, auch wenn die Config andere Buttons hat
   await withApp(dataRoot, async (base) => {

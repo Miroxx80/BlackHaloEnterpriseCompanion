@@ -156,6 +156,20 @@ Nur mit **Einstellungen → Allgemein → Experimentelle Funktionen** an. Damit 
 
 Solange der Editor oder ein Dialog offen ist, wird nie etwas ans Spiel gesendet, und Tasten im Editor gehen nicht an die Arbeitsfläche. Gespeichert wird in `%APPDATA%\BlackHalo\data\controls\shapes.json` (mit `.bak`).
 
+### Button-Gestaltung (experimentell)
+
+Nur mit **Einstellungen → Allgemein → Experimentelle Funktionen** an (ab 0.3.10). Im Button-Dialog steht dann unter **Form** der aufklappbare Abschnitt **Gestaltung**: Fläche, Rand, Symbol und Text lassen sich einfärben, dazu Randstärke, Randstil und Leuchten. Ohne Einstellung sieht der Button aus wie immer.
+
+- **Vorschau** oben zeigt den Button in seiner Form und Größe, mit den aktuellen Angaben. Darunter **Normal | Gedrückt | Fokus | Nicht verfügbar**: So sieht man, dass jeder Zustand erkennbar bleibt. Die Vorschau ist nur ein Bild, sie sendet nie etwas.
+- **Farben** (je Zeile Fläche, Rand, Symbol, Text): **Standard**, eines der 12 Palettenfelder (vier dunkle Farben für die Fläche, acht helle für Rand, Symbol und Text; Name beim Darüberfahren bzw. für Screenreader) oder **Eigene** mit Farbwähler oder Eingabe `#rrggbb` (z. B. `#4fb3ff`). Ist nur die Fläche gesetzt, wählt die App Text und, wenn nötig, Symbol automatisch hell oder dunkel, damit alles lesbar bleibt.
+- **Rand:** Stärke **Standard** (1 px wie bisher), **Kein**, **Dünn 1 px**, **Mittel 2 px**, **Dick 4 px**; Stil **Durchgezogen**, **Gestrichelt**, **Gepunktet**; **Leuchten** in Randfarbe. Der Rand und das Leuchten liegen immer innen im Button, er wird dadurch nicht größer und belegt keine weiteren Zellen. Das gilt für jede Form, auch Schräg, Rund und eigene Formen.
+- **Gelbe Hinweise** erscheinen, wenn Text oder Symbol schlecht lesbar sind, der Rand kaum zu sehen ist, der Button ohne Rand im Hintergrund verschwindet oder die Fläche dem Orange von „gedrückt“ ähnelt. Speichern geht trotzdem. Mit Palettenflächen gibt es keine Hinweise.
+- **Gestaltung zurücksetzen** stellt alles auf Standard.
+
+Beim Drücken wird jeder Button wie gewohnt orange (mit dunklem Rand), beim Fokus mit der Tastatur bekommt er einen hellen Doppelring, „nicht verfügbar“ zeigt zusätzlich eine Schraffur. Hinweise wie „Halten · 1,5 s“ oder der Zustand aus der Telemetrie stehen auf einer eigenen Fläche auf einem dunklen Schild, damit sie lesbar bleiben.
+
+**Schalter aus:** Gestaltete Buttons bleiben so sichtbar und bedienbar. Im Button-Dialog steht dann nur „Eigene Gestaltung aktiv“; ändern oder entfernen geht erst wieder mit dem Schalter. **Ältere Version (bis 0.3.9):** zeigt die Gestaltung nicht und entfernt sie beim nächsten Speichern eines Buttons.
+
 ## Mining Companion
 
 Rechner für die Prospector: Steinwerte eingeben (oder einlesen), Loadout wählen. Das Tool sagt, ob der Stein brechbar ist, mit wie viel Laserleistung, und auf welche Entfernung (z. B. „45 % bei 39 m“). Reicht der Laser nur mit Gadget, steht dort „Machbar mit Gadget“. Der aktuelle Scan ist zwischen PC, Handy und zweitem Bildschirm synchron.

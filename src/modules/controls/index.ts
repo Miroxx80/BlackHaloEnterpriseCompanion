@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { EXPERIMENTAL_SERVICE, type ExperimentalService } from '../../core/experimental.js';
 import { isObject } from '../../core/json.js';
 import { CONTROLS_TELEMETRY_SERVICE, CORE_SETTINGS_SERVICE, type BhModule, type ControlsTelemetryService, type CoreSettingsService, type Logger, type ProfileId } from '../../core/types.js';
+import { BORDER_LINES, BORDER_WIDTHS, PALETTE, styleKey } from './ui/buttonStyle.js';
 import { ACTION_RE, BUTTON_SHAPES, ButtonError, createButtonStore, HOLD_MAX, HOLD_MIN, LABEL_MAX, MAX_BUTTONS, parsePresets, toDef, type Button, type Preset } from './buttons.js';
 import { buttonKey, CanvasError, createCanvasStore, PANEL_IDS, type ElementType, type LayoutConflict, type Occupancy } from './canvas.js';
 import { createGameClient, type GameClient } from './game/client.js';
@@ -144,6 +145,7 @@ function loadPresets(moduleDir: string, hasIcon: (n: string) => boolean, log: Lo
 
 /** Meldung, wenn eigene Formen gesperrt sind (experimentelle Funktion aus). */
 const SHAPES_OFF = 'Eigene Formen sind eine experimentelle Funktion: erst unter Einstellungen → Allgemein „Experimentelle Funktionen“ einschalten.';
+const STYLE_OFF = 'Button-Gestaltung ist eine experimentelle Funktion: erst unter Einstellungen → Allgemein „Experimentelle Funktionen“ einschalten.';
 const PROFILES: ProfileId[] = ['live', 'ptu'];
 
 /** Belegung der Elemente einer Anordnung: Buttons mit eigener Form belegen die Zellen ihrer Maske. */
@@ -275,6 +277,8 @@ const mod: BhModule = {
     const shapeEditorOn = () => experimental?.isOn('controls.shapeEditor') === true;
     /** Gruppenrahmen anlegen und Titel/Stil ändern (experimentell); vorhandene verschieben, Größe, löschen geht immer. */
     const groupsOn = () => experimental?.isOn('controls.groups') === true;
+    /** Button-Gestaltung setzen, ändern oder löschen (experimentell); gespeicherte Gestaltung wird immer gezeigt. */
+    const styleOn = () => experimental?.isOn('controls.buttonStyle') === true;
     const shapes = createShapeStore({ dataDir: ctx.dataDir, warn: (m) => ctx.log.warn(m) });
     const shapeOf = (id: string) => shapes.get(id);
     const store = createButtonStore({
@@ -330,7 +334,7 @@ const mod: BhModule = {
       testMode: driver.name === 'mock',
       telemetry: telemetry.source,
       profile: profile(),
-      limits: { buttons: MAX_BUTTONS, label: LABEL_MAX },
+      limits: { buttons: MAX_BUTTONS, label: LABEL_MAX, style: { palette: PALETTE, widths: BORDER_WIDTHS, lines: BORDER_LINES } },
       shapes: BUTTON_SHAPES,
       /** Bibliothek eigener Formen (zum Zeichnen der Buttons, auch wenn die experimentelle Funktion aus ist). */
       customShapes: shapes.list(),
@@ -351,7 +355,9 @@ const mod: BhModule = {
     const buttonBody = { bodyLimit: 8 * 1024, errorHandler: bodyErrorHandler('Button', '8 KB', ctx.log) };
     ctx.http.post('/buttons', buttonBody, async (req, reply) => {
       try {
-        if (customShapeId((req.body as { shape?: unknown } | null)?.shape) && !shapeEditorOn()) return reply.code(403).send({ error: SHAPES_OFF });
+        const body = req.body as { shape?: unknown; style?: unknown } | null;
+        if (customShapeId(body?.shape) && !shapeEditorOn()) return reply.code(403).send({ error: SHAPES_OFF });
+        if (body?.style != null && !styleOn()) return reply.code(403).send({ error: STYLE_OFF });
         const b = store.create(req.body);
         changed();
         return view(b);
@@ -364,6 +370,8 @@ const mod: BhModule = {
     ctx.http.patch<{ Params: { id: string } }>('/buttons/:id', buttonBody, async (req, reply) => {
       try {
         const change = store.prepareUpdate(req.params.id, req.body);
+        // Gestaltung: jede Änderung (auch Löschen) nur mit Schalter; andere Änderungen behalten die gespeicherte
+        if (styleKey(change.before.style) !== styleKey(change.after.style) && !styleOn()) return reply.code(403).send({ error: STYLE_OFF });
         let moved: OccupancyResult = { devices: {} };
         if (change.before.shape !== change.after.shape) {
           if (customShapeId(change.after.shape) && !shapeEditorOn()) return reply.code(403).send({ error: SHAPES_OFF });

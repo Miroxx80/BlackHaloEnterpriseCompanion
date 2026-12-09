@@ -11,7 +11,9 @@ import {
 import { SHAPE_NAME_MAX, clipPathOf, customShapeId, customShapeRef, geometryKey, labelBox, shapeMask } from './shapeGeometry.js';
 import { copyName, maskOutline } from './shapeEditor.js';
 import { openShapeEditor, shapeThumb } from './shapeEditorView.js';
-import { fillKey } from './keyFace.js';
+import { fillKey, sizeKeyShape } from './keyFace.js';
+import { styleKey } from './buttonStyle.js';
+import { styleEditor } from './buttonStyleView.js';
 import { DEFAULT_SHAPE, LABEL_MAX, MODIFIERS, SHAPES, comboOf, idOfKey, keyFromCode, normalizeKeySpec, parseAction, parseHold } from './buttonDefs.js';
 
 const ALERT_MS = 6000;
@@ -57,6 +59,8 @@ const CANVAS_API = '/api/controls/canvas';
 const SHAPE_FEATURE = 'controls.shapeEditor';
 /** Experimentelle Funktion: Gruppenrahmen anlegen und Titel/Stil ändern (vorhandene gehen immer). */
 const GROUP_FEATURE = 'controls.groups';
+/** Experimentelle Funktion: Button-Gestaltung setzen und ändern (gespeicherte wird immer gezeigt). */
+const STYLE_FEATURE = 'controls.buttonStyle';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BUTTONS_API = '/api/controls/buttons';
 const SHAPES_API = '/api/controls/shapes';
@@ -326,6 +330,7 @@ export async function mount(root, api) {
   /** Experimentelle Funktion „eigene Button-Formen“ frei? (Schalter unter Einstellungen → Allgemein, ohne Neustart) */
   const shapeOn = () => api.experimental?.(SHAPE_FEATURE) === true;
   const groupsOn = () => api.experimental?.(GROUP_FEATURE) === true;
+  const styleOn = () => api.experimental?.(STYLE_FEATURE) === true;
   /** Offener Formen-Editor ({ done, close }) oder null. Solange er offen ist, sendet pressButton nichts. */
   let activeEditor = null;
   /** „Formen verwalten“ ist gerade offen (wird beim Ausschalten geschlossen). */
@@ -342,6 +347,7 @@ export async function mount(root, api) {
       keyText: gameAction ? b.action : b.keys,
       isAction: !!gameAction,
       holdText: b.hold ? `Halten · ${fmtDec(b.hold / 1000, 1)} s` : '',
+      style: b.style ?? null,
       w: size?.w,
       h: size?.h,
     };
@@ -736,6 +742,7 @@ export async function mount(root, api) {
     node.style.setProperty('--y', p.y);
     node.style.setProperty('--w', p.w);
     node.style.setProperty('--h', p.h);
+    if (node.dataset.kind === 'button') sizeKeyShape(node.querySelector(':scope > .key'), p.w * CELL, p.h * CELL);
     const size = sizeEls.get(id);
     size.textContent = `${p.w}×${p.h}`;
     size.title = `${p.w * CELL}×${p.h * CELL} px`;
@@ -1292,6 +1299,58 @@ export async function mount(root, api) {
     };
     shapeWatchers.add(watchShapes);
 
+    // Gestaltung (experimentell): Abschnitt nur mit Schalter. Ohne Schalter bleibt die gespeicherte Gestaltung, wie sie
+    // ist (ein Hinweis zeigt, dass eine aktiv ist); der Server nähme eine Änderung ohnehin nicht an (403).
+    const styleHost = el('div', { class: 'cv-st-host' });
+    let styleEd = null;
+    let styleShownOn = null;
+    let lastStyle = init.style ?? null;
+    /** Beispiel für die Vorschau aus den aktuellen Feldern (Beschriftung, Symbol, Taste, Halten, Form, Größe). */
+    const styleSample = () => {
+      const hold = Number(holdIn.value);
+      const value = shapeField.querySelector('input[name="cv-b-shape"]:checked')?.value ?? curShape;
+      const custom = customShapeId(value) ? shapeLib.get(customShapeId(value)) ?? null : null;
+      const size = (init.id ? (editing ? work : shown)?.get(buttonKey(init.id)) : null) ?? defaultSize('button', cols());
+      return {
+        ...sampleOf({
+          label: labelIn.value.trim(),
+          icon: iconPick.querySelector('input:checked')?.value ?? 'key',
+          keys: keyIn.value.trim(),
+          action: actionIn.value.trim(),
+          hold: Number.isFinite(hold) && hold > 0 ? hold : 0,
+        }, size),
+        kind: custom ? 'custom' : customShapeId(value) ? DEFAULT_SHAPE : value,
+        shape: custom,
+      };
+    };
+    const buildStyle = () => {
+      const on = styleOn();
+      if (on === styleShownOn) return;
+      styleShownOn = on;
+      if (!on) {
+        if (styleEd) lastStyle = styleEd.get().style ?? lastStyle;
+        styleEd = null;
+        styleHost.replaceChildren(init.style
+          ? el('p', { class: 'cv-st-off' }, icon('info', 's'), el('span', {}, 'Eigene Gestaltung aktiv (bearbeiten: Experimentelle Funktionen)'))
+          : '');
+        return;
+      }
+      // Desktop und Tablet: aufgeklappt, wenn der Button schon gestaltet ist; am Handy immer zu
+      const open = !!lastStyle && !window.matchMedia('(max-width: 520px)').matches;
+      styleEd = styleEditor({ style: lastStyle, sample: styleSample(), open });
+      styleHost.replaceChildren(styleEd.node);
+    };
+    buildStyle();
+    const watchStyle = () => {
+      if (!styleHost.isConnected) return;
+      buildStyle();
+      styleEd?.setSample(styleSample());
+    };
+    shapeWatchers.add(watchStyle);
+    const refreshSample = (e) => {
+      if (styleEd && !styleHost.contains(e.target)) styleEd.setSample(styleSample());
+    };
+
     // Anzeige des Tastennamens, wie er gesendet wird
     let pressedText = '';
     const showKey = () => {
@@ -1379,12 +1438,18 @@ export async function mount(root, api) {
       field('cv-b-action', 'Spiel-Aktion', el('div', {}, actionIn, actionList), 'optional, nur Treiber game-action'),
       el('div', { class: 'field' }, el('span', { class: 'field-label', id: 'cv-b-icon-l' }, 'Symbol'), iconPick),
       shapeField,
+      styleHost,
       error,
     ], {
       okLabel: 'Speichern',
-      onOpen: (dlg) => dlg.addEventListener('cancel', (e) => {
-        if (capturing) e.preventDefault(); // Esc beendet nur die Erfassung
-      }),
+      onOpen: (dlg) => {
+        dlg.addEventListener('cancel', (e) => {
+          if (capturing) e.preventDefault(); // Esc beendet nur die Erfassung
+        });
+        // Vorschau der Gestaltung folgt Beschriftung, Symbol, Taste und Form
+        dlg.addEventListener('input', refreshSample);
+        dlg.addEventListener('change', refreshSample);
+      },
       validate: () => {
         for (const i of [labelIn, keyIn, holdIn, actionIn]) i.removeAttribute('aria-invalid');
         const label = cleanText(labelIn.value, LABEL_MAX);
@@ -1395,7 +1460,13 @@ export async function mount(root, api) {
         if (hold?.error) return fail(holdIn, hold.error);
         const action = parseAction(actionIn.value);
         if (action?.error) return fail(actionIn, action.error);
-        const fields = { label, key, hold, action, icon: checked('cv-b-icon') ?? 'key', shape: checked('cv-b-shape') ?? DEFAULT_SHAPE, state: stateSel.value || null };
+        let style = init.style ?? null;
+        if (styleEd && styleOn()) {
+          const r = styleEd.get();
+          if (r.error) return fail(r.input, r.error);
+          style = r.style;
+        }
+        const fields = { label, key, hold, action, icon: checked('cv-b-icon') ?? 'key', shape: checked('cv-b-shape') ?? DEFAULT_SHAPE, state: stateSel.value || null, style };
         return { fields, form: { ...fields, keys: key } };
       },
     });
@@ -1403,6 +1474,7 @@ export async function mount(root, api) {
       return await result;
     } finally {
       shapeWatchers.delete(watchShapes);
+      shapeWatchers.delete(watchStyle);
     }
   }
 
@@ -1461,6 +1533,8 @@ export async function mount(root, api) {
     const updated = await submitButton('Button bearbeiten', b, (f, query) => {
       const body = { ...f };
       if (body.shape === (b.shape ?? DEFAULT_SHAPE)) delete body.shape;
+      // Gestaltung nur bei Änderung (null löscht); unverändert geht sie auch ohne Schalter durch
+      if (styleKey(body.style) === styleKey(b.style)) delete body.style;
       return api.patch(`${buttonUrl(b.id)}${query}`, body);
     });
     if (!updated) return;
@@ -2193,6 +2267,7 @@ export async function mount(root, api) {
       isAction: !!gameAction,
       holdText,
       withState: !!(telemetryOn && b.state),
+      style: b.style ?? null,
     });
     key.dataset.hold = holdText;
     if (stateEl) stateEls.set(b.id, stateEl);
@@ -2222,6 +2297,9 @@ export async function mount(root, api) {
       node.querySelector(':scope > .cv-mask')?.remove();
     }
     editAttrs(node, editing);
+    // Gestaltung: Umriss in px gleich zeichnen, wenn die Lage schon bekannt ist (sonst in place())
+    const p = (editing ? work : shown)?.get(id);
+    if (p) sizeKeyShape(key, p.w * CELL, p.h * CELL);
     els.set(b.id, key);
     byId.set(b.id, b);
   }

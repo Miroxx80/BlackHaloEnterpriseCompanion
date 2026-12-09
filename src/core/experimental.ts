@@ -19,6 +19,12 @@ export const EXPERIMENTAL_FEATURES = [
     description:
       'Rahmen mit Titel um Buttons, Panels, Überschriften und Linien legen (Stile: durchgezogen, gestrichelt, Warnstreifen) und im normalen Modus einklappen, vor allem am Handy. Ist der Schalter aus, bleiben vorhandene Rahmen sichtbar, lassen sich einklappen, verschieben, in der Größe ändern und löschen.',
   },
+  {
+    id: 'controls.buttonStyle',
+    label: 'Button-Gestaltung (Farben und Ränder)',
+    description:
+      'Fläche, Rand, Symbol und Text eines Buttons einfärben sowie Randstärke, Randstil und Leuchten wählen. Ist der Schalter aus, bleiben gestaltete Buttons so sichtbar, lassen sich aber nicht umgestalten.',
+  },
 ] as const satisfies readonly ExperimentalFeature[];
 
 export interface ExperimentalFeature {

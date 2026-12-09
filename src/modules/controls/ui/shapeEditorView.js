@@ -9,7 +9,7 @@ import {
   BULGE_STEP, FRAME_MAX, FRAME_MIN, PART_KEYS, PART_NAMES, POINTS_MAX, POINTS_MIN, SHAPE_NAME_MAX, clipPathOf, labelBox, svgPathOf,
 } from './shapeGeometry.js';
 import { CELL, cleanText } from './canvasLayout.js';
-import { fillKey } from './keyFace.js';
+import { fillKey, sizeKeyShape } from './keyFace.js';
 import {
   MASK_SCALE, NEW_FRAME, PICK_RADIUS, TEMPLATES, applyTemplate, bulgeAt, bulgeLimit, createHistory, deletePoint, edgeHandle, editorKey, evaluate,
   fitFrame, growPart, historyPush, historyRedo, historyUndo, insertPoint, maskOutline, minFrame, modeOf, movePart, movePoint, nudgePart, nudgePoint,
@@ -80,13 +80,15 @@ function previewKey(sample) {
       item.style.setProperty('--shape-clip', clipPathOf(shape));
       // Inhalt nur bei geänderter Form neu aufbauen (nicht bei jeder Zeigerbewegung ohne Wirkung)
       const k = JSON.stringify(shape);
-      if (k === lastKey) return;
+      if (k === lastKey) return void sizeKeyShape(key, W * cell, H * cell);
       lastKey = k;
       key.replaceChildren();
       delete key.dataset.layout;
       key.style.removeProperty('--sw');
       key.style.removeProperty('--sh');
-      fillKey(key, { shape, label: sample.label, iconName: sample.iconName, keyText: sample.keyText, isAction: sample.isAction, holdText: sample.holdText });
+      fillKey(key, { shape, label: sample.label, iconName: sample.iconName, keyText: sample.keyText, isAction: sample.isAction, holdText: sample.holdText, style: sample.style ?? null });
+      // Gestaltung (experimentell): Umriss in px der Vorschau (bei geänderter Zellgröße neu, sizeKeyShape merkt sich die Größe)
+      sizeKeyShape(key, W * cell, H * cell);
     },
   };
 }
