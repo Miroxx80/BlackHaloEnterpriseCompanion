@@ -133,9 +133,9 @@ test('controls: Warteschlange, Halten, Überlastschutz', async () => {
   const base = `http://127.0.0.1:${app.port}`;
   const press = (id) => fetch(`${base}/api/controls/press/${id}`, { method: 'POST' }).then((r) => r.status);
   try {
-    const list = await (await fetch(`${base}/api/controls/buttons`)).json();
+    const list = await (await fetch(`${base}/api/controls/layout`)).json();
     assert.equal(list.driver, 'mock');
-    assert.deepEqual(list.buttons.map((b) => [b.keys, b.hold]), [['lalt+n', undefined], ['f', 150]]);
+    assert.deepEqual(list.layout.groups.flatMap((g) => g.buttons).map((b) => [b.key, b.hold]), [['lalt+n', undefined], ['f', 150]]);
 
     // Gehaltener Druck dauert so lange wie angegeben
     const t0 = Date.now();
@@ -191,7 +191,7 @@ test('controls: Ziel ist fest StarCitizen.exe, ein anderes target.process aus lo
     console.warn = warn;
   }
   try {
-    const b = await (await fetch(`http://127.0.0.1:${app.port}/api/controls/buttons`)).json();
+    const b = await (await fetch(`http://127.0.0.1:${app.port}/api/controls/layout`)).json();
     assert.equal(b.target, 'StarCitizen.exe');
     const hits = warned.filter((m) => /\[controls\].*target\.process.*"notepad\.exe".*ignoriert.*StarCitizen\.exe/.test(m));
     assert.equal(hits.length, 1, warned.join('\n'));

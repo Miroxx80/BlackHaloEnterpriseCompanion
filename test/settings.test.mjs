@@ -66,8 +66,11 @@ test('Profil ptu: Werte kommen bei Controls an (Treiber keys -> läuft)', async 
     const mods = await modules(app);
     assert.equal(controls(mods).state, 'running');
     assert.equal(mods.profile.profile, 'ptu');
-    const b = await (await fetch(`http://127.0.0.1:${app.port}/api/controls/buttons`)).json();
-    assert.equal(b.driver, 'mock');
+    const b = await (await fetch(`http://127.0.0.1:${app.port}/api/controls/layout`)).json();
+    // "keys" heißt unter Windows echter Tasten-Treiber, sonst Protokoll-Treiber. Hier wird nichts gedrückt.
+    assert.equal(b.driver, process.platform === 'win32' ? 'windows' : 'mock');
+    assert.equal(b.testMode, process.platform !== 'win32');
+    assert.equal(b.profile, 'ptu');
     assert.equal(b.telemetry, 'off');
   });
 });
@@ -93,7 +96,7 @@ test('Profil ptu mit Standardwerten: Treiber game-action, Controls läuft', asyn
   writeSettings(dataRoot, { version: 2, activeProfile: 'ptu', profiles: { ptu: { modules: { controls: { telemetry: { source: 'off' } } } } }, general: { modules: { controls: { enabled: true } } } });
   await withApp(opts(dataRoot), async (app) => {
     assert.equal(controls(await modules(app)).state, 'running');
-    const b = await (await fetch(`http://127.0.0.1:${app.port}/api/controls/buttons`)).json();
+    const b = await (await fetch(`http://127.0.0.1:${app.port}/api/controls/layout`)).json();
     assert.equal(b.driver, 'game-action');
   });
 });
@@ -120,7 +123,7 @@ test('local.json: Modul-Schalter, der kein true/false ist, wird ignoriert (Anzei
         assert.equal(mod(mods, 'mining').state, on ? 'disabled' : 'running', label);
         const view = await (await send(app, 'GET', '')).json();
         assert.deepEqual(view.general.modules.controls, { label: 'Controls', enabled: on, enabledSource: 'settings' }, label);
-        assert.equal((await fetch(`http://127.0.0.1:${app.port}/api/controls/buttons`)).status, on ? 200 : 404, label);
+        assert.equal((await fetch(`http://127.0.0.1:${app.port}/api/controls/layout`)).status, on ? 200 : 404, label);
       });
     }
   }
@@ -295,7 +298,7 @@ test('alle Module aus: nur die Einstellungen laufen, ausgeschaltete Module ohne 
       controls: 'disabled', dev: 'disabled', mining: 'disabled', navigation: 'disabled', pairing: 'disabled', settings: 'running', status: 'disabled',
     });
     const base = `http://127.0.0.1:${app.port}`;
-    for (const p of ['/api/mining/ocr', '/api/navigation/data', '/api/pairing', '/api/status', '/api/dev', '/api/controls/buttons']) {
+    for (const p of ['/api/mining/ocr', '/api/navigation/data', '/api/pairing', '/api/status', '/api/dev', '/api/controls/layout']) {
       assert.equal((await fetch(base + p)).status, 404, p);
     }
     for (const id of ['controls', 'mining', 'navigation', 'pairing', 'status', 'dev']) {

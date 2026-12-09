@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { app, dialog, globalShortcut, Menu, shell } from 'electron';
 import { createLogFile } from './log.js';
 import { captureAndRead, captureScreen } from './ocrCapture.js';
-import { createSettingsStore, shellUrl } from './settings.js';
+import { createSettingsStore } from './settings.js';
 import { ServerSupervisor } from './supervisor.js';
 import { createTray, type TrayState } from './tray.js';
 import { MainWindow } from './window.js';
@@ -79,8 +79,8 @@ if (!app.requestSingleInstanceLock()) {
   };
 
   supervisor.on('ready', (info) => {
-    // Feste Geräte-Kennung: Das Fenster findet seine Controls-Anordnung auch nach einem Portwechsel wieder
-    window.setServerUrl(shellUrl(info.port, info.token, settings.get().deviceId));
+    const q = info.token ? `?token=${encodeURIComponent(info.token)}` : '';
+    window.setServerUrl(`http://127.0.0.1:${info.port}/${q}`);
     overlay.setServer(info.port, info.token);
     if (settings.get().overlay) overlay.show();
   });

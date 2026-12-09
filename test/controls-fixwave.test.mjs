@@ -101,7 +101,7 @@ test('PTU-Standard grpc + game-action in einer App: verbunden, Druck kommt an, s
     await until(async () => (await telemetry(app)).status !== 'connected');
     game2 = await startFakeGame({ port, actions: [{ action_name: 'v_lights', category: 'x', holdable: false }] });
     await until(async () => (await telemetry(app)).status === 'connected', 20000);
-    await until(async () => (await (await fetch(`${base(app)}/buttons`)).json()).buttons[0].available === true, 20000);
+    await until(async () => (await (await fetch(`${base(app)}/layout`)).json()).available.lights === true, 20000);
     assert.equal((await fetch(`${base(app)}/press/lights`, { method: 'POST' })).status, 200);
     assert.equal(game2.triggers.length, 1);
   } finally {
@@ -154,7 +154,7 @@ test('gRPC UNIMPLEMENTED -> 409 mit user.cfg-Hinweis, andere Codes -> 409 mit Co
 test('Tasten-Mock meldet testMode, game-action mit echtem Spiel nicht', async () => {
   const app = await startApp(opts(root(), { driver: 'mock', buttons: [{ id: 'l', label: 'L', key: 'l', action: 'v_lights' }] }));
   try {
-    const b = await (await fetch(`${base(app)}/buttons`)).json();
+    const b = await (await fetch(`${base(app)}/layout`)).json();
     assert.equal(b.driver, 'mock');
     assert.equal(b.testMode, true);
   } finally { await app.stop(); }
@@ -169,6 +169,6 @@ test('Tasten-Mock meldet testMode, game-action mit echtem Spiel nicht', async ()
   const dataRoot = root(); copyProto(dataRoot);
   const app2 = await startApp(opts(dataRoot, { driver: 'game-action', telemetry: { source: 'off', grpc: { port: game.port } }, buttons: [{ id: 'l', label: 'L', key: 'l', action: 'v_lights' }] }));
   try {
-    assert.equal((await (await fetch(`${base(app2)}/buttons`)).json()).testMode, false);
+    assert.equal((await (await fetch(`${base(app2)}/layout`)).json()).testMode, false);
   } finally { await app2.stop(); await game.close(); }
 });

@@ -34,7 +34,7 @@ async function withApp(o, fn) {
 }
 const url = (app, p) => `http://127.0.0.1:${app.port}/api/controls${p}`;
 const post = (app, p) => fetch(url(app, p), { method: 'POST' });
-const buttons = async (app) => (await fetch(url(app, '/buttons'))).json();
+const buttons = async (app) => (await fetch(url(app, '/layout'))).json();
 const status = async (app) => (await (await fetch(`http://127.0.0.1:${app.port}/api/modules`)).json()).modules.find((m) => m.id === 'controls');
 
 function listen(app) {
@@ -61,7 +61,7 @@ test('gesperrte Aktion in der Config -> Modul fällt aus (auch mit Treiber mock)
   await withApp(opts(dataRoot2, { driver: 'mock', telemetry: { source: 'off' }, buttons: [{ id: 'x', label: 'X', key: 'b', action: 'v lights' }] }), async (app) => {
     const c = await status(app);
     assert.equal(c.state, 'failed');
-    assert.match(c.error, /action muss ein Aktionsname sein/);
+    assert.match(c.error, /Button #1 \("x"\).*Spiel-Aktion muss ein Aktionsname sein/);
   });
 });
 
@@ -92,11 +92,11 @@ test('game-action gegen lokales Testspiel: Befehl, hold nur mit hold, Verfügbar
       assert.match((await nix.json()).error, /keine Spielaktion hinterlegt/);
       const b = await until(async () => {
         const r = await buttons(app);
-        return r.buttons.find((x) => x.id === 'gear').available === true ? r : null;
+        return r.available.gear === true ? r : null;
       });
       assert.equal(b.driver, 'game-action');
-      assert.equal(b.buttons.find((x) => x.id === 'ping').available, false);
-      assert.equal(b.buttons.find((x) => x.id === 'gear').action, 'v_toggle_landing_system');
+      assert.equal(b.available.ping, false);
+      assert.equal(b.layout.groups.flatMap((g) => g.buttons).find((x) => x.id === 'gear').action, 'v_toggle_landing_system');
     });
   } finally { await game.close(); }
 });

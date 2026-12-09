@@ -23,22 +23,10 @@ const validToken = (t) => /^[\x21-\x7e]{1,256}$/.test(t);
 
 const params = new URLSearchParams(location.search);
 const urlToken = params.get('token');
-// Feste Geräte-Kennung vom Desktop-Fenster (src/desktop/settings.ts): Der Browser-Speicher hängt am Port des
-// Servers, die Kennung soll einen Portwechsel überstehen. Nur das Desktop-Fenster (Electron) nimmt sie an und
-// behält sie unter einem eigenen Schlüssel (für Neuladen ohne Parameter). Handy und Browser ignorieren ?device=,
-// sonst könnte ein Link die eigene Kennung durch die eines anderen Geräts ersetzen.
-const DESKTOP_DEVICE_KEY = 'bh-desktop-device-id';
-const isDeviceId = (v) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v ?? '');
-const isDesktopWindow = /\bElectron\//.test(navigator.userAgent);
-const urlDevice = params.get('device');
-if (isDesktopWindow && isDeviceId(urlDevice)) store.set(DESKTOP_DEVICE_KEY, urlDevice);
-const storedDesktopId = store.get(DESKTOP_DEVICE_KEY);
-const fixedDeviceId = !isDesktopWindow ? null : isDeviceId(urlDevice) ? urlDevice : isDeviceId(storedDesktopId) ? storedDesktopId : null;
-if (urlToken !== null || urlDevice !== null) {
-  if (urlToken !== null && validToken(urlToken)) store.set('bh-token', urlToken);
+if (urlToken !== null) {
+  if (validToken(urlToken)) store.set('bh-token', urlToken);
   // Token aus der Adresszeile entfernen, damit es nicht sichtbar bleibt (Screenshots, Streams)
   params.delete('token');
-  params.delete('device');
   const rest = params.toString();
   history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
 }
@@ -204,8 +192,6 @@ function createApi(moduleId, subs, meta) {
     patch,
     del,
     postRaw,
-    /** Feste Geräte-Kennung des Desktop-Fensters (UUID) oder null (Handy, Browser: Kennung im Browser-Speicher). */
-    deviceId: fixedDeviceId,
     /** Aktives Profil ({ profile, label, dataVersion, ... }) oder null (Hub). */
     profile: () => profile,
     /** Ruft fn bei jeder Änderung des Profils auf. Wird beim Verlassen des Moduls automatisch entfernt. */
@@ -213,7 +199,7 @@ function createApi(moduleId, subs, meta) {
       profileSubs.add(fn);
       subs.push(() => profileSubs.delete(fn));
     },
-    /** Ist die experimentelle Funktion frei (z. B. 'controls.shapeEditor')? Ohne Verbindung oder im Hub: false. */
+    /** Ist die experimentelle Funktion frei (ID "<modul>.<name>")? Ohne Verbindung oder im Hub: false. */
     experimental: (id) => experimental.enabled && experimental.features.includes(id),
     /** Ruft fn({ enabled, features }) bei jeder Änderung auf (alle Geräte, ohne Neustart). Beim Verlassen entfernt. */
     onExperimental(fn) {

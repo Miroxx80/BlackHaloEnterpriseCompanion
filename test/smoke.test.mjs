@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { startApp } from '../dist/core/app.js';
 import { tmpPaths } from './helpers/tmpApp.mjs';
 import { lanInterfaces } from '../dist/core/net.js';
+import { createSettingsStore } from '../dist/desktop/settings.js';
 import { ensureToken } from '../dist/desktop/token.js';
 
 // Controls und Dev sind im Standard aus (enabled: false); hier eingeschaltet, um die Module mitzuprüfen
@@ -47,8 +48,8 @@ test('echte Module: REST, UI-Dateien und WebSocket', async () => {
     const states = Object.fromEntries(mods.modules.map((m) => [m.id, m.state]));
     assert.deepEqual(states, { controls: 'running', dev: 'running', mining: 'running', navigation: 'running', pairing: 'running', settings: 'running', status: 'running' });
 
-    const buttons = await (await fetch(`${base}/api/controls/buttons`)).json();
-    assert.equal(buttons.buttons.length, 4);
+    const { layout } = await (await fetch(`${base}/api/controls/layout`)).json();
+    assert.deepEqual(layout.groups.map((g) => g.id), ['start', 'flight', 'ship', 'power', 'defense']);
 
     assert.equal((await fetch(`${base}/api/status`)).status, 200);
     assert.equal((await fetch(`${base}/`)).status, 200);
@@ -95,7 +96,7 @@ test('Standard: Controls aus (keine Tastendrücke, keine Oberfläche), Dev aus, 
     assert.ok(mods.modules.filter((m) => m.id !== 'controls' && m.id !== 'dev').every((m) => m.state === 'running'));
     assert.equal((await fetch(`${base}/api/dev`)).status, 404);
     assert.equal((await fetch(`${base}/modules/dev/index.js`)).status, 404);
-    assert.equal((await fetch(`${base}/api/controls/buttons`)).status, 404);
+    assert.equal((await fetch(`${base}/api/controls/layout`)).status, 404);
     assert.equal((await fetch(`${base}/api/controls/press/landing-gear`, { method: 'POST' })).status, 404);
     assert.equal((await fetch(`${base}/modules/controls/index.js`)).status, 404);
   } finally {
@@ -109,7 +110,7 @@ test('Rolle hub lädt Companion-Module nicht', async () => {
     const mods = await (await fetch(`http://127.0.0.1:${app.port}/api/modules`)).json();
     const states = Object.fromEntries(mods.modules.map((m) => [m.id, m.state]));
     assert.deepEqual(states, { controls: 'skipped', dev: 'running', mining: 'skipped', navigation: 'skipped', pairing: 'skipped', settings: 'skipped', status: 'running' });
-    assert.equal((await fetch(`http://127.0.0.1:${app.port}/api/controls/buttons`)).status, 404);
+    assert.equal((await fetch(`http://127.0.0.1:${app.port}/api/controls/layout`)).status, 404);
   } finally {
     await app.stop();
   }
@@ -123,7 +124,7 @@ test('Token-Schutz für /api und /ws', async () => {
     assert.equal((await fetch(`${base}/api/modules`, { headers: { 'x-bh-token': 'falsch' } })).status, 401);
     assert.equal((await fetch(`${base}/api/modules`, { headers: { 'x-bh-token': 'geheim' } })).status, 200);
     // Kodierte oder umgeschriebene Pfade dürfen den Schutz nicht umgehen
-    for (const p of ['/%61pi/modules', '/%61pi/controls/buttons', '//api/modules', '/./api/modules', '/API/modules']) {
+    for (const p of ['/%61pi/modules', '/%61pi/controls/layout', '//api/modules', '/./api/modules', '/API/modules']) {
       assert.notEqual((await fetch(`${base}${p}`)).status, 200, p);
     }
     assert.equal((await fetch(`${base}/%61pi/controls/press/landing-gear`, { method: 'POST' })).status, 401);
@@ -261,6 +262,17 @@ test('Desktop: Zugangsschlüssel erzeugen, behalten, ungültigen ersetzen, kaput
   assert.equal(readFileSync(file, 'utf8'), '{ kaputt');
   writeFileSync(file, '[]');
   assert.equal(ensureToken(file, quiet), 'skipped');
+});
+
+test('Desktop: desktop.json übersteht den Neustart; eine Geräte-Kennung aus älteren Versionen stört nicht und fällt weg', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'bh-desktop-')), 'desktop.json');
+  writeFileSync(file, JSON.stringify({ overlay: true, deviceId: '0b6f3c1e-8a2d-4f5b-9c7e-1d2e3f4a5b6c' }));
+  const first = createSettingsStore(file);
+  assert.equal(first.get().overlay, true);
+  first.update({ alwaysOnTop: true });
+  const again = createSettingsStore(file).get();
+  assert.deepEqual([again.overlay, again.alwaysOnTop], [true, true]);
+  assert.equal('deviceId' in JSON.parse(readFileSync(file, 'utf8')), false);
 });
 
 test('Updates: ohne Desktop-App "unsupported", mit Desktop-App an sie weitergeleitet', async () => {

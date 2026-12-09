@@ -166,10 +166,11 @@ test('PTU mit Telemetrie vom Testspiel: Controls läuft, GET liefert Stand und S
     assert.equal(snap.source, 'grpc');
     assert.equal(snap.status, 'connected');
     assert.ok(snap.hz > 0);
-    const b = await get(app, '/buttons');
+    const b = await get(app, '/layout');
+    const all = b.layout.groups.flatMap((g) => g.buttons);
     assert.equal(b.telemetry, 'grpc');
-    assert.equal(b.buttons.find((x) => x.id === 'landing-gear').state, 'vehicle.gear');
-    assert.equal(b.buttons.find((x) => x.id === 'scan').state, undefined);
+    assert.equal(all.find((x) => x.id === 'landing-gear').state, 'vehicle.gear');
+    assert.equal(all.find((x) => x.id === 'scan').state, undefined);
   }));
 });
 
@@ -219,7 +220,7 @@ test('LIVE: Controls per local.json an -> wie heute, keine Telemetrie', async ()
     assert.equal(snap.source, 'off');
     assert.equal(snap.status, 'off');
     assert.deepEqual(snap.state, {});
-    assert.equal((await get(app, '/buttons')).telemetry, 'off');
+    assert.equal((await get(app, '/layout')).telemetry, 'off');
     const msgs = await listen(app, 500);
     assert.equal(msgs.filter((m) => m.type === 'controls:telemetry').length, 0);
   });

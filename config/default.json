@@ -10,39 +10,6 @@
   "modules": {
     "controls": {
       "driver": "auto",
-      "buttons": [
-        {
-          "id": "landing-gear",
-          "label": "Fahrwerk",
-          "key": "n",
-          "action": "v_toggle_landing_system",
-          "icon": "gear",
-          "state": "vehicle.gear"
-        },
-        {
-          "id": "lights",
-          "label": "Lichter",
-          "key": "l",
-          "action": "v_lights",
-          "icon": "lights",
-          "state": "vehicle.lights"
-        },
-        {
-          "id": "quantum",
-          "label": "Quantum-Modus",
-          "key": "b",
-          "action": "v_toggle_qdrive_engagement",
-          "icon": "quantum",
-          "state": "vehicle.masterMode"
-        },
-        {
-          "id": "scan",
-          "label": "Scan-Modus",
-          "key": "tab",
-          "action": "v_set_scan_mode",
-          "icon": "scan"
-        }
-      ],
       "telemetry": {
         "grpc": {
           "host": "127.0.0.1"

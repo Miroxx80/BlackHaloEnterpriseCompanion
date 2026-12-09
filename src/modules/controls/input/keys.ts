@@ -66,11 +66,6 @@ const ALIASES: Record<string, string> = {
   backtick: 'grave',
 };
 
-/** Alle Tastennamen, die der Treiber kennt (für Auswahllisten und die Prüfung in der Oberfläche). */
-export const KEY_NAMES: readonly string[] = Object.freeze(Object.keys(TABLE));
-/** Kurzformen und deutsche Namen -> Tastenname. */
-export const KEY_ALIASES: Readonly<Record<string, string>> = Object.freeze({ ...ALIASES });
-
 function lookupKey(raw: string): Key {
   const lower = raw.trim().toLowerCase();
   const name = ALIASES[lower] ?? lower;
@@ -85,9 +80,9 @@ function lookupKey(raw: string): Key {
  * Kombinationen, die Windows selbst verarbeitet statt des Spiels: Alt+Tab/Alt+Esc (Fensterwechsel, die folgenden
  * Tasten landen in einem anderen Programm), Alt+F4 (schließt Star Citizen), Alt+Leertaste (Fenstermenü), Strg+Esc
  * (Startmenü), Strg+Umschalt+Esc (Task-Manager), Strg+Alt+Entf. Fest im Code wie die Sperrliste der Aktionen: Tasten
- * gehen nur an StarCitizen.exe. Gibt den Grund zurück oder null. Gleiche Regel in der Oberfläche (ui/buttonDefs.js).
+ * gehen nur an StarCitizen.exe. Gibt den Grund zurück oder null.
  */
-export function systemComboReason(names: readonly string[]): string | null {
+function systemComboReason(names: readonly string[]): string | null {
   const has = (...k: string[]) => k.some((n) => names.includes(n));
   const alt = has('lalt', 'ralt');
   const ctrl = has('lctrl', 'rctrl');

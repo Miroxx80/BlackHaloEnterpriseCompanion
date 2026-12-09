@@ -4,8 +4,8 @@ Begleit-App für Star Citizen unter Windows. Läuft im Tray neben dem Spiel, ste
 
 ## Funktionen
 
-- **Einstellungen:** Profil LIVE oder PTU, je Profil Sprachpaket, Controls-Treiber und Telemetrie (unter LIVE aus); allgemein (für beide Profile) ein Schalter An/Aus je Modul und der Schalter **Experimentelle Funktionen** (Standard aus, wirkt sofort auf allen Geräten): schaltet neue Funktionen zum Testen frei, zurzeit eigene Button-Formen und Gruppenrahmen für Controls.
-- **Controls** (Standard aus, einschalten unter „Einstellungen“ → „Allgemein“): Knöpfe auf Handy oder Tablet lösen Tasten bzw. Befehle in Star Citizen aus (Fahrwerk, Energie, ...). Buttons je Profil direkt auf der Seite anlegen, ändern, löschen oder nur auf einem Gerät ausblenden, aus einer Vorlage laden (Flug & Landung, Kampf, Mining, Salvage & Fracht), Form wählen (eckig, schräg, rund, abgerundet; eigene Formen experimentell, darin lassen sich Symbol, Text und Taste auch frei platzieren und in der Größe einstellen). Die Seite lässt sich je Gerät frei anordnen (Raster, Überschriften, Trennlinien, Gruppenrahmen mit Titel, die sich einklappen lassen, vor allem fürs Handy (experimentell), „Alles löschen“ für eine leere Fläche), Elemente überlappen nie. Tasten gehen nur an `StarCitizen.exe`. Unter PTU zusätzlich mit Telemetrie: Statuszeile, Instrumente, Zustand am Knopf und Schiffsansicht (nur Anzeige, löst nie etwas aus; die Schnittstelle ist in den neuesten PTU-Builds zur Zeit abgeschaltet).
+- **Einstellungen:** Profil LIVE oder PTU, je Profil Sprachpaket, Controls-Treiber und Telemetrie (unter LIVE aus); allgemein (für beide Profile) ein Schalter An/Aus je Modul und der Schalter **Experimentelle Funktionen** (Standard aus, wirkt sofort auf allen Geräten): schaltet neue Funktionen zum Testen frei, zurzeit keine.
+- **Controls** (Standard aus, einschalten unter „Einstellungen“ → „Allgemein“): Knöpfe auf Handy oder Tablet lösen Tasten bzw. Befehle in Star Citizen aus (Fahrwerk, Energie, ...). Für LIVE und PTU gibt es je eine fertige Vorlage in Gruppen (z. B. „Start und Landung“, „Flug“, „Schiff“). Über „Bearbeiten“ lassen sich Knöpfe und Gruppen direkt auf der Seite ändern, verschieben, anlegen und löschen; das Layout gilt je Profil sofort auf allen Geräten. Tasten gehen nur an `StarCitizen.exe`. Unter PTU zusätzlich mit Telemetrie: Statuszeile, Instrumente, Zustand am Knopf und Schiffsansicht (nur Anzeige, löst nie etwas aus; die Schnittstelle ist in den neuesten PTU-Builds zur Zeit abgeschaltet).
 - **Mining Companion:** Rechner für die Prospector. Zeigt, ob ein Stein brechbar ist, mit welcher Laserleistung und auf welche Entfernung (z. B. „45 % bei 39 m“), und welche Gadgets passen.
   - **Scan einlesen:** liest das Scan-Panel per Texterkennung vom Bildschirm (Knopf „Am PC einlesen“ am Handy). Unsichere Werte werden gelb markiert. Standard ist BlackHaloOCR, unser eigenes Modell für die HUD-Schrift; PaddleOCR ist wählbar. Mit **Live lesen** liest die Desktop-App das Panel von selbst mit (übernimmt nur zwei gleiche Lesungen hintereinander, grün erst nach 3 s gleicher Lesung, eigene Eingaben bleiben; höchstens ~0,3 CPU-Kern in jedem 10-s-Fenster).
   - **Radar-Signatur:** deutet die Zahl vom Radar (z. B. 16.960 = Kupfer ×4), auch live vom Bildschirm.
@@ -38,7 +38,7 @@ Die Versionen 0.1.0 und 0.2.0 haben noch keinen Update-Knopf. Von dort einmal de
 
 ## Mehr
 
-- [Anleitung](docs/ANLEITUNG.md): Controls (Buttons, Vorlagen, Formen, Anordnung), Mining im Detail, Sprunghilfen, Einstellungen, Telemetrie, Menü „Dev“
+- [Anleitung](docs/ANLEITUNG.md): Controls (Vorlagen, Knöpfe und Gruppen bearbeiten, Tasten), Mining im Detail, Sprunghilfen, Einstellungen, Telemetrie, Menü „Dev“
 - [Entwicklung](docs/ENTWICKLUNG.md): selbst bauen, Releases, Architektur, eigene Module
 
 ## Hinweise
