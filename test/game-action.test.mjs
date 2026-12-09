@@ -89,7 +89,7 @@ test('game-action gegen lokales Testspiel: Befehl, hold nur mit hold, Verfügbar
       assert.equal(game.triggers[1].hold_ms, 500);
       const nix = await post(app, '/press/nix');
       assert.equal(nix.status, 409);
-      assert.match((await nix.json()).error, /keine Spielaktion hinterlegt/);
+      assert.match((await nix.json()).error, /keine Spiel-Aktion hinterlegt/);
       const b = await until(async () => {
         const r = await buttons(app);
         return r.available.gear === true ? r : null;

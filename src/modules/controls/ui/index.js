@@ -12,6 +12,7 @@ const LOG_MAX = 12;
 /**
  * Schutz gegen Tastendruck nach dem Bearbeiten: Ein Finger (oder Mausknopf), der dabei aufgesetzt wurde, löst auch
  * nach dem Ende des Modus nichts aus, und danach noch so lange nicht (der Klick kommt erst nach dem Loslassen).
+ * Ebenso lange gilt die Sperre ab dem Ende des Modus: Das Speichern kann länger dauern als die Sperre ab dem Loslassen.
  */
 const LOCK_AFTER_MS = 600;
 /** Ein so lange gehaltener Zeiger ohne Loslassen gilt als verloren (kein Klick mehr zu erwarten). */
@@ -72,6 +73,7 @@ export async function mount(root, api) {
   let saving = false;
   let conflict = null; // neuerer Stand vom Server während der Bearbeitung
   let detachDrag = null;
+  let reloadPending = false; // Treiber oder Telemetrie haben während der Bearbeitung gewechselt: danach neu laden
   let snapshot = null; // Telemetrie-Stand, nur bei telemetry !== 'off'
   let telemetryOn = false;
   let renderTelemetry = () => {};
@@ -353,10 +355,12 @@ export async function mount(root, api) {
     detachDrag = null;
     editing = false;
     draft = null;
+    lockUntil = performance.now() + LOCK_AFTER_MS;
     showConflict(null);
     if (d) takeLayout(d);
     else render();
-    if (refocus) editBtn.focus();
+    if (refocus) editBtn.focus({ preventScroll: true }); // die Leiste klebt oben: nicht an den Seitenanfang springen
+    if (reloadPending) sync();
   }
 
   function resolveConflict(reload) {
@@ -406,7 +410,10 @@ export async function mount(root, api) {
       stopEdit(await request());
     } catch (err) {
       if (err.status === 409 && err.body?.layout) showConflict(err.body);
-      else showError(err, failTitle);
+      else {
+        showError(err, failTitle);
+        alertEl.scrollIntoView({ block: 'center' }); // „Fertig“ ist auch weiter unten erreichbar, die Meldung steht oben
+      }
     } finally {
       saving = groupsEl.inert = editbar.inert = false;
     }
@@ -440,18 +447,20 @@ export async function mount(root, api) {
 
   // Verbindung (neu) aufgebaut: verpasste Änderungen holen. Sonst zeigt z. B. das Handy noch die alte Taste, während
   // der Server schon die neue sendet.
-  api.onConnect(async () => {
+  async function sync() {
     const seen = ++received;
     try {
       const data = await api.get('/api/controls/layout');
       // Tool mit anderem Profil neu gestartet: Der Entwurf gehört nicht dazu. Andere Einstellungen warten, bis er fertig ist.
       const otherSetup = data.driver !== driverName || data.telemetry !== telemetryKind;
       if (loaded && (data.profile !== profile || (otherSetup && !editing))) return location.reload();
+      reloadPending = loaded && otherSetup;
       if (seen === received) onRemoteLayout(data); // sonst kam inzwischen ein neuerer Stand
     } catch (err) {
       if (loaded) showError(err, 'Layout nicht neu geladen');
     }
-  });
+  }
+  api.onConnect(sync);
 
   try {
     const data = await api.get('/api/controls/layout');

@@ -277,7 +277,7 @@ Regel: `input/**` importiert nichts aus `telemetry/**` und umgekehrt (Regeltest)
 
 **Oberfläche** (`ui/index.js`):
 
-- Nur `press()` sendet, und nie im Bearbeitungsmodus, beim Speichern, bei offenem Dialog oder gesperrtem Zeiger: Wer beim Bearbeiten aufsetzt, löst auch danach nichts aus, bis 600 ms nach dem Loslassen (`LOCK_AFTER_MS`).
+- Nur `press()` sendet, und nie im Bearbeitungsmodus, beim Speichern, bei offenem Dialog oder gesperrtem Zeiger: Wer beim Bearbeiten aufsetzt, löst auch danach nichts aus, bis 600 ms nach dem Loslassen und nach dem Ende des Modus (`LOCK_AFTER_MS`).
 - Bearbeitet wird ein Entwurf, gespeichert gegen die `rev` vom Start. Kommt währenddessen ein anderes Layout, zeigt die Leiste den Konflikt.
 - Bei jedem Verbindungsaufbau (`api.onConnect`) lädt die Seite das Layout neu, sonst könnte ein Gerät eine alte Taste anzeigen. Läuft inzwischen ein anderes Profil, lädt sich die Seite ganz neu und verwirft den Entwurf; ein anderer Treiber oder eine andere Telemetrie-Quelle wartet, bis das Bearbeiten beendet ist.
 
