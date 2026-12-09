@@ -304,13 +304,17 @@ const boxCache = new WeakMap();
  * automatisch nach dem Blockraster des Buttons (auch bei freier Platzierung, parts: dann nur für Griffe, Größenanzeige
  * und Werkzeugleiste im Anordnen-Modus).
  *
- * Blockraster (Zellen zu 12 px): Spalten und Zeilen werden von links oben in Blöcke zu LABEL_BLOCK Zellen
- * (24 px) geteilt, bei ungerader Breite bzw. Höhe ist der letzte Block 1 Zelle breit bzw. hoch. Ein Block ist voll,
- * wenn alle seine Zellen ganz in der Form liegen. Das Feld ist das größte Rechteck aus vollen Blöcken (Fläche in
- * Zellen; gleich groß: das mit der längeren kurzen Seite, dann oben, dann links); ohne vollen Block das ganze
- * Rechteck. Eigenschaften: Bei gerader Breite und Höhe ist das Feld genau das Doppelte der Regel auf vollen 24-px-Zellen
- * (Layout-Version 1), umgerechnete Buttons springen also nicht. Die Kanten liegen immer auf dem 24-px-Raster des Buttons
- * oder an seinem Rand; beim Ändern der Größe in 12-px-Schritten pendelt das Feld nicht um einzelne Zellen.
+ * Blockraster (Zellen zu 12 px): Bei gerader Breite und Höhe werden Spalten und Zeilen von links oben in Blöcke zu
+ * LABEL_BLOCK Zellen (24 px) geteilt. Ein Block ist voll, wenn alle seine Zellen ganz in der Form liegen. Das Feld ist
+ * das größte Rechteck aus vollen Blöcken (Fläche in Zellen; gleich groß: das mit der längeren kurzen Seite, dann oben,
+ * dann links); ohne vollen Block das ganze Rechteck. Ungerade Breite bzw. Höhe: das Feld der nächstkleineren geraden
+ * Größe (W − 1 bzw. H − 1), mit dem Button gestreckt (Bruchteile von Zellen). Die Form ist bei W genau die gestreckte
+ * Form bei W − 1, das Feld bleibt also ganz in ihr.
+ * Eigenschaften: Bei gerader Breite und Höhe ist das Feld genau das Doppelte der Regel auf vollen 24-px-Zellen
+ * (Layout-Version 1), umgerechnete Buttons springen also nicht; die Kanten liegen dann auf dem 24-px-Raster. Beim
+ * Ändern der Größe in 12-px-Schritten wechselt das Feld nur an geraden Grenzen (beim Verkleinern auf die ungerade, beim
+ * Vergrößern auf die gerade Größe), dazwischen wird es nur mitgestreckt: Es pendelt nie hin und her. Jede Seite ist
+ * mindestens 1 Block (24 px) groß, außer das ganze Rechteck gilt.
  * Zwischengespeichert; das Ergebnis ist eine Kopie.
  */
 export function labelBox(shape, W, H) {
@@ -334,8 +338,17 @@ function blockEdges(n) {
   return out;
 }
 
-/** Automatisches Beschriftungsfeld (Blockraster, siehe labelBox). */
+/** Automatisches Beschriftungsfeld (Blockraster, siehe labelBox): ungerade Seiten über die nächstkleinere gerade. */
 function autoLabelBox(shape, W, H) {
+  const We = W > LABEL_BLOCK && W % LABEL_BLOCK ? W - (W % LABEL_BLOCK) : W;
+  const He = H > LABEL_BLOCK && H % LABEL_BLOCK ? H - (H % LABEL_BLOCK) : H;
+  if (We === W && He === H) return blockLabelBox(shape, W, H);
+  const b = labelBox(shape, We, He);
+  return { x: (b.x * W) / We, y: (b.y * H) / He, w: (b.w * W) / We, h: (b.h * H) / He };
+}
+
+/** Größtes Rechteck aus vollen Blöcken (siehe labelBox). */
+function blockLabelBox(shape, W, H) {
   const areas = cellAreas(shape, W, H);
   const xs = blockEdges(W);
   const ys = blockEdges(H);

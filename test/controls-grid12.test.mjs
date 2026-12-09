@@ -304,6 +304,31 @@ test('Platzsuche: volle Fläche -> „kein Platz“ in kurzer Zeit (Prüfbudget)
   assert.equal(b.left, 9);
 });
 
+test('planChange: ein Prüfbudget für alle Anordnungen des Vorgangs (viele volle Anordnungen blockieren nicht ein Vielfaches)', () => {
+  const dataDir = newRoot();
+  const s = store(dataDir);
+  // In jeder Anordnung liegt „lights“ in der Aussparung des Hauses; wird das Haus ein Rechteck, muss es weichen
+  const devices = ['00000001', '00000002', '00000003'].map((p) => `${p}-2222-4333-8444-555555555555`);
+  for (const d of devices) s.put(d, { version: 2, items: { house: { x: 4, y: 26, w: 14, h: 10 }, lights: { x: 0, y: 32, w: 8, h: 6 }, gear: { x: 40, y: 0, w: 16, h: 12 } } });
+  const rect = () => null;
+  // Eigenes Budget je Aufruf: Verbrauch für eine Anordnung messen
+  const one = L.newBudget();
+  const plan1 = s.planChange('live', rect, new Set(['house']), one);
+  assert.equal(plan1.conflicts.length, 3);
+  assert.ok(plan1.conflicts.every((c) => !c.unplaced.length));
+  const per = (L.SEARCH_BUDGET - one.left) / 3;
+  assert.ok(per > 0 && Number.isInteger(per), `${per} Prüfungen je Anordnung`);
+  // Budget reicht für zwei: die dritte Anordnung bekommt keinen Platz mehr (dann 409 ohne Neu-Platzieren)
+  const two = s.planChange('live', rect, new Set(['house']), L.newBudget(2 * per));
+  assert.deepEqual(two.conflicts.map((c) => c.unplaced), [[], [], ['lights']]);
+  assert.throws(() => two.apply(), /Kein freier Platz/);
+  // Mehrere Aufrufe mit demselben Budget (Server: beide Profile eines Vorgangs) brauchen es gemeinsam auf
+  const shared = L.newBudget(4 * per);
+  assert.ok(s.planChange('live', rect, new Set(['house']), shared).conflicts.every((c) => !c.unplaced.length));
+  assert.deepEqual(s.planChange('live', rect, new Set(['house']), shared).conflicts.map((c) => c.unplaced), [[], ['lights'], ['lights']]);
+  assert.equal(shared.left, 0);
+});
+
 /** findFree ohne Kürzung und ohne Überspringen: jede Lage der Reihe nach (erst gerade x/y, dann alle). */
 function naiveFind(layout, w, h, cols, fromY, gap, occ, id, { groupsSolid = true, maxY = L.CANVAS_MAX } = {}) {
   const lastX = Math.max(0, Math.min(cols, L.CANVAS_MAX) - w); // breiter als cols: ganz links
@@ -423,7 +448,7 @@ function oldLabelBox(shape, W, H) {
   return best ?? { x: 0, y: 0, w: W, h: H };
 }
 
-test('labelBox: gerade Größen = doppelte Regel bis 0.3.9 (umgerechnete Buttons springen nicht); Kanten auf dem 24-px-Raster', () => {
+test('labelBox: gerade Größen = doppelte Regel bis 0.3.9 (umgerechnete Buttons springen nicht); ungerade = gerade darunter, gestreckt', () => {
   const r = rng(42);
   const shapes = [HOUSE];
   while (shapes.length < 25) {
@@ -441,13 +466,14 @@ test('labelBox: gerade Größen = doppelte Regel bis 0.3.9 (umgerechnete Buttons
     for (const [W, H] of [[4, 3], [6, 5], [7, 5], [8, 6], [11, 7], [14, 10]]) {
       assert.deepEqual(labelBox(s, 2 * W, 2 * H), x2(oldLabelBox(s, W, H)), `${W}×${H}`);
       compared++;
-      // Ungerade Größe: Kanten auf geraden Zellen oder am Rand, alle Zellen voll
+      // Gerade Größe: Feld nur aus vollen Zellen. Ungerade: das Feld der geraden Größe darunter, mitgestreckt
+      const lb = labelBox(s, 2 * W, 2 * H);
+      const a = cellAreas(s, 2 * W, 2 * H);
+      if (!(lb.w === 2 * W && lb.h === 2 * H)) for (let y = lb.y; y < lb.y + lb.h; y++) for (let x = lb.x; x < lb.x + lb.w; x++) assert.ok(a[y * 2 * W + x] >= 1 - AREA_EPS);
       const W2 = 2 * W + 1;
       const H2 = 2 * H + 1;
-      const lb = labelBox(s, W2, H2);
-      for (const [v, max] of [[lb.x, W2], [lb.x + lb.w, W2], [lb.y, H2], [lb.y + lb.h, H2]]) assert.ok(v % 2 === 0 || v === max, `${W2}×${H2}: Kante ${v}`);
-      const a = cellAreas(s, W2, H2);
-      if (!(lb.w === W2 && lb.h === H2)) for (let y = lb.y; y < lb.y + lb.h; y++) for (let x = lb.x; x < lb.x + lb.w; x++) assert.ok(a[y * W2 + x] >= 1 - AREA_EPS);
+      const odd = labelBox(s, W2, H2);
+      for (const [k, f] of [['x', W2 / (2 * W)], ['w', W2 / (2 * W)], ['y', H2 / (2 * H)], ['h', H2 / (2 * H)]]) assert.ok(Math.abs(odd[k] - lb[k] * f) < 1e-9, `${W2}×${H2}: ${k}`);
     }
   }
   assert.ok(compared >= 150);

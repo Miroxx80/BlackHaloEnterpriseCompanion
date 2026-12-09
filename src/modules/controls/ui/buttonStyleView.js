@@ -4,7 +4,7 @@
 // einen Tastendruck aus. Prüfung und Normalform aus buttonStyle.js (gleich wie der Server).
 import { el, icon } from '/ui.js';
 import { CELL } from './canvasLayout.js';
-import { BORDER_LINES, COLOR_NAMES, PALETTE, STYLE_COLORS, checkStyle, colorError, effectiveColors, isHexColor, styleWarnings } from './buttonStyle.js';
+import { BORDER_LINES, COLOR_NAMES, PALETTE, STYLE_COLORS, checkStyle, colorError, customColorText, effectiveColors, isHexColor, styleWarnings } from './buttonStyle.js';
 import { fillKey, sizeKeyShape } from './keyFace.js';
 import { clipPathOf, labelBox } from './shapeGeometry.js';
 
@@ -164,7 +164,10 @@ export function styleEditor({ style = null, sample, open = false }) {
     };
     group.addEventListener('change', (e) => {
       if (e.target.name !== name) return;
-      if (e.target.value === 'custom') return useCustom();
+      if (e.target.value === 'custom') {
+        hexIn.value = customColorText(hexIn.value, colorIn.value);
+        return useCustom();
+      }
       st[k] = e.target.value || null;
       setMsg('');
       renderPreview();

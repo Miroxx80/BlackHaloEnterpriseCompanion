@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { startApp } from '../dist/core/app.js';
 import { createButtonStore } from '../dist/modules/controls/buttons.js';
 import {
-  BORDER_WIDTHS, PALETTE, autoInk, checkStyle, contrast, dashFor, effectiveColors, oklabDistance, outlinePath, sanitizeStyle, styleKey, styleVars,
+  BORDER_WIDTHS, PALETTE, autoInk, checkStyle, contrast, customColorText, dashFor, effectiveColors, oklabDistance, outlinePath, sanitizeStyle, styleKey, styleVars,
   styleWarnings,
 } from '../dist/modules/controls/ui/buttonStyle.js';
 import { hasIcon } from '../web/icons.js';
@@ -126,6 +126,35 @@ test('Hinweise: Text, Symbol, Rand, ohne Rand, ähnlich „gedrückt“', () => 
   assert.deepEqual(styleWarnings({ border: { width: 'none' } }), ['Ohne Rand hebt sich der Button kaum vom Hintergrund ab.']);
   assert.deepEqual(styleWarnings({ face: '#ff9020' }), ['Fläche ähnelt der Farbe für „gedrückt“; die Rückmeldung beim Drücken ist schwerer zu sehen.']);
   assert.deepEqual(styleWarnings(null), []);
+});
+
+test('Zustand „fehlgeschlagen“: Text und Tastenkappe in Systemfarben, lesbar auf der Fehlerfläche (auch bei heller Gestaltung)', () => {
+  const css = readFileSync(new URL('../web/shell.css', import.meta.url), 'utf8');
+  const i = css.indexOf('.key.failed {');
+  assert.ok(i >= 0);
+  const rule = css.slice(i, css.indexOf('}', i));
+  // Ohne diese beiden bliebe die Tinte der Gestaltung (dunkel bei heller Fläche) auf der dunkelroten Fehlerfläche
+  assert.match(rule, /--fg: var\(--text\);/);
+  assert.match(rule, /--cap: var\(--text-dim\);/);
+  const face = rule.match(/--face: color-mix\(in srgb, var\(--bad\) (\d+)%, var\(--s1\)\)/);
+  assert.ok(face, 'Fehlerfläche');
+  const root = (name) => css.match(new RegExp(`--${name}: (#[0-9a-f]{6});`))[1];
+  const rgb = (h) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16));
+  const p = Number(face[1]) / 100;
+  const mixed = `#${rgb(root('bad')).map((v, k) => Math.round(v * p + rgb(root('s1'))[k] * (1 - p)).toString(16).padStart(2, '0')).join('')}`;
+  assert.ok(contrast(root('text'), mixed) >= 4.5, `Text ${contrast(root('text'), mixed)}`);
+  assert.ok(contrast(root('text-dim'), mixed) >= 4.5, `Tastenkappe ${contrast(root('text-dim'), mixed)}`);
+  // Vorher: Automatik-Tinte heller Palettenflächen auf der Fehlerfläche (Kontrast ~1,3)
+  for (const pal of PALETTE.filter((x) => effectiveColors({ face: x.hex }).text === '#0e1012')) assert.ok(contrast('#0e1012', mixed) < 2, pal.name);
+});
+
+test('Eigene Farbe wählen: ohne Eingabe gilt die Farbe, die das Farbfeld zeigt', () => {
+  assert.equal(customColorText('', '#171A1D'), '#171a1d');
+  assert.equal(customColorText('  ', '#4fb3ff'), '#4fb3ff');
+  assert.equal(customColorText('#12', '#4fb3ff'), '#12', 'Eingetipptes bleibt (auch unfertig)');
+  assert.equal(customColorText('#abcdef', '#4fb3ff'), '#abcdef');
+  assert.equal(customColorText('', ''), '');
+  assert.equal(checkStyle({ face: customColorText('', '#171a1d') }).style.face, '#171a1d');
 });
 
 test('Darstellung: dashFor, styleVars, outlinePath (gleich wie der clip-path)', () => {

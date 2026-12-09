@@ -25,6 +25,7 @@ import { loadShipIndex, resolveShip } from './telemetry/ships.js';
 import { BUTTON_STATE_FIELDS, parseFieldmap, type FieldMap } from './telemetry/model.js';
 import type { TelemetrySource } from './telemetry/source.js';
 import { BULGE_STEP, POINT_STEP, customShapeId, customShapeRef, FRAME_MAX, geometryKey, FRAME_MIN, MAX_SHAPES, POINTS_MAX, POINTS_MIN, SHAPE_NAME_MAX, shapeMask } from './ui/shapeGeometry.js';
+import { newBudget } from './ui/canvasLayout.js';
 
 /** Button aus der Config (modules.controls.buttons): nur noch Vorgabe, bis es buttons-<profil>.json gibt. */
 interface ConfigButton {
@@ -454,7 +455,9 @@ const mod: BhModule = {
      * ginge nicht): Der Nutzer muss erst selbst Platz schaffen.
      */
     function changeOccupancy(plans: { profile: ProfileId; occ: Occupancy; fixed: ReadonlySet<string> }[], relocate: boolean, what: string): OccupancyResult | { conflict: unknown } {
-      const planned = plans.map((x) => ({ profile: x.profile, plan: canvas.planChange(x.profile, x.occ, x.fixed) }));
+      // Ein Prüfbudget für den ganzen Vorgang (alle Profile und Anordnungen)
+      const budget = newBudget();
+      const planned = plans.map((x) => ({ profile: x.profile, plan: canvas.planChange(x.profile, x.occ, x.fixed, budget) }));
       const conflicts: LayoutConflict[] = planned.flatMap((x) => x.plan.conflicts);
       const stuck = conflicts.filter((c) => c.unplaced.length);
       if (conflicts.length && (!relocate || stuck.length)) {

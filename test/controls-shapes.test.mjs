@@ -220,11 +220,15 @@ test('Invarianten: Fläche, Rand, Fokusring und Klickfläche liegen in der Maske
         const ys = Number.isInteger(py) ? [py - 1, py] : [Math.floor(py)];
         assert.ok(xs.some((x) => ys.some((y) => occupied(x, y))), `Form ${i} ${W}×${H}: Ecke ${px},${py}`);
       }
-      // Beschriftungsfeld: volle Zellen (automatisch) bzw. ganz in der Form
+      // Beschriftungsfeld: volle Zellen (automatisch, gerade Größe) bzw. ganz in der Form (ungerade: gestreckt)
       const lb = labelBox(s, W, H);
       const areas = cellAreas(s, W, H);
       if (!(lb.x === 0 && lb.y === 0 && lb.w === W && lb.h === H)) {
-        for (let y = lb.y; y < lb.y + lb.h; y++) for (let x = lb.x; x < lb.x + lb.w; x++) assert.ok(areas[y * W + x] >= 1 - AREA_EPS, `Form ${i}: Beschriftung in voller Zelle`);
+        if ([lb.x, lb.y, lb.w, lb.h].every(Number.isInteger)) {
+          for (let y = lb.y; y < lb.y + lb.h; y++) for (let x = lb.x; x < lb.x + lb.w; x++) assert.ok(areas[y * W + x] >= 1 - AREA_EPS, `Form ${i}: Beschriftung in voller Zelle`);
+        } else {
+          for (let y = lb.y + 1 / 16; y < lb.y + lb.h; y += 1 / 8) for (let x = lb.x + 1 / 16; x < lb.x + lb.w; x += 1 / 8) assert.ok(pointInPolygon(poly, x, y), `Form ${i} ${W}×${H}: Beschriftung in der Form`);
+        }
       }
     }
     // clip-path und SVG-Pfad aus demselben Umriss (gleiche Punktzahl)

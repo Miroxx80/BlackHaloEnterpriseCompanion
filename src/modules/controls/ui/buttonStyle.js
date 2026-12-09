@@ -73,6 +73,12 @@ const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k) && o[k] !== und
 const short = (k) => String(k).slice(0, 16);
 export const isHexColor = (v) => typeof v === 'string' && HEX_RE.test(v);
 
+/**
+ * Wert im Textfeld, wenn im Dialog „Eigene“ gewählt wird: der eingetippte Text, ohne ihn die Farbe, die das Farbfeld
+ * daneben schon zeigt (picked, kleingeschrieben). So gilt immer, was zu sehen ist.
+ */
+export const customColorText = (typed, picked) => (typed.trim() ? typed : isHexColor(picked?.toLowerCase()) ? picked.toLowerCase() : typed);
+
 /** Meldung bei falscher Farbe (auch für das Textfeld im Dialog). */
 export const colorError = (k) => `Farbe für ${COLOR_NAMES[k]} muss im Format #rrggbb sein (z. B. #4fb3ff)`;
 

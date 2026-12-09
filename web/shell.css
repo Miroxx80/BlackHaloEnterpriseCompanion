@@ -412,7 +412,7 @@ body.offline .live i { background: var(--text-faint); animation: none; }
 .key:active, .key.flash { --edge: var(--amber); --face: var(--amber); --fg: var(--on-amber); --cap: var(--on-amber); }
 .key:active .ic-l, .key.flash .ic-l, .key:active .kp-ic, .key.flash .kp-ic { color: var(--on-amber); }
 .key:active .key-meta, .key.flash .key-meta, .key:active .kp-meta, .key.flash .kp-meta { color: var(--on-amber); opacity: .75; }
-.key.failed { --edge: var(--bad); --face: color-mix(in srgb, var(--bad) 18%, var(--s1)); }
+.key.failed { --edge: var(--bad); --face: color-mix(in srgb, var(--bad) 18%, var(--s1)); --fg: var(--text); --cap: var(--text-dim); }
 .key.failed .ic-l, .key.failed .kp-ic { color: var(--bad); }
 .key.failed .key-meta, .key.failed .kp-meta { color: var(--bad); }
 /* Wackeln bei Fehler bewegt nur den Inhalt, nie Klickfläche, Fläche oder Rand: sonst ragte der Knopf für einen Moment
@@ -987,12 +987,15 @@ body.offline .key { opacity: .55; }
 .cv-item.is-invalid .cv-size { border-color: var(--bad); color: var(--bad); }
 /* Button mit eigener Form: Das Rechteck fängt nichts ab (in einer Aussparung darf ein anderes Element liegen). Treffer
    nur im Umriss (Knopf, Greiffläche); Inhalt, Griff, Größenanzeige und Eck-Griff im Beschriftungsfeld (--lb-*, Zellen);
-   Rahmen und Zustände folgen dem Umriss statt dem Rechteck. */
+   Rahmen und Zustände folgen dem Umriss statt dem Rechteck. Der Innenabstand im Feld (8 px je Seite) ist höchstens halb
+   so groß wie das Feld: Sonst würde der Knopf größer als sein Element, und der clip-path (Prozent des Knopfs) ragte über
+   die belegten Zellen hinaus. */
 .cv-item.is-custom { pointer-events: none; }
 .cv:not(.is-editing) .cv-item.is-custom > .key { pointer-events: auto; }
 .cv-item.is-custom > .key[data-shape="custom"] {
-  padding: calc(var(--lb-y, 0) * var(--cell) + 8px) calc((var(--w) - var(--lb-x, 0) - var(--lb-w, var(--w))) * var(--cell) + 8px)
-    calc((var(--h) - var(--lb-y, 0) - var(--lb-h, var(--h))) * var(--cell) + 8px) calc(var(--lb-x, 0) * var(--cell) + 8px);
+  --lb-pad-x: min(8px, var(--lb-w, var(--w)) * var(--cell) / 2); --lb-pad-y: min(8px, var(--lb-h, var(--h)) * var(--cell) / 2);
+  padding: calc(var(--lb-y, 0) * var(--cell) + var(--lb-pad-y)) calc((var(--w) - var(--lb-x, 0) - var(--lb-w, var(--w))) * var(--cell) + var(--lb-pad-x))
+    calc((var(--h) - var(--lb-y, 0) - var(--lb-h, var(--h))) * var(--cell) + var(--lb-pad-y)) calc(var(--lb-x, 0) * var(--cell) + var(--lb-pad-x));
 }
 /* Größenstufen (@container oben) richten sich bei eigener Form nach dem Beschriftungsfeld (Inhaltsbox des Knopfs), nicht
    nach dem ganzen Rechteck. Wird es knapp, fallen erst Zeile darunter, Taste und Symbol weg, nie die Beschriftung. */

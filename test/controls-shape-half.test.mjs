@@ -123,6 +123,19 @@ test('Bestehende ganzzahlige Formen: unverändert gültig, gleiche Normalisierun
 
 // ---- Beschriftungsfeld (Blockraster, Option A) ----
 
+/** Liegt der Punkt im Polygon (gerade/ungerade Regel)? */
+function inPolygon(poly, px, py) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i];
+    const [xj, yj] = poly[j];
+    if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+/** Feld relativ zum Button (Anteile 0..1): bleibt gleich, wenn es nur mitgestreckt wird. */
+const rel = (b, W, H) => [b.x / W, b.y / H, b.w / W, b.h / H].map((v) => Math.round(v * 1e9) / 1e9);
+
 test('labelBox: gerade Größen = doppelte Regel bis 0.3.9 (auch ½-Formen), Kanten auf dem 24-px-Blockraster, nie außerhalb', () => {
   const r = rng(77);
   const shapes = [];
@@ -135,44 +148,115 @@ test('labelBox: gerade Größen = doppelte Regel bis 0.3.9 (auch ½-Formen), Kan
     }
   }
   assert.ok(compared >= 90);
-  // Größe 16..40 in 12-px-Schritten (Breite und Höhe): Kanten gerade oder am Rand, Feld nur aus vollen Zellen
+  // Größe 16..40 in 12-px-Schritten (Breite und Höhe)
   for (const s of shapes.slice(0, 8)) {
     for (let W = 16; W <= 40; W++) {
-      const H = Math.round((W * 3) / 4);
-      const lb = labelBox(s, W, H);
-      for (const [v, max] of [[lb.x, W], [lb.x + lb.w, W], [lb.y, H], [lb.y + lb.h, H]]) assert.ok(v % 2 === 0 || v === max, `${W}×${H}: Kante ${v}`);
-      if (lb.w === W && lb.h === H) continue; // kein voller Block: ganzes Rechteck
-      const a = cellAreas(s, W, H);
-      for (let y = lb.y; y < lb.y + lb.h; y++) for (let x = lb.x; x < lb.x + lb.w; x++) assert.ok(a[y * W + x] >= 1 - AREA_EPS, `${W}×${H}: Zelle ${x},${y}`);
+      for (const H of [Math.round((W * 3) / 4), Math.round((W * 3) / 4) + 1]) {
+        const lb = labelBox(s, W, H);
+        const We = W - (W % 2);
+        const He = H - (H % 2);
+        if (We === W && He === H) {
+          // Gerade: Kanten auf dem Blockraster, Feld nur aus vollen Zellen, jede Seite mindestens ein Block
+          for (const v of [lb.x, lb.x + lb.w, lb.y, lb.y + lb.h]) assert.ok(Number.isInteger(v) && v % 2 === 0, `${W}×${H}: Kante ${v}`);
+          if (lb.w === W && lb.h === H) continue; // kein voller Block: ganzes Rechteck
+          const a = cellAreas(s, W, H);
+          for (let y = lb.y; y < lb.y + lb.h; y++) for (let x = lb.x; x < lb.x + lb.w; x++) assert.ok(a[y * W + x] >= 1 - AREA_EPS, `${W}×${H}: Zelle ${x},${y}`);
+        } else {
+          // Ungerade: das Feld der nächstkleineren geraden Größe, mitgestreckt
+          assert.deepEqual(rel(lb, W, H), rel(labelBox(s, We, He), We, He), `${W}×${H}`);
+        }
+        assert.ok(lb.w >= 2 && lb.h >= 2, `${W}×${H}: Feld mindestens 24 px (${lb.w}×${lb.h})`);
+        if (lb.w === W && lb.h === H) continue;
+        // Unabhängig nachgerechnet: Punkte im Feld (Raster 1/8 Zelle, ohne Rand) liegen im gestreckten Umriss
+        const poly = scaledPolygon(s, W, H);
+        for (let y = lb.y + 1 / 16; y < lb.y + lb.h; y += 1 / 8) {
+          for (let x = lb.x + 1 / 16; x < lb.x + lb.w; x += 1 / 8) assert.ok(inPolygon(poly, x, y), `${W}×${H}: Punkt ${x},${y} außerhalb`);
+        }
+      }
     }
   }
 });
 
-test('labelBox beim Vergrößern in 12-px-Schritten: kein Pendeln um einzelne Zellen', () => {
-  // Rechteck, Haus, Keil: Breite 16..40 bei fester Höhe; das Feld wächst monoton (nie kleiner bei größerem Button)
+test('labelBox beim Ändern der Größe in 12-px-Schritten: kein Pendeln, Wechsel nur an geraden Grenzen', () => {
   const shapes = [
     geo({ points: [{ x: 0, y: 0 }, { x: 8, y: 0 }, { x: 8, y: 6 }, { x: 0, y: 6 }] }),
     geo({ points: [{ x: 0, y: 2 }, { x: 6, y: 0 }, { x: 11, y: 1, bulge: 3 }, { x: 11, y: 10 }, { x: 4, y: 10 }, { x: 4, y: 6 }, { x: 0, y: 6 }] }),
     geo({ points: [{ x: 0.5, y: 0 }, { x: 8, y: 0 }, { x: 7.5, y: 6 }, { x: 0, y: 6 }] }),
+    geo({ points: [{ x: 0, y: 0 }, { x: 0.5, y: 0 }, { x: 4, y: 2.5 }, { x: 4, y: 3 }, { x: 3.5, y: 3 }, { x: 0, y: 0.5 }] }),
   ];
   for (const s of shapes) {
-    let prevArea = 0;
-    let prevX = -1;
-    for (let W = 16; W <= 40; W++) {
-      const lb = labelBox(s, W, 12);
-      if (lb.w * lb.h < prevArea) {
-        // Erlaubt nur, wenn der letzte (halbe) Block wegfällt: dann liegt die Kante auf dem Blockraster
-        assert.ok((lb.x + lb.w) % 2 === 0, `${W}: kleiner geworden`);
+    for (const [W0, H0, dW, dH] of [[16, 12, 1, 0], [16, 12, 0, 1], [16, 12, 1, 1]]) {
+      // Ungerade Stufe = mitgestreckte gerade Stufe davor: Das Feld kann nie A-B-A pendeln
+      for (let i = 1; i <= 24; i += 2) {
+        const W = W0 + i * dW;
+        const H = H0 + i * dH;
+        assert.deepEqual(rel(labelBox(s, W, H), W, H), rel(labelBox(s, W - dW, H - dH), W - dW, H - dH), `${s.w}×${s.h} bei ${W}×${H}`);
       }
-      // Linke Kante springt nicht zwischen Nachbargrößen hin und her (höchstens ein Wechsel je 2 Zellen Breite)
-      if (prevX >= 0) assert.ok(Math.abs(lb.x - prevX) <= 2, `${W}: x ${prevX} -> ${lb.x}`);
-      prevArea = lb.w * lb.h;
-      prevX = lb.x;
     }
   }
+  // Beispiel aus dem Bugtest (Haus, Höhe 20 -> 16 in 12-px-Schritten): Oberkante in px 48, 50.7, 48, 25.5, 24 statt
+  // 48, 24, 48, 24, 24 (ungerade Höhe: Feld der Höhe darunter, mitgestreckt)
+  const house = shapes[1];
+  const tops = [20, 19, 18, 17, 16].map((H) => labelBox(house, 16, H).y * 12);
+  assert.deepEqual(tops.map((v) => Math.round(v * 10) / 10), [48, 50.7, 48, 25.5, 24]);
 });
 
 // ---- Editor: Maske, Vorlagen, Auswahl ----
+
+/** CSS-Ausdruck mit var(), calc(), min() und px auswerten (nur was shell.css hier benutzt). */
+function cssValue(expr, vars) {
+  let e = expr;
+  for (let i = 0; i < 10 && e.includes('var('); i++) e = e.replace(/var\(--([\w-]+)(?:,\s*([^()]*))?\)/g, (_, n, fb) => String(vars[n] ?? fb));
+  e = e.replace(/(\d)px/g, '$1').replace(/calc\(/g, '(').replace(/min\(/g, 'Math.min(');
+  assert.match(e, /^(Math\.min|[\d\s.+\-*/(),e])+$/, `nicht auswertbar: ${e}`);
+  return Function(`return ${e}`)();
+}
+/** Werte einer Kurzschreibweise (Trennung an Leerzeichen außerhalb von Klammern). */
+function splitTop(v) {
+  const out = [''];
+  let depth = 0;
+  for (const ch of v.trim()) {
+    if (ch === '(') depth++;
+    if (ch === ')') depth--;
+    if (/\s/.test(ch) && depth === 0) {
+      if (out.at(-1)) out.push('');
+    } else out[out.length - 1] += ch;
+  }
+  return out.filter(Boolean);
+}
+
+test('shell.css: Innenabstand im Beschriftungsfeld macht den Knopf nie größer als sein Element (Clip bleibt in der Maske)', () => {
+  const css = readFileSync(new URL('../web/shell.css', import.meta.url), 'utf8');
+  const sel = '.cv-item.is-custom > .key[data-shape="custom"] {';
+  let i = css.indexOf(sel);
+  while (i >= 0 && !css.slice(i, css.indexOf('}', i)).includes('padding:')) i = css.indexOf(sel, i + 1);
+  assert.ok(i >= 0, 'Regel mit padding fehlt');
+  const rule = css.slice(i + sel.length, css.indexOf('}', i));
+  const decl = Object.fromEntries(rule.split(';').map((d) => d.trim()).filter(Boolean).map((d) => [d.slice(0, d.indexOf(':')).trim(), d.slice(d.indexOf(':') + 1).trim()]));
+  const [top, right, bottom, left] = splitTop(decl.padding);
+  const r = rng(5);
+  const boxes = [];
+  for (let n = 0; n < 400; n++) {
+    const W = ri(r, 8, 60);
+    const H = ri(r, 6, 40);
+    // auch winzige und gebrochene Felder (eigenes Feld, gestreckt) und das ganze Rechteck
+    const w = n % 7 === 0 ? W : Math.max(0.05, r() * Math.min(W, n % 3 ? 3 : W));
+    const h = n % 7 === 0 ? H : Math.max(0.05, r() * Math.min(H, n % 3 ? 3 : H));
+    boxes.push({ W, H, x: n % 7 === 0 ? 0 : r() * (W - w), y: n % 7 === 0 ? 0 : r() * (H - h), w, h });
+  }
+  boxes.push({ W: 13, H: 9, x: 12, y: 8, w: 1, h: 1 }); // Beispiel aus dem Bugtest (Feld 12 × 12 px)
+  for (const b of boxes) {
+    const vars = { cell: '12px', w: b.W, h: b.H, 'lb-x': b.x, 'lb-y': b.y, 'lb-w': b.w, 'lb-h': b.h };
+    vars['lb-pad-x'] = cssValue(decl['--lb-pad-x'], vars);
+    vars['lb-pad-y'] = cssValue(decl['--lb-pad-y'], vars);
+    const [t, rt, bt, lt] = [top, right, bottom, left].map((v) => cssValue(v, vars));
+    const at = `${b.W}×${b.H} Feld ${JSON.stringify(b)}`;
+    assert.ok(lt + rt <= b.W * 12 + 1e-9 && t + bt <= b.H * 12 + 1e-9, `${at}: Knopf größer als das Element`);
+    // Ab 16 px bleibt der Innenabstand 8 px, sonst die halbe Feldgröße (Inhalt dann 0 breit, nie negativ)
+    assert.ok(Math.abs(lt - (b.x * 12 + Math.min(8, (b.w * 12) / 2))) < 1e-9, at);
+    assert.ok(Math.abs(t - (b.y * 12 + Math.min(8, (b.h * 12) / 2))) < 1e-9, at);
+  }
+});
 
 test('Editor-Maske: 12-px-Zellen bei 1:1 (2w × 2h), deckt den Umriss', () => {
   const r = rng(3);

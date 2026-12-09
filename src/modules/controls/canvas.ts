@@ -577,9 +577,11 @@ export interface CanvasStore {
   devices(): CanvasDevice[];
   /**
    * Prüft alle gespeicherten Anordnungen eines Profils gegen eine neue Belegung (z. B. neue Form eines Buttons).
-   * fixed: Elemente, die beim Neu-Platzieren bleiben, wo sie sind. Ändert nichts, bis apply() aufgerufen wird.
+   * fixed: Elemente, die beim Neu-Platzieren bleiben, wo sie sind. budget: Prüfbudget für alle Anordnungen zusammen
+   * (ohne: ein neues mit SEARCH_BUDGET); ist es aufgebraucht, gelten die Elemente der übrigen Konflikte als ohne Platz.
+   * Ändert nichts, bis apply() aufgerufen wird.
    */
-  planChange(profile: ProfileId, occ: Occupancy, fixed: ReadonlySet<string>): OccupancyPlan;
+  planChange(profile: ProfileId, occ: Occupancy, fixed: ReadonlySet<string>, budget?: SearchBudget): OccupancyPlan;
 }
 
 const empty = (): CanvasLayout => ({ version: LAYOUT_VERSION, cell: CANVAS_CELL, name: '', updatedAt: null, items: {}, decor: {}, hidden: [] });
@@ -740,7 +742,7 @@ export function createCanvasStore(opts: {
       // Neueste zuerst, Geräte ohne Zeitpunkt (ältere Dateien) am Ende
       return list.sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '') || a.device.localeCompare(b.device));
     },
-    planChange(profile, occ, fixed) {
+    planChange(profile, occ, fixed, budget = newBudget()) {
       const p: ProfileId = profile === 'ptu' ? 'ptu' : 'live';
       const changes: { device: string; layout: CanvasLayout }[] = [];
       const conflicts: LayoutConflict[] = [];
@@ -749,7 +751,8 @@ export function createCanvasStore(opts: {
         const current = load(join(dir, `${device}-${p}.json`), p, () => {});
         const pairs = layoutConflicts(current, occ);
         if (!pairs.length) continue;
-        const { layout, moved, unplaced } = relocateLayout(current, occ, fixed);
+        // Ein Budget für alle Anordnungen: Viele volle Anordnungen blockieren den Server sonst ein Vielfaches
+        const { layout, moved, unplaced } = relocateLayout(current, occ, fixed, budget);
         conflicts.push({ profile: p, device, name: current.name, pairs, moved, unplaced });
         changes.push({ device, layout });
       }

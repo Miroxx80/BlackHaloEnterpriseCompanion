@@ -31,6 +31,7 @@ export const SLANT_PX: number;
 export const ROUND_PX: number;
 
 export function isHexColor(v: unknown): v is string;
+export function customColorText(typed: string, picked: string | null | undefined): string;
 export function colorError(k: StyleColor): string;
 export function checkStyle(raw: unknown): { style: ButtonStyle | null; error?: undefined } | { error: string; style?: undefined };
 export function sanitizeStyle(raw: unknown): { style: ButtonStyle | null; dropped: string[] };
