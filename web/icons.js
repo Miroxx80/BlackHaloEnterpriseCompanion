@@ -17,6 +17,7 @@ const ICONS = {
   // Allgemein
   reset: '<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v5h-5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
   wrench: '<path d="M14.5 3.5a5 5 0 0 0-5.3 6.6L3 16.3 7.7 21l6.2-6.2a5 5 0 0 0 6.6-5.3l-3 3-3.3-.7-.7-3.3z"/>',
   check: '<path d="M3 4h18v16H3z"/><path d="M7.5 12.5l3 3 6-7"/>',

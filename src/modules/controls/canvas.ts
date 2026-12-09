@@ -1,7 +1,8 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { constants as fsConstants, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isObject } from '../../core/json.js';
 import type { ProfileId } from '../../core/types.js';
+import { CELL, LAYOUT_VERSION, newBudget, type SearchBudget } from './ui/canvasLayout.js';
 import { growMask, type CellMask } from './ui/shapeGeometry.js';
 import {
   bodyRect, GROUP_LIMITS, GROUP_STYLES, GROUP_TEXT_MAX, isGroupId, isGroupStyle, MAX_GROUPS, membership, pairConflict, solidConflict, type GroupStyle,
@@ -25,14 +26,20 @@ import {
  * Gruppenrahmen ("#g-...", experimentell): Rahmen mit Titelleiste im Hintergrund. Ein anderes Element liegt ganz in
  * seinem Körper (dann ist es Mitglied) oder ganz außerhalb des Rahmens; Rahmen schneiden sich nicht. Die Regeln und die
  * abgeleitete Mitgliedschaft stehen in ui/groupGeometry.js (dieselbe Datei prüft in der Oberfläche).
+ *
+ * Raster: Ab Version 2 (0.3.10) ist eine Zelle 12 px groß, bis 0.3.9 (Version 1) waren es 24 px. Dateien der Version 1
+ * werden beim nachsichtigen Lesen umgerechnet (migrateV1: alle Lagen und Größen ×2, gleiche Pixel), gespeichert wird
+ * nur Version 2. Vor dem ersten Überschreiben einer Datei der Version 1 bleibt eine Kopie <datei>.json.v1 liegen (für
+ * die Rückkehr zu einer älteren Version). Grenzen werden in px gedacht (Button mindestens 96 × 72 px usw.).
  */
 
-/** Dateiformat-Version. */
-const LAYOUT_VERSION = 1;
-/** Kantenlänge einer Rasterzelle in Pixeln (nur Information für die Oberfläche). */
-const CANVAS_CELL = 24;
-/** Größte Ausdehnung der Fläche in Zellen (x + w und y + h). */
-const CANVAS_MAX = 400;
+/** Dateiformat-Version (2: Zellen zu 12 px) und Kantenlänge einer Zelle in px: aus ui/canvasLayout.js wie in der Oberfläche. */
+export { LAYOUT_VERSION };
+export const CANVAS_CELL: number = CELL;
+/** Kantenlänge einer Zelle in Version 1 (bis 0.3.9). */
+const V1_CELL = 24;
+/** Größte Ausdehnung der Fläche in Zellen (x + w und y + h): 800 Zellen = 9600 px. */
+const CANVAS_MAX = 800;
 /**
  * Feste Elemente neben den Buttons. Ihre IDs beginnen mit "@"; Buttons behalten ihre ID aus der Config
  * (siehe buttonKey), deshalb kann keine Button-ID mit einem Panel zusammenfallen.
@@ -57,14 +64,22 @@ export const NAME_MAX = 40;
 
 export type ElementType = 'button' | 'panel';
 export type DecorType = 'heading' | 'line' | 'group';
-/** Kleinste und größte Größe je Elementart in Zellen. Trennlinie: zusätzlich genau 1 Zelle dick (siehe checkRect). */
+/**
+ * Kleinste und größte Größe je Elementart in Zellen (in px: Button 96 × 72 bis 1920 × 1440, Panel 192 × 144 bis
+ * 1920 × 1440, Überschrift 72 × 24 bis 1920 × 96). Trennlinie: zusätzlich genau LINE_THICK Zellen (24 px) dick und
+ * mindestens LINE_MIN Zellen (48 px) lang (siehe checkRect). Muss zu LIMITS in ui/canvasLayout.js passen.
+ */
 const SIZE_LIMITS: Record<ElementType | DecorType, { minW: number; minH: number; maxW: number; maxH: number }> = {
-  button: { minW: 4, minH: 3, maxW: 80, maxH: 60 },
-  panel: { minW: 8, minH: 6, maxW: 80, maxH: 60 },
-  heading: { minW: 3, minH: 1, maxW: 80, maxH: 4 },
-  line: { minW: 1, minH: 1, maxW: 80, maxH: 60 },
+  button: { minW: 8, minH: 6, maxW: 160, maxH: 120 },
+  panel: { minW: 16, minH: 12, maxW: 160, maxH: 120 },
+  heading: { minW: 6, minH: 2, maxW: 160, maxH: 8 },
+  line: { minW: 2, minH: 2, maxW: 160, maxH: 120 },
   group: GROUP_LIMITS,
 };
+const LINE_THICK = 2;
+const LINE_MIN = 4;
+/** Abstand beim Neu-Platzieren (24 px, wie GAP in ui/canvasLayout.js). */
+const GAP = 2;
 
 /** ID eines Gestaltungselements: "#h-" (Überschrift), "#l-" (Trennlinie) oder "#g-" (Gruppenrahmen) und 8 Zeichen a-z/0-9. */
 const DECOR_ID_RE = /^#([hlg])-[a-z0-9]{8}$/;
@@ -95,14 +110,21 @@ export interface CanvasLayout {
 /** Eintrag der Geräteliste (nur diese Angaben, keine Positionen). */
 export interface CanvasDevice { device: string; name: string; updatedAt: string | null; items: number }
 
-/** Ungültige Anordnung (status 400) oder gesperrte Änderung (status 403, z. B. Gruppenrahmen bei ausgeschaltetem Schalter). */
+/**
+ * Ungültige Anordnung (status 400), gesperrte Änderung (status 403, z. B. Gruppenrahmen bei ausgeschaltetem Schalter)
+ * oder veraltete Seite (status 409, code 'veraltet'). code: Kennung für die Oberfläche (optional).
+ */
 export class CanvasError extends Error {
   status?: number;
-  constructor(message: string, status?: number) {
+  code?: string;
+  constructor(message: string, status?: number, code?: string) {
     super(message);
     if (status !== undefined) this.status = status;
+    if (code !== undefined) this.code = code;
   }
 }
+/** Meldung an eine Seite einer älteren Version (Raster 24 px), die eine Anordnung speichern will. */
+const STALE_MESSAGE = 'Diese Seite stammt von einer älteren Version und kann die Anordnung nicht mehr speichern. Bitte die Seite neu laden.';
 /** Meldung, wenn Gruppenrahmen angelegt oder in Titel/Stil geändert werden, obwohl die experimentelle Funktion aus ist. */
 const GROUP_GATE_MESSAGE =
   'Gruppenrahmen sind eine experimentelle Funktion: Neue Rahmen anlegen und Titel oder Stil ändern geht nur mit eingeschaltetem Schalter „Experimentelle Funktionen“ (Einstellungen → Allgemein). Verschieben, Größe ändern und Löschen gehen immer.';
@@ -117,7 +139,10 @@ const RECTS: Occupancy = () => null;
 /** Geräte-ID: nur eine UUID (wie crypto.randomUUID()), kleingeschrieben. Alles andere wird nie zu einem Pfad. */
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const DEVICE_RE = new RegExp(`^${UUID}$`);
-/** Anordnung oder (falls nur die noch da ist) ihre Sicherung. */
+/**
+ * Anordnung oder (falls nur die noch da ist) ihre Sicherung. Die Kopie aus Version 1 (.json.v1) passt absichtlich nicht:
+ * Sie zählt nicht zu MAX_LAYOUT_FILES und erscheint nicht in der Geräteliste.
+ */
 const FILE_RE = new RegExp(`^(${UUID})-(live|ptu)\\.json(?:\\.bak)?$`);
 function isDeviceId(v: unknown): v is string {
   return typeof v === 'string' && DEVICE_RE.test(v);
@@ -174,15 +199,51 @@ function checkRect(v: unknown, type: ElementType | DecorType, keys = ITEM_KEYS):
   const extra = Object.keys(v).filter((k) => !keys.includes(k));
   if (extra.length) return `unbekannte Felder ${extra.slice(0, 5).join(', ')}`;
   const { x, y, w, h } = v;
-  if (!isInt(x) || !isInt(y) || !isInt(w) || !isInt(h)) return 'x, y, w und h müssen ganze Zahlen sein';
+  if (!isInt(x) || !isInt(y) || !isInt(w) || !isInt(h)) return `x, y, w und h müssen ganze Zahlen sein (Raster ${CANVAS_CELL} px)`;
   const lim = SIZE_LIMITS[type];
-  if (w < lim.minW || h < lim.minH) return `mindestens ${lim.minW}×${lim.minH} Zellen groß`;
-  if (w > lim.maxW || h > lim.maxH) return `höchstens ${lim.maxW}×${lim.maxH} Zellen groß`;
-  if (type === 'line' && (Math.min(w, h) !== 1 || Math.max(w, h) < 2)) return 'Trennlinie muss 1 Zelle dick und mindestens 2 Zellen lang sein';
+  const px = (a: number, b: number) => `${a}×${b} Zellen (${a * CANVAS_CELL}×${b * CANVAS_CELL} px)`;
+  const what = type === 'button' ? 'Button' : type === 'panel' ? 'Panel' : DECOR_NAME[type];
+  if (type === 'line') {
+    if (Math.min(w, h) !== LINE_THICK || Math.max(w, h) < LINE_MIN || w > lim.maxW || h > lim.maxH) {
+      if (w > lim.maxW || h > lim.maxH) return `${what} darf höchstens ${px(lim.maxW, lim.maxH)} groß sein`;
+      return `Trennlinie muss ${LINE_THICK} Zellen (${LINE_THICK * CANVAS_CELL} px) dick und mindestens ${LINE_MIN} Zellen (${LINE_MIN * CANVAS_CELL} px) lang sein`;
+    }
+  } else {
+    if (w < lim.minW || h < lim.minH) return `${what} muss mindestens ${px(lim.minW, lim.minH)} groß sein`;
+    if (w > lim.maxW || h > lim.maxH) return `${what} darf höchstens ${px(lim.maxW, lim.maxH)} groß sein`;
+  }
   if (x < 0 || y < 0) return 'liegt links oder oberhalb der Fläche';
-  if (x + w > CANVAS_MAX || y + h > CANVAS_MAX) return `ragt über die Fläche hinaus (höchstens ${CANVAS_MAX} Zellen)`;
+  if (x + w > CANVAS_MAX || y + h > CANVAS_MAX) return `ragt über die Fläche hinaus (liegt außerhalb der Fläche: höchstens ${CANVAS_MAX} Zellen = ${CANVAS_MAX * CANVAS_CELL} px)`;
   return null;
 }
+
+/**
+ * Anordnung der Version 1 (Zellen zu 24 px, bis 0.3.9) in Version 2 (12 px) umrechnen: x, y, w und h aller Einträge
+ * in items und decor ×2 (gleiche Pixel), version 2, cell 12. Alles andere (Name, Texte, Stile, Reihenfolge, hidden,
+ * updatedAt) bleibt. Rein: raw wird nicht verändert. Einträge, die keine Objekte sind oder keine Zahlen haben, bleiben
+ * unverändert (die Prüfung danach lässt sie weg). Nur für das nachsichtige Lesen gespeicherter Dateien.
+ */
+export function migrateV1(raw: Record<string, unknown>): Record<string, unknown> {
+  const f = V1_CELL / CANVAS_CELL;
+  const scale = (v: unknown) => {
+    if (!isObject(v)) return v;
+    const out: Record<string, unknown> = { ...v };
+    for (const k of ITEM_KEYS) if (typeof out[k] === 'number') out[k] = (out[k] as number) * f;
+    return out;
+  };
+  const map = (o: unknown) => {
+    if (!isObject(o)) return o;
+    const out: Record<string, unknown> = Object.create(null);
+    for (const [k, v] of Object.entries(o)) out[k] = scale(v);
+    return out;
+  };
+  const out: Record<string, unknown> = { ...raw, version: LAYOUT_VERSION, cell: CANVAS_CELL };
+  if ('items' in raw) out.items = map(raw.items);
+  if ('decor' in raw) out.decor = map(raw.decor);
+  return out;
+}
+/** Ist raw eine Anordnung der Version 1 (version 1, cell 24 oder ohne cell)? */
+const isV1 = (raw: Record<string, unknown>) => raw.version === 1 && (raw.cell === undefined || raw.cell === V1_CELL);
 
 /**
  * Prüft eine Anordnung. known: erlaubte Element-IDs mit ihrer Art; occ: Belegung der Elemente (Masken).
@@ -190,11 +251,20 @@ function checkRect(v: unknown, type: ElementType | DecorType, keys = ITEM_KEYS):
  * bleibt das erste; die Oberfläche gibt den weggelassenen einen freien Platz).
  * Sonst (beim Speichern) führt jeder Fehler zu CanvasError.
  */
-function parseCanvas(raw: unknown, known: ReadonlyMap<string, ElementType>, { lenient = false, occ = RECTS }: { lenient?: boolean; occ?: Occupancy } = {}): CanvasLayout {
-  if (!isObject(raw)) throw new CanvasError('Anordnung muss ein Objekt sein');
+function parseCanvas(input: unknown, known: ReadonlyMap<string, ElementType>, { lenient = false, occ = RECTS }: { lenient?: boolean; occ?: Occupancy } = {}): CanvasLayout {
+  if (!isObject(input)) throw new CanvasError('Anordnung muss ein Objekt sein');
+  let raw: Record<string, unknown> = input;
+  if (lenient) {
+    // Datei aus 0.3.9 oder älter: einmalig beim Lesen umrechnen (geschrieben wird erst beim nächsten Speichern)
+    if (isV1(raw)) raw = migrateV1(raw);
+    if (raw.version !== LAYOUT_VERSION) throw new CanvasError(`Anordnung hat unbekannte Version ${String(raw.version).slice(0, 16)}`);
+  } else {
+    // Seite einer älteren Version (rechnet in 24-px-Zellen): klar ablehnen, sie soll neu laden
+    if (raw.version === 1 || raw.cell === V1_CELL) throw new CanvasError(STALE_MESSAGE, 409, 'veraltet');
+    if (raw.version !== LAYOUT_VERSION) throw new CanvasError(`version muss ${LAYOUT_VERSION} sein`);
+  }
   const extra = Object.keys(raw).filter((k) => !(lenient ? FILE_KEYS : PUT_KEYS).includes(k));
   if (extra.length) throw new CanvasError(`Unbekannte Felder: ${extra.slice(0, 5).join(', ')}`);
-  if (raw.version !== LAYOUT_VERSION) throw new CanvasError(`version muss ${LAYOUT_VERSION} sein`);
   if (raw.cell !== undefined && raw.cell !== CANVAS_CELL) throw new CanvasError(`cell muss ${CANVAS_CELL} sein`);
   if (!isObject(raw.items)) throw new CanvasError('items muss ein Objekt sein');
   if (raw.decor !== undefined && !isObject(raw.decor)) throw new CanvasError('decor muss ein Objekt sein');
@@ -344,22 +414,38 @@ export function layoutConflicts(layout: CanvasLayout, occ: Occupancy): [string, 
   return pairs;
 }
 
-/** Suchbereich von findSpot: Spalten x0 bis cols - w, Zeilen y0 bzw. fromY bis maxY - h; solid siehe hits. */
-interface SpotArea { x0?: number; y0?: number; maxY?: number; solid?: boolean }
+/**
+ * Suchbereich von findSpot: Spalten x0 bis cols - w, Zeilen y0 bzw. fromY bis maxY - h; solid siehe hits; budget:
+ * gemeinsames Prüfbudget des Vorgangs (siehe findFree in ui/canvasLayout.js).
+ */
+interface SpotArea { x0?: number; y0?: number; maxY?: number; solid?: boolean; budget?: SearchBudget }
+const ceilTo = (v: number, step: number) => Math.ceil(v / step) * step;
 
 /**
  * Erster freier Platz (zeilenweise ab fromY, Spalten 0 bis cols - w) für ein Element mit dieser Belegung, mit gap Zellen
  * Abstand zu allem in placed (das vergrößerte Rechteck wird mit denselben Regeln geprüft). area: kleinerer Suchbereich
- * (z. B. der Körper eines Gruppenrahmens) und Solid-Modus. null, wenn nichts frei ist.
+ * (z. B. der Körper eines Gruppenrahmens), Solid-Modus und Prüfbudget. null, wenn nichts frei ist oder das Budget
+ * aufgebraucht. Suchraster wie findFree in ui/canvasLayout.js: erst gerade x/y (24-px-Raster), dann jede Zelle; Zeilen
+ * höchstens bis unter das unterste Element (plus Abstand), ab dort ist jede Lage frei.
  */
 function findSpot(placed: Placed[], rect: CanvasRect, mask: CellMask | null, cols: number, fromY: number, gap: number, area: SpotArea = {}): CanvasRect | null {
   const { w, h } = rect;
   const grown = growMask(mask, w, h, gap);
-  const { x0 = 0, y0 = 0, maxY = CANVAS_MAX, solid = false } = area;
+  const { x0 = 0, y0 = 0, maxY = CANVAS_MAX, solid = false, budget = newBudget() } = area;
   const lastX = Math.min(cols, CANVAS_MAX) - w;
-  for (let y = Math.max(y0, fromY); y + h <= Math.min(maxY, CANVAS_MAX); y++) {
-    for (let x = x0; x <= lastX; x++) {
-      if (!hits(placed, { x: x - gap, y: y - gap, w: w + 2 * gap, h: h + 2 * gap }, grown, false, solid)) return { x, y, w, h };
+  const lastRow = Math.min(maxY, CANVAS_MAX) - h;
+  const start = Math.max(y0, fromY);
+  let below = 0;
+  for (const p of placed) below = Math.max(below, p.rect.y + p.rect.h + gap);
+  for (const step of [2, 1]) {
+    const lastY = Math.min(lastRow, Math.max(ceilTo(start, step), ceilTo(below, step)));
+    for (let y = ceilTo(start, step); y <= lastY; y += step) {
+      for (let x = ceilTo(x0, step); x <= lastX; x += step) {
+        if (step === 1 && x % 2 === 0 && y % 2 === 0) continue; // schon im ersten Durchgang geprüft
+        if (budget.left <= 0) return null;
+        budget.left--;
+        if (!hits(placed, { x: x - gap, y: y - gap, w: w + 2 * gap, h: h + 2 * gap }, grown, false, solid)) return { x, y, w, h };
+      }
     }
   }
   return null;
@@ -372,17 +458,18 @@ const shifted = (e: Placed, dx: number, dy: number): Placed => ({ ...e, rect: { 
  * Überlappungen nach occ auflösen, immer gleich (deterministisch), in zwei Stufen:
  * 1. Je Gruppenrahmen dessen Mitglieder unter sich: Erst bleiben die Elemente aus fixed (z. B. der Button mit der neuen
  *    Form), dann die anderen in Lesereihenfolge an ihrem Platz, solange dort frei ist. Was nicht frei ist, bekommt den
- *    ersten freien Platz im Körper des Rahmens (1 Zelle Abstand ab seiner Zeile, sonst ab oben, sonst ohne Abstand);
+ *    ersten freien Platz im Körper des Rahmens (GAP Abstand ab seiner Zeile, sonst ab oben, sonst ohne Abstand);
  *    gibt es dort keinen, wandert es auf die oberste Ebene.
  * 2. Oberste Ebene (Rahmen samt Inhalt als Block, freie Elemente, Wanderer) genauso, Rahmen belegen dabei ihr ganzes
- *    Rechteck: Was nicht frei ist, bekommt in Lesereihenfolge den ersten freien Platz ab seiner Zeile (1 Zelle Abstand,
+ *    Rechteck: Was nicht frei ist, bekommt in Lesereihenfolge den ersten freien Platz ab seiner Zeile (GAP Abstand,
  *    innerhalb der bisher genutzten Breite), sonst ab oben, sonst ohne Abstand irgendwo auf der Fläche. Ein Rahmen
  *    nimmt dabei seinen Inhalt mit.
- * Größen bleiben. Ohne Gruppenrahmen gibt es nur Stufe 2. Gibt die neue Anordnung, die verschobenen IDs
- * und die IDs ohne freien Platz zurück. Ist unplaced nicht leer, bleiben diese Elemente an ihrem alten Platz und die
+ * Größen bleiben. Ohne Gruppenrahmen gibt es nur Stufe 2. Alle Suchen teilen sich ein Prüfbudget (budget, Standard
+ * SEARCH_BUDGET): Auf einer übervollen Fläche ist das Ergebnis dann „kein Platz“, statt den Server zu blockieren. Gibt
+ * die neue Anordnung, die verschobenen IDs und die IDs ohne freien Platz zurück. Ist unplaced nicht leer, bleiben diese Elemente an ihrem alten Platz und die
  * Anordnung passt weiter nicht: dann darf sie nicht gespeichert werden.
  */
-export function relocateLayout(layout: CanvasLayout, occ: Occupancy, fixed: ReadonlySet<string> = new Set()): { layout: CanvasLayout; moved: string[]; unplaced: string[] } {
+export function relocateLayout(layout: CanvasLayout, occ: Occupancy, fixed: ReadonlySet<string> = new Set(), budget: SearchBudget = newBudget()): { layout: CanvasLayout; moved: string[]; unplaced: string[] } {
   const all = readingOrder(placedOf(layout, occ));
   const fixedFirst = (list: Placed[]) => [...list.filter((e) => fixed.has(e.id)), ...list.filter((e) => !fixed.has(e.id))];
   const cols = Math.max(1, ...all.map((e) => e.rect.x + e.rect.w));
@@ -403,9 +490,9 @@ export function relocateLayout(layout: CanvasLayout, occ: Occupancy, fixed: Read
     for (const e of moving) {
       // Der Rahmen selbst gehört zur Prüfung: Abstand heißt auch Abstand zum Rahmenrand
       const around = [g, ...kept];
-      const area = { x0: body.x, y0: body.y, maxY: body.y + body.h };
+      const area = { x0: body.x, y0: body.y, maxY: body.y + body.h, budget };
       const right = body.x + body.w;
-      const spot = findSpot(around, e.rect, e.mask, right, e.rect.y, 1, area) ?? findSpot(around, e.rect, e.mask, right, body.y, 1, area) ?? findSpot(around, e.rect, e.mask, right, body.y, 0, area);
+      const spot = findSpot(around, e.rect, e.mask, right, e.rect.y, GAP, area) ?? findSpot(around, e.rect, e.mask, right, body.y, GAP, area) ?? findSpot(around, e.rect, e.mask, right, body.y, 0, area);
       if (!spot) {
         wanderers.push(e);
         continue;
@@ -423,10 +510,11 @@ export function relocateLayout(layout: CanvasLayout, occ: Occupancy, fixed: Read
   const done: Placed[] = [];
   for (const e of [...moving, ...wanderers]) {
     const c = Math.max(cols, e.rect.w);
-    const spot = findSpot(kept, e.rect, e.mask, c, e.rect.y, 1, { solid: true })
-      ?? findSpot(kept, e.rect, e.mask, c, 0, 1, { solid: true })
-      ?? findSpot(kept, e.rect, e.mask, CANVAS_MAX, 0, 0, { solid: true });
-    // 400 × 400 Zellen: nur bei extrem dichten, ineinander verschachtelten Anordnungen
+    const top = { solid: true, budget };
+    const spot = findSpot(kept, e.rect, e.mask, c, e.rect.y, GAP, top)
+      ?? findSpot(kept, e.rect, e.mask, c, 0, GAP, top)
+      ?? findSpot(kept, e.rect, e.mask, CANVAS_MAX, 0, 0, top);
+    // 800 × 800 Zellen: nur bei extrem dichten, ineinander verschachtelten Anordnungen (oder Prüfbudget aufgebraucht)
     if (!spot) {
       unplaced.push(e, ...(inner.get(e.id) ?? []));
       inner.delete(e.id);
@@ -489,9 +577,11 @@ export interface CanvasStore {
   devices(): CanvasDevice[];
   /**
    * Prüft alle gespeicherten Anordnungen eines Profils gegen eine neue Belegung (z. B. neue Form eines Buttons).
-   * fixed: Elemente, die beim Neu-Platzieren bleiben, wo sie sind. Ändert nichts, bis apply() aufgerufen wird.
+   * fixed: Elemente, die beim Neu-Platzieren bleiben, wo sie sind. budget: Prüfbudget für alle Anordnungen zusammen
+   * (ohne: ein neues mit SEARCH_BUDGET); ist es aufgebraucht, gelten die Elemente der übrigen Konflikte als ohne Platz.
+   * Ändert nichts, bis apply() aufgerufen wird.
    */
-  planChange(profile: ProfileId, occ: Occupancy, fixed: ReadonlySet<string>): OccupancyPlan;
+  planChange(profile: ProfileId, occ: Occupancy, fixed: ReadonlySet<string>, budget?: SearchBudget): OccupancyPlan;
 }
 
 const empty = (): CanvasLayout => ({ version: LAYOUT_VERSION, cell: CANVAS_CELL, name: '', updatedAt: null, items: {}, decor: {}, hidden: [] });
@@ -545,9 +635,44 @@ export function createCanvasStore(opts: {
     return empty();
   }
 
+  /** Version der Datei laut JSON (undefined: fehlt; null: nicht lesbar oder kein Objekt). */
+  function versionOf(file: string): unknown {
+    try {
+      const raw: unknown = JSON.parse(readFileSync(file, 'utf8'));
+      return isObject(raw) ? raw.version : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Vor dem ersten Überschreiben einer Anordnung der Version 1 (oder ohne version) bleibt eine Kopie <datei>.json.v1
+   * liegen: Mit einer älteren Version (bis 0.3.9) lässt sie sich zurückholen. Ist die Datei selbst nicht lesbar, aber
+   * ihre Sicherung (.bak) Version 1, wird die Sicherung kopiert. Nie überschrieben (eine vorhandene .v1 bleibt). Ein
+   * Fehler beim Kopieren hält das Speichern nicht auf.
+   */
+  function keepV1(file: string): void {
+    const v1 = `${file}.v1`;
+    if (existsSync(v1)) return;
+    const isOld = (v: unknown) => v === 1 || v === undefined;
+    let source: string | null = null;
+    if (existsSync(file)) {
+      const v = versionOf(file);
+      if (v === null) source = existsSync(`${file}.bak`) && isOld(versionOf(`${file}.bak`)) ? `${file}.bak` : null;
+      else if (isOld(v)) source = file;
+    } else if (existsSync(`${file}.bak`) && isOld(versionOf(`${file}.bak`))) source = `${file}.bak`;
+    if (!source) return;
+    try {
+      copyFileSync(source, v1, fsConstants.COPYFILE_EXCL);
+    } catch (err) {
+      opts.warn(`Kopie der alten Anordnung (${v1}) nicht angelegt: ${(err as Error).message}`);
+    }
+  }
+
   /** Atomar schreiben; den vorherigen Stand als Sicherung behalten, aber nur wenn er lesbar ist. */
   function write(file: string, p: ProfileId, layout: CanvasLayout): void {
     mkdirSync(dir, { recursive: true });
+    keepV1(file);
     // Eine kaputte Datei würde die gute Sicherung ersetzen
     if (existsSync(file)) {
       let usable = false;
@@ -604,7 +729,7 @@ export function createCanvasStore(opts: {
     remove(device) {
       const file = fileOf(device);
       const existed = existsSync(file) || existsSync(`${file}.bak`);
-      for (const f of [file, `${file}.bak`, `${file}.tmp`, `${file}.bak.tmp`]) rmSync(f, { force: true });
+      for (const f of [file, `${file}.bak`, `${file}.tmp`, `${file}.bak.tmp`, `${file}.v1`]) rmSync(f, { force: true });
       return existed;
     },
     devices() {
@@ -617,7 +742,7 @@ export function createCanvasStore(opts: {
       // Neueste zuerst, Geräte ohne Zeitpunkt (ältere Dateien) am Ende
       return list.sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '') || a.device.localeCompare(b.device));
     },
-    planChange(profile, occ, fixed) {
+    planChange(profile, occ, fixed, budget = newBudget()) {
       const p: ProfileId = profile === 'ptu' ? 'ptu' : 'live';
       const changes: { device: string; layout: CanvasLayout }[] = [];
       const conflicts: LayoutConflict[] = [];
@@ -626,7 +751,8 @@ export function createCanvasStore(opts: {
         const current = load(join(dir, `${device}-${p}.json`), p, () => {});
         const pairs = layoutConflicts(current, occ);
         if (!pairs.length) continue;
-        const { layout, moved, unplaced } = relocateLayout(current, occ, fixed);
+        // Ein Budget für alle Anordnungen: Viele volle Anordnungen blockieren den Server sonst ein Vielfaches
+        const { layout, moved, unplaced } = relocateLayout(current, occ, fixed, budget);
         conflicts.push({ profile: p, device, name: current.name, pairs, moved, unplaced });
         changes.push({ device, layout });
       }

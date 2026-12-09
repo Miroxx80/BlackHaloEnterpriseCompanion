@@ -21,10 +21,13 @@
 // eine fremde Gruppe.
 import { occupiedOverlap } from './shapeGeometry.js';
 
-/** Höhe der Titelleiste in Zellen (48 px: Tippziel am Handy mindestens 44 px). */
-export const GROUP_TITLE_H = 2;
-/** Größe eines Gruppenrahmens in Zellen. Breite: Griff, Werkzeuge, Rand; Höhe: Titelleiste plus kleinster Button. */
-export const GROUP_LIMITS = { minW: 6, minH: 5, maxW: 80, maxH: 100 };
+/** Höhe der Titelleiste in Zellen (4 × 12 px = 48 px: Tippziel am Handy mindestens 44 px). */
+export const GROUP_TITLE_H = 4;
+/**
+ * Größe eines Gruppenrahmens in Zellen (12 px): mindestens 144 × 120 px (Griff, Werkzeuge, Rand; Titelleiste plus
+ * kleinster Button), höchstens 1920 × 2400 px.
+ */
+export const GROUP_LIMITS = { minW: 12, minH: 10, maxW: 160, maxH: 200 };
 /** Höchstzahl Gruppenrahmen je Anordnung (getrennt von Überschriften und Trennlinien gezählt). */
 export const MAX_GROUPS = 20;
 /** Höchstlänge des Titels (Zeichen). */

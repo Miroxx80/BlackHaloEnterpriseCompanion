@@ -6,12 +6,14 @@
 //
 // Modell (Koordinaten in Zellen des Entwurfsrahmens w × h, y nach unten):
 //   { id: "s-xxxxxxxx", name, w, h, points: [{ x, y, bulge? }], label?: { x, y, w, h }, parts?: { icon, text, key } }
-// - points: Eckpunkte auf ganzen Zellen (eingerastet), Reihenfolge = Umlauf (Richtung egal).
+// - points: Eckpunkte auf ½-Formzellen (Vielfache von POINT_STEP; Builds bis 0.3.9 kennen nur ganze Zellen), Reihenfolge =
+//   Umlauf (Richtung egal). 1 Formzelle = 24 px bei 1:1 = 2 Zellen der Fläche (12 px); ein ½-Schritt also 12 px.
 // - bulge (optional) an Punkt i: Kante von Punkt i zu Punkt i+1 ist ein Kreisbogen. Wert = Pfeilhöhe in Zellen
 //   (Abstand von der Kantenmitte zur Bogenmitte), Vielfaches von 0,25; positiv = nach außen gewölbt, negativ =
-//   nach innen. Höchstens ein Halbkreis (|bulge| <= halbe Kantenlänge).
-// - label (optional): Beschriftungsfeld in ganzen Zellen, muss ganz in der Form liegen. Ohne: automatisch (größtes
-//   Rechteck aus vollen Zellen, siehe labelBox).
+//   nach innen. Höchstens ein Halbkreis (|bulge| <= halbe Kantenlänge; eine ½-Kante trägt also höchstens 0,25).
+// - Der Rahmen w × h bleibt ganzzahlig (FRAME_MIN..FRAME_MAX Formzellen), normalisiert wird um ganze Zellen.
+// - label (optional): Beschriftungsfeld in ganzen Formzellen, muss ganz in der Form liegen. Ohne: automatisch (größtes
+//   Rechteck aus vollen 24-px-Blöcken des Buttons, siehe labelBox).
 // - parts (optional, ab Controls 0.8.0): freie Platzierung von Symbol, Text und Taste (Tastenkürzel-Badge), je ein
 //   Kästchen { x, y, w, h } in Zellen des Rahmens, Vielfache von PART_STEP (0,25), ganz im Rahmen 0..w × 0..h:
 //     icon: { x, y, w, h, size }                 size: auto | s | m | l (Symbolgröße)
@@ -39,7 +41,9 @@ export const CUSTOM_PREFIX = 'custom:';
 export const MAX_SHAPES = 50;
 /** Höchstlänge des Namens (sichtbare Zeichen, Regeln wie bei Beschriftungen). */
 export const SHAPE_NAME_MAX = 40;
-/** Entwurfsrahmen in Zellen (Breite und Höhe je). */
+/** Raster der Eckpunkte (Formzellen): ½ Zelle, bei 1:1 also 12 px wie die Fläche. Zweierbruch: exakt in IEEE 754. */
+export const POINT_STEP = 0.5;
+/** Entwurfsrahmen in Zellen (Breite und Höhe je, ganzzahlig). */
 export const FRAME_MIN = 2;
 export const FRAME_MAX = 32;
 /** Eckpunkte je Form. */
@@ -89,12 +93,13 @@ export const ICON_SIZE_CELLS = { s: 0.75, m: 1, l: 1.5 };
 /** Zeilenhöhe der Beschriftung (Vielfaches der Schriftgröße, wie .kp-label in shell.css). */
 export const TEXT_LINE_HEIGHT = 1.15;
 /**
- * Zustandszeile unter der Beschriftung („Halten · 1,5 s“, Telemetrie) in Zellen, bei 24 px je Zelle (Maßstab 1:1):
+ * Zustandszeile unter der Beschriftung („Halten · 1,5 s“, Telemetrie) in Formzellen, bei 24 px je Formzelle (= 2
+ * Zellen der Fläche, Maßstab 1:1):
  * .kp-sub in shell.css, 12 px Schrift × 1,2 Zeilenhöhe. Sie nimmt der Beschriftung so viel Höhe weg.
  */
 export const TEXT_SUB_CELLS = 0.6;
 /**
- * Bis zu dieser Höhe (Zellen bei 24 px) steht die Zustandszeile neben statt unter der Beschriftung (Container-Queries
+ * Bis zu dieser Höhe (Formzellen bei 24 px je Formzelle = 2 Flächenzellen) steht die Zustandszeile neben statt unter der Beschriftung (Container-Queries
  * kp-text in shell.css: 26 px, zweizeilig 36 px) und nimmt keine Höhe weg. Schlüssel: Zeilen.
  */
 export const TEXT_SUB_BESIDE = { 1: 26 / 24, 2: 36 / 24 };
@@ -103,6 +108,8 @@ const PART_FIELDS = { icon: ['x', 'y', 'w', 'h', 'size'], text: ['x', 'y', 'w', 
 
 const isObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isInt = (v) => typeof v === 'number' && Number.isInteger(v);
+/** Endliche Zahl auf dem Raster step (step ein Zweierbruch wie 0,5: exakt geprüft). */
+const isStep = (v, step) => typeof v === 'number' && Number.isFinite(v) && Number.isInteger(v / step);
 const cross = (ax, ay, bx, by, cx, cy) => (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
 
 /** Doppelte vorzeichenbehaftete Fläche eines Polygons [[x, y], ...] (Schuhbandformel; > 0: im Uhrzeigersinn bei y nach unten). */
@@ -288,19 +295,71 @@ export function shapeMask(shape, W, H) {
   return mask;
 }
 
+/** Kantenlänge eines Blocks für das automatische Beschriftungsfeld in Zellen der Fläche (24 px, siehe labelBox). */
+export const LABEL_BLOCK = 2;
+const boxCache = new WeakMap();
+
 /**
  * Beschriftungsfeld in Zellen des W × H-Buttons ({ x, y, w, h }, auch Bruchteile): das der Form (gestreckt), sonst
- * das größte achsenparallele Rechteck aus vollen Zellen (gleich groß: das mit der längeren kurzen Seite, dann oben,
- * dann links). Ohne volle Zelle das ganze Rechteck. Bei freier Platzierung (parts) gibt es kein label. Das automatische
- * Feld dient dann nur noch Griffen, Größenanzeige und Werkzeugleiste im Anordnen-Modus.
+ * automatisch nach dem Blockraster des Buttons (auch bei freier Platzierung, parts: dann nur für Griffe, Größenanzeige
+ * und Werkzeugleiste im Anordnen-Modus).
+ *
+ * Blockraster (Zellen zu 12 px): Bei gerader Breite und Höhe werden Spalten und Zeilen von links oben in Blöcke zu
+ * LABEL_BLOCK Zellen (24 px) geteilt. Ein Block ist voll, wenn alle seine Zellen ganz in der Form liegen. Das Feld ist
+ * das größte Rechteck aus vollen Blöcken (Fläche in Zellen; gleich groß: das mit der längeren kurzen Seite, dann oben,
+ * dann links); ohne vollen Block das ganze Rechteck. Ungerade Breite bzw. Höhe: das Feld der nächstkleineren geraden
+ * Größe (W − 1 bzw. H − 1), mit dem Button gestreckt (Bruchteile von Zellen). Die Form ist bei W genau die gestreckte
+ * Form bei W − 1, das Feld bleibt also ganz in ihr.
+ * Eigenschaften: Bei gerader Breite und Höhe ist das Feld genau das Doppelte der Regel auf vollen 24-px-Zellen
+ * (Layout-Version 1), umgerechnete Buttons springen also nicht; die Kanten liegen dann auf dem 24-px-Raster. Beim
+ * Ändern der Größe in 12-px-Schritten wechselt das Feld nur an geraden Grenzen (beim Verkleinern auf die ungerade, beim
+ * Vergrößern auf die gerade Größe), dazwischen wird es nur mitgestreckt: Es pendelt nie hin und her. Jede Seite ist
+ * mindestens 1 Block (24 px) groß, außer das ganze Rechteck gilt.
+ * Zwischengespeichert; das Ergebnis ist eine Kopie.
  */
 export function labelBox(shape, W, H) {
   if (shape.label) {
     const l = shape.label;
     return { x: (l.x * W) / shape.w, y: (l.y * H) / shape.h, w: (l.w * W) / shape.w, h: (l.h * H) / shape.h };
   }
+  let byShape = boxCache.get(shape);
+  if (!byShape) boxCache.set(shape, (byShape = new Map()));
+  const key = `${W}x${H}`;
+  let box = byShape.get(key);
+  if (!box) byShape.set(key, (box = autoLabelBox(shape, W, H)));
+  return { ...box };
+}
+
+/** Grenzen der Blöcke einer Seite mit n Zellen: [0, 2, 4, ..., n] (letzter Block 1 Zelle bei ungeradem n). */
+function blockEdges(n) {
+  const out = [];
+  for (let v = 0; v < n; v += LABEL_BLOCK) out.push(v);
+  out.push(n);
+  return out;
+}
+
+/** Automatisches Beschriftungsfeld (Blockraster, siehe labelBox): ungerade Seiten über die nächstkleinere gerade. */
+function autoLabelBox(shape, W, H) {
+  const We = W > LABEL_BLOCK && W % LABEL_BLOCK ? W - (W % LABEL_BLOCK) : W;
+  const He = H > LABEL_BLOCK && H % LABEL_BLOCK ? H - (H % LABEL_BLOCK) : H;
+  if (We === W && He === H) return blockLabelBox(shape, W, H);
+  const b = labelBox(shape, We, He);
+  return { x: (b.x * W) / We, y: (b.y * H) / He, w: (b.w * W) / We, h: (b.h * H) / He };
+}
+
+/** Größtes Rechteck aus vollen Blöcken (siehe labelBox). */
+function blockLabelBox(shape, W, H) {
   const areas = cellAreas(shape, W, H);
-  const full = (x, y) => areas[y * W + x] >= 1 - AREA_EPS;
+  const xs = blockEdges(W);
+  const ys = blockEdges(H);
+  const bw = xs.length - 1;
+  const bh = ys.length - 1;
+  const fullBlock = (bx, by) => {
+    for (let y = ys[by]; y < ys[by + 1]; y++) for (let x = xs[bx]; x < xs[bx + 1]; x++) if (areas[y * W + x] < 1 - AREA_EPS) return false;
+    return true;
+  };
+  const full = [];
+  for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) full[by * bw + bx] = fullBlock(bx, by);
   let best = null;
   const better = (r) => {
     if (!best) return true;
@@ -312,19 +371,19 @@ export function labelBox(shape, W, H) {
     if (ma !== mb) return ma > mb;
     return r.y < best.y || (r.y === best.y && r.x < best.x);
   };
-  // Größtes Rechteck: für jede obere Zeile y0 und untere Zeile y1 die längste Folge voller Spalten
-  for (let y0 = 0; y0 < H; y0++) {
-    const col = new Array(W).fill(true);
-    for (let y1 = y0; y1 < H; y1++) {
+  // Größtes Rechteck: für jede obere Blockzeile b0 und untere b1 die längsten Folgen voller Blockspalten
+  for (let b0 = 0; b0 < bh; b0++) {
+    const col = new Array(bw).fill(true);
+    for (let b1 = b0; b1 < bh; b1++) {
       let run = 0;
-      for (let x = 0; x <= W; x++) {
-        if (x < W) col[x] = col[x] && full(x, y1);
-        if (x < W && col[x]) {
+      for (let bx = 0; bx <= bw; bx++) {
+        if (bx < bw) col[bx] = col[bx] && full[b1 * bw + bx];
+        if (bx < bw && col[bx]) {
           run++;
           continue;
         }
         if (run) {
-          const r = { x: x - run, y: y0, w: run, h: y1 - y0 + 1 };
+          const r = { x: xs[bx - run], y: ys[b0], w: xs[bx] - xs[bx - run], h: ys[b1 + 1] - ys[b0] };
           if (better(r)) best = r;
         }
         run = 0;
@@ -438,7 +497,7 @@ export function isSimplePolygon(poly) {
 }
 
 /** Koordinate eines Kästchens: endliche Zahl auf dem Raster PART_STEP. */
-const isPartStep = (v) => typeof v === 'number' && Number.isFinite(v) && Number.isInteger(v / PART_STEP);
+const isPartStep = (v) => isStep(v, PART_STEP);
 const decimal = (v) => String(v).replace('.', ',');
 /** Ohne -0 (gleiche Ausgabe und gleicher deepEqual-Vergleich auf Server und Oberfläche). */
 const noNegZero = (v) => (v === 0 ? 0 : v);
@@ -515,7 +574,7 @@ export function checkShapeGeometry(raw) {
     if (!isObj(p)) return { error: `${where} muss ein Objekt sein` };
     const extra = Object.keys(p).filter((k) => !['x', 'y', 'bulge'].includes(k));
     if (extra.length) return { error: `${where}: unbekannte Felder ${extra.slice(0, 3).map((k) => k.slice(0, 16)).join(', ')}` };
-    if (!isInt(p.x) || !isInt(p.y)) return { error: `${where}: x und y müssen ganze Zahlen sein (Raster)` };
+    if (!isStep(p.x, POINT_STEP) || !isStep(p.y, POINT_STEP)) return { error: `${where}: x und y müssen Vielfache von ${decimal(POINT_STEP)} sein (Raster ½ Zelle)` };
     if (Math.abs(p.x) > COORD_MAX || Math.abs(p.y) > COORD_MAX) return { error: `${where} liegt zu weit außen` };
     const q = { x: p.x, y: p.y };
     if (p.bulge !== undefined && p.bulge !== null && p.bulge !== 0) {

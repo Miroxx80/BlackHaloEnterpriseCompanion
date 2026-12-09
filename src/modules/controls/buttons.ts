@@ -7,6 +7,7 @@ import { BAD_CHARS, checkText } from './canvas.js';
 import { isBlockedAction } from './input/blocklist.js';
 import { parseCombo, type KeyCombo } from './input/keys.js';
 import { BUTTON_STATE_FIELDS } from './telemetry/model.js';
+import { checkStyle, sanitizeStyle, type ButtonStyle } from './ui/buttonStyle.js';
 import { CUSTOM_PREFIX, customShapeId } from './ui/shapeGeometry.js';
 
 /**
@@ -41,8 +42,8 @@ const ID_MAX = 64;
 export const ACTION_RE = /^[a-z][a-z0-9_]{1,63}$/;
 const ICON_RE = /^[A-Za-z][A-Za-z0-9]{0,31}$/;
 /** Felder, die der Client setzen darf (die ID vergibt der Server). */
-const INPUT_KEYS = ['label', 'key', 'hold', 'icon', 'state', 'action', 'shape'] as const;
-const OPTIONAL_KEYS = ['hold', 'icon', 'state', 'action', 'shape'] as const;
+const INPUT_KEYS = ['label', 'key', 'hold', 'icon', 'state', 'action', 'shape', 'style'] as const;
+const OPTIONAL_KEYS = ['hold', 'icon', 'state', 'action', 'shape', 'style'] as const;
 
 export interface ButtonDef {
   id: string;
@@ -54,6 +55,11 @@ export interface ButtonDef {
   state?: string;
   action?: string;
   shape: ButtonShape;
+  /**
+   * Gestaltung (experimentell, controls.buttonStyle; ui/buttonStyle.js): Farben, Randstärke, Randstil, Leuchten in
+   * Normalform. Fehlt = Standardaussehen. Ältere Builds (bis 0.3.9) verwerfen das Feld beim nächsten Speichern.
+   */
+  style?: ButtonStyle;
 }
 export interface Button extends ButtonDef {
   combo: KeyCombo;
@@ -121,6 +127,12 @@ export function checkButtonFields(
         throw new ButtonError(`Zustand "${String(v).slice(0, 40)}" ist kein erlaubtes Feld (erlaubt: ${BUTTON_STATE_FIELDS.join(', ')})`);
       }
       out.state = v;
+    } else if (k === 'style') {
+      const r = checkStyle(v);
+      if (r.error !== undefined) throw new ButtonError(r.error);
+      // Leere Gestaltung ({}) = keine; bei PATCH löscht sie wie null
+      if (r.style) out.style = r.style;
+      else if (partial) out.style = null;
     } else if (k === 'action') {
       if (typeof v !== 'string' || !ACTION_RE.test(v)) throw new ButtonError('Spiel-Aktion muss ein Aktionsname sein (z. B. "v_lights")');
       if (isBlockedAction(v)) throw new ButtonError(`Spiel-Aktion "${v}" ist gesperrt (unwiderruflich)`);
@@ -147,6 +159,7 @@ function build(id: string, f: Partial<Fields>): Button {
   if (f.icon != null) b.icon = f.icon;
   if (f.state != null) b.state = f.state;
   if (f.action != null) b.action = f.action;
+  if (f.style != null) b.style = f.style;
   return b;
 }
 
@@ -156,8 +169,8 @@ export function toDef(b: Button): ButtonDef {
   return def;
 }
 function toFile(b: Button): Record<string, unknown> {
-  const { id, label, key, hold, icon, state, action, shape } = b;
-  return { id, label, key, hold, icon, state, action, shape: shape === DEFAULT_SHAPE ? undefined : shape };
+  const { id, label, key, hold, icon, state, action, shape, style } = b;
+  return { id, label, key, hold, icon, state, action, shape: shape === DEFAULT_SHAPE ? undefined : shape, style: style ?? undefined };
 }
 
 /**
@@ -192,6 +205,14 @@ function parseList(raw: unknown, hasIcon: (n: string) => boolean, warn: (m: stri
     if (typeof fields.label === 'string' && [...fields.label.trim()].length > LABEL_MAX) {
       warn(`${name}: Beschriftung auf ${LABEL_MAX} Zeichen gekürzt`);
       fields.label = [...fields.label.trim()].slice(0, LABEL_MAX).join('').trim();
+    }
+    if (fields.style !== undefined) {
+      // Gestaltung nachsichtig: ungültige Felder fallen einzeln weg, der Button bleibt immer erhalten
+      const s = sanitizeStyle(fields.style);
+      const label = typeof entry.label === 'string' ? entry.label.slice(0, 64) : id;
+      if (s.dropped.length) warn(`Button ${label}: Gestaltung teilweise verworfen (${s.dropped.slice(0, 8).join(', ')})`);
+      if (s.style) fields.style = s.style;
+      else delete fields.style;
     }
     if (typeof fields.icon === 'string' && !hasIcon(fields.icon)) {
       warn(`${name}: Symbol "${fields.icon.slice(0, 32)}" gibt es nicht, es gilt das Standardsymbol`);

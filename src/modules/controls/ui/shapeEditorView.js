@@ -8,27 +8,31 @@ import { el, icon } from '/ui.js';
 import {
   BULGE_STEP, FRAME_MAX, FRAME_MIN, PART_KEYS, PART_NAMES, POINTS_MAX, POINTS_MIN, SHAPE_NAME_MAX, clipPathOf, labelBox, svgPathOf,
 } from './shapeGeometry.js';
-import { cleanText } from './canvasLayout.js';
-import { fillKey } from './keyFace.js';
+import { CELL, cleanText } from './canvasLayout.js';
+import { fillKey, sizeKeyShape } from './keyFace.js';
 import {
-  NEW_FRAME, TEMPLATES, applyTemplate, bulgeAt, bulgeLimit, createHistory, deletePoint, edgeHandle, editorKey, evaluate, fitFrame, growPart,
-  historyPush, historyRedo, historyUndo, insertPoint, maskOutline, minFrame, modeOf, movePart, movePoint, nudgePart, nudgePoint, partsClampedBy,
-  resizePart, sameState, setBulge, setFrame, setKeyVisible, setLabel, setMode, setPartProp, snapPart, stateFromShape, templateState, toPayload,
-  toggleArc,
+  MASK_SCALE, NEW_FRAME, PICK_RADIUS, TEMPLATES, applyTemplate, bulgeAt, bulgeLimit, createHistory, deletePoint, edgeHandle, editorKey, evaluate,
+  fitFrame, growPart, historyPush, historyRedo, historyUndo, insertPoint, maskOutline, minFrame, modeOf, movePart, movePoint, nudgePart, nudgePoint,
+  partsClampedBy, pickHandle, resizePart, sameState, setBulge, setFrame, setKeyVisible, setLabel, setMode, setPartProp, snapPart, stateFromShape,
+  templateState, toPayload, toggleArc,
 } from './shapeEditor.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const SHAPES_API = '/api/controls/shapes';
 /** Rand um den Rahmen (Zellen), damit Griffe am Rand ganz sichtbar sind. */
 const PAD = 0.75;
-/** Größte Darstellung einer Zelle im Editor (px); kleine Rahmen werden nicht riesig. */
-const CELL_MAX = 56;
+/** Größte Darstellung einer Zelle beim Einpassen (px); kleine Rahmen werden nicht riesig. */
+const FIT_MAX = 56;
+/** Größte Darstellung einer Zelle mit Zoom (px): ½-Schritte bleiben am Finger wählbar (≥ 38 px bei 8 × 6 am Handy). */
+const CELL_MAX = 112;
+/** Zoomstufen (Vielfache von „Einpassen“); Start und neue Form: Stufe 0. Knöpfe statt Zwei-Finger-Zoom (kollidiert mit Ziehen). */
+const ZOOM_STEPS = [1, 1.5, 2, 3];
 /** So weit (px) muss ein Kantengriff gezogen werden, bevor ein Punkt entsteht (sonst ist es ein Antippen). */
 const DRAG_SLOP = 6;
 /** Zwei Klicks bzw. Antippen auf denselben Kantengriff innerhalb dieser Zeit: Linie <-> Bogen. */
 const DOUBLE_TAP_MS = 450;
-/** Zellgröße der Vorschau, wenn sie hineinpasst (wie auf der Fläche). */
-const PREVIEW_CELL = 24;
+/** Zellgröße der Vorschau, wenn sie hineinpasst (wie auf der Fläche: 12 px). */
+const PREVIEW_CELL = CELL;
 
 const svg = (tag, attrs = {}) => {
   const e = document.createElementNS(SVG_NS, tag);
@@ -59,14 +63,14 @@ function previewKey(sample) {
   let lastKey = '';
   return {
     box,
-    /** Größe der Vorschau in Zellen für diese Form. */
-    size: (shape) => (sample.w > 0 && sample.h > 0 ? { w: sample.w, h: sample.h } : { w: shape.w, h: shape.h }),
+    /** Größe der Vorschau in Zellen der Fläche (12 px) für diese Form; ohne Beispiel der Rahmen (1 Formzelle = 2 Zellen). */
+    size: (shape) => (sample.w > 0 && sample.h > 0 ? { w: sample.w, h: sample.h } : { w: 2 * shape.w, h: 2 * shape.h }),
     /** shape: normalisierte Form (mit label bzw. parts) oder null (ungültig). maxW/maxH: verfügbarer Platz in px. */
     update(shape, maxW, maxH) {
       box.hidden = !shape;
       if (!shape) return;
       const { w: W, h: H } = this.size(shape);
-      const cell = Math.max(6, Math.min(PREVIEW_CELL, Math.floor(maxW / W), Math.floor(maxH / H)));
+      const cell = Math.max(3, Math.min(PREVIEW_CELL, Math.floor(maxW / W), Math.floor(maxH / H)));
       box.style.setProperty('--cell', `${cell}px`);
       box.style.width = `${W * cell}px`;
       box.style.height = `${H * cell}px`;
@@ -76,13 +80,15 @@ function previewKey(sample) {
       item.style.setProperty('--shape-clip', clipPathOf(shape));
       // Inhalt nur bei geänderter Form neu aufbauen (nicht bei jeder Zeigerbewegung ohne Wirkung)
       const k = JSON.stringify(shape);
-      if (k === lastKey) return;
+      if (k === lastKey) return void sizeKeyShape(key, W * cell, H * cell);
       lastKey = k;
       key.replaceChildren();
       delete key.dataset.layout;
       key.style.removeProperty('--sw');
       key.style.removeProperty('--sh');
-      fillKey(key, { shape, label: sample.label, iconName: sample.iconName, keyText: sample.keyText, isAction: sample.isAction, holdText: sample.holdText });
+      fillKey(key, { shape, label: sample.label, iconName: sample.iconName, keyText: sample.keyText, isAction: sample.isAction, holdText: sample.holdText, style: sample.style ?? null });
+      // Gestaltung (experimentell): Umriss in px der Vorschau (bei geänderter Zellgröße neu, sizeKeyShape merkt sich die Größe)
+      sizeKeyShape(key, W * cell, H * cell);
     },
   };
 }
@@ -110,6 +116,7 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [], sample =
   let finished = false;
   let confirmKind = null; // 'discard' | 'relocate'
   let scale = 24;
+  let zoom = 0; // Stufe in ZOOM_STEPS (nur Ansicht)
   let lastGrid = '';
   let lastStatus = null;
   let saveError = ''; // Antwort des Servers beim letzten Speichern (bis zur nächsten Änderung sichtbar)
@@ -128,10 +135,17 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [], sample =
   const lineBtn = el('button', { type: 'button', class: 'se-seg-btn', 'aria-pressed': 'false', onclick: () => setEdgeKind(false) }, 'Linie');
   const arcBtn = el('button', { type: 'button', class: 'se-seg-btn', 'aria-pressed': 'false', onclick: () => setEdgeKind(true) }, 'Bogen');
   const edgeSeg = el('span', { class: 'se-seg', role: 'group', 'aria-label': 'Gewählte Kante' }, lineBtn, arcBtn);
-  const toolbar = el('div', { class: 'se-toolbar', role: 'toolbar', 'aria-label': 'Formen-Editor' }, undoBtn, redoBtn, delBtn, insBtn, edgeSeg);
+  // Zoom der Zeichenfläche (nur Ansicht, nicht im Verlauf): −, Stufe, +, Ansicht einpassen
+  const zoomOutBtn = el('button', { type: 'button', class: 'se-seg-btn se-zoom-btn', 'aria-label': 'Verkleinern', title: 'Verkleinern (Strg+Mausrad)', onclick: () => setZoom(zoom - 1) }, icon('minus', 's'));
+  const zoomInBtn = el('button', { type: 'button', class: 'se-seg-btn se-zoom-btn', 'aria-label': 'Vergrößern', title: 'Vergrößern (Strg+Mausrad)', onclick: () => setZoom(zoom + 1) }, icon('plus', 's'));
+  const zoomFitBtn = el('button', { type: 'button', class: 'se-seg-btn', 'aria-label': 'Ansicht einpassen', title: 'Ansicht einpassen (ganzer Rahmen sichtbar)', onclick: () => setZoom(0) }, icon('width', 's'));
+  const zoomOut = el('output', { class: 'se-zoom-val', 'aria-live': 'polite' }, '×1');
+  const zoomSeg = el('span', { class: 'se-seg se-zoom', role: 'group', 'aria-label': 'Zoom der Zeichenfläche' }, zoomOutBtn, zoomOut, zoomInBtn, zoomFitBtn);
+  const toolbar = el('div', { class: 'se-toolbar', role: 'toolbar', 'aria-label': 'Formen-Editor' }, undoBtn, redoBtn, delBtn, insBtn, edgeSeg, zoomSeg);
 
   const layer = {
     grid: svg('g', { class: 'se-grid' }),
+    gridH: svg('g', { class: 'se-grid-h' }),
     frame: svg('rect', { class: 'se-frame' }),
     occFill: svg('path', { class: 'se-occ-fill' }),
     fill: svg('path', { class: 'se-fill' }),
@@ -141,22 +155,27 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [], sample =
     gridQ: svg('g', { class: 'se-grid-q' }),
   };
   const stageSvg = svg('svg', { class: 'se-svg', 'aria-hidden': 'true' });
-  stageSvg.append(layer.gridQ, layer.grid, layer.frame, layer.occFill, layer.fill, layer.occ, layer.label, layer.edge);
+  stageSvg.append(layer.gridQ, layer.gridH, layer.grid, layer.frame, layer.occFill, layer.fill, layer.occ, layer.label, layer.edge);
   const handles = el('div', { class: 'se-handles' });
   const stage = el('div', { class: 'se-stage', role: 'group', 'aria-label': 'Zeichenfläche', tabindex: '-1' }, stageSvg, handles);
+  // Rollbereich: Mit Zoom ist die Zeichenfläche größer als der Platz (Finger auf leerer Fläche oder Maus mit Ziehen verschiebt)
+  const scroller = el('div', { class: 'se-scroll' }, stage);
   const help = el('p', { class: 'se-help' },
-    'Eckpunkt ziehen: verschieben. Kleiner Griff auf einer Kante: ziehen fügt einen Punkt ein, beim Bogen ändert er die Wölbung; ',
-    'Doppelklick oder „Linie / Bogen“ wechselt. Tastatur: Punkt wählen, Pfeiltasten verschieben, Entf löscht.');
+    'Eckpunkt ziehen: verschieben (Raster ½ Zelle, 12 px bei 1:1). Kleiner Griff auf einer Kante: ziehen fügt einen Punkt ein, ',
+    'beim Bogen ändert er die Wölbung; Doppelklick oder „Linie / Bogen“ wechselt. Gewählt wird der Griff, der dem Zeiger am ',
+    'nächsten liegt. Tastatur: Punkt wählen, Pfeiltasten verschieben um ½ Zelle, Umschalt+Pfeiltasten um 1 Zelle, Entf löscht. ',
+    'Zoom: + und − (Strg+Mausrad).');
+  const touchHint = el('p', { class: 'se-help se-touch-hint' }, 'Für feine Punkte vergrößern (+).');
   const helpFree = el('p', { class: 'se-help', hidden: true },
     'Kästchen ziehen: verschieben, Griff rechts unten: Größe (Raster ¼ Zelle). Tastatur: Kästchen mit Tab wählen, ',
     'Pfeiltasten verschieben, Umschalt+Pfeiltasten ändern die Größe.');
-  const legend = el('p', { class: 'se-legend' }, el('span', { class: 'se-key-occ' }), 'Rot umrandet: belegte Zellen bei dieser Größe (dort darf nichts anderes liegen)');
-  const stageCol = el('div', { class: 'se-stage-col' }, toolbar, stage, legend, helpFree, help);
+  const legend = el('p', { class: 'se-legend' }, el('span', { class: 'se-key-occ' }), 'Rot: belegte 12-px-Zellen auf der Fläche bei 1:1 (in diese Zellen kann nichts anderes).');
+  const stageCol = el('div', { class: 'se-stage-col' }, toolbar, scroller, touchHint, legend, helpFree, help);
 
   const nameIn = el('input', { class: 'input', id: 'se-name', type: 'text', value: startName, maxlength: SHAPE_NAME_MAX * 2, autocomplete: 'off', spellcheck: 'false', placeholder: 'z. B. Haus' });
   const numIn = (id, label) => el('input', { class: 'input se-num', id, type: 'number', inputmode: 'numeric', min: FRAME_MIN, max: FRAME_MAX, step: 1, 'aria-label': label });
-  const wIn = numIn('se-w', 'Breite in Zellen');
-  const hIn = numIn('se-h', 'Höhe in Zellen');
+  const wIn = numIn('se-w', 'Breite in Zellen (je 24 px bei 1:1)');
+  const hIn = numIn('se-h', 'Höhe in Zellen (je 24 px bei 1:1)');
   const fitBtn = el('button', { type: 'button', class: 'btn se-small', onclick: () => commitFrame(fitFrame(cur())), title: 'Rahmen eng um die Form legen' }, icon('width', 's'), el('span', { class: 'lbl' }, 'Einpassen'));
   /** Rahmen aus den Eingabefeldern; was nicht übernommen wird, sagt ein Hinweis (statt still zurückzuspringen). */
   const onFrame = () => {
@@ -228,7 +247,7 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [], sample =
   const status = el('p', { class: 'se-status', role: 'status', 'aria-live': 'polite' });
   const side = el('div', { class: 'se-side' },
     field(el('label', { class: 'field-label', for: 'se-name' }, 'Name', el('small', {}, `höchstens ${SHAPE_NAME_MAX} Zeichen`)), nameIn),
-    field(el('span', { class: 'field-label' }, 'Rahmen', el('small', {}, `${FRAME_MIN} bis ${FRAME_MAX} Zellen`)),
+    field(el('span', { class: 'field-label' }, 'Rahmen', el('small', {}, `${FRAME_MIN} bis ${FRAME_MAX} Zellen zu 24 px (bei 1:1)`)),
       el('div', { class: 'se-frame-row' }, wIn, el('span', { 'aria-hidden': 'true' }, '×'), hIn, fitBtn), frameInfo),
     field(el('span', { class: 'field-label' }, 'Vorlage', el('small', {}, 'ersetzt den Entwurf, Rückgängig holt ihn zurück')), templates),
     el('div', { class: 'field se-mode' }, el('span', { class: 'field-label' }, 'Beschriftung', el('small', {}, 'wo Symbol, Taste und Text stehen')), modeSeg.node, freeGroup),
@@ -261,12 +280,40 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [], sample =
     placeInfo();
     const availW = Math.max(160, stageCol.clientWidth || window.innerWidth - 32);
     // Höhe 60 % des Fensters (Handy 46 %), höchstens 720 px: Zellen groß genug, dass auch die Kantengriffe
-    // kurzer Kanten (1 Zelle) neben den Eckpunkten erreichbar bleiben
+    // kurzer Kanten neben den Eckpunkten erreichbar bleiben; feiner mit Zoom (Rollbereich)
     const availH = Math.max(200, Math.min(window.innerHeight * (phone ? 0.46 : 0.6), 720));
-    scale = Math.max(8, Math.min(CELL_MAX, availW / (s.w + 2 * PAD), availH / (s.h + 2 * PAD)));
-    stage.style.width = `${(s.w + 2 * PAD) * scale}px`;
-    stage.style.height = `${(s.h + 2 * PAD) * scale}px`;
+    const fit = Math.max(8, Math.min(FIT_MAX, availW / (s.w + 2 * PAD), availH / (s.h + 2 * PAD)));
+    scale = Math.min(CELL_MAX, fit * ZOOM_STEPS[zoom]);
+    const sw = (s.w + 2 * PAD) * scale;
+    const sh = (s.h + 2 * PAD) * scale;
+    stage.style.width = `${sw}px`;
+    stage.style.height = `${sh}px`;
     stage.style.setProperty('--se-cell', `${scale}px`);
+    // Rollbereich: so groß wie die Zeichenfläche samt Rand, höchstens Spaltenbreite (CSS) und availH
+    scroller.style.maxHeight = `${availH + 2 * stage.clientTop + 1}px`;
+    scroller.classList.toggle('is-zoomed', sw > availW + 0.5 || sh > availH + 0.5);
+    zoomOut.textContent = `×${de(ZOOM_STEPS[zoom])}`;
+    zoomOutBtn.disabled = zoom <= 0;
+    zoomInBtn.disabled = zoom >= ZOOM_STEPS.length - 1 || scale >= CELL_MAX;
+    zoomFitBtn.disabled = zoom <= 0;
+  }
+  /**
+   * Zoomstufe setzen; der gewählte Punkt (sonst die Mitte der Ansicht) bleibt an seiner Stelle im Rollbereich.
+   */
+  function setZoom(z) {
+    const next = Math.max(0, Math.min(ZOOM_STEPS.length - 1, z));
+    if (next === zoom) return;
+    const s = cur();
+    const old = scale;
+    const focus = sel?.type === 'pt' && s.points[sel.index]
+      ? { x: px(s.points[sel.index].x) - scroller.scrollLeft, y: px(s.points[sel.index].y) - scroller.scrollTop }
+      : { x: scroller.clientWidth / 2, y: scroller.clientHeight / 2 };
+    const cx = (scroller.scrollLeft + focus.x) / old;
+    const cy = (scroller.scrollTop + focus.y) / old;
+    zoom = next;
+    render();
+    scroller.scrollLeft = cx * scale - focus.x;
+    scroller.scrollTop = cy * scale - focus.y;
   }
   const px = (v) => (v + PAD) * scale;
   /**
@@ -282,6 +329,7 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [], sample =
     else side.insertBefore(pvField, side.children[1] ?? null).after(status);
   }
 
+  /** Raster: ganze Zellen kräftig, ½-Linien (Raster der Punkte) schwach, Viertellinien nur beim Ziehen eines Kästchens. */
   function drawGrid(s) {
     const key = `${s.w}x${s.h}`;
     if (key === lastGrid) return;
@@ -291,10 +339,13 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [], sample =
     for (let x = 1; x < s.w; x++) d += `M${x} 0V${s.h}`;
     for (let y = 1; y < s.h; y++) d += `M0 ${y}H${s.w}`;
     layer.grid.replaceChildren(svg('path', { d }));
-    // Viertellinien (nur sichtbar, während ein Kästchen gezogen wird)
+    let half = '';
+    for (let x = 0.5; x < s.w; x++) half += `M${x} 0V${s.h}`;
+    for (let y = 0.5; y < s.h; y++) half += `M0 ${y}H${s.w}`;
+    layer.gridH.replaceChildren(svg('path', { d: half }));
     let q = '';
-    for (let x = 0.25; x < s.w; x += 0.25) if (x % 1) q += `M${x} 0V${s.h}`;
-    for (let y = 0.25; y < s.h; y += 0.25) if (y % 1) q += `M0 ${y}H${s.w}`;
+    for (let x = 0.25; x < s.w; x += 0.5) q += `M${x} 0V${s.h}`;
+    for (let y = 0.25; y < s.h; y += 0.5) q += `M0 ${y}H${s.w}`;
     layer.gridQ.replaceChildren(svg('path', { d: q }));
     layer.frame.setAttribute('width', s.w);
     layer.frame.setAttribute('height', s.h);
@@ -324,12 +375,14 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [], sample =
     layer.edge.setAttribute('d', d);
     layer.edge.classList.toggle('is-bad', !ev.ok);
     layer.fill.classList.toggle('is-bad', !ev.ok);
-    // Belegte Zellen (Maske der normalisierten Form an ihrer Stelle im Entwurf)
+    // Belegte Zellen der Fläche bei 1:1 (12 px = ½ Formzelle) der normalisierten Form an ihrer Stelle im Entwurf
     if (ev.ok) {
-      const t = `translate(${ev.offset.x} ${ev.offset.y})`;
-      layer.occ.setAttribute('d', maskOutline(ev.mask, ev.shape.w, ev.shape.h));
+      const t = `translate(${ev.offset.x} ${ev.offset.y}) scale(${1 / MASK_SCALE})`;
+      const mw = MASK_SCALE * ev.shape.w;
+      const mh = MASK_SCALE * ev.shape.h;
+      layer.occ.setAttribute('d', maskOutline(ev.mask, mw, mh));
       let cells = '';
-      for (let y = 0; y < ev.shape.h; y++) for (let x = 0; x < ev.shape.w; x++) if (ev.mask[y * ev.shape.w + x]) cells += `M${x} ${y}h1v1h-1z`;
+      for (let y = 0; y < mh; y++) for (let x = 0; x < mw; x++) if (ev.mask[y * mw + x]) cells += `M${x} ${y}h1v1h-1z`;
       layer.occFill.setAttribute('d', cells);
       layer.occ.setAttribute('transform', t);
       layer.occFill.setAttribute('transform', t);
@@ -371,7 +424,7 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [], sample =
       b.style.left = `${px(p.x)}px`;
       b.style.top = `${px(p.y)}px`;
       b.classList.toggle('is-sel', sel?.type === 'pt' && sel.index === i);
-      b.setAttribute('aria-label', `Punkt ${i + 1} von ${n}: x ${p.x}, y ${p.y}`);
+      b.setAttribute('aria-label', `Punkt ${i + 1} von ${n}: x ${de(p.x)}, y ${de(p.y)}`);
       b.tabIndex = sel?.type === 'pt' ? (sel.index === i ? 0 : -1) : i === 0 ? 0 : -1;
     });
     const own = s.label;
@@ -460,7 +513,8 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [], sample =
     preview.update(ev.ok ? ev.shape : null, pvW, 160);
     if (ev.ok) {
       const pv = preview.size(ev.shape);
-      previewCap.textContent = ex.w > 0 && ex.h > 0 ? `Vorschau ${pv.w} × ${pv.h} Zellen wie „${ex.label}“` : `Vorschau ${pv.w} × ${pv.h} Zellen (Rahmen der Form)`;
+      const pxs = `${pv.w * CELL} × ${pv.h * CELL} px`;
+      previewCap.textContent = ex.w > 0 && ex.h > 0 ? `Vorschau ${pxs} wie „${ex.label}“` : `Vorschau ${pxs} (1:1)`;
     } else previewCap.textContent = 'Keine Vorschau: Form ist ungültig.';
     const name = cleanText(nameIn.value, SHAPE_NAME_MAX);
     const problems = [];
@@ -554,7 +608,7 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [], sample =
     const a = s.points[sel.index];
     const b = s.points[(sel.index + 1) % s.points.length];
     const r = insertPoint(s, sel.index, (a.x + b.x) / 2, (a.y + b.y) / 2);
-    if (!r) return flash('Hier passt kein Punkt dazwischen (Kante zu kurz).');
+    if (!r) return flash('Hier passt kein Punkt dazwischen (Kante zu kurz zum Teilen).');
     commit(r.state);
     select({ type: 'pt', index: r.index });
   }
@@ -577,21 +631,69 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [], sample =
   const FRAME_HINT = 'Der Bogen reicht bis an den Rahmen. Für mehr Wölbung den Rahmen vergrößern.';
 
   // ---- Zeiger (Maus, Stift, Finger) ----
-  const toCells = (e) => {
+  /** Zeigerposition in px der Zeichenfläche (wie die Griffe: ab Innenkante des Rands). */
+  const toStage = (e) => {
     const r = stage.getBoundingClientRect();
-    return { x: (e.clientX - r.left) / scale - PAD, y: (e.clientY - r.top) / scale - PAD };
+    return { x: e.clientX - r.left - stage.clientLeft, y: e.clientY - r.top - stage.clientTop };
   };
+  const toCells = (e) => {
+    const p = toStage(e);
+    return { x: p.x / scale - PAD, y: p.y / scale - PAD };
+  };
+  /**
+   * Griffe als Kandidaten für die Auswahl nach Abstand (px der Zeichenfläche). Kästchen: Abstand zum Rechteck. Nicht
+   * gewählte Kantengriffe und Kästchen zählen um den halben Radius weiter weg, damit Eckpunkte daneben bzw. darin
+   * greifbar bleiben (die Mitte einer ½-Kante liegt zwischen zwei Punkten); gewählte zählen ohne Aufschlag (liegen obenauf). Der
+   * Größengriff des gewählten Kästchens sitzt rechts unten außen an seiner Ecke.
+   */
+  function pickCandidates(radius) {
+    const s = cur();
+    const out = [];
+    s.points.forEach((p, i) => out.push({ kind: 'pt', index: i, x: px(p.x), y: px(p.y) }));
+    s.points.forEach((_, i) => {
+      const h = edgeHandle(s, i);
+      out.push({ kind: 'mid', index: i, x: px(h.x), y: px(h.y), bias: sel?.type === 'edge' && sel.index === i ? 0 : radius / 2 });
+    });
+    if (s.parts) {
+      for (const k of PART_KEYS) {
+        const p = s.parts[k];
+        if (!p) continue;
+        const chosen = sel?.type === 'part' && sel.part === k;
+        out.push({ kind: 'part', part: k, box: { x: px(p.x), y: px(p.y), w: p.w * scale, h: p.h * scale }, bias: chosen ? 0 : radius / 2 });
+        if (chosen) out.push({ kind: 'part-se', part: k, x: px(p.x + p.w) + 7, y: px(p.y + p.h) + 7 });
+      }
+    }
+    if (s.label) {
+      out.push({ kind: 'lbl', x: px(s.label.x + 0.5), y: px(s.label.y + 0.5) });
+      out.push({ kind: 'lbl-se', x: px(s.label.x + s.label.w), y: px(s.label.y + s.label.h) });
+    }
+    return out;
+  }
   stage.addEventListener('pointerdown', (e) => {
     if (busy || confirmKind || drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    const h = e.target.closest?.('[data-kind]');
-    if (!h) {
+    const mouse = e.pointerType === 'mouse';
+    const at = toStage(e);
+    const radius = mouse ? PICK_RADIUS.mouse : PICK_RADIUS.touch;
+    // Finger/Stift neben jedem Griff: leere Fläche (der Browser rollt die Ansicht, touch-action pan); nur Griffe sperren das Rollen
+    const onHandle = !!e.target.closest?.('[data-kind]');
+    const hit = mouse || onHandle ? pickHandle(pickCandidates(radius), at.x, at.y, radius) : null;
+    if (!hit) {
       if (sel) select(null);
+      // Maus auf leerer Fläche bei Zoom: Ansicht verschieben
+      if (mouse && scroller.classList.contains('is-zoomed')) {
+        e.preventDefault();
+        drag = { kind: 'pan', pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, sl: scroller.scrollLeft, st: scroller.scrollTop, moved: false };
+        try {
+          stage.setPointerCapture(e.pointerId);
+        } catch { /* Zeiger schon weg */ }
+        stage.classList.add('is-panning');
+      }
       return;
     }
     e.preventDefault();
-    const kind = h.dataset.kind;
-    const index = Number(h.dataset.index ?? 0);
-    const part = h.dataset.part ?? null;
+    const { kind } = hit;
+    const index = hit.index ?? 0;
+    const part = hit.part ?? null;
     drag = { kind, index, part, pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, c0: toCells(e), base: cur(), moved: false };
     try {
       stage.setPointerCapture(e.pointerId);
@@ -599,14 +701,25 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [], sample =
     if (kind === 'pt') select({ type: 'pt', index });
     else if (kind === 'mid') select({ type: 'edge', index });
     else if (kind === 'part' || kind === 'part-se') select({ type: 'part', part });
-    else h.focus({ preventScroll: true });
+    else handleLists[kind]?.[0]?.focus({ preventScroll: true });
     stage.classList.add('is-dragging');
     stage.classList.toggle('is-part-drag', kind === 'part' || kind === 'part-se');
   });
+  // Strg+Mausrad: Zoom (statt Zoom der Seite)
+  stage.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey || drag) return;
+    e.preventDefault();
+    setZoom(zoom + (e.deltaY < 0 ? 1 : -1));
+  }, { passive: false });
   stage.addEventListener('pointermove', (e) => {
     if (!drag || e.pointerId !== drag.pointerId) return;
     if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < DRAG_SLOP) return;
     drag.moved = true;
+    if (drag.kind === 'pan') {
+      scroller.scrollLeft = drag.sl - (e.clientX - drag.x0);
+      scroller.scrollTop = drag.st - (e.clientY - drag.y0);
+      return;
+    }
     const c = toCells(e);
     const base = drag.base;
     if (drag.kind === 'mid' && !base.points[drag.index].bulge && !drag.inserted) {
@@ -648,8 +761,9 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [], sample =
     if (!drag || e.pointerId !== drag.pointerId) return;
     const d = drag;
     drag = null;
-    stage.classList.remove('is-dragging', 'is-part-drag');
+    stage.classList.remove('is-dragging', 'is-part-drag', 'is-panning');
     if (stage.hasPointerCapture?.(e.pointerId)) stage.releasePointerCapture(e.pointerId);
+    if (d.kind === 'pan') return;
     const next = live;
     live = null;
     if (commitIt && d.moved && next) commit(next);
@@ -672,7 +786,7 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [], sample =
     drag = null;
     live = null;
     lastTap = null;
-    stage.classList.remove('is-dragging', 'is-part-drag');
+    stage.classList.remove('is-dragging', 'is-part-drag', 'is-panning');
     try {
       if (stage.hasPointerCapture?.(id)) stage.releasePointerCapture(id);
     } catch { /* Zeiger schon weg */ }
@@ -723,11 +837,12 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [], sample =
       commit(act.move ? nudgePart(cur(), sel.part, dx, dy) : growPart(cur(), sel.part, dx, dy));
       return select(sel);
     }
-    // Punkte und Kanten: Umschalt+Pfeil wie Pfeil
+    // Punkte: Pfeil ½ Zelle, Umschalt+Pfeil 1 Zelle; Kanten (Bogen): Umschalt+Pfeil wie Pfeil
     const mv = act.move ?? act.resize;
     if (mv && sel?.type === 'pt') {
       e.preventDefault();
-      const next = nudgePoint(cur(), sel.index, mv[0], mv[1]);
+      const k = act.resize ? 2 : 1;
+      const next = nudgePoint(cur(), sel.index, mv[0] * k, mv[1] * k);
       commit(next);
       return select(sel);
     }

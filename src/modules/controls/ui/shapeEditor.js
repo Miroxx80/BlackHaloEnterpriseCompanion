@@ -3,16 +3,17 @@
 // Umriss belegter Zellen. Prüfung, Maske und Beschriftungsfeld kommen aus shapeGeometry.js (eine Quelle der Wahrheit
 // mit dem Server); hier wird nichts davon nachgebaut.
 //
-// Entwurf (alles in Zellen, y nach unten, Rasterlinien = ganze Zahlen):
+// Entwurf (alles in Formzellen, y nach unten; 1 Formzelle = 24 px bei 1:1 = 2 Zellen der Fläche):
 //   { w, h, points: [{ x, y, bulge? }], label: { x, y, w, h } | null, parts: { icon, text, key } | null }
-// w × h ist die Zeichenfläche (Rahmen). Punkte und Bögen liegen immer darin (0..w, 0..h). Gespeichert wird die Form, wie der
-// Server sie normalisiert (engster Rahmen ab 0,0); offset sagt, wo dieser im Entwurf liegt.
+// w × h ist die Zeichenfläche (Rahmen, ganze Zellen). Punkte und Bögen liegen immer darin (0..w, 0..h); Punkte rasten auf
+// ½ Zelle ein (POINT_STEP: 12 px bei 1:1 wie das Raster der Fläche). Gespeichert wird die Form, wie der Server
+// sie normalisiert (engster Rahmen ab 0,0, um ganze Zellen verschoben); offset sagt, wo dieser im Entwurf liegt.
 // Beschriftung: Automatisch (label und parts null), Eigenes (label) oder Frei (parts: Symbol, Text und Taste als eigene
 // Kästchen in Zellen des Entwurfs, Raster PART_STEP = ¼ Zelle, ab Controls 0.8.0). Nie sind label und parts beide gesetzt.
 // Kästchen liegen immer ganz im Rahmen des Entwurfs; ob sie auch im Rahmen der gespeicherten Form liegen, prüft
 // checkShapeGeometry (Fehler, errorPart), Überdeckung und „ragt aus der Form“ meldet partsWarnings (nur Warnung).
 import {
-  BULGE_STEP, FRAME_MAX, FRAME_MIN, PART_KEYS, PART_MIN, PART_NAMES, PART_SIZES, PART_STEP, POINTS_MAX, POINTS_MIN, SHAPE_NAME_MAX, TEXT_ALIGNS,
+  BULGE_STEP, FRAME_MAX, FRAME_MIN, PART_KEYS, PART_MIN, PART_NAMES, PART_SIZES, PART_STEP, POINT_STEP, POINTS_MAX, POINTS_MIN, SHAPE_NAME_MAX, TEXT_ALIGNS,
   TEXT_LINES, checkShapeGeometry, labelBox, partsWarnings, shapeMask, shapePolygon,
 } from './shapeGeometry.js';
 
@@ -61,15 +62,25 @@ export function stateFromShape(shape) {
   return { w: shape.w, h: shape.h, points: copyPoints(shape.points), label: shape.label ? { ...shape.label } : null, parts: copyParts(shape.parts) };
 }
 
-/** Punkte einer Vorlage im Rahmen w × h (ganzer Rahmen). Zu kleine Rahmen für eine Vorlage ergeben das Rechteck. */
+/** Auf ½ Zelle runden, mindestens lo. */
+const halfAtLeast = (v, lo) => Math.max(lo, Math.round(v / POINT_STEP) * POINT_STEP);
+
+/**
+ * Punkte einer Vorlage im Rahmen w × h (ganzer Rahmen), auf dem ½-Raster der Punkte. Zu kleine Rahmen für
+ * eine Vorlage ergeben das Rechteck.
+ * - schraeg: Versatz oben links und unten rechts h/5, auf ½ Zelle gerundet, mindestens ½ (bei 8 × 6 also 1).
+ * - abgerundet: Ecken mit Seite min(w, h)/6, auf ½ gerundet, mindestens 1 (eine ½-Ecke trüge mit BULGE_STEP 0,25 keinen
+ *   Viertelkreis: Der Bogen ragte über den Rahmen).
+ * - rund: Halbkreise mit genau dem halben Rahmen als Radius (½-Punkte): Langloch bzw. Kreis füllen den Rahmen.
+ */
 function templatePoints(id, w, h) {
   const rect = [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }];
   if (id === 'schraeg') {
-    const k = Math.max(1, Math.round(h / 5));
+    const k = halfAtLeast(h / 5, POINT_STEP);
     return w > 2 * k + 1 ? [{ x: k, y: 0 }, { x: w, y: 0 }, { x: w - k, y: h }, { x: 0, y: h }] : rect;
   }
   if (id === 'abgerundet') {
-    const k = Math.max(1, Math.round(Math.min(w, h) / 6));
+    const k = halfAtLeast(Math.min(w, h) / 6, 1);
     if (w < 2 * k + 1 || h < 2 * k + 1) return rect;
     const b = floorBulge(QUARTER * k * Math.SQRT2);
     return [
@@ -80,15 +91,15 @@ function templatePoints(id, w, h) {
   if (id === 'rund') {
     // Langloch (Halbkreise an den kurzen Seiten), wenn dazwischen eine gerade Strecke bleibt; sonst vier Viertelbögen
     if (w >= h) {
-      const r = Math.ceil(h / 2);
-      if (w - 2 * r >= 1) return [{ x: r, y: 0 }, { x: w - r, y: 0, bulge: h / 2 }, { x: w - r, y: h }, { x: r, y: h, bulge: h / 2 }];
+      const r = h / 2;
+      if (w - 2 * r >= POINT_STEP) return [{ x: r, y: 0 }, { x: w - r, y: 0, bulge: r }, { x: w - r, y: h }, { x: r, y: h, bulge: r }];
     } else {
-      const r = Math.ceil(w / 2);
-      if (h - 2 * r >= 1) return [{ x: w, y: r }, { x: w, y: h - r, bulge: w / 2 }, { x: 0, y: h - r }, { x: 0, y: r, bulge: w / 2 }];
+      const r = w / 2;
+      if (h - 2 * r >= POINT_STEP) return [{ x: w, y: r }, { x: w, y: h - r, bulge: r }, { x: 0, y: h - r }, { x: 0, y: r, bulge: r }];
     }
-    // Fast quadratisch: Kreis (aus vier Viertelbögen) mit ganzzahligem Radius
-    const r = Math.floor(Math.min(w, h) / 2);
-    const pts = [{ x: r, y: 0 }, { x: 2 * r, y: r }, { x: r, y: 2 * r }, { x: 0, y: r }];
+    // Quadratisch: Kreis aus vier Viertelbögen, Mittelpunkt in der Mitte des Rahmens
+    const r = w / 2;
+    const pts = [{ x: r, y: 0 }, { x: w, y: r }, { x: r, y: h }, { x: 0, y: r }];
     return pts.map((p, i) => {
       const q = pts[(i + 1) % 4];
       const b = Math.min(maxBulge(p, q), floorBulge(QUARTER * chordOf(p, q)));
@@ -145,9 +156,14 @@ export function edgeHandle(state, i) {
   return { x: f.mx + b * f.nx, y: f.my + b * f.ny };
 }
 
-/** Zeigerposition (Zellen, auch Bruchteile) auf den nächsten Rasterpunkt im Rahmen. */
+/** Auf das Raster der Punkte (½ Zelle) runden (ohne -0). */
+export const snapPoint = (v) => {
+  const r = Math.round(v / POINT_STEP) * POINT_STEP;
+  return r === 0 ? 0 : r;
+};
+/** Zeigerposition (Zellen, auch Bruchteile) auf den nächsten Rasterpunkt (½ Zelle) im Rahmen. */
 function snapToGrid(state, x, y) {
-  return { x: clamp(Math.round(x), 0, state.w), y: clamp(Math.round(y), 0, state.h) };
+  return { x: clamp(snapPoint(x), 0, state.w), y: clamp(snapPoint(y), 0, state.h) };
 }
 
 const EPS = 1e-9;
@@ -199,13 +215,14 @@ export function movePoint(state, i, x, y) {
   return next;
 }
 
-/** Punkt i um dx/dy Zellen verschieben (Pfeiltasten). */
-export const nudgePoint = (state, i, dx, dy) => (state.points[i] ? movePoint(state, i, state.points[i].x + dx, state.points[i].y + dy) : state);
+/** Punkt i um dx/dy Rasterschritte (je POINT_STEP = ½ Zelle) verschieben (Pfeiltasten; Umschalt: 2 Schritte = 1 Zelle). */
+export const nudgePoint = (state, i, dx, dy) =>
+  state.points[i] ? movePoint(state, i, state.points[i].x + dx * POINT_STEP, state.points[i].y + dy * POINT_STEP) : state;
 
 /**
  * Neuen Punkt auf Kante i einfügen (zwischen Punkt i und i+1) an (x, y), eingerastet. Ein Bogen wird dabei zu zwei
  * geraden Kanten. Gibt { state, index } zurück (index des neuen Punkts) oder null (Höchstzahl, Punkt liegt auf einem
- * Endpunkt der Kante).
+ * Endpunkt der Kante: z. B. die Mitte einer ½-Kante, die Kante ist zu kurz zum Teilen).
  */
 export function insertPoint(state, i, x, y) {
   const n = state.points.length;
@@ -381,21 +398,30 @@ export function setLabel(state, rect) {
   return { ...copyState(state), label, parts: null };
 }
 
+/** Zellen der Fläche je Formzelle bei 1:1 (24 px / 12 px): Maßstab der Maske im Editor. */
+export const MASK_SCALE = 2;
+
 /**
  * Prüfen wie der Server (checkShapeGeometry). Ergebnis: { ok: true, shape, offset, mask, label, warnings, errorPart }
- * mit der normalisierten Form, ihrer Lage im Entwurf (offset), der Maske bei Rahmengröße der Form, dem
- * Beschriftungsfeld (Zellen des Entwurfs) und den Warnungen der freien Platzierung (deutsche Sätze, Speichern bleibt
- * erlaubt); oder { ok: false, error, errorPart, warnings: [] } (deutsch; errorPart: Kästchen mit dem Fehler oder null).
+ * mit der normalisierten Form, ihrer Lage im Entwurf (offset), der Maske eines Buttons bei 1:1 (MASK_SCALE·w ×
+ * MASK_SCALE·h Zellen der Fläche zu 12 px, also ½ Formzelle je Maskenzelle), dem Beschriftungsfeld (Zellen des
+ * Entwurfs) und den Warnungen der freien Platzierung (deutsche Sätze, Speichern bleibt erlaubt); oder
+ * { ok: false, error, errorPart, warnings: [] } (deutsch; errorPart: Kästchen mit dem Fehler oder null).
  */
 export function evaluate(state) {
   const r = checkShapeGeometry({ points: state.points, label: state.label ?? null, parts: state.parts ?? null });
   if (r.error !== undefined) return { ok: false, error: r.error, errorPart: r.part ?? null, warnings: [], warnParts: [] };
   const shape = r.shape;
   const offset = { x: state.points[0].x - shape.points[0].x, y: state.points[0].y - shape.points[0].y };
-  const lb = labelBox(shape, shape.w, shape.h);
+  // Beschriftungsfeld in Formzellen (24 px): Blockraster des Buttons bei 1:1 (gerade Größen, also ganze Formzellen),
+  // halbiert. Dasselbe Feld wie auf der Fläche bei 1:1.
+  const W = MASK_SCALE * shape.w;
+  const H = MASK_SCALE * shape.h;
+  const fine = labelBox(shape, W, H);
+  const lb = { x: fine.x / MASK_SCALE, y: fine.y / MASK_SCALE, w: fine.w / MASK_SCALE, h: fine.h / MASK_SCALE };
   const warnList = partsWarnings(shape);
   return {
-    ok: true, shape, offset, mask: shapeMask(shape, shape.w, shape.h), label: { x: lb.x + offset.x, y: lb.y + offset.y, w: lb.w, h: lb.h },
+    ok: true, shape, offset, mask: shapeMask(shape, W, H), label: { x: lb.x + offset.x, y: lb.y + offset.y, w: lb.w, h: lb.h },
     warnings: warningText(warnList), warnParts: warnedParts(warnList), errorPart: null,
   };
 }
@@ -483,7 +509,7 @@ function labelInner(state) {
 }
 
 /**
- * Startanordnung für „Frei“: baut die automatische Anordnung bei 1:1 (Zelle 24 px) nach, damit beim Umschalten
+ * Startanordnung für „Frei“: baut die automatische Anordnung bei 1:1 (Formzelle 24 px) nach, damit beim Umschalten
  * nichts springt. Feld: das eigene Beschriftungsfeld (Wechsel Eigenes -> Frei), sonst das automatische.
  * Kopfzeile (Symbol links oben, Taste rechts oben ab 7 Zellen Breite, Text unten), flach (Symbol links, Text rechts
  * daneben) oder winzig (Text füllt das Feld, Symbol 0,5 × 0,5 oben links; die Überdeckung meldet die Warnung).
@@ -666,8 +692,8 @@ export function historyRedo(h) {
 /**
  * Taste im Editor -> Aktion: 'undo', 'redo', 'delete', { move: [dx, dy] } oder { resize: [dx, dy] }; null = nicht für
  * den Editor. Strg (oder Cmd) + Z rückgängig, Strg + Y und Strg + Umschalt + Z wiederholen; Entf/Rücktaste löscht den
- * gewählten Punkt, Pfeiltasten verschieben ihn um eine Zelle (ein Kästchen um ¼ Zelle), Umschalt+Pfeiltasten ändern die
- * Größe eines Kästchens (für Punkte wie Pfeiltasten).
+ * gewählten Punkt. Pfeiltasten verschieben einen Punkt um einen Rasterschritt (½ Zelle, nudgePoint), Umschalt+Pfeiltasten
+ * um zwei (1 Zelle); ein Kästchen verschieben sie um ¼ Zelle bzw. ändern seine Größe.
  */
 export function editorKey(e) {
   const mod = e.ctrlKey || e.metaKey;
@@ -716,4 +742,46 @@ export function maskOutline(mask, w, h) {
     }
   }
   return parts.join('');
+}
+
+// ---- Auswahl nach Abstand (Zeiger) ----
+
+/** Trefferradius beim Antippen bzw. Klicken (px): Maus 14 (Griff 28 px), Finger und Stift 24 (Griff 48 px). */
+export const PICK_RADIUS = { mouse: 14, touch: 24 };
+/** Rangfolge bei (fast) gleichem Abstand (± PICK_TIE px): kleiner gewinnt. */
+const PICK_RANK = { pt: 0, mid: 1, 'part-se': 2, 'lbl-se': 2, part: 3, lbl: 4 };
+/** So viele px gelten als gleich weit entfernt. */
+const PICK_TIE = 2;
+
+/**
+ * Griff unter dem Zeiger (x, y in px der Zeichenfläche) nach Abstand statt nach Stapel: ½-Punkte liegen am Handy enger
+ * als die Griffe groß sind. cands: [{ kind, x, y, bias?, ... }] (Mittelpunkt eines Griffs) oder [{ kind, box: { x, y, w,
+ * h }, bias?, ... }] (Kästchen: Abstand zum Rechteck, 0 innen). bias (px) zählt den Griff weiter weg (die Ansicht gibt
+ * nicht gewählten Kantengriffen und Kästchen den halben Radius: Eckpunkte daneben bzw. darin bleiben greifbar, auch an
+ * ½-Kanten, deren Mitte zwischen zwei Punkten liegt). Gewählt wird der nächste innerhalb radius (ohne bias); liegen
+ * mehrere innerhalb PICK_TIE px gleichauf, entscheidet PICK_RANK (Punkt, Kantengriff, Größengriff, Kästchen,
+ * Beschriftungsfeld), dann die Reihenfolge in cands. Gibt den Kandidaten oder null (leere Fläche) zurück.
+ */
+export function pickHandle(cands, x, y, radius) {
+  const dist = (c) => {
+    if (!c.box) return Math.sqrt((c.x - x) ** 2 + (c.y - y) ** 2);
+    const dx = Math.max(c.box.x - x, 0, x - (c.box.x + c.box.w));
+    const dy = Math.max(c.box.y - y, 0, y - (c.box.y + c.box.h));
+    return Math.sqrt(dx * dx + dy * dy);
+  };
+  const near = [];
+  let dMin = Infinity;
+  for (const c of cands) {
+    const raw = dist(c);
+    if (raw > radius) continue;
+    const d = raw + (c.bias ?? 0);
+    near.push([c, d]);
+    dMin = Math.min(dMin, d);
+  }
+  let best = null;
+  for (const [c, d] of near) {
+    if (d > dMin + PICK_TIE) continue;
+    if (!best || (PICK_RANK[c.kind] ?? 9) < (PICK_RANK[best.kind] ?? 9)) best = c;
+  }
+  return best;
 }

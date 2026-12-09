@@ -3,15 +3,17 @@ import { BUTTON_ICONS } from '/icons.js';
 import { createShipView } from './shipView.js';
 import { applyMessage, buttonState, statusLine, instrumentRows } from './telemetryView.js';
 import {
-  CELL, CANVAS_MAX, DECOR_TEXT_MAX, GAP, GROUP_STYLES, GROUP_TEXT_MAX, MAX_DECOR, MAX_GROUPS, NAME_MAX, PANEL_IDS, autoLayout, buttonKey, canMoveGroup,
-  canPlace, cleanText, collapseView, collisions, completeLayout, decorKind, defaultDeviceName, defaultSize, extent, findFree, fitWidth, groupGrips, groupOf, isDeviceId,
-  isGroupId, keyStep, membersOf, moveGroupBy, moveRect, newDecorId, newDeviceId, placeNewButtons, readingOrder, resizeBy, resizeRect, resolveOverlaps, rotateLine,
-  toolbarSpot,
+  CELL, CANVAS_MAX, DECOR_TEXT_MAX, GAP, GROUP_STYLES, GROUP_TEXT_MAX, LAYOUT_VERSION, MAX_DECOR, MAX_GROUPS, NAME_MAX, PANEL_IDS, autoLayout, buttonKey,
+  canMoveGroup, canPlace, cleanText, collapseView, collisions, completeLayout, decorKind, defaultDeviceName, defaultSize, extent, findFree, fitWidth, groupGrips,
+  groupOf, isDeviceId, isGroupId, isVerticalLine, keyStep, membersOf, moveGroupBy, moveRect, newBudget, newDecorId, newDeviceId, placeNewButtons, readingOrder,
+  resizeBy, resizeRect, resolveOverlaps, rotateLine, snap, snapSticky, toolbarSpot,
 } from './canvasLayout.js';
 import { SHAPE_NAME_MAX, clipPathOf, customShapeId, customShapeRef, geometryKey, labelBox, shapeMask } from './shapeGeometry.js';
 import { copyName, maskOutline } from './shapeEditor.js';
 import { openShapeEditor, shapeThumb } from './shapeEditorView.js';
-import { fillKey } from './keyFace.js';
+import { fillKey, sizeKeyShape } from './keyFace.js';
+import { styleKey } from './buttonStyle.js';
+import { styleEditor } from './buttonStyleView.js';
 import { DEFAULT_SHAPE, LABEL_MAX, MODIFIERS, SHAPES, comboOf, idOfKey, keyFromCode, normalizeKeySpec, parseAction, parseHold } from './buttonDefs.js';
 
 const ALERT_MS = 6000;
@@ -19,8 +21,8 @@ const FLASH_MS = 220;
 const FAILED_MS = 700;
 const LOG_MAX = 12;
 const HINT_MS = 4000;
-/** Freie Zellen unten, damit man im Bearbeiten-Modus nach unten über den Rand hinaus ziehen kann. */
-const EDIT_ROOM = 8;
+/** Freie Zellen unten (192 px), damit man im Bearbeiten-Modus nach unten über den Rand hinaus ziehen kann. */
+const EDIT_ROOM = 16;
 const DEVICE_KEY = 'bh-device-id';
 /** Eingeklappte Gruppenrahmen dieses Browsers je Profil (nur Ansicht, nie in der gespeicherten Anordnung). */
 const COLLAPSE_KEY = 'bh-cv-collapsed-';
@@ -30,6 +32,11 @@ const GROUP_STYLE_NAMES = { solid: 'Durchgezogen', dashed: 'Gestrichelt', hazard
 const LONG_PRESS_MS = 400;
 /** Bewegt sich der Finger vorher weiter als so viele Pixel, ist es Scrollen. */
 const LONG_PRESS_SLOP = 10;
+/**
+ * Finger und Stift: Hysterese beim Einrasten (px). Die Lage wechselt erst, wenn der Weg eine halbe Zelle plus so viel
+ * über die aktuelle Zelle hinausgeht (snapSticky); Zittern an einer Zellgrenze versetzt nichts.
+ */
+const TOUCH_SNAP_SLOP = 3;
 /** Beim Ziehen nahe am Fensterrand automatisch scrollen: Breite der Randzone und Höchsttempo (px je Bild). */
 const SCROLL_ZONE = 56;
 const SCROLL_MAX = 18;
@@ -52,6 +59,8 @@ const CANVAS_API = '/api/controls/canvas';
 const SHAPE_FEATURE = 'controls.shapeEditor';
 /** Experimentelle Funktion: Gruppenrahmen anlegen und Titel/Stil ändern (vorhandene gehen immer). */
 const GROUP_FEATURE = 'controls.groups';
+/** Experimentelle Funktion: Button-Gestaltung setzen und ändern (gespeicherte wird immer gezeigt). */
+const STYLE_FEATURE = 'controls.buttonStyle';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BUTTONS_API = '/api/controls/buttons';
 const SHAPES_API = '/api/controls/shapes';
@@ -180,7 +189,15 @@ export async function mount(root, api) {
   const metaRow = el('div', { class: 'cv-metarow' }, meta, editLine);
   head.querySelector('.page-title').append(metaRow);
   const emptyNote = el('p', { class: 'empty', hidden: true });
-  const top = el('div', { class: 'cv-top' }, head, tools, addMenu, alertEl, emptyNote);
+  // Seite und Server rechnen in verschiedenen Rastern (z. B. Server auf eine neue Version aktualisiert): nur Neuladen hilft
+  const staleEl = el(
+    'div',
+    { class: 'alert cv-stale', role: 'alert', hidden: true },
+    icon('edge'),
+    el('p', {}, 'Diese Seite ist veraltet. Bitte neu laden.'),
+    button('Neu laden', { iconName: 'reset', onclick: () => location.reload() }),
+  );
+  const top = el('div', { class: 'cv-top' }, head, tools, addMenu, staleEl, alertEl, emptyNote);
   const canvas = el('div', { class: 'cv' });
   // Eigener Scrollbereich für die Breite: Eine Anordnung breiter als das Fenster macht nie die ganze Seite breiter
   // (am Handy würde sonst der Browser herauszoomen und die Tab-Leiste aus dem Bild schieben)
@@ -313,6 +330,7 @@ export async function mount(root, api) {
   /** Experimentelle Funktion „eigene Button-Formen“ frei? (Schalter unter Einstellungen → Allgemein, ohne Neustart) */
   const shapeOn = () => api.experimental?.(SHAPE_FEATURE) === true;
   const groupsOn = () => api.experimental?.(GROUP_FEATURE) === true;
+  const styleOn = () => api.experimental?.(STYLE_FEATURE) === true;
   /** Offener Formen-Editor ({ done, close }) oder null. Solange er offen ist, sendet pressButton nichts. */
   let activeEditor = null;
   /** „Formen verwalten“ ist gerade offen (wird beim Ausschalten geschlossen). */
@@ -329,6 +347,7 @@ export async function mount(root, api) {
       keyText: gameAction ? b.action : b.keys,
       isAction: !!gameAction,
       holdText: b.hold ? `Halten · ${fmtDec(b.hold / 1000, 1)} s` : '',
+      style: b.style ?? null,
       w: size?.w,
       h: size?.h,
     };
@@ -489,6 +508,8 @@ export async function mount(root, api) {
   let drag = null;
   let press = null; // Touch: wartet auf langes Drücken
   let hintTimer = null;
+  /** Die Seite passt nicht zur Anordnung des Servers (andere Version oder Zellgröße): Anordnen gesperrt, neu laden. */
+  let stale = false;
   /** Anordnung darf gerade geändert werden (nicht während des Speicherns). */
   const canEdit = () => editing && !saving;
   /** Touch und schmale Fenster: Ziehen und Größe nur innerhalb der Fensterbreite (kein seitliches Wischen nötig). */
@@ -706,8 +727,12 @@ export async function mount(root, api) {
     }
   }
 
-  /** Verfügbare Breite in Zellen (ohne die Vergrößerung der Fläche beim Bearbeiten). */
-  const cols = () => Math.max(1, Math.floor(root.clientWidth / CELL));
+  /**
+   * Verfügbare Breite in Zellen (ohne die Vergrößerung der Fläche beim Bearbeiten), auf ganze 24 px abgerundet: Die
+   * automatische Anordnung, „An Breite anpassen“ und Platzsuche entscheiden so wie in Layout-Version 1 (höchstens eine 12-px-Spalte
+   * am rechten Rand bleibt ungenutzt).
+   */
+  const cols = () => 2 * Math.max(1, Math.floor(root.clientWidth / (2 * CELL)));
   const kindOf = (id) => decorKind(id) ?? nodes.get(id)?.dataset.kind ?? 'button';
 
   function place(id, p) {
@@ -717,7 +742,10 @@ export async function mount(root, api) {
     node.style.setProperty('--y', p.y);
     node.style.setProperty('--w', p.w);
     node.style.setProperty('--h', p.h);
-    sizeEls.get(id).textContent = `${p.w}×${p.h}`;
+    if (node.dataset.kind === 'button') sizeKeyShape(node.querySelector(':scope > .key'), p.w * CELL, p.h * CELL);
+    const size = sizeEls.get(id);
+    size.textContent = `${p.w}×${p.h}`;
+    size.title = `${p.w * CELL}×${p.h * CELL} px`;
     const shape = shapeOfKey.get(id);
     if (shape) {
       // Inhalt, Griffe und Größenanzeige liegen im Beschriftungsfeld der Form (ändert sich mit der Größe)
@@ -737,7 +765,7 @@ export async function mount(root, api) {
       m.firstChild.setAttribute('d', maskOutline(shapeMask(shape, p.w, p.h), p.w, p.h));
     }
     if (node.dataset.kind === 'line') {
-      const vertical = p.w === 1 && p.h > 1;
+      const vertical = isVerticalLine(p);
       node.classList.toggle('is-vertical', vertical);
       node.firstElementChild.setAttribute('aria-orientation', vertical ? 'vertical' : 'horizontal');
     }
@@ -747,9 +775,9 @@ export async function mount(root, api) {
   function sizeCanvas(layout) {
     const room = editing ? EDIT_ROOM : 0;
     const ext = extent(layout);
-    // Nach rechts nur so breit wie nötig; 2 Zellen Spielraum erst, wenn beim Ziehen etwas den rechten Rand erreicht
-    // (sonst wäre der Bereich sofort seitlich scrollbar). Nach unten beim Bearbeiten etwas Platz.
-    const grow = drag && !limitToWindow() && ext.w >= cols() ? 2 : 0;
+    // Nach rechts nur so breit wie nötig; 4 Zellen (48 px) Spielraum erst, wenn beim Ziehen etwas den rechten Rand
+    // erreicht (sonst wäre der Bereich sofort seitlich scrollbar). Nach unten beim Bearbeiten etwas Platz.
+    const grow = drag && !limitToWindow() && ext.w >= cols() ? 4 : 0;
     canvas.style.setProperty('--cv-w', `${(Math.min(CANVAS_MAX, ext.w) + grow) * CELL}px`);
     canvas.style.setProperty('--cv-h', `${(Math.min(CANVAS_MAX, ext.h) + room) * CELL}px`);
   }
@@ -840,7 +868,30 @@ export async function mount(root, api) {
   }
 
   /** „Anordnen“ gibt es, sobald Buttons oder Panels geladen sind (auch bei leerer Arbeitsfläche). */
-  const canArrange = () => buttons.length > 0 || panels.length > 0;
+  const canArrange = () => !stale && (buttons.length > 0 || panels.length > 0);
+
+  /**
+   * Seite veraltet (Server liefert eine andere Version oder Zellgröße, oder lehnt das Speichern mit code 'veraltet'
+   * ab): stehende Meldung mit „Neu laden“, Anordnen gesperrt. Buttons bleiben drückbar (Tasten nimmt der Server aus
+   * seinem eigenen Speicher, nicht aus der Anordnung).
+   */
+  function markStale() {
+    if (stale) return;
+    stale = true;
+    staleEl.hidden = false;
+    arrangeBtn.hidden = true;
+  }
+
+  /** Antwort von GET/PUT /canvas als gespeicherten Stand übernehmen; false (und Meldung), wenn sie nicht passt. */
+  function takeSaved(res) {
+    if (res?.version !== LAYOUT_VERSION || res?.cell !== CELL) {
+      markStale();
+      return false;
+    }
+    saved = { items: res.items ?? {}, decor: res.decor ?? {}, name: res.name ?? '', hidden: res.hidden ?? [] };
+    pruneCollapsed();
+    return true;
+  }
 
   function setEditing(on) {
     // Fokus liegt auf etwas, das gleich verschwindet oder nicht mehr fokussierbar ist: danach gezielt weitergeben
@@ -905,11 +956,12 @@ export async function mount(root, api) {
         }
       }
       const hidden = [...workHidden].filter(isElementKey);
-      const res = await api.put(deviceQuery(device.id), { version: 1, name: workName, items, decor, hidden });
-      saved = { items: res.items ?? {}, decor: res.decor ?? {}, name: res.name ?? '', hidden: res.hidden ?? [] };
-      pruneCollapsed();
+      const res = await api.put(deviceQuery(device.id), { version: LAYOUT_VERSION, cell: CELL, name: workName, items, decor, hidden });
+      if (!takeSaved(res)) return;
       setEditing(false);
     } catch (err) {
+      // Server einer anderen Version (Raster geändert): nur neu laden hilft, Buttons neu holen nützt nichts
+      if (err.status === 409 && err.body?.code === 'veraltet') return markStale();
       showAlert(err.message || String(err), { title: 'Anordnung', autoHide: false });
       // z. B. ein Button, der gerade auf einem anderen Gerät gelöscht wurde: Liste neu holen, dann erneut „Fertig“
       if (err.status === 400) void reloadButtons();
@@ -981,13 +1033,14 @@ export async function mount(root, api) {
     // Werkzeugleiste außen (siehe placeTools) gehört mit in den sichtbaren Bereich
     const mode = editing ? node.dataset.tools : '';
     const r = {
-      top: e.top - (mode === 'above' ? 2 * CELL : 0), bottom: e.bottom + (mode === 'below' ? 2 * CELL : 0),
-      left: e.left - (mode === 'left' ? 4 * CELL : 0), right: e.right + (mode === 'right' ? 4 * CELL : 0),
+      top: e.top - (mode === 'above' ? 4 * CELL : 0), bottom: e.bottom + (mode === 'below' ? 4 * CELL : 0),
+      left: e.left - (mode === 'left' ? 8 * CELL : 0), right: e.right + (mode === 'right' ? 8 * CELL : 0),
     };
-    if (r.top < b.top) window.scrollBy(0, r.top - b.top - CELL);
-    else if (r.bottom > b.bottom) window.scrollBy(0, Math.min(r.bottom - b.bottom + CELL, r.top - b.top - CELL));
-    if (r.left < b.left) wrap.scrollLeft += r.left - b.left - CELL;
-    else if (r.right > b.right) wrap.scrollLeft += Math.min(r.right - b.right + CELL, r.left - b.left - CELL);
+    const m = 2 * CELL; // 24 px Abstand zum Rand
+    if (r.top < b.top) window.scrollBy(0, r.top - b.top - m);
+    else if (r.bottom > b.bottom) window.scrollBy(0, Math.min(r.bottom - b.bottom + m, r.top - b.top - m));
+    if (r.left < b.left) wrap.scrollLeft += r.left - b.left - m;
+    else if (r.right > b.right) wrap.scrollLeft += Math.min(r.right - b.right + m, r.left - b.left - m);
   }
 
   async function addDecor(kind) {
@@ -1002,11 +1055,12 @@ export async function mount(root, api) {
     }
     const size = defaultSize(kind, cols());
     // Erster freier Platz ab dem oberen Rand des sichtbaren Bereichs, sonst irgendwo
-    const fromY = Math.max(0, Math.floor((viewBounds().top - canvas.getBoundingClientRect().top) / CELL));
-    const spot = findFree(work, size.w, size.h, Math.max(cols(), size.w), fromY, GAP, occ)
-      ?? findFree(work, size.w, size.h, Math.max(cols(), size.w), fromY, 0, occ)
-      ?? findFree(work, size.w, size.h, CANVAS_MAX, 0, 0, occ);
-    if (!spot) return hint('Kein freier Platz mehr auf der Fläche.');
+    const fromY = visibleTopRow();
+    const opt = { budget: newBudget() };
+    const spot = findFree(work, size.w, size.h, Math.max(cols(), size.w), fromY, GAP, occ, null, opt)
+      ?? findFree(work, size.w, size.h, Math.max(cols(), size.w), fromY, 0, occ, null, opt)
+      ?? findFree(work, size.w, size.h, CANVAS_MAX, 0, 0, occ, null, opt);
+    if (!spot) return hint('Kein freier Platz gefunden: erst Platz schaffen, dann erneut versuchen.');
     let id;
     do id = newDecorId(kind);
     while (work.has(id));
@@ -1092,9 +1146,10 @@ export async function mount(root, api) {
     const size = defaultSize('group', cols());
     const c = Math.max(cols(), size.w);
     // Solid-Modus (Standard von findFree): das ganze Rechteck ist leer, der Rahmen schluckt nichts
-    const spot = findFree(work, size.w, size.h, c, fromY, GAP, occ, id) ?? findFree(work, size.w, size.h, c, fromY, 0, occ, id)
-      ?? findFree(work, size.w, size.h, c, 0, GAP, occ, id) ?? findFree(work, size.w, size.h, c, 0, 0, occ, id);
-    if (!spot) return hint('Kein freier Platz für einen Rahmen: erst Platz schaffen, dann erneut versuchen.');
+    const opt = { budget: newBudget() };
+    const spot = findFree(work, size.w, size.h, c, fromY, GAP, occ, id, opt) ?? findFree(work, size.w, size.h, c, fromY, 0, occ, id, opt)
+      ?? findFree(work, size.w, size.h, c, 0, GAP, occ, id, opt) ?? findFree(work, size.w, size.h, c, 0, 0, occ, id, opt);
+    if (!spot) return hint('Kein freier Platz gefunden für einen Rahmen: erst Platz schaffen, dann erneut versuchen.');
     work.set(id, spot);
     workGroups.set(id, res);
     changed();
@@ -1244,6 +1299,58 @@ export async function mount(root, api) {
     };
     shapeWatchers.add(watchShapes);
 
+    // Gestaltung (experimentell): Abschnitt nur mit Schalter. Ohne Schalter bleibt die gespeicherte Gestaltung, wie sie
+    // ist (ein Hinweis zeigt, dass eine aktiv ist); der Server nähme eine Änderung ohnehin nicht an (403).
+    const styleHost = el('div', { class: 'cv-st-host' });
+    let styleEd = null;
+    let styleShownOn = null;
+    let lastStyle = init.style ?? null;
+    /** Beispiel für die Vorschau aus den aktuellen Feldern (Beschriftung, Symbol, Taste, Halten, Form, Größe). */
+    const styleSample = () => {
+      const hold = Number(holdIn.value);
+      const value = shapeField.querySelector('input[name="cv-b-shape"]:checked')?.value ?? curShape;
+      const custom = customShapeId(value) ? shapeLib.get(customShapeId(value)) ?? null : null;
+      const size = (init.id ? (editing ? work : shown)?.get(buttonKey(init.id)) : null) ?? defaultSize('button', cols());
+      return {
+        ...sampleOf({
+          label: labelIn.value.trim(),
+          icon: iconPick.querySelector('input:checked')?.value ?? 'key',
+          keys: keyIn.value.trim(),
+          action: actionIn.value.trim(),
+          hold: Number.isFinite(hold) && hold > 0 ? hold : 0,
+        }, size),
+        kind: custom ? 'custom' : customShapeId(value) ? DEFAULT_SHAPE : value,
+        shape: custom,
+      };
+    };
+    const buildStyle = () => {
+      const on = styleOn();
+      if (on === styleShownOn) return;
+      styleShownOn = on;
+      if (!on) {
+        if (styleEd) lastStyle = styleEd.get().style ?? lastStyle;
+        styleEd = null;
+        styleHost.replaceChildren(init.style
+          ? el('p', { class: 'cv-st-off' }, icon('info', 's'), el('span', {}, 'Eigene Gestaltung aktiv (bearbeiten: Experimentelle Funktionen)'))
+          : '');
+        return;
+      }
+      // Desktop und Tablet: aufgeklappt, wenn der Button schon gestaltet ist; am Handy immer zu
+      const open = !!lastStyle && !window.matchMedia('(max-width: 520px)').matches;
+      styleEd = styleEditor({ style: lastStyle, sample: styleSample(), open });
+      styleHost.replaceChildren(styleEd.node);
+    };
+    buildStyle();
+    const watchStyle = () => {
+      if (!styleHost.isConnected) return;
+      buildStyle();
+      styleEd?.setSample(styleSample());
+    };
+    shapeWatchers.add(watchStyle);
+    const refreshSample = (e) => {
+      if (styleEd && !styleHost.contains(e.target)) styleEd.setSample(styleSample());
+    };
+
     // Anzeige des Tastennamens, wie er gesendet wird
     let pressedText = '';
     const showKey = () => {
@@ -1331,12 +1438,18 @@ export async function mount(root, api) {
       field('cv-b-action', 'Spiel-Aktion', el('div', {}, actionIn, actionList), 'optional, nur Treiber game-action'),
       el('div', { class: 'field' }, el('span', { class: 'field-label', id: 'cv-b-icon-l' }, 'Symbol'), iconPick),
       shapeField,
+      styleHost,
       error,
     ], {
       okLabel: 'Speichern',
-      onOpen: (dlg) => dlg.addEventListener('cancel', (e) => {
-        if (capturing) e.preventDefault(); // Esc beendet nur die Erfassung
-      }),
+      onOpen: (dlg) => {
+        dlg.addEventListener('cancel', (e) => {
+          if (capturing) e.preventDefault(); // Esc beendet nur die Erfassung
+        });
+        // Vorschau der Gestaltung folgt Beschriftung, Symbol, Taste und Form
+        dlg.addEventListener('input', refreshSample);
+        dlg.addEventListener('change', refreshSample);
+      },
       validate: () => {
         for (const i of [labelIn, keyIn, holdIn, actionIn]) i.removeAttribute('aria-invalid');
         const label = cleanText(labelIn.value, LABEL_MAX);
@@ -1347,7 +1460,13 @@ export async function mount(root, api) {
         if (hold?.error) return fail(holdIn, hold.error);
         const action = parseAction(actionIn.value);
         if (action?.error) return fail(actionIn, action.error);
-        const fields = { label, key, hold, action, icon: checked('cv-b-icon') ?? 'key', shape: checked('cv-b-shape') ?? DEFAULT_SHAPE, state: stateSel.value || null };
+        let style = init.style ?? null;
+        if (styleEd && styleOn()) {
+          const r = styleEd.get();
+          if (r.error) return fail(r.input, r.error);
+          style = r.style;
+        }
+        const fields = { label, key, hold, action, icon: checked('cv-b-icon') ?? 'key', shape: checked('cv-b-shape') ?? DEFAULT_SHAPE, state: stateSel.value || null, style };
         return { fields, form: { ...fields, keys: key } };
       },
     });
@@ -1355,6 +1474,7 @@ export async function mount(root, api) {
       return await result;
     } finally {
       shapeWatchers.delete(watchShapes);
+      shapeWatchers.delete(watchStyle);
     }
   }
 
@@ -1413,6 +1533,8 @@ export async function mount(root, api) {
     const updated = await submitButton('Button bearbeiten', b, (f, query) => {
       const body = { ...f };
       if (body.shape === (b.shape ?? DEFAULT_SHAPE)) delete body.shape;
+      // Gestaltung nur bei Änderung (null löscht); unverändert geht sie auch ohne Schalter durch
+      if (styleKey(body.style) === styleKey(b.style)) delete body.style;
       return api.patch(`${buttonUrl(b.id)}${query}`, body);
     });
     if (!updated) return;
@@ -1692,6 +1814,7 @@ export async function mount(root, api) {
     } catch (err) {
       return showAlert(err.message || String(err), { title: 'Übernehmen' });
     }
+    if (other?.version !== LAYOUT_VERSION || other?.cell !== CELL) return markStale();
     if (!editing) return;
     workHidden = new Set((other.hidden ?? []).filter(isElementKey));
     rebuildElements();
@@ -1754,12 +1877,20 @@ export async function mount(root, api) {
     return { x: clientX - r.left, y: clientY - r.top };
   }
 
-  /** Vorschau aus der letzten Zeigerposition (auch nach automatischem Scrollen). */
+  /**
+   * Vorschau aus der letzten Zeigerposition (auch nach automatischem Scrollen). Einrasten auf 12 px; Finger und Stift
+   * mit Hysterese (snapSticky), damit Zittern an einer Zellgrenze die Lage nicht hin und her springen lässt.
+   */
   function follow() {
     const p = onCanvas(drag.cx, drag.cy);
     const dx = p.x - drag.px0;
     const dy = p.y - drag.py0;
-    preview(drag.edge ? resizeRect(drag.orig, drag.kind, drag.edge, dx, dy) : moveRect(drag.orig, dx, dy));
+    const sticky = drag.pointerType === 'touch' || drag.pointerType === 'pen';
+    drag.cellX = sticky ? snapSticky(dx, drag.cellX, TOUCH_SNAP_SLOP) : snap(dx);
+    drag.cellY = sticky ? snapSticky(dy, drag.cellY, TOUCH_SNAP_SLOP) : snap(dy);
+    const ex = drag.cellX * CELL;
+    const ey = drag.cellY * CELL;
+    preview(drag.edge ? resizeRect(drag.orig, drag.kind, drag.edge, ex, ey) : moveRect(drag.orig, ex, ey));
   }
 
   let scrollFrame = 0;
@@ -1793,11 +1924,11 @@ export async function mount(root, api) {
     scrollFrame = requestAnimationFrame(autoScroll);
   }
 
-  function startDrag(node, edge, pointerId, clientX, clientY) {
+  function startDrag(node, edge, pointerId, clientX, clientY, pointerType = 'mouse') {
     const id = node.dataset.id;
     const p = onCanvas(clientX, clientY);
     drag = {
-      id, node, edge, kind: kindOf(id), pointerId,
+      id, node, edge, kind: kindOf(id), pointerId, pointerType, cellX: 0, cellY: 0,
       px0: p.x, py0: p.y, sx: clientX, sy: clientY, cx: clientX, cy: clientY,
       armed: { up: false, down: false, left: false, right: false },
       orig: { ...work.get(id) }, rect: work.get(id), ok: true,
@@ -1859,8 +1990,10 @@ export async function mount(root, api) {
       // sonst scrollt die Seite wie gewohnt
       node.focus({ preventScroll: true });
       node.classList.add('is-pressing');
+      // x/y: Aufsetzpunkt (Toleranz LONG_PRESS_SLOP), lx/ly: letzte Lage des Fingers. Bezug des Ziehens ist die Lage
+      // beim Auslösen, nicht beim Aufsetzen: Zittern bis dahin (bis 10 px, fast eine Zelle) versetzt nichts.
       press = {
-        pointerId: e.pointerId, node, x: e.clientX, y: e.clientY,
+        pointerId: e.pointerId, pointerType: e.pointerType, node, x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY,
         timer: setTimeout(() => {
           const p = press;
           press = null;
@@ -1869,16 +2002,18 @@ export async function mount(root, api) {
           try {
             navigator.vibrate?.(15);
           } catch { /* ohne Vibration */ }
-          startDrag(p.node, null, p.pointerId, p.x, p.y);
+          startDrag(p.node, null, p.pointerId, p.lx, p.ly, p.pointerType);
         }, LONG_PRESS_MS),
       };
       return;
     }
     e.preventDefault();
-    startDrag(node, edge, e.pointerId, e.clientX, e.clientY);
+    startDrag(node, edge, e.pointerId, e.clientX, e.clientY, e.pointerType);
   });
   canvas.addEventListener('pointermove', (e) => {
     if (press && e.pointerId === press.pointerId) {
+      press.lx = e.clientX;
+      press.ly = e.clientY;
       if (Math.hypot(e.clientX - press.x, e.clientY - press.y) > LONG_PRESS_SLOP) cancelPress();
       return;
     }
@@ -2132,6 +2267,7 @@ export async function mount(root, api) {
       isAction: !!gameAction,
       holdText,
       withState: !!(telemetryOn && b.state),
+      style: b.style ?? null,
     });
     key.dataset.hold = holdText;
     if (stateEl) stateEls.set(b.id, stateEl);
@@ -2161,6 +2297,9 @@ export async function mount(root, api) {
       node.querySelector(':scope > .cv-mask')?.remove();
     }
     editAttrs(node, editing);
+    // Gestaltung: Umriss in px gleich zeichnen, wenn die Lage schon bekannt ist (sonst in place())
+    const p = (editing ? work : shown)?.get(id);
+    if (p) sizeKeyShape(key, p.w * CELL, p.h * CELL);
     els.set(b.id, key);
     byId.set(b.id, b);
   }
@@ -2218,16 +2357,22 @@ export async function mount(root, api) {
     }
     // Mehrere neue Buttons (Vorlage): wie bei der automatischen Anordnung bzw. als geschlossener Block, nicht einzeln
     // in Lücken (sonst versetzte, treppenartige Reihen)
+    const budget = newBudget(); // ein Prüfbudget für den ganzen Vorgang
     const missing = elements.filter((e) => e.kind === 'button' && !work.has(e.id));
-    const block = placeNewButtons(work, elements, missing, cols(), fromY, GAP, occ);
+    const block = placeNewButtons(work, elements, missing, cols(), fromY, GAP, occ, budget);
     if (block) missing.forEach((e, i) => work.set(e.id, block[i]));
+    let lost = 0;
     for (const e of elements) {
       if (work.has(e.id)) continue;
       const size = defaultSize(e.kind, cols());
       const c = Math.max(cols(), size.w);
-      const spot = findFree(work, size.w, size.h, c, fromY, GAP, occ, e.id) ?? findFree(work, size.w, size.h, c, 0, GAP, occ, e.id) ?? findFree(work, size.w, size.h, CANVAS_MAX, 0, 0, occ, e.id);
+      const opt = { budget };
+      const spot = findFree(work, size.w, size.h, c, fromY, GAP, occ, e.id, opt) ?? findFree(work, size.w, size.h, c, 0, GAP, occ, e.id, opt)
+        ?? findFree(work, size.w, size.h, CANVAS_MAX, 0, 0, occ, e.id, opt);
       if (spot) work.set(e.id, spot);
+      else lost++;
     }
+    if (lost) hint(`Kein freier Platz gefunden: ${lost === 1 ? 'ein Element bleibt' : `${lost} Elemente bleiben`} ohne Platz. Erst Platz schaffen.`, { sticky: true });
   }
 
   /** Buttons neu vom Server holen (nach einer Änderung auf einem anderen Gerät). */
@@ -2258,8 +2403,7 @@ export async function mount(root, api) {
   async function reloadSaved() {
     try {
       const res = await api.get(deviceQuery(device.id));
-      saved = { items: res.items ?? {}, decor: res.decor ?? {}, name: res.name ?? '', hidden: res.hidden ?? [] };
-      pruneCollapsed();
+      if (!takeSaved(res)) return;
       if (editing) return; // Arbeitsstand bleibt; Überlappungen löst syncButtons auf
       rebuildElements();
       render();
@@ -2274,6 +2418,13 @@ export async function mount(root, api) {
 
   api.onExperimental?.(() => onGroupSwitch());
   onGroupSwitch();
+  // Nach einem Verbindungsabriss (z. B. Server neu gestartet, vielleicht in einer neuen Version): Anordnung neu holen,
+  // dabei Version und Zellgröße prüfen (takeSaved)
+  let connected = false;
+  api.onConnect?.(() => {
+    if (connected) void reloadSaved();
+    connected = true;
+  });
 
   // ---- Buttons laden ----
   try {
@@ -2294,9 +2445,7 @@ export async function mount(root, api) {
 
     try {
       const res = await api.get(deviceQuery(device.id));
-      saved = { items: res.items ?? {}, decor: res.decor ?? {}, name: res.name ?? '', hidden: res.hidden ?? [] };
-      pruneCollapsed();
-      rebuildElements();
+      if (takeSaved(res)) rebuildElements();
     } catch (err) {
       showAlert(`Anordnung nicht geladen, Elemente stehen in der Standard-Anordnung (${err.message || err})`, { title: 'Anordnung' });
     }

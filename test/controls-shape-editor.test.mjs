@@ -39,15 +39,22 @@ test('Vorlagen: alle gültig, füllen den Rahmen, Rahmen begrenzt', () => {
   assert.equal(stadium.points.filter((p) => p.bulge === 2).length, 2);
 });
 
-test('Punkt verschieben: rastet ein, bleibt im Rahmen, unverändert = dasselbe Objekt, Wölbung begrenzt', () => {
+test('Punkt verschieben: rastet auf ½ Zelle ein, bleibt im Rahmen, unverändert = dasselbe Objekt, Wölbung begrenzt', () => {
   const s = rect(8, 6);
   const m = E.movePoint(s, 1, 6.4, -3);
-  assert.deepEqual(m.points[1], { x: 6, y: 0 });
+  assert.deepEqual(m.points[1], { x: 6.5, y: 0 });
+  assert.deepEqual(E.movePoint(s, 1, 6.2, 0.74).points[1], { x: 6, y: 0.5 });
   assert.equal(s.points[1].x, 8, 'Original unverändert');
-  assert.equal(E.movePoint(s, 1, 8.2, 0.3), s);
+  assert.equal(E.movePoint(s, 1, 8.2, 0.24), s);
   assert.equal(E.movePoint(s, 9, 1, 1), s);
-  assert.deepEqual(E.nudgePoint(s, 0, 1, 1).points[0], { x: 1, y: 1 });
+  assert.deepEqual(E.nudgePoint(s, 0, 1, 1).points[0], { x: 0.5, y: 0.5 }, 'Pfeil: ½ Zelle');
+  assert.deepEqual(E.nudgePoint(s, 0, 2, 0).points[0], { x: 1, y: 0 }, 'Umschalt+Pfeil: 2 Schritte = 1 Zelle');
   assert.deepEqual(E.nudgePoint(s, 0, -1, 0).points[0], { x: 0, y: 0 }, 'am Rand geklemmt');
+  assert.equal(E.nudgePoint(s, 0, -1, 0), s, 'am Rand: dasselbe Objekt');
+  assert.equal(Object.is(E.movePoint(s, 1, 7.9, -0.1).points[1].y, -0), false, 'kein -0');
+  assert.equal(E.snapPoint(0.74), 0.5);
+  assert.equal(E.snapPoint(0.76), 1);
+  assert.ok(!Object.is(E.snapPoint(-0.2), -0));
   // Halbkreis auf Kante 0 (Sehne 8, Wölbung 4); Punkt 1 näher -> Wölbung auf neue Hälfte der Sehne begrenzt
   const arc = E.setBulge(roomy(), 0, 4);
   assert.equal(arc.points[0].bulge, 4);
@@ -64,9 +71,10 @@ test('Punkt verschieben: rastet ein, bleibt im Rahmen, unverändert = dasselbe O
 test('Punkt einfügen und löschen', () => {
   const s = E.setBulge(roomy(), 0, 2);
   assert.equal(s.points[0].bulge, 2);
-  const r = E.insertPoint(s, 0, 6.3, 4.2);
+  const r = E.insertPoint(s, 0, 6.2, 4.2);
   assert.equal(r.index, 1);
   assert.deepEqual(r.state.points[1], { x: 6, y: 4 });
+  assert.deepEqual(E.insertPoint(s, 0, 6.3, 4.2).state.points[1], { x: 6.5, y: 4 }, '½-Raster');
   assert.equal(r.state.points[0].bulge, undefined, 'Bogen wird beim Einfügen gerade');
   assert.equal(r.state.points.length, 5);
   assert.equal(E.insertPoint(s, 0, 2, 4), null, 'auf einem Endpunkt');
@@ -193,11 +201,13 @@ test('Prüfen: Skizze gültig wie checkShapeGeometry, Fehler auf Deutsch', () =>
   assert.ok(e.ok);
   const server = checkShapeGeometry({ points: SKETCH.points, label: null });
   assert.deepEqual(e.shape, server.shape);
-  assert.deepEqual(e.mask, shapeMask(server.shape, server.shape.w, server.shape.h));
+  // Maske eines Buttons bei 1:1: 12-px-Zellen der Fläche, 2 je Formzelle
+  assert.equal(E.MASK_SCALE, 2);
+  assert.deepEqual(e.mask, shapeMask(server.shape, 2 * server.shape.w, 2 * server.shape.h));
   // Aussparung unten links frei, Dach belegt
-  const { w } = e.shape;
-  assert.equal(e.mask[9 * w + 0], 0);
-  assert.equal(e.mask[4 * w + 5], 1);
+  const w = 2 * e.shape.w;
+  assert.equal(e.mask[19 * w + 0], 0);
+  assert.equal(e.mask[9 * w + 11], 1);
   assert.ok(e.label.w >= 1 && e.label.h >= 1);
   // Sich kreuzende Kanten
   const bad = { w: 8, h: 6, label: null, points: [{ x: 0, y: 0 }, { x: 8, y: 6 }, { x: 8, y: 0 }, { x: 0, y: 6 }] };
@@ -278,7 +288,7 @@ test('Umriss belegter Zellen', () => {
   // L-Form 2 × 2 ohne Zelle rechts unten
   assert.equal(E.maskOutline([1, 1, 1, 0], 2, 2), 'M0 0H2M1 1H2M0 2H1M0 0V2M1 1V2M2 0V1');
   const e = E.evaluate(SKETCH);
-  const path = E.maskOutline(e.mask, e.shape.w, e.shape.h);
+  const path = E.maskOutline(e.mask, 2 * e.shape.w, 2 * e.shape.h);
   assert.match(path, /^M/);
   assert.ok(count(e.mask) > 0);
 });

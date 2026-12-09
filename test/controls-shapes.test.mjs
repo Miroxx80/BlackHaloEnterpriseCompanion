@@ -57,7 +57,7 @@ const send = async (base, method, path, body, raw) => {
 };
 const DEV_A = '0b6f3c1e-8a2d-4f5b-9c7e-1d2e3f4a5b6c';
 const DEV_B = 'f1e2d3c4-b5a6-4978-8a9b-0c1d2e3f4a5b';
-const putCanvas = (base, device, items, decor = {}) => send(base, 'PUT', `/canvas?device=${device}`, { version: 1, items, decor });
+const putCanvas = (base, device, items, decor = {}) => send(base, 'PUT', `/canvas?device=${device}`, { version: 2, items, decor });
 const getCanvas = async (base, device) => (await send(base, 'GET', `/canvas?device=${device}`)).body;
 
 /**
@@ -113,7 +113,9 @@ test('Formen: ungültige Geometrie mit deutscher Meldung', () => {
     ['keine Liste', { points: 'x' }, /Liste/],
     ['zu wenige Punkte', { points: [{ x: 0, y: 0 }, { x: 4, y: 0 }] }, /3 bis 32 Eckpunkte/],
     ['zu viele Punkte', { points: Array.from({ length: 33 }, (_, i) => ({ x: i, y: i % 2 })) }, /3 bis 32 Eckpunkte/],
-    ['Kommazahl', { points: [{ x: 0, y: 0 }, { x: 4.5, y: 0 }, { x: 4, y: 3 }] }, /ganze Zahlen/],
+    ['Kommazahl außerhalb des ½-Rasters', { points: [{ x: 0, y: 0 }, { x: 4.25, y: 0 }, { x: 4, y: 3 }] }, /Punkt 2: x und y müssen Vielfache von 0,5 sein \(Raster ½ Zelle\)/],
+    ['Zahl als Text', { points: [{ x: 0, y: 0 }, { x: '4', y: 0 }, { x: 4, y: 3 }] }, /Vielfache von 0,5/],
+    ['unendlich', { points: [{ x: 0, y: 0 }, { x: Infinity, y: 0 }, { x: 4, y: 3 }] }, /Vielfache von 0,5/],
     ['unbekanntes Feld', { points: [{ x: 0, y: 0, arc: 1 }, { x: 4, y: 0 }, { x: 4, y: 3 }] }, /unbekannte Felder arc/],
     ['zu weit außen', { points: [{ x: 0, y: 0 }, { x: 99, y: 0 }, { x: 4, y: 3 }] }, /zu weit außen/],
     ['doppelter Punkt', { points: [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 4, y: 3 }] }, /aufeinander/],
@@ -218,20 +220,24 @@ test('Invarianten: Fläche, Rand, Fokusring und Klickfläche liegen in der Maske
         const ys = Number.isInteger(py) ? [py - 1, py] : [Math.floor(py)];
         assert.ok(xs.some((x) => ys.some((y) => occupied(x, y))), `Form ${i} ${W}×${H}: Ecke ${px},${py}`);
       }
-      // Beschriftungsfeld: volle Zellen (automatisch) bzw. ganz in der Form
+      // Beschriftungsfeld: volle Zellen (automatisch, gerade Größe) bzw. ganz in der Form (ungerade: gestreckt)
       const lb = labelBox(s, W, H);
       const areas = cellAreas(s, W, H);
       if (!(lb.x === 0 && lb.y === 0 && lb.w === W && lb.h === H)) {
-        for (let y = lb.y; y < lb.y + lb.h; y++) for (let x = lb.x; x < lb.x + lb.w; x++) assert.ok(areas[y * W + x] >= 1 - AREA_EPS, `Form ${i}: Beschriftung in voller Zelle`);
+        if ([lb.x, lb.y, lb.w, lb.h].every(Number.isInteger)) {
+          for (let y = lb.y; y < lb.y + lb.h; y++) for (let x = lb.x; x < lb.x + lb.w; x++) assert.ok(areas[y * W + x] >= 1 - AREA_EPS, `Form ${i}: Beschriftung in voller Zelle`);
+        } else {
+          for (let y = lb.y + 1 / 16; y < lb.y + lb.h; y += 1 / 8) for (let x = lb.x + 1 / 16; x < lb.x + lb.w; x += 1 / 8) assert.ok(pointInPolygon(poly, x, y), `Form ${i} ${W}×${H}: Beschriftung in der Form`);
+        }
       }
     }
     // clip-path und SVG-Pfad aus demselben Umriss (gleiche Punktzahl)
     assert.equal(clipPathOf(s).split(',').length, shapePolygon(s).length);
     assert.equal(svgPathOf(s).split('L').length, shapePolygon(s).length);
   }
-  // Skizze: automatisches Beschriftungsfeld = größtes Rechteck voller Zellen
-  assert.deepEqual(labelBox(geo(SKETCH), 7, 5), { x: 2, y: 1, w: 4, h: 3 });
-  assert.deepEqual(labelBox(geo({ ...SKETCH, label: { x: 4, y: 2, w: 6, h: 6 } }), 7, 5), { x: 2, y: 1, w: 3, h: 3 });
+  // Skizze: automatisches Beschriftungsfeld = größtes Rechteck voller Blöcke (24 px) auf dem 12-px-Raster
+  assert.deepEqual(labelBox(geo(SKETCH), 14, 10), { x: 4, y: 2, w: 8, h: 6 });
+  assert.deepEqual(labelBox(geo({ ...SKETCH, label: { x: 4, y: 2, w: 6, h: 6 } }), 14, 10), { x: 4, y: 2, w: 6, h: 6 });
 });
 
 test('Belegung: Überlappung nach Masken, Abstand über die erweiterte Maske', () => {
@@ -253,37 +259,37 @@ test('Belegung: Überlappung nach Masken, Abstand über die erweiterte Maske', (
 test('UI: Platz prüfen, suchen, auflösen mit Masken (Aussparung nutzbar, nie überlappend)', () => {
   const s = geo(SKETCH);
   const occ = occOf({ house: s });
-  const layout = new Map([['house', { x: 0, y: 0, w: 7, h: 5 }]]);
-  assert.equal(L.canPlace(layout, 'b', { x: 0, y: 3, w: 2, h: 2 }, occ), true, 'Element in der Aussparung');
-  assert.equal(L.canPlace(layout, 'b', { x: 0, y: 3, w: 2, h: 2 }), false, 'ohne Belegung wie bisher: Rechteck');
-  assert.equal(L.canPlace(layout, 'b', { x: 1, y: 3, w: 2, h: 2 }, occ), false);
-  assert.deepEqual(L.collisions(layout, { x: 1, y: 3, w: 2, h: 2 }, 'b', { occ }), ['house']);
+  const layout = new Map([['house', { x: 0, y: 0, w: 14, h: 10 }]]);
+  assert.equal(L.canPlace(layout, 'b', { x: 0, y: 6, w: 4, h: 4 }, occ), true, 'Element in der Aussparung');
+  assert.equal(L.canPlace(layout, 'b', { x: 0, y: 6, w: 4, h: 4 }), false, 'ohne Belegung: Rechteck');
+  assert.equal(L.canPlace(layout, 'b', { x: 2, y: 6, w: 4, h: 4 }, occ), false);
+  assert.deepEqual(L.collisions(layout, { x: 2, y: 6, w: 4, h: 4 }, 'b', { occ }), ['house']);
   // Die Form selbst bewegen: Maske gilt für das bewegte Element
-  const small = new Map([['b', { x: 0, y: 3, w: 2, h: 2 }]]);
-  assert.equal(L.canPlace(small, 'house', { x: 0, y: 0, w: 7, h: 5 }, occ), true);
-  assert.equal(L.canPlace(small, 'house', { x: 1, y: 0, w: 7, h: 5 }, occ), true, 'Aussparung um eins versetzt: noch frei');
-  assert.equal(L.canPlace(small, 'house', { x: 0, y: 1, w: 7, h: 5 }, occ), false, 'volle Zeile der Form über dem Element');
-  // findFree: ein 2 × 2 findet die Aussparung, mit Abstand nicht
-  assert.deepEqual(L.findFree(layout, 2, 2, 7, 0, 0, occ), { x: 0, y: 3, w: 2, h: 2 });
-  assert.deepEqual(L.findFree(layout, 2, 2, 7, 0, 1, occ), { x: 0, y: 6, w: 2, h: 2 });
+  const small = new Map([['b', { x: 0, y: 6, w: 4, h: 4 }]]);
+  assert.equal(L.canPlace(small, 'house', { x: 0, y: 0, w: 14, h: 10 }, occ), true);
+  assert.equal(L.canPlace(small, 'house', { x: 2, y: 0, w: 14, h: 10 }, occ), true, 'Aussparung um zwei versetzt: noch frei');
+  assert.equal(L.canPlace(small, 'house', { x: 0, y: 2, w: 14, h: 10 }, occ), false, 'volle Zeile der Form über dem Element');
+  // findFree: ein 4 × 4 findet die Aussparung, mit Abstand nicht
+  assert.deepEqual(L.findFree(layout, 4, 4, 14, 0, 0, occ), { x: 0, y: 6, w: 4, h: 4 });
+  assert.deepEqual(L.findFree(layout, 4, 4, 14, 0, 2, occ), { x: 0, y: 12, w: 4, h: 4 });
   // Platz für die Form selbst neben einem Element in der Ecke unten links
-  assert.deepEqual(L.findFree(small, 7, 5, 20, 0, 0, occ, 'house'), { x: 0, y: 0, w: 7, h: 5 });
+  assert.deepEqual(L.findFree(small, 14, 10, 40, 0, 0, occ, 'house'), { x: 0, y: 0, w: 14, h: 10 });
   // Auflösen: Form fest, das andere Element weicht; ohne Konflikt bleibt alles
-  const clash = new Map([['house', { x: 0, y: 0, w: 7, h: 5 }], ['b', { x: 2, y: 3, w: 2, h: 2 }], ['c', { x: 0, y: 3, w: 2, h: 2 }]]);
-  const res = L.resolveOverlaps(clash, 20, occ, ['house']);
+  const clash = new Map([['house', { x: 0, y: 0, w: 14, h: 10 }], ['b', { x: 4, y: 6, w: 4, h: 4 }], ['c', { x: 0, y: 6, w: 4, h: 4 }]]);
+  const res = L.resolveOverlaps(clash, 40, occ, ['house']);
   assert.deepEqual(res.moved, ['b']);
-  assert.deepEqual(res.layout.get('house'), { x: 0, y: 0, w: 7, h: 5 });
-  assert.deepEqual(res.layout.get('c'), { x: 0, y: 3, w: 2, h: 2 }, 'in der Aussparung bleibt');
+  assert.deepEqual(res.layout.get('house'), { x: 0, y: 0, w: 14, h: 10 });
+  assert.deepEqual(res.layout.get('c'), { x: 0, y: 6, w: 4, h: 4 }, 'in der Aussparung bleibt');
   for (const [a, p] of res.layout) for (const [b, q] of res.layout) if (a < b) assert.equal(occupiedOverlap(p, occ(a, p.w, p.h), q, occ(b, q.w, q.h)), false);
-  assert.equal(L.resolveOverlaps(res.layout, 20, occ).moved.length, 0);
+  assert.equal(L.resolveOverlaps(res.layout, 40, occ).moved.length, 0);
   // Laden mit Überlappung: completeLayout lässt weg und setzt neu, nie überlappend
   const elements = [{ id: 'house', kind: 'button' }, { id: 'b', kind: 'button' }, { id: 'c', kind: 'button' }];
-  const { layout: done } = L.completeLayout(elements, { house: { x: 0, y: 0, w: 7, h: 5 }, b: { x: 2, y: 3, w: 4, h: 3 }, c: { x: 0, y: 3, w: 4, h: 3 } }, 30, {}, occ);
+  const { layout: done } = L.completeLayout(elements, { house: { x: 0, y: 0, w: 14, h: 10 }, b: { x: 4, y: 6, w: 8, h: 6 }, c: { x: 0, y: 6, w: 8, h: 6 } }, 60, {}, occ);
   assert.equal(done.size, 3);
   for (const [a, p] of done) for (const [b, q] of done) if (a < b) assert.equal(occupiedOverlap(p, occ(a, p.w, p.h), q, occ(b, q.w, q.h)), false, `${a}/${b}`);
   // An Breite anpassen und nach unten schieben mit Masken: keine Überlappung
   const kindOf = () => 'button';
-  for (const c of [8, 12, 30, 60]) {
+  for (const c of [16, 24, 60, 120]) {
     const fitted = L.fitWidth(done, kindOf, c, occ);
     for (const [a, p] of fitted) for (const [b, q] of fitted) if (a < b) assert.equal(occupiedOverlap(p, occ(a, p.w, p.h), q, occ(b, q.w, q.h)), false, `Breite ${c}: ${a}/${b}`);
   }
@@ -301,33 +307,34 @@ function standardRuns(occ) {
     const elements = Array.from({ length: n }, (_, i) => ({ id: `b${i}`, kind: 'button' }));
     elements.push({ id: '@log', kind: 'log' });
     if (r() < 0.5) elements.push({ id: '@telemetry', kind: 'telemetry' }, { id: '@ship', kind: 'ship' });
-    const cols = 10 + Math.floor(r() * 90);
+    const cols = 2 * (10 + Math.floor(r() * 90));
     out.push(ser(L.autoLayout(elements, cols, occ)));
     const saved = {};
-    for (const e of elements) if (r() < 0.7) saved[e.id] = { x: Math.floor(r() * 40), y: Math.floor(r() * 30), w: 4 + Math.floor(r() * 10), h: 3 + Math.floor(r() * 8) };
+    for (const e of elements) if (r() < 0.7) saved[e.id] = { x: 2 * Math.floor(r() * 40), y: 2 * Math.floor(r() * 30), w: 2 * (4 + Math.floor(r() * 10)), h: 2 * (3 + Math.floor(r() * 8)) };
     const decor = {};
-    for (let i = 0; i < 4; i++) if (r() < 0.5) decor[`#h-abcdefg${i}`] = { x: Math.floor(r() * 30), y: Math.floor(r() * 30), w: 6, h: 2, text: 'Titel' };
+    for (let i = 0; i < 4; i++) if (r() < 0.5) decor[`#h-abcdefg${i}`] = { x: 2 * Math.floor(r() * 30), y: 2 * Math.floor(r() * 30), w: 12, h: 4, text: 'Titel' };
     const { layout } = L.completeLayout(elements, saved, cols, decor, occ);
     out.push(ser(layout));
     const kindOf = (id) => (id.startsWith('#h-') ? 'heading' : elements.find((e) => e.id === id)?.kind ?? 'button');
-    for (const c of [12, 20, 40, 80]) out.push(ser(L.fitWidth(layout, kindOf, c, occ)));
-    out.push(ser(L.pushDown(new Map(Object.entries(saved)), cols, 1, occ)));
-    out.push(L.findFree(layout, 8, 6, cols, 0, 1, occ));
-    out.push(L.findFreeBlock(layout, 5, { w: 8, h: 6 }, cols, 0, 1, occ));
+    for (const c of [24, 40, 80, 160]) out.push(ser(L.fitWidth(layout, kindOf, c, occ)));
+    out.push(ser(L.pushDown(new Map(Object.entries(saved)), cols, 2, occ)));
+    out.push(L.findFree(layout, 16, 12, cols, 0, 2, occ));
+    out.push(L.findFreeBlock(layout, 5, { w: 16, h: 12 }, cols, 0, 2, occ));
     const missing = elements.filter((e) => e.kind === 'button').slice(0, 3);
     const without = new Map([...layout].filter(([k]) => !missing.some((m) => m.id === k)));
-    out.push(L.placeNewButtons(without, elements, missing, cols, 0, 1, occ));
+    out.push(L.placeNewButtons(without, elements, missing, cols, 0, 2, occ));
     const ids = [...layout.keys()];
     const id = ids[Math.floor(r() * ids.length)];
     const p = layout.get(id);
-    out.push(L.canPlace(layout, id, { ...p, x: p.x + 1 }, occ), L.collisions(layout, { x: 3, y: 3, w: 8, h: 6 }));
+    out.push(L.canPlace(layout, id, { ...p, x: p.x + 2 }, occ), L.collisions(layout, { x: 6, y: 6, w: 16, h: 12 }));
   }
   return createHash('sha256').update(JSON.stringify(out)).digest('hex');
 }
 
 test('Regression: Standard-Anordnungen (ohne eigene Formen) ergeben genau dasselbe wie 0.3.8', () => {
-  // Prüfsumme einmalig mit canvasLayout.js aus 0.3.8 (Commit 88dd7ae) über dieselben Fälle gerechnet
-  const V038 = '25e4e882b0f3c593d9282c400f7285345fb22980a97775051ef413fc72b54b42';
+  // Prüfsumme einmalig mit canvasLayout.js aus 0.3.8 (Commit 88dd7ae) über dieselben Fälle gerechnet: 25e4e882…
+  // 0.3.10 (12-px-Raster): Eingaben verdoppelt; alle Ergebnisse halbiert ergeben wieder genau 25e4e882….
+  const V038 = 'c2243791a1c8cb03b2a03b581378d4d073af4be0055ceb946c1b3f266c10eac2';
   assert.equal(standardRuns(undefined), V038, 'ohne Belegung');
   assert.equal(standardRuns(() => null), V038, 'Belegung ohne Masken');
   assert.equal(standardRuns((id, w, h) => new Uint8Array(w * h).fill(1)), V038, 'volle Masken = Rechteck');
@@ -463,20 +470,20 @@ test('Canvas: Masken beim Speichern – Element in der Aussparung erlaubt, auf e
   await withApp(dataRoot, async (base) => {
     const shape = (await send(base, 'POST', '/shapes', SKETCH)).body;
     assert.equal((await send(base, 'PATCH', '/buttons/gear', { shape: `custom:${shape.id}` })).status, 200);
-    const house = { x: 2, y: 1, w: 7, h: 5 };
-    let r = await putCanvas(base, DEV_A, { gear: house, lights: { x: 0, y: 4, w: 4, h: 3 } });
+    const house = { x: 4, y: 2, w: 14, h: 10 };
+    let r = await putCanvas(base, DEV_A, { gear: house, lights: { x: 0, y: 8, w: 8, h: 6 } });
     assert.equal(r.status, 200, r.body.error);
-    r = await putCanvas(base, DEV_A, { gear: house, lights: { x: 1, y: 4, w: 4, h: 3 } });
+    r = await putCanvas(base, DEV_A, { gear: house, lights: { x: 2, y: 8, w: 8, h: 6 } });
     assert.equal(r.status, 400);
     assert.match(r.body.error, /Element "lights": überlappt "gear"/);
     // Reihenfolge egal: auch der Button mit eigener Form selbst wird mit seiner Maske geprüft
-    r = await send(base, 'PUT', `/canvas?device=${DEV_A}`, { version: 1, items: { lights: { x: 0, y: 4, w: 4, h: 3 }, gear: house } });
+    r = await send(base, 'PUT', `/canvas?device=${DEV_A}`, { version: 2, items: { lights: { x: 0, y: 8, w: 8, h: 6 }, gear: house } });
     assert.equal(r.status, 200);
     // Gleiche Entscheidung wie canPlace der Oberfläche (dieselbe Maske aus shapeGeometry.js)
     const occ = occOf({ gear: geo(SKETCH) });
-    for (let y = 0; y <= 6; y++) {
-      for (let x = 0; x <= 8; x++) {
-        const rect = { x, y, w: 4, h: 3 };
+    for (let y = 0; y <= 12; y++) {
+      for (let x = 0; x <= 16; x++) {
+        const rect = { x, y, w: 8, h: 6 };
         const ui = L.canPlace(new Map([['gear', house]]), 'lights', rect, occ);
         const res = await putCanvas(base, DEV_B, { gear: house, lights: rect });
         assert.equal(res.status === 200, ui, `${x},${y}: Server ${res.status}, Oberfläche ${ui}`);
@@ -495,9 +502,9 @@ test('Neue Form eines Buttons: 409 mit Geräten und Elementen, bestätigt werden
     const ref = `custom:${shape.id}`;
     await send(base, 'PATCH', '/buttons/gear', { shape: ref });
     // A: Lichter in der Aussparung, Scan daneben; B: nichts in der Aussparung
-    const a = { gear: { x: 2, y: 0, w: 7, h: 5 }, lights: { x: 0, y: 3, w: 4, h: 3 }, scan: { x: 10, y: 0, w: 4, h: 3 } };
-    assert.equal((await send(base, 'PUT', `/canvas?device=${DEV_A}`, { version: 1, name: 'PC', items: a })).status, 200);
-    const b = { gear: { x: 0, y: 0, w: 7, h: 5 }, lights: { x: 0, y: 6, w: 4, h: 3 } };
+    const a = { gear: { x: 4, y: 0, w: 14, h: 10 }, lights: { x: 0, y: 6, w: 8, h: 6 }, scan: { x: 20, y: 0, w: 8, h: 6 } };
+    assert.equal((await send(base, 'PUT', `/canvas?device=${DEV_A}`, { version: 2, name: 'PC', items: a })).status, 200);
+    const b = { gear: { x: 0, y: 0, w: 14, h: 10 }, lights: { x: 0, y: 12, w: 8, h: 6 } };
     assert.equal((await putCanvas(base, DEV_B, b)).status, 200);
     const before = await getCanvas(base, DEV_A);
 
@@ -524,7 +531,7 @@ test('Neue Form eines Buttons: 409 mit Geräten und Elementen, bestätigt werden
     const after1 = await getCanvas(base, DEV_A);
     assert.deepEqual(after1.items.gear, before.items.gear, 'Button mit der neuen Form bleibt');
     assert.deepEqual(after1.items.scan, before.items.scan, 'Unbeteiligte bleiben');
-    assert.deepEqual(after1.items.lights, { x: 10, y: 4, w: 4, h: 3 }, 'nächster freier Platz ab der alten Zeile, 1 Zelle Abstand');
+    assert.deepEqual(after1.items.lights, { x: 20, y: 8, w: 8, h: 6 }, 'nächster freier Platz ab der alten Zeile, 1 Zelle Abstand');
     assert.deepEqual(conflictsOf(after1, {}), []);
     assert.deepEqual((await getCanvas(base, DEV_B)).items, b, 'Gerät ohne Konflikt unverändert');
     assert.equal(after1.name, 'PC');
@@ -544,15 +551,15 @@ test('Geänderte Form: prüft gespeicherte Anordnungen beider Profile, Neu-Platz
   await withApp(dataRoot, async (base) => {
     id = (await send(base, 'POST', '/shapes', SKETCH)).body.id;
     await send(base, 'PATCH', '/buttons/gear', { shape: `custom:${id}` });
-    assert.equal((await putCanvas(base, DEV_A, { gear: { x: 0, y: 0, w: 7, h: 5 }, lights: { x: 0, y: 3, w: 4, h: 3 } })).status, 400, 'Lichter 4 breit ragen in die Form');
-    assert.equal((await putCanvas(base, DEV_A, { gear: { x: 2, y: 0, w: 7, h: 5 }, lights: { x: 0, y: 3, w: 4, h: 3 } })).status, 200);
+    assert.equal((await putCanvas(base, DEV_A, { gear: { x: 0, y: 0, w: 14, h: 10 }, lights: { x: 0, y: 6, w: 8, h: 6 } })).status, 400, 'Lichter 4 breit ragen in die Form');
+    assert.equal((await putCanvas(base, DEV_A, { gear: { x: 4, y: 0, w: 14, h: 10 }, lights: { x: 0, y: 6, w: 8, h: 6 } })).status, 200);
   });
   mkdirSync(join(dataRoot, 'core'), { recursive: true });
-  writeFileSync(join(dataRoot, 'core', 'settings.json'), JSON.stringify({ version: 1, activeProfile: 'ptu' }));
+  writeFileSync(join(dataRoot, 'core', 'settings.json'), JSON.stringify({ version: 2, activeProfile: 'ptu' }));
   await withApp(dataRoot, async (base) => {
     assert.equal((await send(base, 'GET', '/buttons')).body.profile, 'ptu');
     await send(base, 'PATCH', '/buttons/scan', { shape: `custom:${id}` });
-    assert.equal((await putCanvas(base, DEV_B, { scan: { x: 2, y: 2, w: 14, h: 10 }, lights: { x: 0, y: 8, w: 6, h: 4 } })).status, 200);
+    assert.equal((await putCanvas(base, DEV_B, { scan: { x: 4, y: 4, w: 28, h: 20 }, lights: { x: 0, y: 16, w: 12, h: 8 } })).status, 200);
     let r = await send(base, 'GET', '/shapes');
     assert.deepEqual(r.body.shapes[0].usedBy, [{ profile: 'live', id: 'gear', label: 'Fahrwerk' }, { profile: 'ptu', id: 'scan', label: 'Scan' }]);
     // Nur der Name: keine Prüfung der Anordnungen
@@ -568,23 +575,23 @@ test('Geänderte Form: prüft gespeicherte Anordnungen beider Profile, Neu-Platz
     assert.equal(r.status, 200);
     const now = r.body;
     const ptu = await getCanvas(base, DEV_B);
-    assert.deepEqual(ptu.items.scan, { x: 2, y: 2, w: 14, h: 10 });
+    assert.deepEqual(ptu.items.scan, { x: 4, y: 4, w: 28, h: 20 });
     assert.deepEqual(conflictsOf(ptu, { scan: now }), []);
   });
   // LIVE-Datei ebenfalls neu platziert (und gültig nach der neuen Form)
   const live = JSON.parse(readFileSync(join(dataRoot, 'controls', 'layouts', `${DEV_A}-live.json`), 'utf8'));
-  assert.deepEqual(live.items.gear, { x: 2, y: 0, w: 7, h: 5 });
-  assert.notDeepEqual(live.items.lights, { x: 0, y: 3, w: 4, h: 3 });
+  assert.deepEqual(live.items.gear, { x: 4, y: 0, w: 14, h: 10 });
+  assert.notDeepEqual(live.items.lights, { x: 0, y: 6, w: 8, h: 6 });
   const shapeNow = JSON.parse(readFileSync(join(dataRoot, 'controls', 'shapes.json'), 'utf8')).shapes[0];
   assert.deepEqual(conflictsOf(live, { gear: shapeNow }), []);
 });
 
 test('relocateLayout: kein freier Platz -> unplaced statt Ausnahme, Element bleibt an seinem Platz', () => {
-  const layout = { version: 1, cell: 24, name: '', updatedAt: null, items: { a: { x: 0, y: 0, w: 400, h: 400 }, b: { x: 0, y: 0, w: 4, h: 3 } }, decor: {}, hidden: [] };
+  const layout = { version: 2, cell: 12, name: '', updatedAt: null, items: { a: { x: 0, y: 0, w: 800, h: 800 }, b: { x: 0, y: 0, w: 8, h: 6 } }, decor: {}, hidden: [] };
   const r = relocateLayout(layout, () => null, new Set(['a']));
   assert.deepEqual(r.moved, []);
   assert.deepEqual(r.unplaced, ['b']);
-  assert.deepEqual(r.layout.items.b, { x: 0, y: 0, w: 4, h: 3 });
+  assert.deepEqual(r.layout.items.b, { x: 0, y: 0, w: 8, h: 6 });
 });
 
 test('Neue Form ohne freien Platz zum Neu-Platzieren: verständliche 409 ohne relocate (Beschriftung statt ID), nichts gespeichert', async () => {
@@ -602,14 +609,14 @@ test('Neue Form ohne freien Platz zum Neu-Platzieren: verständliche 409 ohne re
     const occ = (id, w, h) => (ids.includes(id) ? shapeMask(s, w, h) : null);
     const items = {};
     let n = 0;
-    for (let y = 0; y + 60 <= 400 && n < ids.length; y += 30) {
-      for (let x = 0; x + 80 <= 400 && n < ids.length; x += 40) {
-        const rect = { x, y, w: 80, h: 60 };
+    for (let y = 0; y + 120 <= 800 && n < ids.length; y += 60) {
+      for (let x = 0; x + 160 <= 800 && n < ids.length; x += 80) {
+        const rect = { x, y, w: 160, h: 120 };
         if (layoutConflicts({ items: { ...items, [ids[n]]: rect }, decor: {} }, occ).length === 0) items[ids[n++]] = rect;
       }
     }
     assert.equal(n, 60);
-    assert.equal((await send(base, 'PUT', `/canvas?device=${DEV_A}`, { version: 1, name: 'PC', items })).status, 200);
+    assert.equal((await send(base, 'PUT', `/canvas?device=${DEV_A}`, { version: 2, name: 'PC', items })).status, 200);
     const file = join(dataRoot, 'controls', 'layouts', `${DEV_A}-live.json`);
     const before = readFileSync(file, 'utf8');
     for (const query of ['', '?relocate=1']) {
@@ -645,7 +652,7 @@ test('Experimentell aus: anlegen, ändern, löschen und eigene Form wählen -> 4
     const shape = (await send(base, 'POST', '/shapes', SKETCH)).body;
     const other = (await send(base, 'POST', '/shapes', { name: 'Keil', points: [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 0, y: 3 }] })).body;
     await send(base, 'PATCH', '/buttons/gear', { shape: `custom:${shape.id}` });
-    assert.equal((await putCanvas(base, DEV_A, { gear: { x: 2, y: 0, w: 7, h: 5 }, lights: { x: 0, y: 3, w: 4, h: 3 } })).status, 200);
+    assert.equal((await putCanvas(base, DEV_A, { gear: { x: 4, y: 0, w: 14, h: 10 }, lights: { x: 0, y: 6, w: 8, h: 6 } })).status, 200);
     assert.equal((await general(base, false)).status, 200);
 
     for (const [method, path, body] of [
@@ -668,8 +675,8 @@ test('Experimentell aus: anlegen, ändern, löschen und eigene Form wählen -> 4
     const buttons = (await send(base, 'GET', '/buttons')).body;
     assert.equal(buttons.buttons.find((x) => x.id === 'gear').shape, `custom:${shape.id}`);
     assert.deepEqual(buttons.customShapes.map((x) => x.id), [shape.id, other.id]);
-    assert.equal((await putCanvas(base, DEV_A, { gear: { x: 2, y: 0, w: 7, h: 5 }, lights: { x: 0, y: 3, w: 4, h: 3 } })).status, 200, 'Aussparung weiter nutzbar');
-    assert.deepEqual((await getCanvas(base, DEV_A)).items.lights, { x: 0, y: 3, w: 4, h: 3 });
+    assert.equal((await putCanvas(base, DEV_A, { gear: { x: 4, y: 0, w: 14, h: 10 }, lights: { x: 0, y: 6, w: 8, h: 6 } })).status, 200, 'Aussparung weiter nutzbar');
+    assert.deepEqual((await getCanvas(base, DEV_A)).items.lights, { x: 0, y: 6, w: 8, h: 6 });
     // Andere Felder ändern und dieselbe Form mitschicken: erlaubt
     assert.equal((await send(base, 'PATCH', '/buttons/gear', { label: 'Gear', shape: `custom:${shape.id}` })).status, 200);
     // Zurück zur Standardform: erlaubt (mit Konflikt-Rückfrage)
@@ -687,12 +694,12 @@ test('Laden: überlappende Daten (alte Datei, Handarbeit, fehlende Form) werden 
   await withApp(dataRoot, async (base) => {
     shape = (await send(base, 'POST', '/shapes', SKETCH)).body;
     await send(base, 'PATCH', '/buttons/gear', { shape: `custom:${shape.id}` });
-    assert.equal((await putCanvas(base, DEV_A, { gear: { x: 2, y: 0, w: 7, h: 5 }, lights: { x: 0, y: 3, w: 4, h: 3 } })).status, 200);
+    assert.equal((await putCanvas(base, DEV_A, { gear: { x: 4, y: 0, w: 14, h: 10 }, lights: { x: 0, y: 6, w: 8, h: 6 } })).status, 200);
   });
   // Von Hand: Scan liegt auf belegten Zellen der Form
   const file = join(dataRoot, 'controls', 'layouts', `${DEV_A}-live.json`);
   const raw = JSON.parse(readFileSync(file, 'utf8'));
-  raw.items.scan = { x: 4, y: 2, w: 4, h: 3 };
+  raw.items.scan = { x: 8, y: 4, w: 8, h: 6 };
   writeFileSync(file, JSON.stringify(raw));
   await withApp(dataRoot, async (base) => {
     const got = await getCanvas(base, DEV_A);
@@ -700,8 +707,8 @@ test('Laden: überlappende Daten (alte Datei, Handarbeit, fehlende Form) werden 
     // Die Oberfläche gibt ihm einen freien Platz
     const occ = occOf({ gear: geo(SKETCH) });
     const elements = ['gear', 'lights', 'scan'].map((id) => ({ id, kind: 'button' }));
-    const { layout } = L.completeLayout(elements, raw.items, 40, {}, occ);
-    assert.deepEqual(layout.get('lights'), { x: 0, y: 3, w: 4, h: 3 });
+    const { layout } = L.completeLayout(elements, raw.items, 80, {}, occ);
+    assert.deepEqual(layout.get('lights'), { x: 0, y: 6, w: 8, h: 6 });
     assert.ok(layout.has('scan'));
     for (const [a, p] of layout) for (const [b, q] of layout) if (a < b) assert.equal(occupiedOverlap(p, occ(a, p.w, p.h), q, occ(b, q.w, q.h)), false);
   });

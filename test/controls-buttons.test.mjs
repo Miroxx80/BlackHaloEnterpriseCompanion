@@ -62,6 +62,8 @@ test('Buttons: ohne Datei gelten die Config-Buttons, gespeichert wird erst bei d
     assert.equal(disk.version, 1);
     assert.deepEqual(disk.buttons.map((x) => x.id), ['landing-gear', 'lights', made.id]);
     assert.equal(disk.buttons[0].shape, undefined, 'Standardform steht nicht in der Datei');
+    assert.ok(disk.buttons.every((x) => !('style' in x)), 'ohne Gestaltung kein style in der Datei');
+    assert.equal(made.style, undefined);
   }, { buttons: CONFIG });
   // Nach dem Neustart gilt die Datei, auch wenn die Config andere Buttons hat
   await withApp(dataRoot, async (base) => {
@@ -200,10 +202,10 @@ test('Buttons: überall löschen vs. auf einem Gerät ausblenden (hidden in der 
   await withApp(dataRoot, async (base) => {
     const put = (dev, body) => send(base, 'PUT', `/canvas?device=${dev}`, body);
     // Gerät A blendet "lights" aus, Gerät B hat es an einer Position
-    let r = await put(DEV_A, { version: 1, items: { 'landing-gear': { x: 0, y: 0, w: 8, h: 6 } }, hidden: ['lights'] });
+    let r = await put(DEV_A, { version: 2, items: { 'landing-gear': { x: 0, y: 0, w: 16, h: 12 } }, hidden: ['lights'] });
     assert.equal(r.status, 200);
     assert.deepEqual((await r.json()).hidden, ['lights']);
-    assert.equal((await put(DEV_B, { version: 1, items: { lights: { x: 0, y: 0, w: 8, h: 6 } } })).status, 200);
+    assert.equal((await put(DEV_B, { version: 2, items: { lights: { x: 0, y: 0, w: 16, h: 12 } } })).status, 200);
     // Prüfung von hidden
     const bad = [
       [{ hidden: 'lights' }, /hidden muss eine Liste sein/],
@@ -211,11 +213,11 @@ test('Buttons: überall löschen vs. auf einem Gerät ausblenden (hidden in der 
       [{ hidden: ['@ship'] }, /Unbekanntes Element "@ship"/],
       [{ hidden: ['lights', 'lights'] }, /doppelt ausgeblendet/],
       [{ hidden: [1] }, /nur IDs von Buttons und Panels/],
-      [{ hidden: ['lights'], items: { lights: { x: 0, y: 0, w: 8, h: 6 } } }, /ausgeblendet und hat deshalb keine Position/],
+      [{ hidden: ['lights'], items: { lights: { x: 0, y: 0, w: 16, h: 12 } } }, /ausgeblendet und hat deshalb keine Position/],
       [{ hidden: ['lights', 'landing-gear', 'x'] }, /Mehr ausgeblendete Elemente als Elemente|Unbekanntes Element/],
     ];
     for (const [extra, re] of bad) {
-      r = await put(DEV_A, { version: 1, items: {}, ...extra });
+      r = await put(DEV_A, { version: 2, items: {}, ...extra });
       assert.equal(r.status, 400, JSON.stringify(extra));
       assert.match((await r.json()).error, re);
     }
@@ -229,7 +231,7 @@ test('Buttons: überall löschen vs. auf einem Gerät ausblenden (hidden in der 
     assert.deepEqual(a.hidden, []);
     assert.deepEqual(b.items, {});
     // Danach ist "lights" auch für hidden unbekannt
-    assert.equal((await put(DEV_A, { version: 1, items: {}, hidden: ['lights'] })).status, 400);
+    assert.equal((await put(DEV_A, { version: 2, items: {}, hidden: ['lights'] })).status, 400);
   }, { buttons: CONFIG });
   // Datei mit unbekannten und ungültigen Einträgen in hidden: beim Laden still weggelassen
   const file = join(dataRoot, 'controls', 'layouts', `${DEV_A}-live.json`);

@@ -33,6 +33,7 @@ export const FRAME_MAX: number;
 export const POINTS_MIN: number;
 export const POINTS_MAX: number;
 export const COORD_MAX: number;
+export const POINT_STEP: number;
 export const BULGE_STEP: number;
 export const MIN_AREA: number;
 export const MIN_FILL: number;
@@ -71,3 +72,4 @@ export function checkShapeGeometry(raw: unknown):
   | { error: string; part?: PartKey; shape?: undefined };
 export function occupiedOverlap(a: ShapeRect, ma: CellMask | null, b: ShapeRect, mb: CellMask | null): boolean;
 export function growMask(mask: CellMask | null, w: number, h: number, g: number): CellMask | null;
+export const LABEL_BLOCK: number;
