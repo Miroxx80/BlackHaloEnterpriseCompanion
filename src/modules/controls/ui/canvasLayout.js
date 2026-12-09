@@ -280,8 +280,8 @@ const ceilTo = (v, step) => Math.ceil(v / step) * step;
  * Fläche voll ist oder das Prüfbudget aufgebraucht. Optionen: groupsSolid (Standard: an, automatische Platzierung legt
  * nie etwas in einen Rahmen), x0/y0/maxY: kleinerer Suchbereich (Spalten x0 bis cols - w, Zeilen y0 bis maxY - h, z. B.
  * Körper eines Rahmens), budget: gemeinsames Prüfbudget des Vorgangs (newBudget; ohne: eigenes mit SEARCH_BUDGET).
- * Suchraster: erst nur gerade x und y (24-px-Raster wie bis 0.3.9: automatisch platzierte Elemente landen dort, wo sie
- * früher lagen), danach, wenn dort nichts frei ist, jede Zelle (feine Lücken). Zeilen werden höchstens bis unter das
+ * Suchraster: erst nur gerade x und y (24-px-Raster: automatisch platzierte Elemente landen dort, wo sie in Layout-Version 1
+ * lagen), danach, wenn dort nichts frei ist, jede Zelle (feine Lücken). Zeilen werden höchstens bis unter das
  * unterste Element (plus Abstand) geprüft: Ab dort ist jede Lage frei, das ändert kein Ergebnis.
  */
 export function findFree(layout, w, h, cols, fromY = 0, gap = 0, occ = null, id = null, { groupsSolid = true, x0 = 0, y0 = 0, maxY = CANVAS_MAX, budget = newBudget() } = {}) {
@@ -361,7 +361,7 @@ export function placeNewButtons(layout, elements, missing, cols, fromY = 0, gap 
 
 /**
  * Buttongröße der automatischen Anordnung: TILE, auf schmalen Flächen (Handy) so, dass zwei nebeneinander passen; die
- * Breite auf ganze 24 px abgerundet (gleiche Größen wie bis 0.3.9).
+ * Breite auf ganze 24 px abgerundet (gleiche Größen wie in Layout-Version 1).
  */
 export function tileFor(cols) {
   if (cols >= 2 * TILE.w + GAP) return { ...TILE };
@@ -412,7 +412,7 @@ export function autoLayout(elements, cols, occ = null) {
   if (buttons.length) y += Math.ceil(buttons.length / perRow) * (tile.h + GAP);
 
   if (telId && shipId && left - GAP >= 2 * SIDE_BY_SIDE_W) {
-    const tw = Math.min(LIMITS.panel.maxW, 2 * Math.ceil((left - GAP) / 4)); // auf 24 px (wie bis 0.3.9)
+    const tw = Math.min(LIMITS.panel.maxW, 2 * Math.ceil((left - GAP) / 4)); // auf 24 px (wie in Layout-Version 1)
     const sw = Math.min(LIMITS.panel.maxW, left - GAP - tw);
     const h = Math.max(telH(tw), 32);
     layout.set(telId, { x: 0, y, w: tw, h });
@@ -613,7 +613,7 @@ function reflow(layout, kindOf, cols, occ) {
   const isPanel = (id) => !isGroupId(id) && !['button', 'heading', 'line'].includes(kindOf(id));
   const key = (id) => {
     const p = layout.get(id);
-    return isPanel(id) ? p.y + p.h - GAP : p.y; // Beginn der untersten 24-px-Zeile (Reihenfolge wie bis 0.3.9)
+    return isPanel(id) ? p.y + p.h - GAP : p.y; // Beginn der untersten 24-px-Zeile (Reihenfolge wie in Layout-Version 1)
   };
   const spotFor = (id, w, h) => findFree(out, w, h, cols, fromY, GAP, occ, id) ?? findFree(out, w, h, cols, 0, GAP, occ, id) ?? findFree(out, w, h, cols, 0, 0, occ, id);
   const placeOne = (id) => {
@@ -666,9 +666,9 @@ function fitTo(layout, kindOf, cols, used, occ) {
   if (cols < used && (cols / used < REFLOW_FACTOR || cols < 2 * TILE.w + GAP)) return reflow(layout, kindOf, cols, occ);
   const { members } = membership(layout);
   const inGroup = new Set([...members.values()].flat());
-  // Jedes Element samt Abstand rechts davon skalieren: Was vorher GAP Abstand hatte, behält ihn. Liegt alles auf dem
-  // 24-px-Raster (gerade x und Breiten, z. B. jede Anordnung aus 0.3.9), wird auch auf 24 px gerundet: gleiche Ergebnisse
-  // wie bis 0.3.9. Sonst auf 12 px.
+  // Jedes Element samt Abstand rechts davon skalieren: Was vor dem Skalieren GAP Abstand hatte, behält ihn. Liegt alles
+  // auf dem 24-px-Raster (gerade x und Breiten, z. B. jede umgerechnete Anordnung der Layout-Version 1), wird auch auf
+  // 24 px gerundet: gleiche Ergebnisse wie in Layout-Version 1. Sonst auf 12 px.
   const f = (cols + GAP) / (used + GAP);
   const u = [...layout.values()].every((p) => p.x % 2 === 0 && p.w % 2 === 0) ? 2 : 1;
   const round = (v) => u * Math.round(v / u);

@@ -1,4 +1,4 @@
-// Formen-Editor ab 0.3.10 (Controls 0.9.0): Eckpunkte auf ½ Formzelle (POINT_STEP, 12 px bei 1:1), Bögen und kurze
+// Formen-Editor: Eckpunkte auf ½ Formzelle (POINT_STEP, 12 px bei 1:1), Bögen und kurze
 // Kanten, Beschriftungsfeld nach dem 24-px-Blockraster (kein Springen), Maske im Editor in 12-px-Zellen, Auswahl nach
 // Abstand, Vorlagen im feinen Raster und REST (shapes.json bleibt Version 1).
 import { after, test } from 'node:test';
@@ -66,7 +66,7 @@ function oldLabelBox(shape, W, H) {
 
 test('½-Punkte: angenommen, um ganze Zellen normalisiert, Rahmen ganzzahlig', () => {
   assert.equal(POINT_STEP, 0.5);
-  // Keil aus der Spezifikation (B2)
+  // Keil mit ½-Punkten und Bogen 0,25
   const keil = geo({ points: [{ x: 0.5, y: 0 }, { x: 8, y: 0 }, { x: 7.5, y: 6, bulge: 0.25 }, { x: 0, y: 6 }] });
   assert.deepEqual([keil.w, keil.h], [8, 7]);
   // Links oben bei 2,5 / 1,5: verschoben wird um ganze Zellen (2 / 1), die halben bleiben
@@ -141,7 +141,7 @@ test('labelBox: gerade Größen = doppelte Regel bis 0.3.9 (auch ½-Formen), Kan
       const H = Math.round((W * 3) / 4);
       const lb = labelBox(s, W, H);
       for (const [v, max] of [[lb.x, W], [lb.x + lb.w, W], [lb.y, H], [lb.y + lb.h, H]]) assert.ok(v % 2 === 0 || v === max, `${W}×${H}: Kante ${v}`);
-      if (lb.w === W && lb.h === H) continue; // kein voller Block: ganzes Rechteck (wie bisher)
+      if (lb.w === W && lb.h === H) continue; // kein voller Block: ganzes Rechteck
       const a = cellAreas(s, W, H);
       for (let y = lb.y; y < lb.y + lb.h; y++) for (let x = lb.x; x < lb.x + lb.w; x++) assert.ok(a[y * W + x] >= 1 - AREA_EPS, `${W}×${H}: Zelle ${x},${y}`);
     }
@@ -213,7 +213,7 @@ test('Vorlagen im ½-Raster: schräg, rund, abgerundet füllen den Rahmen sinnvo
       }
     }
   }
-  // Schräg: Versatz h/5 auf ½ (8 × 6 wie bisher 1), kleine Rahmen ½
+  // Schräg: Versatz h/5 auf ½ (8 × 6: 1), kleine Rahmen ½
   assert.deepEqual(E.templateState('schraeg', 8, 6).points, [{ x: 1, y: 0 }, { x: 8, y: 0 }, { x: 7, y: 6 }, { x: 0, y: 6 }]);
   assert.equal(E.templateState('schraeg', 8, 3).points[0].x, 0.5);
   assert.equal(E.templateState('schraeg', 12, 8).points[0].x, 1.5);
@@ -255,7 +255,7 @@ test('Auswahl nach Abstand: nächster Griff im Radius, gleich weit: Punkt vor Ka
   assert.equal(E.pickHandle([box, A], 104, 100, 24), A);
   assert.equal(E.pickHandle([box, A], 130, 110, 24), box);
   const chosen = { ...box, bias: 0 };
-  assert.equal(E.pickHandle([chosen, A], 104, 100, 24), chosen, 'gewähltes Kästchen liegt obenauf (wie bisher)');
+  assert.equal(E.pickHandle([chosen, A], 104, 100, 24), chosen, 'gewähltes Kästchen liegt obenauf');
   assert.equal(E.pickHandle([chosen, A], 101, 100, 24), A, 'direkt auf dem Punkt: Punkt');
 });
 

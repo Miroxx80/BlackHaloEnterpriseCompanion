@@ -57,7 +57,7 @@ export interface ButtonDef {
   shape: ButtonShape;
   /**
    * Gestaltung (experimentell, controls.buttonStyle; ui/buttonStyle.js): Farben, Randstärke, Randstil, Leuchten in
-   * Normalform. Fehlt = Aussehen wie bis 0.3.9. Ältere Builds (bis 0.3.9) verwerfen das Feld beim nächsten Speichern.
+   * Normalform. Fehlt = Standardaussehen. Ältere Builds (bis 0.3.9) verwerfen das Feld beim nächsten Speichern.
    */
   style?: ButtonStyle;
 }

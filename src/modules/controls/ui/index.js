@@ -34,7 +34,7 @@ const LONG_PRESS_MS = 400;
 const LONG_PRESS_SLOP = 10;
 /**
  * Finger und Stift: Hysterese beim Einrasten (px). Die Lage wechselt erst, wenn der Weg eine halbe Zelle plus so viel
- * über die bisherige Zelle hinausgeht (snapSticky); Zittern an einer Zellgrenze versetzt nichts.
+ * über die aktuelle Zelle hinausgeht (snapSticky); Zittern an einer Zellgrenze versetzt nichts.
  */
 const TOUCH_SNAP_SLOP = 3;
 /** Beim Ziehen nahe am Fensterrand automatisch scrollen: Breite der Randzone und Höchsttempo (px je Bild). */
@@ -729,7 +729,7 @@ export async function mount(root, api) {
 
   /**
    * Verfügbare Breite in Zellen (ohne die Vergrößerung der Fläche beim Bearbeiten), auf ganze 24 px abgerundet: Die
-   * automatische Anordnung, „An Breite anpassen“ und Platzsuche entscheiden so wie bis 0.3.9 (höchstens eine 12-px-Spalte
+   * automatische Anordnung, „An Breite anpassen“ und Platzsuche entscheiden so wie in Layout-Version 1 (höchstens eine 12-px-Spalte
    * am rechten Rand bleibt ungenutzt).
    */
   const cols = () => 2 * Math.max(1, Math.floor(root.clientWidth / (2 * CELL)));

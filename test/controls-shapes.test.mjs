@@ -257,7 +257,7 @@ test('UI: Platz prüfen, suchen, auflösen mit Masken (Aussparung nutzbar, nie �
   const occ = occOf({ house: s });
   const layout = new Map([['house', { x: 0, y: 0, w: 14, h: 10 }]]);
   assert.equal(L.canPlace(layout, 'b', { x: 0, y: 6, w: 4, h: 4 }, occ), true, 'Element in der Aussparung');
-  assert.equal(L.canPlace(layout, 'b', { x: 0, y: 6, w: 4, h: 4 }), false, 'ohne Belegung wie bisher: Rechteck');
+  assert.equal(L.canPlace(layout, 'b', { x: 0, y: 6, w: 4, h: 4 }), false, 'ohne Belegung: Rechteck');
   assert.equal(L.canPlace(layout, 'b', { x: 2, y: 6, w: 4, h: 4 }, occ), false);
   assert.deepEqual(L.collisions(layout, { x: 2, y: 6, w: 4, h: 4 }, 'b', { occ }), ['house']);
   // Die Form selbst bewegen: Maske gilt für das bewegte Element

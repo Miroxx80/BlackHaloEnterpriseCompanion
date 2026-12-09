@@ -2,13 +2,13 @@
 // Randstil und Leuchten. Dieselbe Datei läuft im Browser (Button-Dialog, Darstellung) und auf dem Server (Prüfung in
 // buttons.ts), wie shapeGeometry.js.
 //
-// Modell (am Button in buttons-<profil>.json, alle Felder optional, fehlend = Standard wie bis 0.3.9):
+// Modell (am Button in buttons-<profil>.json, alle Felder optional, fehlend = Standardaussehen):
 //   { face, edge, icon, text: "#rrggbb", border: { width: none|thin|medium|thick, line: solid|dashed|dotted, glow } }
 // Normalform: Farben klein geschrieben, feste Reihenfolge, Standardrand (thin, solid, ohne Leuchten) weggelassen,
 // bei width none weder line noch glow, leere Gestaltung = null. So vergleichen Server und Client per JSON-Text.
 //
 // Darstellung (web/shell.css, Abschnitt „Button-Gestaltung“): Alle Farben kommen als CSS-Variablen (--st-*, styleVars)
-// an den Knopf; die Zustände (gedrückt, Fokus, Fehler, nicht verfügbar, Anordnen) überschreiben sie wie bisher. Fläche,
+// an den Knopf; die Zustände (gedrückt, Fokus, Fehler, nicht verfügbar, Anordnen) überschreiben sie. Fläche,
 // Rand und Leuchten zeichnet ein SVG aus demselben Umriss wie der clip-path des Knopfs (outlinePath). Der Rand liegt mit
 // doppelter Breite mittig auf dem Umriss, der Clip schneidet die äußere Hälfte ab: sichtbar bleibt genau die gewählte
 // Stärke, nach innen. Ebenso das Leuchten. Nichts ragt aus dem Umriss, also nichts aus den belegten Zellen.

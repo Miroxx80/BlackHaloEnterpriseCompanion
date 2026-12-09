@@ -643,7 +643,7 @@ export function openShapeEditor({ host, api, shape = null, usedBy = [], sample =
   /**
    * Griffe als Kandidaten für die Auswahl nach Abstand (px der Zeichenfläche). Kästchen: Abstand zum Rechteck. Nicht
    * gewählte Kantengriffe und Kästchen zählen um den halben Radius weiter weg, damit Eckpunkte daneben bzw. darin
-   * greifbar bleiben (die Mitte einer ½-Kante liegt zwischen zwei Punkten); gewählte liegen wie bisher obenauf. Der
+   * greifbar bleiben (die Mitte einer ½-Kante liegt zwischen zwei Punkten); gewählte zählen ohne Aufschlag (liegen obenauf). Der
    * Größengriff des gewählten Kästchens sitzt rechts unten außen an seiner Ecke.
    */
   function pickCandidates(radius) {

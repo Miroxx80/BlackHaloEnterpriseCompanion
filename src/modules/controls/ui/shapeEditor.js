@@ -6,7 +6,7 @@
 // Entwurf (alles in Formzellen, y nach unten; 1 Formzelle = 24 px bei 1:1 = 2 Zellen der Fläche):
 //   { w, h, points: [{ x, y, bulge? }], label: { x, y, w, h } | null, parts: { icon, text, key } | null }
 // w × h ist die Zeichenfläche (Rahmen, ganze Zellen). Punkte und Bögen liegen immer darin (0..w, 0..h); Punkte rasten auf
-// ½ Zelle ein (POINT_STEP, ab 0.3.10: 12 px bei 1:1 wie das Raster der Fläche). Gespeichert wird die Form, wie der Server
+// ½ Zelle ein (POINT_STEP: 12 px bei 1:1 wie das Raster der Fläche). Gespeichert wird die Form, wie der Server
 // sie normalisiert (engster Rahmen ab 0,0, um ganze Zellen verschoben); offset sagt, wo dieser im Entwurf liegt.
 // Beschriftung: Automatisch (label und parts null), Eigenes (label) oder Frei (parts: Symbol, Text und Taste als eigene
 // Kästchen in Zellen des Entwurfs, Raster PART_STEP = ¼ Zelle, ab Controls 0.8.0). Nie sind label und parts beide gesetzt.
@@ -66,9 +66,9 @@ export function stateFromShape(shape) {
 const halfAtLeast = (v, lo) => Math.max(lo, Math.round(v / POINT_STEP) * POINT_STEP);
 
 /**
- * Punkte einer Vorlage im Rahmen w × h (ganzer Rahmen), auf dem ½-Raster der Punkte (ab 0.3.10). Zu kleine Rahmen für
+ * Punkte einer Vorlage im Rahmen w × h (ganzer Rahmen), auf dem ½-Raster der Punkte. Zu kleine Rahmen für
  * eine Vorlage ergeben das Rechteck.
- * - schraeg: Versatz oben links und unten rechts h/5, auf ½ Zelle gerundet, mindestens ½ (bei 8 × 6 wie bisher 1).
+ * - schraeg: Versatz oben links und unten rechts h/5, auf ½ Zelle gerundet, mindestens ½ (bei 8 × 6 also 1).
  * - abgerundet: Ecken mit Seite min(w, h)/6, auf ½ gerundet, mindestens 1 (eine ½-Ecke trüge mit BULGE_STEP 0,25 keinen
  *   Viertelkreis: Der Bogen ragte über den Rahmen).
  * - rund: Halbkreise mit genau dem halben Rahmen als Radius (½-Punkte): Langloch bzw. Kreis füllen den Rahmen.
@@ -749,9 +749,9 @@ export function maskOutline(mask, w, h) {
 /** Trefferradius beim Antippen bzw. Klicken (px): Maus 14 (Griff 28 px), Finger und Stift 24 (Griff 48 px). */
 export const PICK_RADIUS = { mouse: 14, touch: 24 };
 /** Rangfolge bei (fast) gleichem Abstand (± PICK_TIE px): kleiner gewinnt. */
-export const PICK_RANK = { pt: 0, mid: 1, 'part-se': 2, 'lbl-se': 2, part: 3, lbl: 4 };
+const PICK_RANK = { pt: 0, mid: 1, 'part-se': 2, 'lbl-se': 2, part: 3, lbl: 4 };
 /** So viele px gelten als gleich weit entfernt. */
-export const PICK_TIE = 2;
+const PICK_TIE = 2;
 
 /**
  * Griff unter dem Zeiger (x, y in px der Zeichenfläche) nach Abstand statt nach Stapel: ½-Punkte liegen am Handy enger

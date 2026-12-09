@@ -40,7 +40,7 @@ function stateOf(style) {
 }
 
 /**
- * Editor anlegen. style: bisherige Gestaltung (oder null); sample: Beispiel für die Vorschau ({ label, iconName,
+ * Editor anlegen. style: gespeicherte Gestaltung (oder null); sample: Beispiel für die Vorschau ({ label, iconName,
  * keyText, isAction, holdText, kind (eckig|schraeg|rund|abgerundet|custom), shape (eigene Form oder null), w, h in
  * Zellen }); open: Abschnitt anfangs aufgeklappt. Gibt { node, get(), setSample(sample) } zurück. get(): { style }
  * (Normalform oder null) oder { error, input } (eigene Farbe ungültig).

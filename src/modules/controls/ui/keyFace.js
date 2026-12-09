@@ -73,9 +73,9 @@ function styledSvg() {
 
 /**
  * Gestaltung an den Knopf: CSS-Variablen (styleVars) und data-styled, data-styled-face, data-border (none), data-line
- * (dotted), data-glow. Ohne Gestaltung wird alles entfernt (Aussehen wie bis 0.3.9).
+ * (dotted), data-glow. Ohne Gestaltung wird alles entfernt (Standardaussehen).
  */
-export function applyStyle(key, style) {
+function applyStyle(key, style) {
   for (const k of [...key.style]) if (k.startsWith('--st-')) key.style.removeProperty(k);
   for (const [k, v] of Object.entries(styleVars(style))) key.style.setProperty(k, v);
   const toggle = (name, on) => (on ? key.setAttribute(name, '') : key.removeAttribute(name));

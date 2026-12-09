@@ -124,7 +124,7 @@ export class CanvasError extends Error {
   }
 }
 /** Meldung an eine Seite einer älteren Version (Raster 24 px), die eine Anordnung speichern will. */
-export const STALE_MESSAGE = 'Diese Seite stammt von einer älteren Version und kann die Anordnung nicht mehr speichern. Bitte die Seite neu laden.';
+const STALE_MESSAGE = 'Diese Seite stammt von einer älteren Version und kann die Anordnung nicht mehr speichern. Bitte die Seite neu laden.';
 /** Meldung, wenn Gruppenrahmen angelegt oder in Titel/Stil geändert werden, obwohl die experimentelle Funktion aus ist. */
 const GROUP_GATE_MESSAGE =
   'Gruppenrahmen sind eine experimentelle Funktion: Neue Rahmen anlegen und Titel oder Stil ändern geht nur mit eingeschaltetem Schalter „Experimentelle Funktionen“ (Einstellungen → Allgemein). Verschieben, Größe ändern und Löschen gehen immer.';
@@ -465,9 +465,8 @@ const shifted = (e: Placed, dx: number, dy: number): Placed => ({ ...e, rect: { 
  *    innerhalb der bisher genutzten Breite), sonst ab oben, sonst ohne Abstand irgendwo auf der Fläche. Ein Rahmen
  *    nimmt dabei seinen Inhalt mit.
  * Größen bleiben. Ohne Gruppenrahmen gibt es nur Stufe 2. Alle Suchen teilen sich ein Prüfbudget (budget, Standard
- * SEARCH_BUDGET): Auf
- * einer übervollen Fläche ist das Ergebnis dann „kein Platz“, statt den Server zu blockieren. Gibt die neue Anordnung,
- * die verschobenen IDs und die IDs ohne freien Platz zurück. Ist unplaced nicht leer, bleiben diese Elemente an ihrem alten Platz und die
+ * SEARCH_BUDGET): Auf einer übervollen Fläche ist das Ergebnis dann „kein Platz“, statt den Server zu blockieren. Gibt
+ * die neue Anordnung, die verschobenen IDs und die IDs ohne freien Platz zurück. Ist unplaced nicht leer, bleiben diese Elemente an ihrem alten Platz und die
  * Anordnung passt weiter nicht: dann darf sie nicht gespeichert werden.
  */
 export function relocateLayout(layout: CanvasLayout, occ: Occupancy, fixed: ReadonlySet<string> = new Set(), budget: SearchBudget = newBudget()): { layout: CanvasLayout; moved: string[]; unplaced: string[] } {

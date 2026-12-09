@@ -6,7 +6,7 @@
 //
 // Modell (Koordinaten in Zellen des Entwurfsrahmens w × h, y nach unten):
 //   { id: "s-xxxxxxxx", name, w, h, points: [{ x, y, bulge? }], label?: { x, y, w, h }, parts?: { icon, text, key } }
-// - points: Eckpunkte auf ½-Formzellen (Vielfache von POINT_STEP, ab 0.3.10; bis 0.3.9 ganze Zellen), Reihenfolge =
+// - points: Eckpunkte auf ½-Formzellen (Vielfache von POINT_STEP; Builds bis 0.3.9 kennen nur ganze Zellen), Reihenfolge =
 //   Umlauf (Richtung egal). 1 Formzelle = 24 px bei 1:1 = 2 Zellen der Fläche (12 px); ein ½-Schritt also 12 px.
 // - bulge (optional) an Punkt i: Kante von Punkt i zu Punkt i+1 ist ein Kreisbogen. Wert = Pfeilhöhe in Zellen
 //   (Abstand von der Kantenmitte zur Bogenmitte), Vielfaches von 0,25; positiv = nach außen gewölbt, negativ =
@@ -41,7 +41,7 @@ export const CUSTOM_PREFIX = 'custom:';
 export const MAX_SHAPES = 50;
 /** Höchstlänge des Namens (sichtbare Zeichen, Regeln wie bei Beschriftungen). */
 export const SHAPE_NAME_MAX = 40;
-/** Raster der Eckpunkte (Formzellen): ½ Zelle (ab 0.3.10), bei 1:1 also 12 px wie die Fläche. Zweierbruch: exakt in IEEE 754. */
+/** Raster der Eckpunkte (Formzellen): ½ Zelle, bei 1:1 also 12 px wie die Fläche. Zweierbruch: exakt in IEEE 754. */
 export const POINT_STEP = 0.5;
 /** Entwurfsrahmen in Zellen (Breite und Höhe je, ganzzahlig). */
 export const FRAME_MIN = 2;
@@ -304,12 +304,12 @@ const boxCache = new WeakMap();
  * automatisch nach dem Blockraster des Buttons (auch bei freier Platzierung, parts: dann nur für Griffe, Größenanzeige
  * und Werkzeugleiste im Anordnen-Modus).
  *
- * Blockraster (ab 0.3.10, Zellen zu 12 px): Spalten und Zeilen werden von links oben in Blöcke zu LABEL_BLOCK Zellen
+ * Blockraster (Zellen zu 12 px): Spalten und Zeilen werden von links oben in Blöcke zu LABEL_BLOCK Zellen
  * (24 px) geteilt, bei ungerader Breite bzw. Höhe ist der letzte Block 1 Zelle breit bzw. hoch. Ein Block ist voll,
  * wenn alle seine Zellen ganz in der Form liegen. Das Feld ist das größte Rechteck aus vollen Blöcken (Fläche in
  * Zellen; gleich groß: das mit der längeren kurzen Seite, dann oben, dann links); ohne vollen Block das ganze
- * Rechteck. Eigenschaften: Bei gerader Breite und Höhe ist das Feld genau das Doppelte der Regel bis 0.3.9 (volle
- * 24-px-Zellen), umgerechnete Buttons springen also nicht. Die Kanten liegen immer auf dem 24-px-Raster des Buttons
+ * Rechteck. Eigenschaften: Bei gerader Breite und Höhe ist das Feld genau das Doppelte der Regel auf vollen 24-px-Zellen
+ * (Layout-Version 1), umgerechnete Buttons springen also nicht. Die Kanten liegen immer auf dem 24-px-Raster des Buttons
  * oder an seinem Rand; beim Ändern der Größe in 12-px-Schritten pendelt das Feld nicht um einzelne Zellen.
  * Zwischengespeichert; das Ergebnis ist eine Kopie.
  */
