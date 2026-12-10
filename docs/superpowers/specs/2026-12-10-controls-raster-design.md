@@ -1,6 +1,6 @@
 # Design: Controls-Seite mit 5-px-Raster, losen Knöpfen und Ordnern
 
-Stand: 2026-12-10 · Entwurf, Freigabe des Besitzers steht aus · Branch `feature/controls-live-layout`
+Stand: 2026-12-10 · vom Besitzer freigegeben am 2026-12-10 · Branch `feature/controls-live-layout`
 
 ## Worum es geht
 
