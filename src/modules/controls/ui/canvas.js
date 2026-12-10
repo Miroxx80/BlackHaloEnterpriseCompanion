@@ -105,9 +105,10 @@ export function createCanvas({ profile, telemetry, panels, buttonNode, folderToo
 
   function itemTile({ item, box, wide, buttons }) {
     if (item.type === 'button') return buttonTile({ button: item, box, wide }, null);
+    const movable = editing && view.mode === 'fixed'; // per Tastatur, nicht untereinander
     if (item.type === 'panel') {
       const node = panels[item.id];
-      setPanelTools(node, editing ? panelTools(item) : []);
+      setPanelTools(node, editing ? panelTools(item) : [], movable ? keyOf(item) : null);
       return tile(keyOf(item), { type: 'panel', box, wide }, node);
     }
     const open = editing || !closed.has(item.id);
@@ -115,6 +116,7 @@ export function createCanvas({ profile, telemetry, panels, buttonNode, folderToo
       open,
       onToggle: editing ? null : () => toggleFolder(item.id),
       tools: editing ? folderTools(item) : [],
+      moveKey: movable ? keyOf(item) : null,
     }, open ? buttons.map((b) => buttonTile(b, item.id)) : []);
     return tile(keyOf(item), { type: 'folder', box: box && !open ? { ...box, h: FOLDER.head } : box, wide }, node);
   }

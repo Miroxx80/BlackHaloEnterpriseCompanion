@@ -1,0 +1,241 @@
+import { el, button } from '/ui.js';
+import { draftFor } from './arrange.js';
+import { LIMITS, SIZES, TELEMETRY_PANELS, keyOf } from './geometry.js';
+import {
+  find, addButton, updateButton, addFolder, updateFolder, addPanel, removeItem, dissolveFolder, limitError, uniqueId,
+} from './items.js';
+import { arrowStep, startMove, moveStep } from './keyMove.js';
+import { buttonDialog, folderDialog, deleteFolderDialog, panelDialog, closeDialog } from './dialogs.js';
+
+const PANELS = [{ id: 'log', label: 'Rückmeldung' }, { id: 'instruments', label: 'Instrumente' }, { id: 'ship', label: 'Schiff' }];
+const INFO = {
+  fixed: 'Anklicken zum Ändern. Mit Tab auswählen: Pfeiltasten verschieben, Strg + Pfeil ändert die Größe, mit Umschalt in großen Schritten.',
+  stack: 'Antippen zum Ändern. Plätze und Größen änderst du am breiten Bildschirm.',
+};
+
+/**
+ * Bearbeiten der Fläche: Entwurf, Leiste, Dialogabläufe und Tastatur. Gespeichert und gezeichnet wird in index.js,
+ * onChange() meldet jeden neuen Stand. apply() ist der einzige Weg, den Entwurf von außen zu ändern.
+ */
+export function createEditor({ canvas, feedback, telemetry, withAction, templateKeys, onChange, onSave, onCancel, onReset, onResolve }) {
+  let draft = null; // Entwurf, null: es wird nicht bearbeitet
+  let session = null; // laufende Folge von Pfeiltasten, siehe keyMove.js
+  let drawing = false;
+
+  // ---- Leiste ----
+  const infoText = el('span');
+  const info = el('p', { id: 'ctl-edit-info' }, el('b', {}, 'Bearbeitungsmodus.'), ' ', infoText);
+  const conflictEls = [
+    el('p', { role: 'alert' }, el('b', {}, 'Layout wurde auf einem anderen Gerät geändert.'), ' Neu laden verwirft deinen Entwurf.'),
+    button('Neu laden', { iconName: 'reset', onclick: () => onResolve(true) }),
+    button('Meine Änderungen behalten', { onclick: () => onResolve(false) }),
+  ];
+  const addBtn = addTool('Knopf', () => openButton(null, null));
+  const panelBtn = addTool('Panel', openPanel);
+  const bar = el(
+    'div',
+    { class: 'editbar', hidden: true, tabindex: -1 },
+    info,
+    conflictEls,
+    el('div', { class: 'editbar-add' }, addBtn, addTool('Ordner', () => openFolder(null)), panelBtn),
+    el(
+      'div',
+      { class: 'editbar-end' },
+      button('Auf Standard zurücksetzen', { variant: 'ghost', iconName: 'reset', onclick: onReset }),
+      button('Abbrechen', { onclick: onCancel }),
+      button('Fertig', { variant: 'primary', iconName: 'check', onclick: onSave }),
+    ),
+  );
+  // Höhe der klebenden Leiste: Was den Fokus bekommt, soll nicht darunter liegen
+  new ResizeObserver(() => canvas.el.style.setProperty('--bar', `${bar.offsetHeight}px`)).observe(bar);
+
+  function addTool(label, onclick) {
+    const b = button(label, { iconName: 'plus', onclick });
+    b.setAttribute('aria-label', `${label} hinzufügen`);
+    return b;
+  }
+
+  // ---- Entwurf ----
+  const active = () => draft !== null;
+  const isStacked = () => canvas.view().mode === 'stack';
+  const ctx = () => ({ width: isStacked() ? LIMITS.area : canvas.view().width, telemetry: telemetry(), stacked: isStacked() });
+  const missingPanels = () => PANELS.filter(({ id }) => !find(draft, { type: 'panel', id }) && (telemetry() || !TELEMETRY_PANELS.includes(id)));
+
+  /** Meldung, wenn next eine Grenze überschreitet. War der Entwurf schon darüber, muss man ihn trotzdem verkleinern können. */
+  function problem(next) {
+    const error = limitError(next, ctx());
+    return error === limitError(draft, ctx()) ? null : error;
+  }
+
+  function replace(next) {
+    draft = next;
+    panelBtn.disabled = !missingPanels().length;
+    drawing = true; // Neuzeichnen nimmt dem Element kurz den Fokus, das beendet keine Tastenfolge
+    onChange();
+    drawing = false;
+  }
+
+  function change(next) {
+    const error = problem(next);
+    if (error) feedback.showAlert(error);
+    else replace(next);
+    return !error;
+  }
+
+  function apply(next) {
+    session = null;
+    return change(next);
+  }
+
+  /** Ansicht für dieses Layout einfrieren und einen Entwurf daraus machen. */
+  function load(layout) {
+    closeDialog();
+    session = null;
+    draft = null;
+    canvas.unfreeze();
+    canvas.render(layout, false, true);
+    const view = canvas.freeze();
+    canvas.el.classList.add('editing');
+    canvas.el.style.setProperty('--scale', view.scale);
+    infoText.textContent = INFO[view.mode];
+    replace(draftFor(layout, view, telemetry()));
+  }
+
+  function start(layout) {
+    bar.hidden = false;
+    feedback.dock(bar);
+    setConflict(false);
+    load(layout);
+    bar.focus(); // „Bearbeiten“ verschwindet: Fokus nicht verlieren
+  }
+
+  function stop() {
+    closeDialog();
+    session = null;
+    draft = null;
+    bar.hidden = true;
+    feedback.dock(null);
+    canvas.el.classList.remove('editing');
+    canvas.unfreeze();
+  }
+
+  function setConflict(on) {
+    const focused = bar.contains(document.activeElement);
+    info.hidden = on;
+    for (const e of conflictEls) e.hidden = !on;
+    if (focused && !document.activeElement.getClientRects().length) bar.focus({ preventScroll: true });
+  }
+
+  // ---- Fokus ----
+  const tileOf = (key) => canvas.el.querySelector(`[data-ref="${CSS.escape(key)}"]`);
+
+  /** Kachel fokussieren und ins Bild holen, sonst „+ Knopf“ der Leiste. */
+  function focusTile(key, isNew = false) {
+    const tile = key && tileOf(key);
+    const target = tile?.querySelector('.key, .panel-head[tabindex], .g-tools button');
+    if (!target) return addBtn.focus({ preventScroll: true });
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (isNew) tile.classList.add('is-new');
+  }
+
+  /** Wohin der Fokus nach dem Löschen geht: Nachbar, sonst der Ordner. */
+  function neighbour(ref) {
+    const tile = tileOf(keyOf(ref));
+    const next = [tile?.nextElementSibling, tile?.previousElementSibling].find((n) => n?.matches('.tile'));
+    return (next ?? tile?.parentElement.closest('.tile'))?.dataset.ref;
+  }
+
+  // ---- Anlegen, ändern, löschen ----
+  async function openButton(id, folderId) {
+    if (!active()) return;
+    session = null;
+    const isNew = id === null;
+    const found = isNew ? null : find(draft, { type: 'button', id });
+    const item = found?.item ?? { id: uniqueId(draft, 'Neuer Knopf', 'knopf'), label: 'Neuer Knopf', icon: 'key' };
+    const ref = { type: 'button', id: item.id };
+    const keys = templateKeys();
+    const { w, h } = { ...SIZES.button, ...item };
+    const changed = (r) => (isNew
+      ? addButton(draft, { ...r.button, ...r.size }, r.folderId, ctx())
+      : updateButton(draft, r.button, r.folderId, r.size, ctx()));
+    const result = await buttonDialog({
+      button: item,
+      folders: draft.items.filter((i) => i.type === 'folder'),
+      folderId: found ? (found.folder?.id ?? null) : folderId,
+      size: isStacked() ? null : { w, h },
+      templateKey: Object.hasOwn(keys, item.id) ? keys[item.id] : undefined,
+      withAction: withAction(),
+      isNew,
+      problem: (r) => problem(changed(r)),
+    });
+    if (!result || !active()) return;
+    if (result.remove) remove(ref);
+    else if (apply(changed(result))) focusTile(keyOf(ref), isNew);
+  }
+
+  async function openFolder(id) {
+    if (!active()) return;
+    session = null;
+    const folder = id === null ? null : find(draft, { type: 'folder', id }).item;
+    const add = ({ label, code }) => addFolder(draft, { id: uniqueId(draft, label, 'ordner'), label, code }, ctx());
+    // Vor dem Dialog melden, dass kein Ordner mehr geht, nicht erst nach dem Ausfüllen
+    const full = !folder && problem(add({ label: 'Ordner', code: 'OR' }));
+    if (full) return feedback.showAlert(full);
+    const result = await folderDialog({ folder: folder ?? { label: 'Neuer Ordner' }, isNew: !folder });
+    if (!result || !active()) return;
+    if (result.remove) return remove({ type: 'folder', id });
+    if (folder) return void (apply(updateFolder(draft, { id, ...result })) && focusTile(`folder:${id}`));
+    const next = add(result);
+    if (apply(next)) focusTile(keyOf(next.items.at(-1)), true);
+  }
+
+  async function openPanel() {
+    session = null;
+    const missing = missingPanels();
+    const id = missing.length > 1 ? await panelDialog(missing) : missing[0]?.id;
+    if (id && active() && apply(addPanel(draft, id, ctx()))) focusTile(`panel:${id}`, true);
+  }
+
+  async function remove(ref) {
+    if (!active()) return;
+    session = null;
+    const { item } = find(draft, ref);
+    let next = removeItem(draft, ref);
+    let focus = neighbour(ref);
+    if (item.buttons?.length) {
+      const answer = await deleteFolderDialog({ label: item.label, count: item.buttons.length });
+      if (!answer || !active()) return;
+      if (answer === 'keep') {
+        next = dissolveFolder(draft, ref.id);
+        focus = `button:${item.buttons[0].id}`;
+      }
+    }
+    if (apply(next)) focusTile(focus);
+  }
+
+  // ---- Tastatur ----
+  canvas.el.addEventListener('keydown', (e) => {
+    if (!active()) return;
+    if (e.key === 'Escape' && session) {
+      const { base, ref } = session;
+      session = null;
+      replace(base);
+      focusTile(keyOf(ref));
+      return;
+    }
+    const step = arrowStep(e);
+    if (!step || isStacked() || !e.target.matches('.key, .panel-head')) return;
+    e.preventDefault();
+    const [type, id] = e.target.closest('.tile').dataset.ref.split(':');
+    const moved = moveStep(session ?? startMove(draft, { type, id }), step, ctx());
+    if (!change(moved.next)) return;
+    session = moved.session;
+    focusTile(`${type}:${id}`);
+  });
+  canvas.el.addEventListener('focusout', () => {
+    if (!drawing) session = null;
+  });
+
+  return { bar, active, draft: () => draft, ctx, start, load, stop, setConflict, apply, openButton, openFolder, remove };
+}

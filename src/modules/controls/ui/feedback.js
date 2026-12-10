@@ -24,6 +24,7 @@ export function createFeedback({ onUncover }) {
     alertText,
     button('Meldung schließen', { variant: 'ghost', iconName: 'x', iconOnly: true, onclick: closeAlert }),
   );
+  const floating = el('span', { hidden: true }); // hält den Platz der Meldung, solange sie an der Leiste hängt
   const logList = el('ul', { class: 'log', hidden: true });
   const logEmpty = el('p', { class: 'panel-body empty' }, 'Noch keine Eingaben.');
   const logEl = panel({ idx: 'LOG', title: 'Rückmeldung', id: 'h-controls-log' }, logList, logEmpty);
@@ -79,6 +80,16 @@ export function createFeedback({ onUncover }) {
   /** Fehler, der stehen bleibt, bis er geschlossen wird. */
   const showError = (err, title) => showAlert(err.message || String(err), { title, autoHide: false });
 
+  /** Beim Bearbeiten hängt die Meldung unter der klebenden Leiste, sonst verdeckte sie dort „Abbrechen“ und „Fertig“. null: wieder schwebend. */
+  function dock(bar) {
+    if (bar && !bar.contains(alertEl)) {
+      alertEl.replaceWith(floating);
+      bar.append(alertEl);
+    } else if (!bar && floating.isConnected) {
+      floating.replaceWith(alertEl);
+    }
+  }
+
   /** Eintrag oben ins Log. */
   function add(label, keySpec, ok) {
     const time = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -101,5 +112,5 @@ export function createFeedback({ onUncover }) {
     off.abort();
   }
 
-  return { alertEl, logEl, add, showAlert, showError, hideAlert, destroy };
+  return { alertEl, logEl, add, showAlert, showError, hideAlert, dock, destroy };
 }

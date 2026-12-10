@@ -18,7 +18,6 @@ export function keyButton(b, { action: useAction, editing, showState, onclick })
       'data-f': `k:${b.id}`,
       onclick,
     },
-    editing ? el('span', { class: 'grip', 'aria-hidden': 'true' }) : null,
     el('span', { class: 'key-top' }, icon(b.icon ?? 'key', 'l'), el('span', { class: action ? 'keycap keycap-action' : `keycap${b.key ? '' : ' missing'}` }, cap)),
     el('span', { class: 'key-label' }, el('span', { class: 'key-name' }, b.label), stateEl),
     el('span', { class: `key-meta${b.hold ? ' hold' : ''}` }, keyMeta(b)),
@@ -33,8 +32,22 @@ export function tile(ref, { type, box, wide }, ...children) {
   return el('div', { class: `tile tile-${type}${wide ? ' wide' : ''}`, 'data-ref': ref, style: px(box) }, children);
 }
 
+/** Kleiner Knopf mit Symbol in einer Kachel oder im Kopf eines Ordners oder Panels. */
+export function tool(name, label, onclick) {
+  return el('button', { type: 'button', class: `k-tool${name === 'trash' ? ' del' : ''}`, 'aria-label': label, title: label, onclick }, icon(name, 's'));
+}
+
+/** Kopf per Tastatur erreichbar machen, um das Element zu verschieben. moveKey wie keyOf(), null: nur Überschrift. */
+function setMovable(head, moveKey) {
+  const attrs = { tabindex: 0, role: 'group', 'aria-labelledby': head.querySelector('h2').id, 'aria-describedby': 'ctl-edit-info', 'data-f': `h:${moveKey}` };
+  for (const [name, value] of Object.entries(attrs)) {
+    if (moveKey) head.setAttribute(name, value);
+    else head.removeAttribute(name);
+  }
+}
+
 /** Ordner: Kopf mit Titel (ohne onToggle kein Knopf) und, wenn offen, der Inhalt. */
-export function folderNode(f, { open, onToggle, tools }, buttons) {
+export function folderNode(f, { open, onToggle, tools, moveKey }, buttons) {
   const headId = `h-ctl-${f.id}`;
   const n = f.buttons.length;
   const title = [el('span', { class: 'idx' }, f.code), el('span', { class: 'folder-title', title: f.label }, f.label)];
@@ -45,17 +58,20 @@ export function folderNode(f, { open, onToggle, tools }, buttons) {
     open ? null : el('span', { class: 'folder-count' }, n === 1 ? '1 Knopf' : `${n} Knöpfe`),
     icon('up', 's'),
   );
+  const head = el('div', { class: 'panel-head' }, el('h2', { id: headId }, toggle ?? title), tools.length ? el('span', { class: 'g-tools' }, tools) : null);
+  setMovable(head, moveKey);
   return el(
     'section',
     { class: 'panel folder', 'aria-labelledby': headId },
-    el('div', { class: 'panel-head' }, el('h2', { id: headId }, toggle ?? title), tools.length ? el('span', { class: 'g-tools' }, tools) : null),
+    head,
     open ? el('div', { class: 'folder-body' }, buttons) : null,
   );
 }
 
 /** Werkzeuge im Kopf eines Panels austauschen. Der Knoten selbst bleibt, weil Log und Telemetrie hineinschreiben. */
-export function setPanelTools(node, tools) {
+export function setPanelTools(node, tools, moveKey) {
   const head = node.querySelector('.panel-head');
+  setMovable(head, moveKey);
   head.querySelector('.g-tools')?.remove();
   if (tools.length) head.append(el('span', { class: 'g-tools' }, tools));
 }

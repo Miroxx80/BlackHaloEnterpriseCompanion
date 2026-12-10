@@ -11,8 +11,7 @@ import { parseCombo } from '../dist/modules/controls/input/keys.js';
 import { parseLayout, readLayout, layoutToJson, allButtons, LayoutError, LIMITS } from '../dist/modules/controls/layout.js';
 import { createLayoutStore, loadTemplate, LayoutConflictError } from '../dist/modules/controls/layoutStore.js';
 import * as geometry from '../dist/modules/controls/ui/geometry.js';
-import { findButton, placeButton } from '../dist/modules/controls/ui/layoutOps.js';
-import { toGroups, toItems } from '../dist/modules/controls/ui/v1Bridge.js';
+import { find, updateButton } from '../dist/modules/controls/ui/items.js';
 import { hasIcon } from '../web/icons.js';
 
 const live = JSON.parse(readFileSync('src/modules/controls/data/layouts/live.json', 'utf8'));
@@ -215,25 +214,6 @@ test('Grenzen: Server und Oberfläche rechnen gleich', () => {
     assert.throws(() => parseLayout(sized(w - 5, h)), LayoutError);
     assert.throws(() => parseLayout(sized(w, h - 5)), LayoutError);
   }
-});
-
-test('v1Bridge: alte Oberfläche sieht Gruppen; Panels und lose Knöpfe bleiben, Plätze entfallen', () => {
-  const v2 = layoutToJson(readLayout(live));
-  assert.deepEqual(toGroups(v2), live);
-  assert.deepEqual(toItems(toGroups(v2), v2), v2, 'ohne Änderung derselbe Stand');
-
-  const placed = V2(loose('a', at(0, 0, 160, 130)), folder('g', [{ id: 'b', label: 'B', hold: 150, ...at(0, 0, 160, 130) }], at(200, 0, 200, 210)), loose('c', at(0, 300, 160, 130)), logAt(at(500, 0, 300, 400)));
-  const before = structuredClone(placed);
-  const groups = toGroups(placed);
-  assert.deepEqual(groups, V1([{ id: 'b', label: 'B', hold: 150 }]));
-  groups.groups.push({ id: 'neu', label: 'N', code: 'NN', buttons: [] });
-  const back = toItems(groups, placed);
-  assert.deepEqual(refs(back), ['button:a', 'folder:g', 'folder:neu', 'button:c', 'panel:log']);
-  assert.equal(JSON.stringify(back).includes('"x":'), false);
-  assert.doesNotThrow(() => parseLayout(back));
-  assert.deepEqual(placed, before);
-  assert.deepEqual(refs(toItems({ version: 1, groups: [] }, placed)), ['button:a', 'button:c', 'panel:log']);
-  assert.deepEqual(refs(toItems(V1([]), V2(logAt()))), ['panel:log', 'folder:g']);
 });
 
 const quiet = { debug() {}, info() {}, warn() {}, error() {} };
@@ -563,20 +543,20 @@ test('REST layout: ungültige Positionen -> 400, gültige werden gespeichert und
   assert.deepEqual((await getLayout(app)).layout, good);
 }));
 
-test('Alte Oberfläche auf neuem Server: laden, Knopf ändern, speichern; alte Datei liegt in .v1', async () => {
+test('Layout der Version 1: laden, Knopf ändern, speichern; alte Datei liegt in .v1', async () => {
   const dataRoot = oldDataRoot();
   const path = join(dataRoot, 'controls', 'layout-live.json');
   await withApp({}, async (app) => {
     const g = await getLayout(app);
-    const draft = toGroups(g.layout);
-    assert.deepEqual(draft, V1([{ id: 'alt', label: 'Alt', key: 'lalt+n' }]));
+    assert.deepEqual(asGroups(g.layout), V1([{ id: 'alt', label: 'Alt', key: 'lalt+n' }]).groups);
     assert.deepEqual(readFileSync(path), oldFile);
-    const { button } = findButton(draft, 'alt');
-    const r = await put(app, { layout: toItems(placeButton(draft, { ...button, label: 'Neu' }, 'g', 0), g.layout), rev: g.rev });
+    const { item } = find(g.layout, { type: 'button', id: 'alt' });
+    const layout = updateButton(g.layout, { ...item, label: 'Neu' }, 'g', null, { width: 10000, telemetry: false, stacked: true });
+    const r = await put(app, { layout, rev: g.rev });
     assert.equal(r.status, 200);
     const saved = (await r.json()).layout;
     assert.deepEqual(refs(saved), ['panel:instruments', 'panel:ship', 'folder:g', 'panel:log']);
-    assert.deepEqual(toGroups(saved), V1([{ id: 'alt', label: 'Neu', key: 'lalt+n' }]));
+    assert.deepEqual(asGroups(saved), V1([{ id: 'alt', label: 'Neu', key: 'lalt+n' }]).groups);
     assert.equal((await post(app, '/press/alt')).status, 200);
     assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), saved);
     assert.deepEqual([readFileSync(`${path}.v1`), readFileSync(`${path}.bak`)], [oldFile, oldFile]);

@@ -173,6 +173,8 @@ test('Telemetrie-Panels: volle Breite, am Handy nur so breit wie das Layout', ()
   assert.deepEqual(at(addPanel(layoutOf(), 'instruments', { ...on, width: 5000 }), 'panel:instruments'), [0, 0, 4000, 310]);
   const l = layoutOf(button('a', box(1000, 0)));
   assert.deepEqual(at(addPanel(l, 'ship', { ...phone, telemetry: true }), 'panel:ship'), [0, 140, 1160, 450]);
+  const narrow = layoutOf(button('a', box(0, 0)));
+  assert.deepEqual(at(addPanel(narrow, 'ship', { ...phone, telemetry: true }), 'panel:ship'), [0, 140, 530, 450], 'mindestens eine Spalte breit');
 });
 test('updateButton: gleicher Ordner behält den Platz, Felder werden ersetzt', () => {
   const l = layoutOf(folder('f', box(0, 0, 360, 210), { ...inner('b', box(170, 0)), note: 'alt' }, inner('c', box(0, 0))), button('a', box(400, 0)));

@@ -1,14 +1,12 @@
-import { el, icon, chip, pageHead, panel, button } from '/ui.js';
+import { el, chip, pageHead, button } from '/ui.js';
 import { applyMessage, buttonState } from './telemetryView.js';
-import { findButton, placeButton, removeButton, moveGroup, upsertGroup, removeGroup, uniqueId } from './layoutOps.js';
-import { toGroups, toItems } from './v1Bridge.js';
-import { buttonDialog, groupDialog, confirmDialog, closeDialog } from './dialogs.js';
-import { attachDrag } from './drag.js';
+import { confirmDialog, closeDialog } from './dialogs.js';
 import { createPressLock } from './pressLock.js';
 import { createFeedback } from './feedback.js';
 import { createTelemetryPanels } from './telemetryPanels.js';
 import { createCanvas } from './canvas.js';
-import { keyButton, keyMeta } from './tiles.js';
+import { createEditor } from './editor.js';
+import { keyButton, keyMeta, tool } from './tiles.js';
 
 const FLASH_MS = 220;
 const FAILED_MS = 700;
@@ -27,51 +25,30 @@ export async function mount(root, api) {
   const head = pageHead(api, { title: 'Controls', actions: [editBtn] });
   const meta = el('div', { class: 'page-meta' });
 
-  // Bearbeitungsleiste mit Konflikt-Hinweis
-  const editInfo = el('p', {}, el('b', {}, 'Bearbeitungsmodus.'), ' Knöpfe ziehen zum Verschieben, auch in andere Gruppen. Tippen zum Ändern.');
-  const conflictEls = [
-    el('p', { role: 'alert' }, el('b', {}, 'Layout wurde auf einem anderen Gerät geändert.'), ' Neu laden verwirft deinen Entwurf.'),
-    button('Neu laden', { iconName: 'reset', onclick: () => resolveConflict(true) }),
-    button('Meine Änderungen behalten', { onclick: () => resolveConflict(false) }),
-  ];
-  const editbar = el(
-    'div',
-    { class: 'editbar', hidden: true, tabindex: -1 },
-    editInfo,
-    conflictEls,
-    button('Auf Standard zurücksetzen', { variant: 'ghost', iconName: 'reset', onclick: resetLayout }),
-    button('Abbrechen', { onclick: () => stopEdit(conflict) }),
-    button('Fertig', { variant: 'primary', iconName: 'check', onclick: () => save() }),
-  );
-
-  const { alertEl, logEl, add: log, showAlert, showError, hideAlert, destroy: destroyFeedback } = createFeedback({ onUncover: () => pressLock.release() });
+  const feedback = createFeedback({ onUncover: () => pressLock.release() });
+  const { alertEl, logEl, add: log, showAlert, showError, hideAlert } = feedback;
 
   const emptyEl = el('p', { class: 'empty', hidden: true }, 'Keine Knöpfe. Über „Bearbeiten“ Ordner und Knöpfe anlegen.');
-  let canvas = null; // Fläche der Normalansicht, entsteht mit dem ersten Layout
-  // Bis die Fläche selbst bearbeitbar ist, zeigt der Bearbeitungsmodus die Gruppenansicht
-  const groupsEl = el('div', { class: 'ctl-groups' });
-  const editView = el('div', { class: 'editing', hidden: true }, groupsEl);
-  let original = { version: 2, items: [] }; // Stand des Servers; layout und draft sind dessen Gruppen-Sicht (v1Bridge.js)
-  let layout = toGroups(original);
+  // Fläche und Bearbeiten, beide entstehen mit dem ersten Layout
+  let canvas = null;
+  let editor = null;
+  const isEditing = () => Boolean(editor?.active());
+  let original = { version: 2, items: [] }; // Stand des Servers; den Entwurf hält editor.js
   let rev = 0;
   let templateKeys = {};
   let loaded = false;
   let early = null; // Layout, das vor dem Ende des Seitenaufbaus eintrifft: ist neuer als die erste GET-Antwort
   let received = 0; // zählt Layouts vom Server, damit eine überholte GET-Antwort verworfen wird
-  // Bearbeitungsmodus: Entwurf statt Layout, gespeichert gegen baseRev
-  let editing = false;
-  let draft = null;
-  let baseRev = null;
+  let baseRev = null; // Stand, auf dem der Entwurf beruht: Gespeichert wird gegen ihn
   let saving = false;
   let conflict = null; // neuerer Stand vom Server während der Bearbeitung
-  let detachDrag = null;
   let reloadPending = false; // Treiber oder Telemetrie haben während der Bearbeitung gewechselt: danach neu laden
   let snapshot = null; // Telemetrie-Stand, nur bei telemetry !== 'off'
   let telemetryOn = false;
   const stateEls = new Map(); // id -> .key-state
   const availability = new Map(); // id -> true | false | null
 
-  root.append(head, editbar, alertEl, emptyEl, editView);
+  root.append(head, alertEl, emptyEl);
 
   function later(fn, ms) {
     const t = setTimeout(() => {
@@ -156,12 +133,12 @@ export async function mount(root, api) {
     return panels;
   }
 
-  const pressLock = createPressLock({ isEditing: () => editing });
+  const pressLock = createPressLock({ isEditing });
 
   // ---- Layout: Ordner und Knöpfe ----
   /** Einziger Weg zu einem Tastendruck: nie beim Bearbeiten oder Speichern, bei offenem Dialog oder gesperrtem Zeiger. */
   function press(b) {
-    if (editing || saving || document.querySelector('dialog[open]') || pressLock.locked()) return;
+    if (isEditing() || saving || document.querySelector('dialog[open]') || pressLock.locked()) return;
     // Die Fläche zeichnet während eines Klicks nicht neu: b ist der gezeigte Stand, der Server sendet schon den neuen.
     const now = byId.get(b.id);
     if (!now || now.key !== b.key || now.hold !== b.hold || now.action !== b.action) {
@@ -178,11 +155,12 @@ export async function mount(root, api) {
   }
 
   function keyEl(b) {
+    const editing = isEditing();
     const { key, stateEl } = keyButton(b, {
       action: driverName === 'game-action',
       editing,
       showState: telemetryOn,
-      onclick: () => (editing ? editButton(b.id) : press(b)),
+      onclick: () => (editing ? editor.openButton(b.id, null) : press(b)),
     });
     els.set(b.id, key);
     if (stateEl) stateEls.set(b.id, stateEl);
@@ -190,98 +168,54 @@ export async function mount(root, api) {
     showAvailability(b.id);
     showState(b.id);
     const node = editing
-      ? el('div', { class: 'k-edit' }, key, el('span', { class: 'k-tools' }, tool('wrench', `${b.label} ändern`, () => editButton(b.id), `e:${b.id}`), tool('trash', `${b.label} löschen`, () => deleteButton(b.id))))
+      ? el('div', { class: 'k-edit' }, key, el('span', { class: 'k-tools' },
+        tool('wrench', `${b.label} ändern`, () => editor.openButton(b.id, null)),
+        tool('trash', `${b.label} löschen`, () => editor.remove({ type: 'button', id: b.id }))))
       : key;
     return b.guarded ? el('div', { class: 'key-guard' }, node) : node;
   }
 
-  /** Löschen: Fokus geht an den Nachbarknopf, sonst an „+ Knopf“ der Gruppe. */
-  function deleteButton(id) {
-    const { group, index } = findButton(draft, id);
-    const next = group.buttons[index + 1] ?? group.buttons[index - 1];
-    document.activeElement?.blur();
-    change(removeButton(draft, id));
-    (groupsEl.querySelector(`[data-f="${CSS.escape(next ? `k:${next.id}` : `a:${group.id}`)}"]`))?.focus();
-  }
-
-  function tool(name, label, onclick, f) {
-    return el('button', { type: 'button', class: `k-tool${name === 'trash' ? ' del' : ''}`, 'aria-label': label, title: label, 'data-f': f, onclick }, icon(name, 's'));
-  }
-
-  function groupEl(g) {
-    const tools = editing
-      ? el(
-          'span',
-          { class: 'g-tools' },
-          tool('wrench', `Gruppe ${g.label} ändern`, () => editGroup(g), `ge:${g.id}`),
-          tool('up', `Gruppe ${g.label} nach oben`, () => change(moveGroup(draft, g.id, -1)), `gu:${g.id}`),
-          tool('trash', `Gruppe ${g.label} löschen`, () => deleteGroup(g)),
-        )
-      : [];
-    const add = editing
-      ? el('button', { type: 'button', class: 'k-add', 'aria-label': `Knopf zu ${g.label} hinzufügen`, 'data-f': `a:${g.id}`, onclick: () => editButton(null, g.id) }, icon('plus'), 'Knopf')
-      : null;
-    return panel({ idx: g.code, title: g.label, id: `h-ctl-edit-${g.id}`, actions: tools }, el('div', { class: 'keys', 'data-group': g.id }, g.buttons.map(keyEl), add));
-  }
+  const folderTools = ({ id, label }) => [
+    tool('plus', `Knopf in ${label} anlegen`, () => editor.openButton(null, id)),
+    tool('wrench', `Ordner ${label} ändern`, () => editor.openFolder(id)),
+    tool('trash', `Ordner ${label} löschen`, () => editor.remove({ type: 'folder', id })),
+  ];
+  const panelTools = ({ id }) => [tool('trash', 'Panel löschen', () => editor.remove({ type: 'panel', id }))];
 
   const buttonsOf = (v2) => v2.items.flatMap((i) => (i.type === 'folder' ? i.buttons : i.type === 'button' ? [i] : []));
 
-  function render() {
+  /** now: sofort zeichnen, siehe canvas.js. */
+  function render(now) {
+    const editing = isEditing();
+    const layout = editing ? editor.draft() : original;
     byId.clear();
-    for (const b of editing ? draft.groups.flatMap((g) => g.buttons) : buttonsOf(original)) byId.set(b.id, b);
-    editbar.hidden = editView.hidden = !editing;
-    editBtn.hidden = canvas.el.hidden = editing;
-    emptyEl.hidden = editing || original.items.some((i) => i.type !== 'panel');
-    if (editing) return renderGroups();
-    groupsEl.replaceChildren();
-    canvas.render(original, false);
-  }
-
-  function renderGroups() {
-    const focused = document.activeElement?.dataset?.f; // Fokus über das Neuzeichnen retten (Tastaturbedienung)
-    const [first, ...rest] = draft.groups.map(groupEl);
-    groupsEl.replaceChildren(
-      ...(first ? [first] : []),
-      ...(rest.length ? [el('div', { class: 'ctl-rest' }, rest)] : []),
-      el('button', { type: 'button', class: 'g-add', 'data-f': 'g-add', onclick: () => editGroup(null) }, icon('plus'), 'Gruppe'),
-    );
-    if (focused) groupsEl.querySelector(`[data-f="${CSS.escape(focused)}"]`)?.focus();
+    for (const b of buttonsOf(layout)) byId.set(b.id, b);
+    editBtn.hidden = editing;
+    emptyEl.hidden = editing || layout.items.some((i) => i.type !== 'panel');
+    canvas.render(layout, editing, editing || now);
   }
 
   // ---- Bearbeitungsmodus ----
-  function change(next) {
-    draft = next;
-    render();
-  }
-
   function showConflict(d) {
     conflict = d;
-    editInfo.hidden = !!d;
-    for (const e of conflictEls) e.hidden = !d;
+    editor.setConflict(Boolean(d));
   }
 
   function startEdit() {
-    editing = true;
-    draft = structuredClone(layout);
     baseRev = rev;
-    showConflict(null);
-    detachDrag = attachDrag(groupsEl, (id, groupId, index) => change(placeButton(draft, findButton(draft, id).button, groupId, index)));
-    render();
-    editbar.focus(); // „Bearbeiten“ verschwindet: Fokus nicht verlieren
+    conflict = null;
+    editor.start(original);
   }
 
   /** Modus verlassen; d: neuer Stand vom Server (sonst bleibt das bisherige Layout). */
   function stopEdit(d) {
-    closeDialog();
-    const refocus = editbar.contains(document.activeElement);
-    detachDrag?.();
-    detachDrag = null;
-    editing = false;
-    draft = null;
+    const focused = document.activeElement;
+    const refocus = focused === document.body || editor.bar.contains(focused); // beim Speichern ist die Leiste gesperrt und der Fokus schon weg
+    editor.stop();
+    conflict = null;
     pressLock.release();
-    showConflict(null);
-    if (d) takeLayout(d);
-    else render();
+    if (d) setLayout(d);
+    render(true);
     if (refocus) editBtn.focus({ preventScroll: true }); // die Leiste klebt oben: nicht an den Seitenanfang springen
     if (reloadPending) sync();
   }
@@ -289,45 +223,16 @@ export async function mount(root, api) {
   function resolveConflict(reload) {
     const d = conflict;
     showConflict(null);
-    takeLayout(d);
+    setLayout(d);
     baseRev = d.rev;
-    if (reload) change(structuredClone(layout));
-  }
-
-  async function editButton(id, groupId) {
-    const found = id ? findButton(draft, id) : null;
-    const group = found?.group ?? draft.groups.find((g) => g.id === groupId);
-    const b = found?.button ?? { id: uniqueId(draft, 'Neuer Knopf', 'knopf'), label: 'Neuer Knopf', icon: 'key' };
-    const r = await buttonDialog({
-      button: b,
-      groups: draft.groups,
-      groupId: group.id,
-      index: found ? found.index : group.buttons.length,
-      templateKey: Object.hasOwn(templateKeys, b.id) ? templateKeys[b.id] : undefined,
-      withAction: profile === 'ptu',
-      isNew: !found,
-    });
-    if (!r || !editing) return;
-    change(r.remove ? removeButton(draft, b.id) : placeButton(draft, r.button, r.groupId, r.index));
-  }
-
-  async function editGroup(g) {
-    const r = await groupDialog({ group: g ?? { label: 'Neue Gruppe' }, isNew: !g });
-    if (!r || !editing) return;
-    if (r.remove) deleteGroup(g);
-    else change(upsertGroup(draft, { id: g?.id ?? uniqueId(draft, r.label, 'gruppe'), ...r }));
-  }
-
-  async function deleteGroup(g) {
-    const n = g.buttons.length;
-    if (n && !(await confirmDialog(`Gruppe „${g.label}“ mit ${n === 1 ? 'einem Knopf' : `${n} Knöpfen`} löschen?`, 'Löschen'))) return;
-    if (editing) change(removeGroup(draft, g.id));
+    if (reload) editor.load(original);
+    else render();
   }
 
   /** Layout ändern (request) und den Modus verlassen; währenddessen keine weiteren Änderungen. */
   async function commit(request, failTitle) {
     if (saving) return;
-    saving = groupsEl.inert = editbar.inert = true;
+    saving = canvas.el.inert = editor.bar.inert = true;
     hideAlert();
     try {
       stopEdit(await request());
@@ -335,29 +240,33 @@ export async function mount(root, api) {
       if (err.status === 409 && err.body?.layout) showConflict(err.body);
       else showError(err, failTitle);
     } finally {
-      saving = groupsEl.inert = editbar.inert = false;
+      saving = canvas.el.inert = editor.bar.inert = false;
+      if (isEditing() && document.activeElement === document.body) editor.bar.focus({ preventScroll: true });
     }
   }
 
-  const save = () => commit(() => api.put('/api/controls/layout', { layout: toItems(draft, original), rev: baseRev }), 'Nicht gespeichert');
+  const save = () => commit(() => api.put('/api/controls/layout', { layout: editor.draft(), rev: baseRev }), 'Nicht gespeichert');
 
   async function resetLayout() {
-    if (!(await confirmDialog('Alle Gruppen und Knöpfe auf die Standard-Vorlage zurücksetzen? Eigene Änderungen gehen verloren.', 'Zurücksetzen'))) return;
+    if (!(await confirmDialog('Ordner, Knöpfe und alle Plätze auf die Standard-Vorlage zurücksetzen? Eigene Änderungen gehen verloren.', 'Zurücksetzen'))) return;
     await commit(() => api.del('/api/controls/layout'), 'Nicht zurückgesetzt');
   }
 
-  function takeLayout(d) {
+  function setLayout(d) {
     original = d.layout;
-    layout = toGroups(original);
     rev = d.rev;
     availability.clear();
     for (const [id, v] of Object.entries(d.available ?? {})) availability.set(id, v ?? null);
+  }
+
+  function takeLayout(d) {
+    setLayout(d);
     render();
   }
 
   function onRemoteLayout(d) {
     if (!loaded) early = d;
-    else if (!editing || saving) takeLayout(d);
+    else if (!isEditing() || saving) takeLayout(d);
     else if (rev === baseRev && JSON.stringify(d.layout) === JSON.stringify(original)) rev = baseRev = d.rev; // nur neu gestarteter Server
     else if (d.rev !== baseRev) showConflict(d);
   }
@@ -375,7 +284,7 @@ export async function mount(root, api) {
       const data = await api.get('/api/controls/layout');
       // Tool mit anderem Profil neu gestartet: Der Entwurf gehört nicht dazu. Andere Einstellungen warten, bis er fertig ist.
       const otherSetup = data.driver !== driverName || data.telemetry !== telemetryKind;
-      if (loaded && (data.profile !== profile || (otherSetup && !editing))) return location.reload();
+      if (loaded && (data.profile !== profile || (otherSetup && !isEditing()))) return location.reload();
       reloadPending = loaded && otherSetup;
       if (seen === received) onRemoteLayout(data); // sonst kam inzwischen ein neuerer Stand
     } catch (err) {
@@ -402,9 +311,22 @@ export async function mount(root, api) {
       telemetry: () => telemetryOn,
       panels: { log: logEl, instruments: tm?.instrumentsEl, ship: tm?.shipEl },
       buttonNode: keyEl,
-      folderTools: () => [],
-      panelTools: () => [],
+      folderTools,
+      panelTools,
     });
+    editor = createEditor({
+      canvas,
+      feedback,
+      telemetry: () => telemetryOn,
+      withAction: () => profile === 'ptu',
+      templateKeys: () => templateKeys,
+      onChange: render,
+      onSave: save,
+      onCancel: () => stopEdit(conflict),
+      onReset: resetLayout,
+      onResolve: resolveConflict,
+    });
+    alertEl.before(editor.bar);
     root.append(canvas.el);
     loaded = true;
     takeLayout(early ?? data);
@@ -414,11 +336,10 @@ export async function mount(root, api) {
   }
 
   return () => {
-    detachDrag?.();
     closeDialog();
     canvas?.destroy();
     pressLock.destroy();
-    destroyFeedback();
+    feedback.destroy();
     for (const t of timers) clearTimeout(t);
     timers.clear();
   };

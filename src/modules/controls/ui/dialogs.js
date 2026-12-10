@@ -1,7 +1,8 @@
 // Dialoge des Bearbeitungsmodus. Alle bauen auf openDialog auf: <dialog class="dlg"> mit showModal(), beim Schließen entfernt.
 import { el, icon, panel, button } from '/ui.js';
 import { comboFromCodes, isModifierCode } from './keyCapture.js';
-import { groupCode } from './layoutOps.js';
+import { LIMITS, GRID, snap } from './geometry.js';
+import { folderCode } from './items.js';
 
 const ICONS = {
   key: 'Tastatur', gear: 'Fahrwerk', lights: 'Licht', power: 'Energie', bolt: 'Blitz', quantum: 'Quantum', scan: 'Scan', mine: 'Mining',
@@ -71,12 +72,22 @@ function pressGroup(cls, items, value, onChange) {
   return btns;
 }
 
+/** Zahlenfeld für eine Seite, rastet beim Verlassen ein. */
+function sideInput(label, value, min, max) {
+  const input = el('input', {
+    class: 'input', type: 'number', inputmode: 'numeric', step: GRID, min, max, value, 'aria-label': `${label} in px`,
+    onchange: () => Number.isFinite(input.valueAsNumber) && (input.value = snap(input.valueAsNumber)),
+  });
+  return input;
+}
+
 /**
  * Knopf ändern/anlegen. templateKey: Taste der Vorlage (null = keine), undefined wenn der Knopf nicht in der Vorlage steht.
- * withAction: Feld „Spiel-Aktion“ zeigen (PTU); ohne bleibt ein vorhandener Wert erhalten.
- * Ergebnis: null | { remove: true } | { button, groupId, index }.
+ * withAction: Feld „Spiel-Aktion“ zeigen (PTU); ohne bleibt ein vorhandener Wert erhalten. size: null blendet die Maße aus.
+ * problem(ergebnis) liefert eine Meldung, wenn das so nicht geht: Der Dialog bleibt dann offen.
+ * Ergebnis: null | { remove: true } | { button, folderId, size }.
  */
-export function buttonDialog({ button: b, groups, groupId, index, templateKey, withAction, isNew }) {
+export function buttonDialog({ button: b, folders, folderId, size, templateKey, withAction, isNew, problem = () => null }) {
   return openDialog({ idx: 'KN', title: isNew ? 'Knopf anlegen' : 'Knopf ändern' }, (finish, dlg) => {
     const name = nameInput(b.label);
 
@@ -150,28 +161,42 @@ export function buttonDialog({ button: b, groups, groupId, index, templateKey, w
       pressGroup('icon-pick', Object.entries(ICONS).map(([n, label]) => [n, icon(n, 's'), label]), iconName, (v) => (iconName = v)),
     );
 
-    // Position: Tastatur-Alternative zum Ziehen
-    let gid = groupId;
-    let pos = index;
-    const size = () => groups.find((g) => g.id === gid).buttons.filter((x) => x.id !== b.id).length + 1;
-    const posText = el('small', { 'aria-live': 'polite' });
-    const showPos = () => (posText.textContent = `Platz ${pos + 1} von ${size()}`);
-    const groupSel = el('select', { class: 'select', 'aria-label': 'Gruppe', onchange: () => ((gid = groupSel.value), (pos = size() - 1), showPos()) },
-      groups.map((g) => el('option', { value: g.id, selected: g.id === groupId }, g.label)),
+    // Ordner und Größe
+    const folderSel = el('select', { class: 'select', 'aria-label': 'Ordner' },
+      [{ id: '', label: 'Kein Ordner' }, ...folders].map((f) => el('option', { value: f.id, selected: f.id === (folderId ?? '') }, f.label)),
     );
-    const step = (d) => () => ((pos = Math.max(0, Math.min(size() - 1, pos + d))), showPos());
-    showPos();
+    const { minW, maxW, minH, maxH } = LIMITS.button;
+    const width = sideInput('Breite', size?.w, minW, maxW);
+    const height = sideInput('Höhe', size?.h, minH, maxH);
+    const sizeHint = el('p', { class: 'opt-msg', role: 'status' });
+    function sizeOk() {
+      const fits = (input) => {
+        const px = snap(input.valueAsNumber); // leer oder ungültig: NaN, passt nie
+        return check(input, px >= Number(input.min) && px <= Number(input.max));
+      };
+      const ok = [height, width].map(fits).every(Boolean); // sind beide falsch, bekommt das erste Feld den Fokus
+      sizeHint.textContent = ok ? '' : `Bitte Zahlen eingeben: Breite ${minW} bis ${maxW} px, Höhe ${minH} bis ${maxH} px`;
+      return ok;
+    }
+    const failed = el('p', { class: 'opt-msg', role: 'alert' });
 
     const apply = () => {
       if (held) stopRec(prev); // laufende Aufnahme: bisherige Taste behalten statt sie zu leeren
       const sec = holdInput.valueAsNumber;
       if (!filled(name) || (mode === 'hold' && !check(holdInput, sec >= 0.1 && sec <= 10))) return;
       if (withAction && !actionOk()) return;
+      if (size && !sizeOk()) return;
       const { id, state, guarded, note } = b;
       const action = withAction ? actionInput.value.trim() || undefined : b.action;
       const key = keyInput.value.trim() || undefined;
       const hold = mode === 'hold' ? Math.round(sec * 1000) : undefined;
-      finish({ button: { id, label: name.value.trim(), key, hold, icon: iconName, guarded, note, action, state }, groupId: gid, index: pos });
+      const result = {
+        button: { id, label: name.value.trim(), key, hold, icon: iconName, guarded, note, action, state },
+        folderId: folderSel.value || null,
+        size: size && { w: snap(width.valueAsNumber), h: snap(height.valueAsNumber) },
+      };
+      failed.textContent = problem(result) ?? '';
+      if (!failed.textContent) finish(result);
     };
     return {
       body: [
@@ -180,35 +205,63 @@ export function buttonDialog({ button: b, groups, groupId, index, templateKey, w
         withAction ? field('Spiel-Aktion', el('small', {}, 'Optional, nötig für Treiber „game-action“'), actionInput, actionHint) : null,
         field('Auslösen', el('small', {}, 'Halten: 0,1–10 s'), seg, holdWrap),
         field('Symbol', null, icons),
-        field('Position', posText, el('div', { class: 'dlg-two' }, groupSel,
-          button('Nach vorn', { onclick: step(-1) }),
-          button('Nach hinten', { onclick: step(1) }),
-        )),
+        field('Ordner', null, folderSel),
+        size ? field('Größe', el('small', {}, `Breite × Höhe in ${GRID}er-Schritten`), el('div', { class: 'dlg-size' },
+          el('div', { class: 'unit', 'data-unit': 'px' }, width), el('span', { 'aria-hidden': 'true' }, '×'), el('div', { class: 'unit', 'data-unit': 'px' }, height),
+        ), sizeHint) : null,
+        failed,
       ],
       foot: [isNew ? null : deleteBtn(finish), cancelBtn(finish), button('Übernehmen', { variant: 'primary', iconName: 'check', onclick: apply })],
     };
   });
 }
 
-/** Gruppe ändern/anlegen. Ergebnis: null | { remove: true } | { label, code }. */
-export function groupDialog({ group, isNew }) {
-  return openDialog({ idx: 'GR', title: isNew ? 'Gruppe anlegen' : 'Gruppe ändern' }, (finish) => {
+/** Ordner ändern/anlegen. Ergebnis: null | { remove: true } | { label, code }. */
+export function folderDialog({ folder, isNew }) {
+  return openDialog({ idx: 'OR', title: isNew ? 'Ordner anlegen' : 'Ordner ändern' }, (finish) => {
     let codeTouched = !isNew;
-    const name = nameInput(group.label);
-    const code = el('input', { class: 'input', value: group.code ?? groupCode(group.label), maxlength: 3, 'aria-label': 'Kürzel', autocapitalize: 'characters' });
-    name.addEventListener('input', () => codeTouched || (code.value = groupCode(name.value)));
+    const name = nameInput(folder.label);
+    const code = el('input', { class: 'input', value: folder.code ?? folderCode(folder.label), maxlength: 3, 'aria-label': 'Kürzel', autocapitalize: 'characters' });
+    name.addEventListener('input', () => codeTouched || (code.value = folderCode(name.value)));
     code.addEventListener('input', () => {
       codeTouched = true;
       code.value = code.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
     });
+    const codeHint = el('p', { class: 'opt-msg', role: 'status' });
+    const codeOk = () => {
+      const ok = check(code, code.value.length >= 2);
+      codeHint.textContent = ok ? '' : 'Das Kürzel braucht 2 oder 3 Zeichen';
+      return ok;
+    };
     const apply = () => {
-      if (filled(name) && check(code, code.value.length >= 2)) finish({ label: name.value.trim(), code: code.value });
+      if (filled(name) && codeOk()) finish({ label: name.value.trim(), code: code.value });
     };
     return {
-      body: [field('Name', null, name), field('Kürzel', el('small', {}, '2–3 Zeichen, A–Z und 0–9'), code)],
+      body: [field('Name', null, name), field('Kürzel', el('small', {}, '2–3 Zeichen, A–Z und 0–9'), code, codeHint)],
       foot: [isNew ? null : deleteBtn(finish), cancelBtn(finish), button('Übernehmen', { variant: 'primary', iconName: 'check', onclick: apply })],
     };
   });
+}
+
+/** Ordner mit Knöpfen löschen. Ergebnis: null | 'keep' (Knöpfe werden lose) | 'all'. */
+export function deleteFolderDialog({ label, count }) {
+  const one = count === 1;
+  return openDialog({ idx: 'OR', title: 'Ordner löschen' }, (finish) => ({
+    body: el('p', { class: 'dlg-text' }, `Ordner „${label}“ mit ${one ? 'einem Knopf' : `${count} Knöpfen`} löschen? ${one ? 'Behältst du ihn, bleibt er' : 'Behältst du sie, bleiben sie'} ohne Ordner liegen.`),
+    foot: [
+      cancelBtn(finish),
+      button(`Mit ${one ? 'Knopf' : 'Knöpfen'} löschen`, { onclick: () => finish('all') }),
+      button(`${one ? 'Knopf' : 'Knöpfe'} behalten`, { variant: 'primary', onclick: () => finish('keep') }),
+    ],
+  }));
+}
+
+/** Fehlendes Panel auswählen. Ergebnis: id oder null. */
+export function panelDialog(options) {
+  return openDialog({ idx: 'PA', title: 'Panel hinzufügen' }, (finish) => ({
+    body: options.map(({ id, label }) => button(label, { iconName: 'plus', onclick: () => finish(id) })),
+    foot: cancelBtn(finish),
+  }));
 }
 
 /** Sicherheitsabfrage: true nur bei Klick auf okLabel. */

@@ -1,46 +1,64 @@
-// Reine Funktionen der Controls-Oberfläche: Layout-Operationen und Tastenaufnahme.
+// Reine Funktionen der Controls-Oberfläche: Bedienung per Tastatur, Tastenaufnahme und Symbolauswahl.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { findButton, placeButton, removeButton, moveGroup, upsertGroup, removeGroup, uniqueId, groupCode } from '../dist/modules/controls/ui/layoutOps.js';
+import { find } from '../dist/modules/controls/ui/items.js';
+import { LIMITS } from '../dist/modules/controls/ui/geometry.js';
+import { LIMITS as SERVER_LIMITS } from '../dist/modules/controls/layout.js';
+import { arrowStep, startMove, moveStep } from '../dist/modules/controls/ui/keyMove.js';
 import { keyName, isModifierCode, comboFromCodes } from '../dist/modules/controls/ui/keyCapture.js';
 import { parseCombo } from '../dist/modules/controls/input/keys.js';
 import { hasIcon } from '../web/icons.js';
 
-const lay = () => ({ version: 1, groups: [
-  { id: 'a', label: 'A', code: 'AA', buttons: [{ id: 'x', label: 'X' }, { id: 'y', label: 'Y' }, { id: 'z', label: 'Z' }] },
-  { id: 'b', label: 'B', code: 'BB', buttons: [] }] });
-const ids = (l) => l.groups.map((g) => `${g.id}:${g.buttons.map((b) => b.id).join('')}`).join(' ');
+const ctx = { width: 1600, telemetry: false, stacked: false };
+const box = (x, y, w = 100, h = 100) => ({ x, y, w, h });
+const button = (id, place) => ({ type: 'button', id, label: id, ...place });
+const layoutOf = (...items) => ({ version: 2, items });
+const RIGHT = { dx: 5, dy: 0, resize: false };
+const WIDER = { dx: 50, dy: 0, resize: true };
+const placeOf = (layout, id) => {
+  const { x, y, w, h } = find(layout, { type: 'button', id }).item;
+  return [x, y, w, h];
+};
+/** Mehrere Schritte hintereinander; liefert das Layout nach jedem Schritt. */
+function walk(layout, id, steps) {
+  let session = startMove(layout, { type: 'button', id });
+  return steps.map((step) => {
+    const r = moveStep(session, step, ctx);
+    session = r.session;
+    return r.next;
+  });
+}
 
-test('placeButton: gleicher Index, Ende, andere Gruppe, leere Gruppe, neu, Eingabe unverändert', () => {
-  const l = lay();
-  const b = (id) => findButton(l, id).button;
-  assert.equal(ids(placeButton(l, b('x'), 'a', 0)), 'a:xyz b:');
-  assert.equal(ids(placeButton(l, b('x'), 'a', 2)), 'a:yzx b:');
-  assert.equal(ids(placeButton(l, b('z'), 'a', 0)), 'a:zxy b:');
-  assert.equal(ids(placeButton(l, b('y'), 'b', 0)), 'a:xz b:y');
-  assert.equal(ids(placeButton(l, b('x'), 'b', 99)), 'a:yz b:x');
-  assert.equal(ids(placeButton(l, { id: 'n', label: 'N' }, 'b', 0)), 'a:xyz b:n');
-  assert.equal(placeButton(l, { id: 'y', label: 'Neu' }, 'a', 1).groups[0].buttons[1].label, 'Neu');
-  assert.equal(ids(l), 'a:xyz b:');
+test('Grenzen gleich: Server und Oberfläche', () => assert.deepEqual(SERVER_LIMITS, LIMITS));
+test('Pfeiltasten: 5 px, mit Umschalt 50, mit Strg die Größe', () => {
+  assert.deepEqual(arrowStep({ key: 'ArrowRight' }), RIGHT);
+  assert.deepEqual(arrowStep({ key: 'ArrowUp', shiftKey: true }), { dx: 0, dy: -50, resize: false });
+  assert.deepEqual(arrowStep({ key: 'ArrowDown', ctrlKey: true }), { dx: 0, dy: 5, resize: true });
+  assert.deepEqual(arrowStep({ key: 'ArrowRight', ctrlKey: true, shiftKey: true }), WIDER);
+  for (const e of [{ key: 'Enter' }, { key: 'toString' }, { key: 'ArrowLeft', altKey: true }, { key: 'ArrowLeft', metaKey: true }]) assert.equal(arrowStep(e), null);
 });
-test('upsert/remove Knopf und Gruppe, moveGroup', () => {
-  assert.equal(ids(removeButton(lay(), 'y')), 'a:xz b:');
-  assert.equal(ids(moveGroup(lay(), 'b', -1)), 'b: a:xyz');
-  assert.equal(ids(moveGroup(lay(), 'a', -1)), 'a:xyz b:');
-  assert.equal(ids(upsertGroup(lay(), { id: 'c', label: 'C', code: 'CC' })), 'a:xyz b: c:');
-  assert.equal(upsertGroup(lay(), { id: 'a', label: 'Neu', code: 'NE' }).groups[0].buttons.length, 3);
-  assert.equal(ids(removeGroup(lay(), 'a')), 'b:');
-  assert.equal(findButton(lay(), 'z').index, 2);
-  assert.equal(findButton(lay(), 'q'), null);
+test('Tastenfolge: am Nachbarn vorbei ohne Spur, Ausgangsstand bleibt', () => {
+  const base = layoutOf(button('a', box(0, 0)), button('n', box(150, 0)));
+  const before = structuredClone(base);
+  const path = walk(base, 'a', Array(60).fill(RIGHT));
+  assert.deepEqual(placeOf(path[19], 'a'), [100, 0, 100, 100]);
+  assert.deepEqual(placeOf(path[19], 'n'), [150, 110, 100, 100], 'weicht unterwegs aus');
+  assert.deepEqual(placeOf(path[59], 'a'), [300, 0, 100, 100]);
+  assert.deepEqual(placeOf(path[59], 'n'), [150, 0, 100, 100], 'danach wieder am alten Platz');
+  assert.deepEqual(base, before);
 });
-test('uniqueId und groupCode', () => {
-  assert.equal(uniqueId(lay(), 'Türen & Rampe', 'knopf'), 'tueren-rampe');
-  assert.equal(uniqueId(lay(), 'X', 'knopf'), 'x-2');
-  assert.equal(uniqueId(lay(), 'A', 'gruppe'), 'a-2');
-  assert.equal(uniqueId(lay(), '!!!', 'knopf'), 'knopf');
-  assert.equal(groupCode('Übersicht'), 'UE');
-  assert.equal(groupCode('—'), 'GR');
+test('Tastenfolge: Schritte am Rand sammeln sich nicht an', () => {
+  const left = { dx: -5, dy: 0, resize: false };
+  const l = layoutOf(button('a', box(1490, 0)));
+  const path = walk(l, 'a', [RIGHT, RIGHT, RIGHT, RIGHT, left]);
+  assert.deepEqual(path.map((p) => placeOf(p, 'a')[0]), [1495, 1500, 1500, 1500, 1495]);
+  assert.deepEqual(placeOf(walk(l, 'a', [{ dx: 0, dy: -50, resize: false }]).at(-1), 'a'), [1490, 0, 100, 100]);
+});
+test('Tastenfolge: Größe endet am rechten Rand und beim Mindestmaß, der Platz bleibt', () => {
+  const l = layoutOf(button('a', box(1480, 0)));
+  assert.deepEqual(walk(l, 'a', [WIDER, WIDER]).map((p) => placeOf(p, 'a')), [[1480, 0, 120, 100], [1480, 0, 120, 100]]);
+  assert.deepEqual(placeOf(walk(l, 'a', [{ dx: -50, dy: -50, resize: true }]).at(-1), 'a'), [1480, 0, 80, 60]);
 });
 test('Tastenaufnahme: Codes -> SC-Namen (US-Position)', () => {
   assert.equal(keyName('KeyZ'), 'z');
