@@ -264,7 +264,7 @@ Regel: `input/**` importiert nichts aus `telemetry/**` und umgekehrt (Regeltest)
 - **Vorlage** (`loadTemplate`): `data/layouts/<profil>.json`. Steht `modules.controls.buttons` in `local.json`, ersetzt die Liste sie als eine Gruppe `main`; ein Fehler darin lässt das Modul beim Start scheitern.
 - **Datei** `<dataDir>/layout-<profil>.json`, atomar geschrieben (`.tmp`, umbenennen). Vor `save` und `reset` sichert der Speicher den vorigen Stand als `.bak`, aber nur, wenn er lesbar und gültig ist. Beim Start: ohne Datei die Vorlage (auch wenn eine `.bak` da ist, so nach dem Zurücksetzen), bei kaputter Datei (Warnung im Log) die `.bak`, ist auch die unbrauchbar, die Vorlage.
 - **Revision** (`rev`): zufällig, neu bei jedem Start und jeder Änderung. Speichern gegen eine alte `rev` ergibt 409, es geht nichts still verloren.
-- Dateien bis 0.3.9 (`buttons-<profil>.json`, `layouts/`, `shapes.json`) liest das Modul nicht und fasst sie nicht an.
+- Dateien bis 0.3.10 (`buttons-<profil>.json`, `layouts/` samt der Sicherungen `layouts/*.json.v1` aus 0.3.10, `shapes.json`) liest das Modul nicht und fasst sie nicht an.
 
 **API** (Präfix `/api/controls`):
 

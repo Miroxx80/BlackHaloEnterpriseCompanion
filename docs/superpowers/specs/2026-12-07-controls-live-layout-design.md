@@ -7,7 +7,7 @@ Nachtrag 2026-12-09: Dies ist das Entwurfsdokument, umgesetzt auf Basis von 0.3.
 - Controls an/aus ist ein allgemeiner Schalter für beide Profile (Standard aus, auch unter PTU), nicht je Profil.
 - Vorlage LIVE: Flugbereit ohne Halten, Auto-Landung und SCM / NAV 500 ms halten, „Halterungen“ statt „Türen sperren“ (`ralt+k`), dazu Scan-Modus (`v`) und Scan-Ping (`tab`). Vorlage PTU: „NAV/SCM“ statt Quantum-Modus, Scan-Modus auf `v`.
 - Neu: Feld „Spiel-Aktion“ im Dialog unter PTU, Sicherung `.bak`, kurze Sperre nach dem Bearbeiten, Layout wird beim Wiederverbinden neu geladen, Ziel fest `StarCitizen.exe`.
-- Abgelöst wird nicht die flache Knopfliste, sondern das Controls-System aus 0.3.6 bis 0.3.9 (freie Anordnung, Formen, Gruppenrahmen). Dessen Dateien werden nicht übernommen und nicht gelöscht.
+- Abgelöst wird nicht die flache Knopfliste, sondern das Controls-System aus 0.3.6 bis 0.3.10 (freie Anordnung, Formen, Gruppenrahmen). Dessen Dateien werden nicht übernommen und nicht gelöscht.
 
 ## Warum
 

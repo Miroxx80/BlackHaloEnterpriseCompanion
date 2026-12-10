@@ -44,7 +44,7 @@ Das Layout gilt **je Profil** (LIVE und PTU getrennt) für **alle Geräte** und 
 
 Gespeichert wird auf dem PC in `%APPDATA%\BlackHalo\data\controls\layout-live.json` bzw. `layout-ptu.json` (bei `npm start` unter `data\controls\`). Vor jedem Speichern und Zurücksetzen bleibt der vorige Stand als `.bak` daneben liegen. Ist die Layout-Datei beschädigt, gilt beim Start die Sicherung, ist auch die unbrauchbar, die Vorlage.
 
-**Nach dem Update von 0.3.9 oder älter:** Eigene Buttons und Anordnungen von früher werden nicht übernommen, bitte neu anlegen. Die alten Dateien im selben Ordner (`buttons-live.json`, `buttons-ptu.json`, `layouts\`, `shapes.json`) benutzt das Tool nicht mehr; es ändert und löscht sie nicht.
+**Nach dem Update von 0.3.10 oder älter:** Eigene Buttons und Anordnungen von früher werden nicht übernommen, bitte neu anlegen. Die alten Dateien im selben Ordner (`buttons-live.json`, `buttons-ptu.json`, `layouts\`, `shapes.json`) benutzt das Tool nicht mehr; es ändert und löscht sie nicht.
 
 ### Tasten, Treiber und Sperren
 
