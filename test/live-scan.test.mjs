@@ -774,6 +774,10 @@ test('Takt: Schätzung der Kosten gedeckelt und mit Verfall (eine teure kalte Le
   s.read(131_000, 700, 'nachsehen', { outcome: 'ruhig', panel: true, news: false, wall: 700 });
   assert.equal(s.coldCost, 700);
   s.read(132_000, 650, 'nachsehen', { outcome: 'ruhig', panel: true, news: false, wall: 650 });
+  // Seit dem Bugtest 0.3.11: mit erst einer oder zwei warmen Messungen mindestens die gemessene kalte Lesung
+  assert.equal(s.warmCost, 700);
+  s.read(133_000, 640, 'nachsehen', { outcome: 'ruhig', panel: true, news: false, wall: 640 });
+  s.read(134_000, 600, 'nachsehen', { outcome: 'ruhig', panel: true, news: false, wall: 600 });
   assert.equal(s.warmCost, 650);
 });
 
