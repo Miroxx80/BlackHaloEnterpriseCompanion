@@ -141,6 +141,20 @@ export class FrameRate {
 // seit der letzten Lesung geändert hat oder gerade bewegt, bildet nur ein Paar, wenn sie alle sicheren Werte genauso
 // liest (index.ts scanRead, liveScan.ts).
 //
+//
+// Leistung "Power" (seit 0.3.11, Mining 0.4.0; Standard "Sparsam" = alles oben unverändert): Nach einer erkannten
+// Änderung wird sofort gelesen (ohne auf Stillstand zu warten), danach etwa jede Sekunde ("folgen", Abstand
+// max(burstMinMs, burstWallFactor x letzte Lesedauer)), bis alles grün ist, das Panel weg ist, eine Lesung länger als
+// burstSlowMs dauert oder die Grenze erreicht ist (burstReads Lesungen, oder burstIdle Lesungen ohne neues Grün, von denen
+// gezählt werden, bei denen Grün überhaupt möglich war). Danach gelten wieder die Regeln oben. Ein Burst wird nie
+// verlängert; ein neuer braucht eine neue Änderung, mindestens burstMinMs nach dem Ende des alten. Die Fehlalarm-Bremse
+// gilt wie oben (ab falseAlarms Fehlalarmen kein Burst; liest die erste Lesung dasselbe wie die davor, endet er sofort).
+// Zwei Konten: window (cpuShare, Prüfungen und sparsame Lesungen, wie bisher) und total (alles, Grenze
+// min(1, powerShareFactor x cpuShare), Standard 0,6 Kern je 10 s). Burst-Lesungen zählen nur in total; sonst wäre das
+// 0,3-Konto nach einem Burst ~10 s voll und das "entscheiden" beim Paar käme später als in Sparsam. Jede Lesung in Power
+// muss in total passen. Langsamer PC (Median der letzten burstSlowReads Lesedauern über burstSlowMs): kein Burst.
+// Ohne Prüfungen (Screenshot) gibt es keinen Burst.
+//
 // Ohne schnelle Bereichsaufnahme (Screenshot über die Desktop-App, Kosten im Hauptprozess, für die CPU-Messung hier
 // unsichtbar) gibt es keine Prüfungen: Dann wie bisher nach jeder Lesung scanPause, gelesen wird aber nur, wenn das
 // Konto es zulässt (decideSlow); aufgenommen wird erst dann (waitSlow, index.ts: vorher wurde aufgenommen und das
@@ -148,6 +162,12 @@ export class FrameRate {
 
 /** Lage des Live-Lesens (Anzeige und Takt ohne Detektor). */
 export type ScanPhase = 'liest' | 'übernommen' | 'kein Panel' | 'pausiert';
+
+/** Leistung für "Live lesen": sparsam (Standard, wie bis 0.3.10) oder power (Test, siehe oben). */
+export type LiveMode = 'sparsam' | 'power';
+
+/** Gültige Leistung? (alles andere gilt als sparsam) */
+export const isLiveMode = (v: unknown): v is LiveMode => v === 'sparsam' || v === 'power';
 
 interface ScanPacingOptions {
   /** Ziel-Abstand zweier Lesungen je Lage (Beginn zu Beginn), ms. */
@@ -243,8 +263,8 @@ export class CpuWindow {
   }
 }
 
-/** Warum gelesen wird (siehe oben). */
-export type ScanWhy = 'entscheiden' | 'Änderung' | 'verbessern' | 'nachsehen';
+/** Warum gelesen wird (siehe oben; folgen: Folge-Lesung im Burst von Power). */
+export type ScanWhy = 'entscheiden' | 'Änderung' | 'verbessern' | 'nachsehen' | 'folgen';
 /**
  * Lage nach einer Lesung: offen = Abstimmung wartet auf die nächste Lesung (kein stabiles Paar, Stein unklar);
  * verbessern = Panel da, Felder haben noch gelbe Werte; ruhig = sonst (alles grün, gleich, kein Panel).
@@ -278,7 +298,18 @@ export interface ScanReadResult {
    * Werte müssen so lange gleich gelesen werden). Bis dahin kein "entscheiden" (die Lesung brächte nichts).
    */
   pairAt?: number;
+  /** Power: Ergebnis war nur eine Vorschau (LiveScanVoter.power). Fehlt: wie bisher. */
+  shown?: boolean;
+  /** Power: Ein Feld ohne Eingabe ist noch gelb (fehlt: weiterlesen). */
+  more?: boolean;
+  /** Power: so viele Felder wurden grün. */
+  greened?: number;
+  /** Power: Grün war mit dieser Lesung möglich (Abstimmung kam bis zum Paar). */
+  greenable?: boolean;
 }
+
+/** Warum ein Burst (Power) endete (für das Zeitleisten-Log). */
+export type BurstEnd = 'Grenze 5 Lesungen' | '2 ohne Grün' | 'alles grün' | 'Panel weg' | 'kein Panel' | 'Lesung > 1,5 s' | 'Fehlalarm' | 'Konto';
 
 interface ScanScheduleOptions {
   /** Länge des CPU-Fensters, ms. */
@@ -328,6 +359,22 @@ interface ScanScheduleOptions {
    * gilt (0,9 ergäbe 1224 ms).
    */
   slowPcRoom: number;
+  /** Leistung (Standard sparsam). */
+  mode: LiveMode;
+  /** Power: höchstens so viele Lesungen je Burst (mit der ersten). */
+  burstReads: number;
+  /** Power: Burst endet nach so vielen Lesungen ohne neues Grün (nur Lesungen, bei denen Grün möglich war). */
+  burstIdle: number;
+  /** Power: Abstand der Burst-Lesungen (Beginn zu Beginn) mindestens, ms; ebenso zwischen Ende eines Bursts und dem nächsten. */
+  burstMinMs: number;
+  /** Power: ... und mindestens so viel mal die letzte Lesedauer. */
+  burstWallFactor: number;
+  /** Power: Eine Lesung über so viele ms beendet den Burst; liegt der Median darüber, gibt es keinen (langsamer PC). */
+  burstSlowMs: number;
+  /** Power: Median über so viele Lesedauern mit Panel. */
+  burstSlowReads: number;
+  /** Power: Gesamtkonto total = min(1, powerShareFactor x cpuShare) Kern. */
+  powerShareFactor: number;
 }
 
 export const DEFAULT_SCAN_SCHEDULE: ScanScheduleOptions = {
@@ -351,6 +398,14 @@ export const DEFAULT_SCAN_SCHEDULE: ScanScheduleOptions = {
   costTtlMs: 120_000,
   warmRatio: 0.7,
   slowPcRoom: 0.85,
+  mode: 'sparsam',
+  burstReads: 5,
+  burstIdle: 2,
+  burstMinMs: 1000,
+  burstWallFactor: 1.5,
+  burstSlowMs: 1500,
+  burstSlowReads: 5,
+  powerShareFactor: 2,
 };
 
 /**
@@ -360,6 +415,8 @@ export const DEFAULT_SCAN_SCHEDULE: ScanScheduleOptions = {
  */
 export class ScanScheduler {
   readonly window: CpuWindow;
+  /** Power: Konto aller Arbeit (Prüfungen, sparsame und Burst-Lesungen); in Sparsam nur mitgeführt, nie gefragt. */
+  readonly total: CpuWindow;
   /** Nur die Prüfungen (Teil von window). */
   private readonly ticks: CpuWindow;
   private readonly o: ScanScheduleOptions;
@@ -395,11 +452,77 @@ export class ScanScheduler {
   private moving = false;
   /** Die letzte Lesung ging in ein bewegtes Bild und las weder Neues noch dasselbe (Werte zählen noch hoch). */
   private unsteady = false;
+  private mode: LiveMode;
+  /** Power: laufender Burst (null: keiner). */
+  private burst: { reads: number; idle: number; lastStart: number; lastWall: number; panelSeen: boolean } | null = null;
+  /** Power: decide hat eben einen Burst begonnen ("Änderung"); read legt ihn an. */
+  private burstNext = false;
+  /** Power: Ende des letzten Bursts. */
+  private burstEnd = -Infinity;
+  /** Power: Grund, warum der Burst mit der letzten Lesung endete (null: lief weiter oder keiner). */
+  private ended: BurstEnd | null = null;
+  /** Power: Laufzeiten der letzten Lesungen mit Panel (langsamer PC). */
+  private walls: number[] = [];
+  /** Erste Prüfung, die die Änderung der laufenden Episode sah (für das Zeitleisten-Log). */
+  private changeAt: number | null = null;
 
   constructor(opts: Partial<ScanScheduleOptions> = {}) {
     this.o = { ...DEFAULT_SCAN_SCHEDULE, ...opts };
+    this.mode = isLiveMode(this.o.mode) ? this.o.mode : 'sparsam';
     this.window = new CpuWindow(this.o.windowMs, this.o.cpuShare);
     this.ticks = new CpuWindow(this.o.windowMs, this.o.cpuShare);
+    this.total = new CpuWindow(this.o.windowMs, Math.min(1, this.o.powerShareFactor * this.o.cpuShare));
+  }
+
+  /** Leistung umschalten (zur Laufzeit). Ein laufender Burst endet; die Konten bleiben (CPU ist verbraucht). */
+  setMode(mode: LiveMode) {
+    this.mode = isLiveMode(mode) ? mode : 'sparsam';
+    this.burst = null;
+    this.burstNext = false;
+  }
+
+  get liveMode(): LiveMode {
+    return this.mode;
+  }
+
+  /** Power: langsamer PC (Median der letzten Lesedauern mit Panel über burstSlowMs): kein Burst. */
+  private get powerSlow(): boolean {
+    if (!this.walls.length) return false;
+    const v = [...this.walls].sort((a, b) => a - b);
+    const m = v.length >> 1;
+    return (v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2) > this.o.burstSlowMs;
+  }
+
+  /** Power: Passt Arbeit mit cost ins Gesamtkonto (dazu zwei Prüfungen)? */
+  private totalFits(now: number, cost: number): boolean {
+    return this.total.fits(now, Math.min(cost, this.total.cap), 2 * this.tickCost);
+  }
+
+  /** Power: frühester Beginn der nächsten Burst-Lesung. */
+  private burstDue(): number {
+    const b = this.burst!;
+    return Math.max(b.lastStart + Math.max(this.o.burstMinMs, this.o.burstWallFactor * b.lastWall), this.lastEnd + this.o.minPauseMs);
+  }
+
+  private endBurst(reason: BurstEnd, at: number) {
+    this.burst = null;
+    this.burstEnd = at;
+    this.ended = reason;
+  }
+
+  /**
+   * Für das Zeitleisten-Log (nach read): läuft ein Burst, wie viele Lesungen, wann die nächste fällig ist, warum er mit
+   * der letzten Lesung endete, seit wann die Änderung der Episode gesehen wurde und ob die Abstimmung noch offen ist.
+   */
+  get burstInfo(): { active: boolean; reads: number; due: number | null; endReason: BurstEnd | null; episodeAt: number | null; open: boolean } {
+    return {
+      active: this.burst !== null,
+      reads: this.burst?.reads ?? 0,
+      due: this.burst ? this.burstDue() : null,
+      endReason: this.ended,
+      episodeAt: this.changeAt,
+      open: this.outcome === 'offen',
+    };
   }
 
   /** Lage vergessen (Live aus/an, pausiert): Die nächste Prüfung liest gleich. Das Konto bleibt (CPU ist verbraucht). */
@@ -413,6 +536,9 @@ export class ScanScheduler {
     this.followUps = 0;
     this.unsteady = false;
     this.pairAt = -Infinity;
+    this.burst = null;
+    this.burstNext = false;
+    this.ended = null;
   }
 
   /** Geschätzte CPU einer kalten Lesung (siehe costs; ohne Messung firstCostMs, aber nicht unter einer warmen). */
@@ -444,6 +570,7 @@ export class ScanScheduler {
   tick(end: number, cpu: number) {
     this.window.add(end, cpu);
     this.ticks.add(end, cpu);
+    this.total.add(end, cpu);
     this.tickCost = this.tickCost ? 0.8 * this.tickCost + 0.2 * Math.max(0, cpu) : Math.max(0, cpu);
   }
 
@@ -522,7 +649,28 @@ export class ScanScheduler {
     const o = this.o;
     if (check.changed) this.changedSince ??= now;
     else if (check.changed === false) this.changedSince = null;
+    this.burstNext = false;
+    const power = this.mode === 'power';
+    if (power && this.burst) {
+      // Burst: Folge-Lesung zum Termin, nur mit Platz im Gesamtkonto (sonst endet er, weiter mit den Regeln unten)
+      if (now < this.burstDue()) {
+        this.moving = false;
+        return null;
+      }
+      if (this.totalFits(now, this.cost)) {
+        this.moving = check.steady === false;
+        return 'folgen';
+      }
+      this.endBurst('Konto', now);
+    }
     if (now < this.lastEnd + o.minPauseMs) return null;
+    // Power: Änderung sofort lesen (ohne Stillstand abzuwarten), wenn nicht gebremst, kein langsamer PC und Platz
+    if (power && this.changedSince !== null && this.alarms < o.falseAlarms && !this.powerSlow && now >= this.burstEnd + o.burstMinMs && this.totalFits(now, this.cost)) {
+      this.burstNext = true;
+      this.changeAt = this.changedSince;
+      this.moving = check.steady === false;
+      return 'Änderung';
+    }
     // Steht das Bild nicht still, wird spätestens nach settleMaxMs trotzdem gelesen (HUD wackelt dauernd); nach einer
     // solchen Lesung, die weder Neues noch dasselbe las, doppelt so lange (Werte zählen lange hoch: solche Lesungen
     // bilden kein Paar, liveScan.ts moved)
@@ -548,6 +696,9 @@ export class ScanScheduler {
     // Passt die Reserve nie (teure Lesungen), trotzdem spätestens nach blindMaxMs nachsehen, mit Platz für die erste
     // Lesung eines Wechsels: falls der Detektor einen Wechsel übersieht, steht ein veralteter Wert nicht lange grün
     else if (now >= this.lastEnd + o.blindMaxMs && this.allowed(now, o.blindMaxReserve, true)) why = 'nachsehen';
+    // Power: auch jede sparsame Lesung muss ins Gesamtkonto passen
+    if (power && why && !this.totalFits(now, this.cost)) why = null;
+    if (why === 'Änderung') this.changeAt = this.changedSince;
     this.moving = why !== null && check.steady === false;
     return why;
   }
@@ -558,7 +709,9 @@ export class ScanScheduler {
    */
   decideSlow(now: number): ScanWhy | null {
     this.moving = false;
-    return now >= this.lastEnd + this.o.minPauseMs && (this.outcome !== 'offen' || now >= this.pairAt) && this.allowed(now) ? 'nachsehen' : null;
+    this.burstNext = false;
+    const ok = now >= this.lastEnd + this.o.minPauseMs && (this.outcome !== 'offen' || now >= this.pairAt) && this.allowed(now);
+    return ok && (this.mode !== 'power' || this.totalFits(now, this.cost)) ? 'nachsehen' : null;
   }
 
   /**
@@ -574,6 +727,7 @@ export class ScanScheduler {
       const { c, reserve } = this.need(now, 0, false);
       at = Math.max(at, now + this.window.waitFor(now, c, reserve));
     }
+    if (this.mode === 'power') at = Math.max(at, now + this.total.waitFor(now, Math.min(this.cost, this.total.cap), 2 * this.tickCost));
     return Math.max(0, Math.ceil(at - now));
   }
 
@@ -584,9 +738,30 @@ export class ScanScheduler {
     this.episode = null;
   }
 
+  /** Verworfene Lesung (index.ts: inzwischen umgeschaltet o. ä.): CPU ist trotzdem verbraucht. */
+  discarded(end: number, cpu: number) {
+    this.window.add(end, cpu);
+    this.total.add(end, cpu);
+    this.burstNext = false;
+  }
+
   /** Lesung verbuchen: begann wegen why, endete bei end mit cpu ms CPU, Ergebnis r. */
   read(end: number, cpu: number, why: ScanWhy, r: ScanReadResult) {
-    this.window.add(end, cpu);
+    const wall = Math.max(0, r.wall ?? 0);
+    this.ended = null;
+    // Power: Burst beginnt mit dieser Lesung (decide sagte "Änderung" sofort) oder läuft ("folgen")
+    if (why === 'Änderung' && this.burstNext && this.mode === 'power') this.burst = { reads: 0, idle: 0, lastStart: end - wall, lastWall: wall, panelSeen: false };
+    this.burstNext = false;
+    const b = why === 'Änderung' || why === 'folgen' ? this.burst : null;
+    // Burst-Lesungen nur im Gesamtkonto, alle anderen in beiden
+    if (!b) this.window.add(end, cpu);
+    this.total.add(end, cpu);
+    if (r.panel) {
+      this.walls.push(wall);
+      if (this.walls.length > this.o.burstSlowReads) this.walls.shift();
+    }
+    // Erste Burst-Lesung ohne Panel (Panel blendet gerade ein): Episode bleibt offen, bis die zweite zeigt, ob eins kommt
+    const holdEpisode = b !== null && why === 'Änderung' && !r.panel;
     if (r.panel) {
       const list = this.lastPanel ? this.costs : this.coldCosts;
       list.push({ end, cpu: Math.max(0, cpu) });
@@ -612,7 +787,7 @@ export class ScanScheduler {
     if (why === 'Änderung') {
       this.endEpisode();
       this.episode = r.news;
-      if (r.same || !r.panel) this.endEpisode();
+      if (r.same || (!r.panel && !holdEpisode)) this.endEpisode();
     } else if (this.episode !== null) this.episode ||= r.news;
     else if (r.news) this.alarms = 0;
     if (r.news) this.idle = 0;
@@ -624,7 +799,30 @@ export class ScanScheduler {
     if (r.adopted || !r.panel) this.followUps = 0;
     // Gelbe Felder, die mehrmals hintereinander nichts Neues brachten: Das Bild liest sie immer gleich (unsicher)
     this.outcome = this.followUps > 0 ? 'offen' : r.outcome === 'verbessern' && this.idle >= this.o.improveIdle ? 'ruhig' : r.outcome;
-    if (this.outcome !== 'offen') this.endEpisode();
+    if (this.outcome !== 'offen' && !holdEpisode) this.endEpisode();
+    if (b) this.burstStep(b, end, wall, why, r);
+  }
+
+  /** Power: Burst nach einer seiner Lesungen weiterführen oder beenden (Reihenfolge = Vorrang des Grunds). */
+  private burstStep(b: NonNullable<ScanScheduler['burst']>, end: number, wall: number, why: ScanWhy, r: ScanReadResult) {
+    b.reads++;
+    b.lastStart = end - wall;
+    b.lastWall = wall;
+    let reason: BurstEnd | null = null;
+    if (b.reads === 1 && why === 'Änderung' && r.same) reason = 'Fehlalarm';
+    else if (!r.panel) {
+      if (b.panelSeen) reason = 'Panel weg';
+      else if (b.reads >= 2) reason = 'kein Panel';
+    } else if (wall > this.o.burstSlowMs) reason = 'Lesung > 1,5 s';
+    else if (r.more === false) reason = 'alles grün';
+    else {
+      if ((r.greened ?? 0) > 0) b.idle = 0;
+      else if (r.greenable) b.idle++;
+      if (b.idle >= this.o.burstIdle) reason = '2 ohne Grün';
+    }
+    if (r.panel) b.panelSeen = true;
+    if (!reason && b.reads >= this.o.burstReads) reason = 'Grenze 5 Lesungen';
+    if (reason) this.endBurst(reason, end);
   }
 
   /** Braucht die nächste Prüfung den Vergleich mit der vorigen (Bild steht still?), auch ohne Änderung? */
@@ -638,6 +836,11 @@ export class ScanScheduler {
    * nicht gelesen werden, und Prüfungen kosten dort einen spürbaren Teil des Anteils.
    */
   nextDelay(now: number): number {
+    if (this.mode === 'power' && this.burst) {
+      // Burst: genau zum Termin prüfen; ist er erreicht (index.ts las nicht, z. B. bitgleiches Bild), normaler Takt, nie 0
+      const due = this.burstDue();
+      return due > now ? Math.min(this.o.tickMs, due - now) : this.o.tickMs;
+    }
     const wait = this.lastEnd + this.o.minPauseMs - now;
     const next = wait > 0 ? Math.min(this.o.tickMs, wait) : this.o.tickMs;
     if (!this.slowPc) return next;

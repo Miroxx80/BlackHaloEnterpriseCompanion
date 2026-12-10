@@ -40,8 +40,26 @@
  *    gelesen haben, sonst bleibt er gelb. Die Kette allein reicht nicht: Lesen Bilder fast alles gelb, bilden auch
  *    zwei Zwischenstände ein Paar (gleiche sichere Werte gibt es dann kaum), und ein Wert der letzten Stufe, den erst
  *    die letzten beiden Lesungen (1,5 s auseinander) sicher lasen, wurde grün.
+ * 7. Leistung "Power" (seit 0.3.11, Mining 0.4.0; Standard ist "Sparsam" = Regeln 1–6 wie bisher): eine Anzeige-Schicht
+ *    über derselben Abstimmung (nextPower). Grün entsteht weiter nur über Regel 1–6 (decide); die Schicht macht Felder
+ *    nur gelb oder ändert Werte gelber Felder:
+ *    - Vorschau: Nach einer gemeldeten Änderung, die nicht sicher derselbe Stein ist (sameRockStrict), beim ersten Stein,
+ *      oder wenn zwei Lesungen ohne Meldung ein Paar bilden und beide deutlich anders sind als die grünen Felder
+ *      (clearlyOther, der Detektor hat den Wechsel übersehen): Alle Felder ohne Eingabe zeigen die Lesung, alle gelb.
+ *      Der bisherige Stein (für Regel 2) bleibt, bis die Abstimmung entscheidet.
+ *    - Y: Eingaben bleiben bei einer Vorschau stehen, werden aber vorläufig gelb (provisional). Die Abstimmung sieht sie
+ *      ohne diese Markierung; bestätigt sie denselben Stein (Regel 3) oder entscheidet sie nach Regel 5, gelten deren
+ *      Markierungen (die Eingabe wird wieder grün).
+ *    - K: Ersetzt wird wie bisher nur mit Paar-Beleg (Regel 2). Während einer Vorschau gehören Eingaben von davor zum
+ *      alten Stein (ersetzt), Eingaben seit der Vorschau zum neuen (Regel 5).
+ *    - P: Gemeldete Änderung bei sicher demselben Stein: Grüne Felder (Masse, SCU, Zusammensetzung), die die Lesung nicht
+ *      sicher gleich liest, werden gelb; Resistenz/Instabilität nur, wenn die Lesung Wert oder Farbe sicher anders liest.
+ *    - Gelbe Felder ohne Eingabe zeigen den Wert der letzten Lesung (beim Hochzählen sichtbar, "Flackern").
+ *    - Während einer Vorschau entscheidet ein Paar, das nicht sicher derselbe Stein ist, nach Regel 5 (statt "unklar").
+ *    Die Schicht arbeitet nur mit Zeiten (at); ohne at gilt immer Sparsam.
  */
 import type { ScanDraft } from './scanState.js';
+import type { LiveMode } from './livePacing.js';
 import { confirmByWitnesses, fieldValue, sameRock, type WitnessRead } from './ocr/witness.js';
 
 /** Eine Lesung des Scan-Panels (aus readScan): Panel gefunden?, Werte, gelbe Felder. */
@@ -174,6 +192,22 @@ export function sameRockStrict(rock: LiveRead, prev: LiveRead, latest: LiveRead)
   return anchored && clearDifferences(rock, prev, latest) === 0;
 }
 
+/**
+ * Eine einzelne Lesung deutlich ein anderer Stein als rock (wie Regel 2, aber ohne Paar)? Ein fester Wert (Masse, SCU,
+ * Zusammensetzung) in beiden sicher gelesen und verschieden, oder zwei Zahlen deutlich anders. Nur für die Anzeige in
+ * Power (Vorschau), nie für Grün oder Ersetzen.
+ */
+export function clearlyOther(rock: LiveRead, read: LiveRead): boolean {
+  const rowsSame = rock.draft.parts.length === read.draft.parts.length;
+  const fixed = ['mass', 'scu', ...(rowsSame ? partKeys(read.draft) : [])];
+  for (const k of fixed) {
+    const a = fieldValue(rock.draft, k);
+    const b = fieldValue(read.draft, k);
+    if (!rock.marks[k] && !read.marks[k] && a && b && a !== b) return true;
+  }
+  return clearDifferences(rock, read, read) >= 2;
+}
+
 /** So viele stabile Paare hintereinander, die nicht sicher zum bisherigen Stein gehören, ersetzen ihn (nur ohne Eingaben). */
 export const UNCLEAR_REPLACE = 2;
 
@@ -193,7 +227,31 @@ export type LiveStep =
    */
   | { kind: 'new'; read: LiveRead; scan: ScanDraft }
   /** Derselbe Stein: diese Felder verbessert (scan: neuer Stand der Felder). */
-  | { kind: 'update'; scan: ScanDraft; changed: string[] };
+  | { kind: 'update'; scan: ScanDraft; changed: string[] }
+  /**
+   * Power (Regel 7): nur Anzeige (gelbe Werte, vorläufig gelbe Eingaben, P), keine neue Kennung. fresh: Vorschau eines
+   * vermutlich neuen Steins (alle Felder ohne Eingabe gelb). why: was die Abstimmung zu dieser Lesung sagte.
+   */
+  | { kind: 'preview'; scan: ScanDraft; changed: string[]; fresh: boolean; why: 'wartet' | 'unklar' | 'gleich' | 'kein Panel' };
+
+/** Power: Kennzahlen der letzten Lesung für Takt und Log (Sparsam: immer leer). */
+export interface PowerInfo {
+  /** Ein Feld ohne Eingabe ist noch gelb (weiterlesen lohnt). */
+  more: boolean;
+  /** So viele Felder ohne Eingabe wurden mit dieser Lesung grün (vorher gelb, leer oder ein anderer Wert). */
+  greened: number;
+  /** Die Abstimmung kam bis zum Paar (Grün war möglich), also nicht "wartet". */
+  greenable: boolean;
+  /** Ergebnis war eine Vorschau (nur Anzeige). */
+  shown: boolean;
+  /** ... eines vermutlich neuen Steins. */
+  fresh: boolean;
+}
+
+const noPower = (): PowerInfo => ({ more: false, greened: 0, greenable: false, shown: false, fresh: false });
+
+const keysOf = (d: ScanDraft) => [...TOP, ...partKeys(d)];
+const COLOR_KEYS = new Set(['resColor', 'instColor']);
 
 /**
  * Zustand des Live-Lesens: letzte Lesung (für das Paar), bisheriger Stein (wie gelesen, für Regel 2), was zuletzt in
@@ -212,6 +270,40 @@ export class LiveScanVoter {
   /** Je Feld: Wert und Beginn der ersten Lesung, seit der jede Lesung ihn genauso las (Regel 6). */
   private seen = new Map<string, { v: string; at: number }>();
   touched: UserTouch = noTouch();
+  /** Leistung (Standard sparsam: Regeln 1–6 wie bis 0.3.10). */
+  private mode: LiveMode = 'sparsam';
+  /** Power: Die Felder zeigen eine Vorschau (neuer Stein vermutet, von der Abstimmung noch nicht entschieden). */
+  private previewing = false;
+  /** Power (Y): Eingaben, die eine Vorschau vorläufig gelb gemacht hat (Wert unverändert). */
+  private provisional = new Set<string>();
+  /** Power (K): was der Nutzer seit Beginn der Vorschau getan hat (gehört zum neuen Stein). */
+  private touchedPreview: UserTouch = noTouch();
+  /** decide ging bis zu first oder merge (Stein entschieden, auch wenn sich nichts ändert). */
+  private resolved = false;
+  /** decide endete in first (Regel 5). */
+  private viaFirst = false;
+  /** Power: Kennzahlen der letzten Lesung (Takt, Zeitleiste). */
+  power: PowerInfo = noPower();
+
+  /** Leistung umschalten (zur Laufzeit). Das Paar beginnt neu; eine offene Vorschau endet (gelbe Felder bleiben gelb). */
+  setMode(mode: LiveMode) {
+    if (mode === this.mode) return;
+    this.mode = mode;
+    this.forgetPair();
+    this.endPreview();
+    this.power = noPower();
+  }
+
+  get liveMode(): LiveMode {
+    return this.mode;
+  }
+
+  /** Vorschau abgeschlossen (Abstimmung entschieden, Stein übernommen oder Felder geleert). */
+  private endPreview() {
+    this.previewing = false;
+    this.provisional.clear();
+    this.touchedPreview = noTouch();
+  }
 
   /** Paar vergessen (Live aus/an, andere Texterkennung: Lesungen zweier Erkennungen nicht mischen). */
   forgetPair() {
@@ -232,6 +324,7 @@ export class LiveScanVoter {
     this.written = null;
     this.unclear = 0;
     this.touched = noTouch();
+    this.endPreview();
   }
 
   /**
@@ -243,6 +336,7 @@ export class LiveScanVoter {
     this.written = structuredClone(written);
     this.unclear = 0;
     if (!keepTouched) this.touched = noTouch();
+    this.endPreview();
   }
 
   /**
@@ -253,18 +347,28 @@ export class LiveScanVoter {
     let open = sample;
     for (const raw of ops) {
       const op = (raw ?? {}) as Record<string, unknown>;
-      if (op.op === 'set' && typeof op.field === 'string') this.touched.fields.add(op.field);
-      else if (op.op === 'part' && typeof op.field === 'string') this.touched.fields.add(`parts.${String(op.index)}.${op.field}`);
-      else if (op.op === 'addPart' || op.op === 'removePart') this.touched.rows = true;
-      else if (op.op === 'replace') this.touched.all = true;
-      else if (op.op === 'reset') {
+      // Power: Während einer Vorschau gehört alles, was der Nutzer tut, auch zum (vermutlich) neuen Stein (K)
+      const touch = this.previewing ? [this.touched, this.touchedPreview] : [this.touched];
+      if (op.op === 'set' && typeof op.field === 'string') {
+        for (const t of touch) t.fields.add(op.field);
+        this.provisional.delete(op.field);
+      } else if (op.op === 'part' && typeof op.field === 'string') {
+        const k = `parts.${String(op.index)}.${op.field}`;
+        for (const t of touch) t.fields.add(k);
+        this.provisional.delete(k);
+      } else if (op.op === 'addPart' || op.op === 'removePart') for (const t of touch) t.rows = true;
+      else if (op.op === 'replace') {
+        for (const t of touch) t.all = true;
+        this.provisional.clear();
+      } else if (op.op === 'reset') {
         this.clearRock();
         open = undefined;
       } else if (op.op === 'unmark') {
         // Wie scanState: Bestätigung für einen anderen Scan ändert nichts
         const s = op.sample === '' ? undefined : op.sample;
         if ('sample' in op && s !== open) continue;
-        this.touched.all = true;
+        for (const t of touch) t.all = true;
+        this.provisional.clear();
         open = undefined;
       }
     }
@@ -305,9 +409,25 @@ export class LiveScanVoter {
    * sich seit der vorigen Lesung geändert oder stand nicht still (oder das ist unbekannt); dann gilt für das Paar
    * zusätzlich sureAgree (Regel 1). at: Beginn der Lesung (ms, monotone Uhr); damit gilt Regel 6 (ohne: nicht, nur für
    * Tests der übrigen Regeln). Bei 'new' muss der Aufrufer die Lesung übernehmen und danach adopt aufrufen; bei
-   * 'update' den neuen Stand übernehmen.
+   * 'update' den neuen Stand übernehmen; bei 'preview' (nur Power) den Stand anzeigen (ohne neue Kennung).
+   * reported: Der Änderungsdetektor meldete vor dieser Lesung eine Änderung (nur Power: Vorschau, P).
    */
-  next(read: LiveRead, current: ScanDraft, moved = false, at?: number): LiveStep {
+  next(read: LiveRead, current: ScanDraft, moved = false, at?: number, reported = false): LiveStep {
+    if (this.mode !== 'power' || at === undefined) {
+      this.power = noPower();
+      return this.decide(read, current, moved, at, false);
+    }
+    return this.nextPower(read, current, moved, at, reported);
+  }
+
+  /**
+   * Abstimmung (Regeln 1–6). power: Änderungen in Power (Regel 7): Regel 2 während einer Vorschau mit den Eingaben seit
+   * der Vorschau (K), unklar während einer Vorschau nach Regel 5, "gleich" im unklar-Pfad auch mit gleichen
+   * Markierungen. Mit power = false genau die Abstimmung bis 0.3.10.
+   */
+  private decide(read: LiveRead, current: ScanDraft, moved: boolean, at: number | undefined, power: boolean): LiveStep {
+    this.resolved = false;
+    this.viaFirst = false;
     const prev = this.prev;
     this.prev = read;
     if (!read.panelFound) {
@@ -328,10 +448,27 @@ export class LiveScanVoter {
     }
     const pair = pairReading(prev, read);
     if (at !== undefined) this.holdYoung(pair, at);
-    if (!this.rock || !this.written) return this.first(current, pair, prev, read);
-    if (rockChanged(this.rock, prev, read)) return this.replace(pair);
+    if (!this.rock || !this.written) {
+      this.resolved = true;
+      return this.first(current, pair, prev, read);
+    }
+    if (rockChanged(this.rock, prev, read)) {
+      // Power mit Eingaben: Regel 2 ersetzt sie nur über sicher gelesene Werte des bisherigen Steins. Gelbe Zahlen des
+      // übernommenen Paars können verlesen sein (Stein10: Masse "19", Qualitäten eine Zeile verrutscht); dagegen las ein
+      // späteres Paar desselben Steins "deutlich anders", und die Eingabe ging verloren (Simulation: 1–5/220 je Lage).
+      const sure = !power || !this.userWorked(current) || rockChanged(this.sureRock(this.rock), prev, read);
+      if (power && this.previewing) {
+        // K: Eingaben von vor der Vorschau gehören zum alten Stein, die seit der Vorschau zum neuen (Regel 5). Ohne
+        // sicheren Beleg gelten alle Eingaben weiter (Regel 5 ersetzt sie nur bei deutlichem Widerspruch).
+        if (sure) this.touched = this.touchedPreview;
+        this.resolved = true;
+        return this.first(current, pair, prev, read);
+      }
+      if (sure) return this.replace(pair);
+    }
     if (sameRockStrict(this.rock, prev, read)) {
       this.unclear = 0;
+      this.resolved = true;
       return this.merge(current, pair, prev, read);
     }
     // Weder sicher derselbe noch sicher ein anderer Stein. Ohne Eingaben des Nutzers ersetzt eine wiederholt so
@@ -341,11 +478,183 @@ export class LiveScanVoter {
     // bloß weil gerade kein sicherer Zahlenanker gelesen wurde (sonst ersetzte eine schwächere Lesung desselben Steins).
     const hint = clearDifferences(this.rock, prev, read) > 0 || !sameRock(this.rock, read);
     if (!hint) this.unclear = 0;
-    if (!hint || ++this.unclear < UNCLEAR_REPLACE || this.userWorked(current)) return { kind: 'none', why: 'unklar' };
-    // Liest das Paar dieselben Werte wie die Felder, bringt Ersetzen nichts (nur eine neue Kennung)
+    if (!hint || ++this.unclear < UNCLEAR_REPLACE || this.userWorked(current)) {
+      // Power: Die Vorschau zeigt schon die Werte der Lesung (gelb); "unklar" ließe sie dauerhaft gelb stehen
+      if (power && this.previewing) {
+        this.resolved = true;
+        return this.first(current, pair, prev, read);
+      }
+      return { kind: 'none', why: 'unklar' };
+    }
+    // Liest das Paar dieselben Werte wie die Felder, bringt Ersetzen nichts (nur eine neue Kennung). Power: Gelbe Felder
+    // zeigen dort die Werte der letzten Lesung, also auch die Markierungen vergleichen
     const w = this.written;
-    const same = w.parts.length === pair.draft.parts.length && [...TOP, ...partKeys(w)].every((k) => fieldValue(w, k) === fieldValue(pair.draft, k));
+    const same =
+      w.parts.length === pair.draft.parts.length &&
+      [...TOP, ...partKeys(w)].every((k) => fieldValue(w, k) === fieldValue(pair.draft, k) && (!power || !w.marks?.[k] === !pair.marks[k]));
     return same ? { kind: 'none', why: 'gleich' } : this.replace(pair);
+  }
+
+  /** Stein nur mit sicher gelesenen Zahlen (gelbe leer): Regel 2 kann dann nur über sichere Werte greifen. */
+  private sureRock(rock: LiveRead): LiveRead {
+    const r = structuredClone(rock);
+    for (const k of numberKeys(r.draft)) if (r.marks[k]) setField(r.draft, k, '');
+    return r;
+  }
+
+  /** Anzeige als Lesung: nur grüne, nicht leere Felder zählen als sicher (gelbe leer und markiert). */
+  private shownView(w: ScanDraft): LiveRead {
+    const draft = structuredClone(w);
+    const marks: Record<string, 'check'> = {};
+    for (const k of keysOf(draft)) {
+      if (!w.marks?.[k] && fieldValue(draft, k)) continue;
+      marks[k] = 'check';
+      if (!COLOR_KEYS.has(k)) setField(draft, k, '');
+    }
+    return { panelFound: true, draft, marks };
+  }
+
+  /** Power (Regel 7): Anzeige-Schicht vor und nach der Abstimmung (decide). Siehe Kopf der Datei. */
+  private nextPower(read: LiveRead, current: ScanDraft, moved: boolean, at: number, reported: boolean): LiveStep {
+    const prevRead = this.prev;
+    if (!read.panelFound) {
+      const step = this.decide(read, current, moved, at, true);
+      this.power = noPower();
+      return step;
+    }
+    const t = this.touched;
+    const w = this.written;
+    // Eingaben auf einem Weg, den userOps nicht kennt (Feld weicht vom zuletzt Geschriebenen ab): ab jetzt wie getippt
+    if (w) {
+      if (w.parts.length !== current.parts.length) {
+        t.rows = true;
+        if (this.previewing) this.touchedPreview.rows = true;
+      } else {
+        for (const k of keysOf(current)) {
+          if (fieldValue(current, k) === fieldValue(w, k) && !(w.marks?.[k] && !current.marks?.[k])) continue;
+          t.fields.add(k);
+          if (this.previewing) this.touchedPreview.fields.add(k);
+          this.provisional.delete(k);
+        }
+      }
+    }
+    const isUser = (k: string) => this.touched.all || this.touched.fields.has(k) || (this.touched.rows && k.startsWith('parts.')) || this.provisional.has(k);
+    const view: ScanDraft = { ...structuredClone(current), marks: { ...(current.marks ?? {}) } };
+    const marks = view.marks!;
+    const rows = read.draft.parts.length;
+    // (1) Vorschau neu?
+    const fresh =
+      (this.rock === null && (!this.previewing || reported)) ||
+      (this.rock !== null && reported && !sameRockStrict(this.rock, read, read)) ||
+      (!reported && !!w && !!prevRead?.panelFound && stablePair(prevRead, read) && clearlyOther(this.shownView(w), prevRead) && clearlyOther(this.shownView(w), read));
+    if (fresh) {
+      const userParts = partKeys(current).filter(isUser);
+      const keepRows = t.all || t.rows || (current.parts.length !== rows && userParts.length > 0);
+      if (!keepRows) {
+        view.parts = structuredClone(read.draft.parts);
+        for (const k of Object.keys(marks)) if (k.startsWith('parts.')) delete marks[k];
+        for (const k of userParts) {
+          const v = fieldValue(current, k);
+          if (v !== undefined && fieldValue(view, k) !== undefined) {
+            setField(view, k, v);
+            if (current.marks?.[k]) marks[k] = 'check';
+          }
+        }
+      }
+      for (const k of keysOf(view)) {
+        if (isUser(k)) {
+          // Y: Eingabe bleibt, aber vorläufig gelb
+          if (!marks[k]) {
+            marks[k] = 'check';
+            this.provisional.add(k);
+          }
+          continue;
+        }
+        const v = fieldValue(read.draft, k);
+        if (v !== undefined && (!keepRows || !k.startsWith('parts.'))) setField(view, k, v);
+        marks[k] = 'check';
+      }
+      if (!this.previewing) this.touchedPreview = noTouch();
+      this.previewing = true;
+    } else if (reported && this.rock && sameRockStrict(this.rock, read, read) && view.parts.length === rows) {
+      // (2) P: gemeldete Änderung, sicher derselbe Stein: grüne Felder, die die Lesung nicht sicher gleich liest, gelb
+      for (const k of ['mass', 'scu', ...partKeys(view)]) {
+        const now = fieldValue(view, k);
+        if (isUser(k) || marks[k] || !now) continue;
+        const got = fieldValue(read.draft, k) ?? '';
+        if (read.marks[k] || got === '' || got !== now) {
+          marks[k] = 'check';
+          if (got) setField(view, k, got);
+        }
+      }
+      const sureOther = (k: string) => {
+        const got = fieldValue(read.draft, k);
+        return !read.marks[k] && !!got && got !== fieldValue(view, k);
+      };
+      for (const [value, color] of PAIRS) {
+        if (isUser(value) || isUser(color) || (marks[value] && marks[color])) continue;
+        if (!sureOther(value) && !sureOther(color)) continue;
+        for (const k of [value, color]) {
+          marks[k] = 'check';
+          const got = fieldValue(read.draft, k);
+          if (got) setField(view, k, got);
+        }
+      }
+    }
+    // (3) Gelbe Felder ohne Eingabe zeigen die letzte Lesung
+    if (!this.touched.all && view.parts.length === rows) {
+      for (const k of keysOf(view)) {
+        const got = fieldValue(read.draft, k);
+        if (!isUser(k) && marks[k] && got) setField(view, k, got);
+      }
+    }
+    // (4) Abstimmung auf dem Stand ohne die vorläufigen Markierungen (Eingaben mit den Markierungen des Nutzers)
+    const viewC: ScanDraft = { ...structuredClone(view), marks: { ...marks } };
+    for (const k of this.provisional) delete viewC.marks![k];
+    this.written = structuredClone(view);
+    const step = this.decide(read, viewC, moved, at, true);
+    // (5) Ergebnis
+    const differs = (a: ScanDraft, b: ScanDraft) =>
+      a.parts.length !== b.parts.length
+        ? keysOf(a)
+        : keysOf(a).filter((k) => fieldValue(a, k) !== fieldValue(b, k) || !a.marks?.[k] !== !b.marks?.[k]);
+    let out: LiveStep;
+    if (step.kind === 'new' && this.viaFirst && this.rock) {
+      // Regel 5 hat Eingaben behalten (typische Lage: der Nutzer tippt während der Vorschau): Sie gelten für Regel 2 als
+      // sichere Werte dieses Steins (wie typedRock), nicht der Wert des Paars an dieser Stelle.
+      const tt = this.touched;
+      for (const k of keysOf(step.scan)) {
+        const v = fieldValue(step.scan, k);
+        if (!v || !(tt.all || tt.fields.has(k) || (tt.rows && k.startsWith('parts.'))) || fieldValue(this.rock.draft, k) === undefined) continue;
+        setField(this.rock.draft, k, v);
+        delete this.rock.marks[k];
+      }
+    }
+    if (step.kind === 'new' || step.kind === 'update') {
+      out = step;
+      this.endPreview();
+    } else if (this.resolved && step.kind === 'none' && step.why === 'gleich') {
+      // Derselbe Stein bestätigt (oder Regel 5 ohne Änderung): vorläufige Markierungen fallen weg
+      const had = this.provisional.size > 0;
+      this.endPreview();
+      const changed = differs(viewC, current);
+      this.written = structuredClone(viewC);
+      if (had) out = { kind: 'update', scan: viewC, changed };
+      else out = changed.length ? { kind: 'preview', scan: viewC, changed, fresh: false, why: step.why } : step;
+    } else {
+      const changed = differs(view, current);
+      out = changed.length && step.kind === 'none' ? { kind: 'preview', scan: view, changed, fresh, why: step.why } : step;
+    }
+    const final = out.kind === 'none' ? current : out.scan;
+    const free = keysOf(final).filter((k) => !isUser(k));
+    this.power = {
+      more: free.some((k) => !!final.marks?.[k]),
+      greened: free.filter((k) => !final.marks?.[k] && !!fieldValue(final, k) && (!!current.marks?.[k] || fieldValue(current, k) !== fieldValue(final, k))).length,
+      greenable: step.kind !== 'none' || step.why !== 'wartet',
+      shown: out.kind === 'preview',
+      fresh,
+    };
+    return out;
   }
 
   /** Regel 6 je Feld: Seit wann liest jede Lesung den Wert so (leer zählt als anders: dazwischen ungesehen)? */
@@ -400,6 +709,7 @@ export class LiveScanVoter {
    * - Nach "Alles geprüft" oder Ersetzen bleibt alles stehen; nur Felder, die das Paar sicher anders liest, werden gelb.
    */
   private first(current: ScanDraft, pair: LiveRead, prev: LiveRead, latest: LiveRead): LiveStep {
+    this.viaFirst = true;
     const t = this.touched;
     const typed = this.typedRock(current);
     const sureOther = (k: string) => {
