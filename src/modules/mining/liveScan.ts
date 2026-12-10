@@ -51,7 +51,11 @@
  *      ohne diese Markierung; bestätigt sie denselben Stein (Regel 3) oder entscheidet sie nach Regel 5, gelten deren
  *      Markierungen (die Eingabe wird wieder grün).
  *    - K: Ersetzt wird wie bisher nur mit Paar-Beleg (Regel 2). Während einer Vorschau gehören Eingaben von davor zum
- *      alten Stein (ersetzt), Eingaben seit der Vorschau zum neuen (Regel 5).
+ *      alten Stein (ersetzt), Eingaben seit der Vorschau zum neuen (Regel 5). Mit Eingaben zählt als Beleg nur, was der
+ *      bisherige Stein sicher gelesen hatte (seine gelben Zahlen leer), oder eine andere Zeilenzahl / ein sicher anderer
+ *      fester Wert in beiden Lesungen des Paars (sameRock): Gelbe Zahlen eines verlesenen Paars (Stein10: Masse "19")
+ *      ließen sonst ein späteres Paar desselben Steins "deutlich anders" lesen, und die Eingabe ging verloren. Was der
+ *      Nutzer vor dem ersten Paar eingetragen hat und Regel 5 behielt, gilt danach als sicher gelesen.
  *    - P: Gemeldete Änderung bei sicher demselben Stein: Grüne Felder (Masse, SCU, Zusammensetzung), die die Lesung nicht
  *      sicher gleich liest, werden gelb; Resistenz/Instabilität nur, wenn die Lesung Wert oder Farbe sicher anders liest.
  *    - Gelbe Felder ohne Eingabe zeigen den Wert der letzten Lesung (beim Hochzählen sichtbar, "Flackern").

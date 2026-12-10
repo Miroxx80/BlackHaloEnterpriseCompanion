@@ -1304,7 +1304,7 @@ const mod: BhModule = {
         adopted: step.kind === 'new',
         same,
         pairAt: liveVoter.pairFrom ?? undefined,
-        ...(scanMode === 'power' ? { shown: p.shown, more: p.more, greened: p.greened, greenable: p.greenable } : {}),
+        ...(scanMode === 'power' ? { shown: p.shown, more: p.more, greened: p.greened, greenable: p.greenable, fresh: p.fresh } : {}),
         verdict: tl,
         wrote: step.kind !== 'none',
       };

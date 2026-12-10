@@ -149,6 +149,11 @@ export class FrameRate {
 // gezählt werden, bei denen Grün überhaupt möglich war). Danach gelten wieder die Regeln oben. Ein Burst wird nie
 // verlängert; ein neuer braucht eine neue Änderung, mindestens burstMinMs nach dem Ende des alten. Die Fehlalarm-Bremse
 // gilt wie oben (ab falseAlarms Fehlalarmen kein Burst; liest die erste Lesung dasselbe wie die davor, endet er sofort).
+// Zusätzlich (nach der Simulation mit verrauschten Lesungen): Zeigt die erste Lesung sicher denselben Stein (keine
+// Vorschau neu, ScanReadResult.fresh false), endet der Burst ("gleicher Stein"); und nach falseAlarms Bursts ohne
+// Übernahme eines Steins kommt kein Burst mehr bis zur nächsten Übernahme. Sonst lief jede Meldung ohne neuen Stein bis
+// zur Grenze (P macht Felder gelb, die nächsten Lesungen wieder grün: "Neues", die Bremse griff nie): 5 % Fehlalarme an
+// echten Steinen 0,32–0,37 Kern im Mittel, jetzt 0,23–0,28 (Sparsam 0,21–0,27).
 // Zwei Konten: window (cpuShare, Prüfungen und sparsame Lesungen, wie bisher) und total (alles, Grenze
 // min(1, powerShareFactor x cpuShare), Standard 0,6 Kern je 10 s). Burst-Lesungen zählen nur in total; sonst wäre das
 // 0,3-Konto nach einem Burst ~10 s voll und das "entscheiden" beim Paar käme später als in Sparsam. Jede Lesung in Power
@@ -306,10 +311,12 @@ export interface ScanReadResult {
   greened?: number;
   /** Power: Grün war mit dieser Lesung möglich (Abstimmung kam bis zum Paar). */
   greenable?: boolean;
+  /** Power: Die Lesung zeigte einen (vermutlich) neuen Stein (Vorschau neu); false: sicher derselbe Stein. */
+  fresh?: boolean;
 }
 
 /** Warum ein Burst (Power) endete (für das Zeitleisten-Log). */
-export type BurstEnd = 'Grenze 5 Lesungen' | '2 ohne Grün' | 'alles grün' | 'Panel weg' | 'kein Panel' | 'Lesung > 1,5 s' | 'Fehlalarm' | 'Konto';
+export type BurstEnd = 'Grenze 5 Lesungen' | '2 ohne Grün' | 'alles grün' | 'gleicher Stein' | 'Panel weg' | 'kein Panel' | 'Lesung > 1,5 s' | 'Fehlalarm' | 'Konto';
 
 interface ScanScheduleOptions {
   /** Länge des CPU-Fensters, ms. */
@@ -465,6 +472,13 @@ export class ScanScheduler {
   private walls: number[] = [];
   /** Erste Prüfung, die die Änderung der laufenden Episode sah (für das Zeitleisten-Log). */
   private changeAt: number | null = null;
+  /**
+   * Power: Bursts hintereinander, nach denen kein neuer Stein übernommen wurde (Kamera, Rauschen, derselbe Stein wieder
+   * eingeblendet). Ab falseAlarms kein Burst mehr bis zur nächsten Übernahme (die Meldungen liest dann der Sparsam-Takt).
+   */
+  private burstMisses = 0;
+  /** Power: Seit dem letzten Burst kam noch keine Übernahme. */
+  private burstPending = false;
 
   constructor(opts: Partial<ScanScheduleOptions> = {}) {
     this.o = { ...DEFAULT_SCAN_SCHEDULE, ...opts };
@@ -539,6 +553,8 @@ export class ScanScheduler {
     this.burst = null;
     this.burstNext = false;
     this.ended = null;
+    this.burstMisses = 0;
+    this.burstPending = false;
   }
 
   /** Geschätzte CPU einer kalten Lesung (siehe costs; ohne Messung firstCostMs, aber nicht unter einer warmen). */
@@ -665,7 +681,8 @@ export class ScanScheduler {
     }
     if (now < this.lastEnd + o.minPauseMs) return null;
     // Power: Änderung sofort lesen (ohne Stillstand abzuwarten), wenn nicht gebremst, kein langsamer PC und Platz
-    if (power && this.changedSince !== null && this.alarms < o.falseAlarms && !this.powerSlow && now >= this.burstEnd + o.burstMinMs && this.totalFits(now, this.cost)) {
+    const misses = this.burstMisses + (this.burstPending ? 1 : 0);
+    if (power && this.changedSince !== null && this.alarms < o.falseAlarms && misses < o.falseAlarms && !this.powerSlow && now >= this.burstEnd + o.burstMinMs && this.totalFits(now, this.cost)) {
       this.burstNext = true;
       this.changeAt = this.changedSince;
       this.moving = check.steady === false;
@@ -750,7 +767,15 @@ export class ScanScheduler {
     const wall = Math.max(0, r.wall ?? 0);
     this.ended = null;
     // Power: Burst beginnt mit dieser Lesung (decide sagte "Änderung" sofort) oder läuft ("folgen")
-    if (why === 'Änderung' && this.burstNext && this.mode === 'power') this.burst = { reads: 0, idle: 0, lastStart: end - wall, lastWall: wall, panelSeen: false };
+    if (why === 'Änderung' && this.burstNext && this.mode === 'power') {
+      this.burst = { reads: 0, idle: 0, lastStart: end - wall, lastWall: wall, panelSeen: false };
+      if (this.burstPending) this.burstMisses++;
+      this.burstPending = true;
+    }
+    if (r.adopted) {
+      this.burstMisses = 0;
+      this.burstPending = false;
+    }
     this.burstNext = false;
     const b = why === 'Änderung' || why === 'folgen' ? this.burst : null;
     // Burst-Lesungen nur im Gesamtkonto, alle anderen in beiden
@@ -815,6 +840,11 @@ export class ScanScheduler {
       else if (b.reads >= 2) reason = 'kein Panel';
     } else if (wall > this.o.burstSlowMs) reason = 'Lesung > 1,5 s';
     else if (r.more === false) reason = 'alles grün';
+    // Erste Lesung zeigt denselben Stein (kein neuer Stein, nur P): Burst lohnt nicht. Sonst lief jede Meldung ohne
+    // neuen Stein (Kamera, Rauschen, Detektor-Fehlalarm mit leicht anders gelesenem Bild) bis zur Grenze: P machte
+    // Felder gelb, die nächsten Lesungen wieder grün (Neues, keine Bremse). Gemessen: 5 % Fehlalarme an echten Steinen
+    // 0,32–0,37 Kern im Mittel, so wie Sparsam (~0,21–0,27).
+    else if (b.reads === 1 && why === 'Änderung' && r.fresh === false && !r.adopted) reason = 'gleicher Stein';
     else {
       if ((r.greened ?? 0) > 0) b.idle = 0;
       else if (r.greenable) b.idle++;

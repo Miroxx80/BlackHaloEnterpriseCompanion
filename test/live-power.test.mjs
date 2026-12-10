@@ -10,6 +10,8 @@ import sharp from 'sharp';
 import { startApp } from '../dist/core/app.js';
 import { ScanScheduler } from '../dist/modules/mining/livePacing.js';
 import { LiveScanVoter, PAIR_HOLD_MS } from '../dist/modules/mining/liveScan.js';
+import { fieldValue } from '../dist/modules/mining/ocr/witness.js';
+import { loadStones, matchesTruth, shotRead } from '../scripts/ocr-witness-eval.mjs';
 
 // ---------- Sparmodus-Fix (beide Modi) ----------
 /** Warme Lesungen (CPU ms) aus einem echten App-Lauf (Testrechner, BlackHaloOCR, ohne Radar, Stein alle ~30 s). */
@@ -529,6 +531,28 @@ test('S10 Bremse: nach zwei Fehlalarmen kein Burst, nach etwas Neuem wieder', ()
   assert.equal(s.burstInfo.active, true, 'nach Neuem wieder Burst');
 });
 
+test('S10b Burst nur für einen neuen Stein: erste Lesung derselbe Stein beendet ihn, zwei Bursts ohne Übernahme bremsen', () => {
+  let s = primed();
+  burst(s, 2000, { fresh: false });
+  assert.equal(s.burstInfo.endReason, 'gleicher Stein');
+  s = primed();
+  burst(s, 2000, { fresh: true });
+  assert.equal(s.burstInfo.active, true);
+  // Zwei Bursts ohne Übernahme (Kamera, Rauschen): der dritte kommt erst nach einer Übernahme wieder
+  s = primed();
+  burst(s, 2000, { fresh: true, more: false, outcome: 'ruhig' });
+  burst(s, 4000, { fresh: true, more: false, outcome: 'ruhig' });
+  s.tick(6000, 7);
+  assert.equal(s.decide(6000, ck(true, false)), null, 'kein Burst: wie Sparsam (Bild bewegt sich)');
+  s.tick(7000, 7);
+  const why = s.decide(7000, ck(true, true));
+  assert.ok(why === 'Änderung' || why === 'entscheiden', why);
+  assert.equal(s.burstInfo.active, false);
+  s.read(7660, 680, why, res({ news: true, adopted: true, outcome: 'ruhig' }));
+  burst(s, 9000);
+  assert.equal(s.burstInfo.active, true, 'nach der Übernahme wieder Burst');
+});
+
 test('S11 Gesamtkonto: total = min(1, 2 × scanLiveCpuShare) Kern', () => {
   assert.equal(new ScanScheduler({ mode: 'power' }).total.cap, 6000);
   assert.equal(new ScanScheduler({ mode: 'power', cpuShare: 0.15 }).total.cap, 3000);
@@ -715,4 +739,677 @@ test('LOG1 Zeitleiste: Zeilenformat, Grenze je "Live an"', async () => {
   } finally {
     await a.stop();
   }
+});
+
+// ---------- Zwillinge der Sicherheitstests von Sparsam (test/live-scan.test.mjs 13, 27, 28, 29, 31) ----------
+const STONES = loadStones();
+const NAMES = Object.keys(STONES);
+/** Kosten wie in test/live-scan.test.mjs (Mining 0.3.1, BlackHaloOCR, Median). */
+const COST = { wall: 660, cpu: 680, tick: 7 };
+const noPanel = () => ({ panelFound: false, draft: draft({ mass: '', scu: '', parts: [part('', '', '')] }), marks: {} });
+const worstWindow = (log) => Math.max(0, ...log.map(([e]) => log.filter(([x]) => x > e - 10_000 && x <= e).reduce((sum, [, c]) => sum + c, 0)));
+const quantile = (v, q) => [...v].sort((x, y) => x - y)[Math.min(v.length - 1, Math.floor(q * v.length))];
+/** Grüne Felder von scan, die nicht zur Wahrheit von stone passen (keys: nur diese Felder). */
+const greenWrong = (scan, stone, keys = Object.keys(STONES[stone].truth)) =>
+  keys.filter((k) => {
+    const v = fieldValue(scan, k);
+    return !scan.marks?.[k] && v !== undefined && v !== '' && STONES[stone].truth[k] !== undefined && !matchesTruth(STONES[stone].truth, k, v);
+  });
+const P_KEYS = (stone) => Object.keys(STONES[stone].truth).filter((k) => k === 'mass' || k === 'scu' || /^parts\.\d+\.(pct|ore|quality)$/.test(k));
+
+/** Wie simulateStones (test/live-scan.test.mjs), mit Zeiten (1 s je Bild), Meldung beim Wechsel und Power. unsafe: Gegenprobe. */
+function simulatePower(withEdit, mode = 'power', unsafe = false) {
+  const rot = (a, s) => a.map((_, i) => a[(i + s) % a.length]);
+  const out = { wrong: new Set(), switched: 0, changes: 0, sameRockNew: 0, editLost: 0 };
+  for (const a of NAMES) {
+    for (const b of NAMES) {
+      for (let s = 0; s < 4; s++) {
+        for (let t = 0; t < 4; t++) {
+          const v = new LiveScanVoter();
+          v.setMode(mode);
+          let scan = empty();
+          let rock = null;
+          let shown = null;
+          let edited = null;
+          const seq = [...rot(STONES[a].shots, s).map((x) => [shotRead(x), a]), ...(a === b ? [] : [[noPanel(), null], ...rot(STONES[b].shots, t).map((x) => [shotRead(x), b])])];
+          let last;
+          seq.forEach(([r, name], i) => {
+            const reported = i === 0 || name !== last;
+            last = name;
+            if (reported) v.forgetPair();
+            const step = v.next(structuredClone(r), scan, reported, i * 1000, reported);
+            if (step.kind === 'preview') {
+              scan = structuredClone(step.scan);
+              if (step.fresh) shown = name;
+              if (unsafe) scan.marks = {};
+            } else if (step.kind === 'update') scan = structuredClone(step.scan);
+            else if (step.kind === 'new') {
+              if (rock === a && name === a) out.sameRockNew++;
+              rock = shown = name;
+              edited = null;
+              scan = structuredClone(step.scan);
+              const k = Object.keys(scan.marks).find((m) => fieldValue(scan, m) !== undefined && STONES[name].truth[m] !== undefined);
+              if (withEdit && name === a && k) {
+                const val = STONES[a].truth[k];
+                const [, j, f] = k.split('.');
+                const op = k.startsWith('parts.') ? { op: 'part', index: Number(j), field: f, value: val } : { op: 'set', field: k, value: val };
+                v.userOps([op], 'x');
+                if (op.op === 'part') scan.parts[op.index][op.field] = val;
+                else scan[k] = val;
+                delete scan.marks[k];
+                edited = [k, val];
+              }
+            }
+            if (edited && rock === a && fieldValue(scan, edited[0]) !== edited[1]) out.editLost++;
+            if (shown) for (const k of greenWrong(scan, shown)) if (!(edited && edited[0] === k && name !== b)) out.wrong.add(`${a}->${b} ${s}/${t}: ${shown} ${k}=${fieldValue(scan, k)}`);
+          });
+          if (a !== b) {
+            out.changes++;
+            if (rock === b) out.switched++;
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+test('P13 Live lesen Power an 11 echten Steinen (je 4 Bilder, alle Reihenfolgen, Stein A dann B): kein falscher Wert grün', () => {
+  // Mit Zeiten gilt Regel 6 (Paar erst nach PAIR_HOLD_MS): Die 4 Bilder von B (1 s Abstand) reichen nur, wenn alle
+  // vier ein Paar bilden. Vergleich daher mit Sparsam auf derselben Folge mit Zeiten (gemessen: beide 1000/1760 ohne,
+  // Eingabe 1000/1760 bzw. Sparsam siehe Meldung); test/live-scan.test.mjs 13 prüft ohne Zeiten 0,85/0,65.
+  const free = simulatePower(false);
+  const freeSp = simulatePower(false, 'sparsam');
+  assert.deepEqual([...free.wrong], []);
+  assert.equal(free.sameRockNew, 0, 'derselbe Stein nie neu übernommen');
+  assert.ok(free.switched >= freeSp.switched, `Steinwechsel ${free.switched}/${free.changes} (Sparsam ${freeSp.switched})`);
+  const edit = simulatePower(true);
+  const editSp = simulatePower(true, 'sparsam');
+  assert.deepEqual([...edit.wrong], []);
+  assert.equal(edit.editLost, 0, 'Eingabe zum aktuellen Stein nie überschrieben');
+  assert.equal(edit.sameRockNew, 0);
+  assert.ok(edit.switched >= editSp.switched, `Steinwechsel ${edit.switched}/${edit.changes} (Sparsam ${editSp.switched})`);
+  // Gegenprobe: Eine Schicht, die die Vorschau grün zeigte, fiele auf
+  assert.ok(simulatePower(false, 'power', true).wrong.size > 0, 'Gegenprobe');
+});
+
+/** Lesung eines Bilds während des Einblendens (wie test/live-scan.test.mjs): Zahlen zählen hoch (Anteil p). */
+function countingRead(shot, p) {
+  const r = shotRead(shot);
+  const up = (v) => (v && /^\d+(\.\d+)?$/.test(v) ? (Number(v) * p).toFixed((v.split('.')[1] ?? '').length) : v);
+  r.draft.mass = up(r.draft.mass);
+  r.draft.scu = up(r.draft.scu);
+  r.draft.instability = up(r.draft.instability);
+  for (const x of r.draft.parts) Object.assign(x, { pct: up(x.pct), quality: up(x.quality) });
+  return r;
+}
+
+/**
+ * Zeitlinie wie timeline() in test/live-scan.test.mjs (gleiche Welt, Detektor, Kosten), mit mode, Meldung an die
+ * Abstimmung (reported), Vorschau und getrennten CPU-Protokollen: logTotal (alles), logSparsam (ohne Burst-Lesungen).
+ * Ergebnis zusätzlich: firstShown (Wechsel bis Ende der ersten Lesung, die Werte von b zeigt), pWrong (P-Grenze: grüne
+ * Masse/SCU/Anteil/Erz/Qualität ab der ersten Lesung mit Panel nach dem Wechsel, die nicht zu b passen), bursts.
+ */
+function ptimeline(a, b, s, t, { mode = 'power', unsafe = false, detect = true, switchAt = 12_000, until = switchAt + 40_000, countMs = 0, stepMs = 0, stepN = 3, seeFinal = true, strict = true, hold = true, cost = COST, share = 0.3 } = {}) {
+  const sched = new ScanScheduler({ cpuShare: share, mode });
+  const voter = new LiveScanVoter();
+  voter.setMode(mode);
+  let scan = empty();
+  let shown = null;
+  let ref = null;
+  let prevKey = null;
+  let latency = null;
+  let firstShown = null;
+  let seenPanel = false;
+  const wrong = [];
+  const pWrong = [];
+  const logTotal = [];
+  const logSparsam = [];
+  const bursts = [];
+  const count = { [a]: s, [b]: t };
+  let now = 0;
+  while (now < until && latency === null) {
+    const counting = now >= switchAt && now < switchAt + countMs;
+    const stepping = stepMs > 0 && now >= switchAt && now < switchAt + stepN * stepMs;
+    const stage = stepping ? Math.floor((now - switchAt) / stepMs) : -1;
+    const key = now < switchAt ? a : counting ? `${b}@${now}` : stepping && (seeFinal || stage < stepN - 1) ? `${b}@s${stage}` : b;
+    let check = { changed: null, steady: null };
+    if (ref !== null) {
+      const changed = detect ? key !== ref : false;
+      check = { changed, steady: prevKey !== null && (changed || sched.wantsSteady) ? key === prevKey : null };
+    }
+    prevKey = key;
+    sched.tick(now, cost.tick ?? COST.tick);
+    logTotal.push([now, COST.tick]);
+    logSparsam.push([now, COST.tick]);
+    const why = sched.decide(now, check);
+    if (!why) {
+      now += sched.nextDelay(now);
+      continue;
+    }
+    const stone = now < switchAt ? a : b;
+    const shot = STONES[stone].shots[count[stone]++ % STONES[stone].shots.length];
+    const r = counting ? countingRead(shot, (now - switchAt) / countMs) : stepping ? countingRead(shot, (stage + 1) / (stepN + 1)) : shotRead(shot);
+    const end = now + cost.wall;
+    ref = key;
+    const reported = check.changed === true;
+    const changed = reported && why === 'Änderung';
+    const same = voter.repeats(r);
+    const falseAlarm = changed && same;
+    if (changed) voter.forgetPair();
+    const burstRead = why === 'folgen' || (why === 'Änderung' && sched.burstNext);
+    if (burstRead) {
+      if (why === 'Änderung') bursts.push([]);
+      bursts.at(-1).push([now, cost.wall]);
+    }
+    const step = voter.next(structuredClone(r), scan, strict && (check.changed !== false || check.steady === false), hold ? now : undefined, reported);
+    if (step.kind === 'new' || step.kind === 'update' || step.kind === 'preview') scan = structuredClone(step.scan);
+    // Gegenprobe (nur im Test): eine Schicht, die die Vorschau grün zeigte
+    if (unsafe && step.kind === 'preview') scan.marks = {};
+    if (step.kind === 'new' || (step.kind === 'preview' && step.fresh)) {
+      shown = stone;
+      if (stone === b && now >= switchAt && firstShown === null) firstShown = end - switchAt;
+    }
+    if (step.kind === 'new' && stone === b && now >= switchAt) latency = end - switchAt;
+    if (shown) for (const k of greenWrong(scan, shown)) wrong.push(`${a}->${b} ${s}/${t}: ${shown} ${k}=${fieldValue(scan, k)}`);
+    if (now >= switchAt && seenPanel && !counting && !stepping) for (const k of greenWrong(scan, b, P_KEYS(b))) pWrong.push(`${a}->${b} ${s}/${t} @${now - switchAt}: ${k}=${fieldValue(scan, k)}`);
+    if (now >= switchAt && r.panelFound) seenPanel = true;
+    const verdict = step.kind === 'none' || step.kind === 'preview' ? step.why : null;
+    const open = !falseAlarm && (verdict === 'wartet' || verdict === 'unklar');
+    const outcome = open ? 'offen' : Object.keys(scan.marks ?? {}).length ? 'verbessern' : 'ruhig';
+    const p = voter.power;
+    sched.read(end, cost.cpu, why, {
+      outcome, panel: true, news: step.kind === 'new' || step.kind === 'update', adopted: step.kind === 'new', same, wall: cost.wall, pairAt: voter.pairFrom ?? undefined,
+      ...(mode === 'power' ? { shown: p.shown, more: p.more, greened: p.greened, greenable: p.greenable, fresh: p.fresh } : {}),
+    });
+    logTotal.push([end, cost.cpu]);
+    if (!burstRead) logSparsam.push([end, cost.cpu]);
+    now = end + sched.nextDelay(end);
+  }
+  return { latency, firstShown, wrong, pWrong, logTotal, logSparsam, bursts };
+}
+
+test('P27 Live lesen Zeitlinie Power (alle Wechsel, alle Startbilder): sofort gelb, nie grün falsch, Konto hält', () => {
+  const res = { power: [], sparsam: [], blind: [] };
+  const never = { power: 0, sparsam: 0, blind: 0 };
+  const shownAt = [];
+  let worstTotal = 0;
+  let worstSparsam = 0;
+  let maxBurst = 0;
+  let badGap = 0;
+  const pWrong = [];
+  for (const a of NAMES) {
+    for (const b of NAMES) {
+      if (a === b) continue;
+      for (let s = 0; s < 4; s++) {
+        for (let t = 0; t < 4; t++) {
+          for (const [k, opts] of [['power', {}], ['sparsam', { mode: 'sparsam' }], ['blind', { detect: false }]]) {
+            const r = ptimeline(a, b, s, t, opts);
+            assert.deepEqual(r.wrong, [], `${k}: grün falsch`);
+            if (r.latency === null) never[k]++;
+            else res[k].push(r.latency);
+            if (k !== 'power') continue;
+            pWrong.push(...r.pWrong);
+            if (r.firstShown !== null) shownAt.push(r.firstShown);
+            worstTotal = Math.max(worstTotal, worstWindow(r.logTotal));
+            worstSparsam = Math.max(worstSparsam, worstWindow(r.logSparsam));
+            for (const ep of r.bursts) {
+              maxBurst = Math.max(maxBurst, ep.length);
+              for (let i = 1; i < ep.length; i++) if (ep[i][0] - ep[i - 1][0] < Math.max(1000, 1.5 * ep[i - 1][1]) - 1) badGap++;
+            }
+          }
+        }
+      }
+    }
+  }
+  const st = (v) => ({ median: quantile(v, 0.5), p90: quantile(v, 0.9), n: v.length });
+  const info = JSON.stringify({ shown: st(shownAt), power: st(res.power), sparsam: st(res.sparsam), blind: st(res.blind), never, worstTotal, worstSparsam, maxBurst });
+  // Gemessen (Kosten wie oben): erste Anzeige von B (gelb) Median 0,84 s, p90 1,4 s (Sparsam zeigt B erst mit der
+  // Übernahme); Übernahme Power Median 3,9 s / p90 11,0 s (Sparsam 4,7 / 10,1 s), nie übernommen 160 wie Sparsam;
+  // Detektor blind 7,2 s; Gesamtkonto höchstens 5,6 s CPU je 10 s, ohne Burst-Lesungen 2,95 s; Burst höchstens 5.
+  assert.deepEqual(pWrong, [], 'P-Grenze: kein grüner Wert von A ab der ersten Lesung nach dem Wechsel');
+  assert.ok(shownAt.length === res.power.length + never.power || shownAt.length >= 0.99 * 1760, info);
+  assert.ok(quantile(shownAt, 0.5) <= 1200 && quantile(shownAt, 0.9) <= 1800, info);
+  assert.ok(quantile(res.power, 0.5) <= 1.2 * quantile(res.sparsam, 0.5), info);
+  assert.ok(never.power <= never.sparsam, info);
+  assert.ok(worstTotal <= 0.6 * 10_000 + COST.cpu + 3 * COST.tick, info);
+  assert.ok(worstSparsam <= 3000 + 3 * COST.tick, info);
+  assert.ok(maxBurst <= 5, info);
+  assert.equal(badGap, 0, 'Abstand der Burst-Lesungen');
+  assert.ok(quantile(res.blind, 0.5) <= 8000, info);
+});
+
+test('P28 Live lesen Zeitlinie Power: Werte zählen 1,5–5 s hoch, nie ein Zwischenstand grün (gelb erlaubt)', () => {
+  for (const countMs of [1500, 3000, 5000]) {
+    let loose = 0;
+    for (const a of NAMES) {
+      for (const b of NAMES) {
+        if (a === b) continue;
+        for (const t of [0, 1, 2, 3]) {
+          assert.deepEqual(ptimeline(a, b, 0, t, { countMs }).wrong, [], `${countMs} ms: grün falsch`);
+          if (countMs === 5000) loose += ptimeline(a, b, 0, t, { countMs, unsafe: true }).wrong.length;
+        }
+      }
+    }
+    // Gegenprobe: Zeigte die Vorschau die Zwischenstände grün, fiele es auf (ohne at, also ohne Regel 6, gibt es in
+    // Power keine Vorschau; die Gegenprobe ohne Regel 6 steht in P29)
+    if (countMs === 5000) assert.ok(loose > 0, 'Gegenprobe: Vorschau grün wäre falsch grün');
+  }
+});
+
+test('P29 Live lesen Zeitlinie Power: Zwischenstand steht 1,1–2,9 s still, nie grün', () => {
+  let loose = 0;
+  for (const stepMs of [1100, 1400, 1800, 2400, 2900]) {
+    for (const seeFinal of [true, false]) {
+      let adopted = 0;
+      for (const a of NAMES) {
+        for (const b of NAMES) {
+          if (a === b) continue;
+          for (const t of [0, 2]) {
+            const r = ptimeline(a, b, 0, t, { stepMs, seeFinal });
+            assert.deepEqual(r.wrong, [], `Stufe ${stepMs} ms, Endwert gesehen ${seeFinal}: grün falsch`);
+            if (r.latency !== null) adopted++;
+            if (stepMs >= 1800 && t === 0) loose += ptimeline(a, b, 0, t, { stepMs, seeFinal, hold: false }).wrong.length;
+          }
+        }
+      }
+      assert.ok(adopted >= 0.9 * NAMES.length * (NAMES.length - 1) * 2, `Stufe ${stepMs}/${seeFinal}: ${adopted} übernommen`);
+    }
+  }
+  assert.ok(loose > 0, 'Gegenprobe: ohne Regel 6 wird ein Zwischenstand grün');
+});
+
+test('P31 Live lesen Power: Detektor gibt dauernd Fehlalarm – Bremse greift, Wechsel übernommen', () => {
+  const run = (mode) => {
+    const sched = new ScanScheduler({ mode });
+    const voter = new LiveScanVoter();
+    voter.setMode(mode);
+    let scan = empty();
+    let late = 0;
+    let alarms = 0;
+    let burstAfter = 0;
+    let adoptedB = null;
+    let t = 0;
+    while (t < 90_000 && adoptedB === null) {
+      sched.tick(t, 7);
+      const b = t >= 60_000;
+      const why = sched.decide(t, { changed: t > 0, steady: true });
+      if (why) {
+        const r = b ? read({ mass: '6376', scu: '18.39', parts: [part('9.97', 'Ore_Tin', '537'), part('40.66', 'Ore_Iron', '210'), part('49.37', 'inert', '')] }) : read({});
+        const changed = why === 'Änderung';
+        const burstRead = why === 'folgen' || (changed && sched.burstNext);
+        if (burstRead && alarms >= 2 && !b) burstAfter++;
+        const same = changed && voter.repeats(r);
+        if (same) alarms++;
+        if (changed) voter.forgetPair();
+        const step = voter.next(r, scan, true, t, t > 0);
+        if (step.kind === 'new' || step.kind === 'update' || step.kind === 'preview') scan = structuredClone(step.scan);
+        if (b && step.kind === 'new') adoptedB = t + 680 - 60_000;
+        const verdict = step.kind === 'none' || step.kind === 'preview' ? step.why : null;
+        const open = !same && verdict === 'wartet';
+        const p = voter.power;
+        sched.read(t + 680, 680, why, { outcome: open ? 'offen' : 'ruhig', panel: true, news: step.kind === 'new' || step.kind === 'update', adopted: step.kind === 'new', same, wall: 680, ...(mode === 'power' ? { more: p.more, greened: p.greened, greenable: p.greenable, fresh: p.fresh } : {}) });
+        if (t >= 20_000 && !b) late++;
+        t += 680;
+      }
+      t += sched.nextDelay(t);
+    }
+    return { late, adoptedB, burstAfter };
+  };
+  const sp = run('sparsam');
+  const pw = run('power');
+  const info = JSON.stringify({ sp, pw });
+  assert.ok(pw.late <= sp.late + 1 && pw.late <= 13, info);
+  assert.equal(pw.burstAfter, 0, `nach zwei Fehlalarmen kein Burst: ${info}`);
+  // Mit Regel 6 (at, für Power nötig) kommt B in beiden Modi nach ~16 s (test/live-scan.test.mjs 31 ohne Zeiten: ≤ 11 s)
+  assert.ok(pw.adoptedB !== null && pw.adoptedB <= sp.adoptedB, info);
+  // Zusatz: 10 min derselbe echte Stein, 5 % der Prüfungen melden zufällig eine Änderung
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+  const sched = new ScanScheduler({ mode: 'power' });
+  const voter = new LiveScanVoter();
+  voter.setMode('power');
+  const stone = STONES[NAMES[0]];
+  let scan = empty();
+  const log = [];
+  let t = 0;
+  let i = 0;
+  let ref = null;
+  while (t < 600_000) {
+    sched.tick(t, 7);
+    log.push([t, 7]);
+    const changed = ref !== null && rnd() < 0.05;
+    const why = sched.decide(t, ref === null ? { changed: null, steady: null } : { changed, steady: true });
+    if (why) {
+      ref = 1;
+      const r = shotRead(stone.shots[i++ % stone.shots.length]);
+      const same = voter.repeats(r);
+      if (changed && why === 'Änderung') voter.forgetPair();
+      const step = voter.next(structuredClone(r), scan, changed, t, changed);
+      if (step.kind === 'new' || step.kind === 'update' || step.kind === 'preview') scan = structuredClone(step.scan);
+      const verdict = step.kind === 'none' || step.kind === 'preview' ? step.why : null;
+      const p = voter.power;
+      sched.read(t + 660, 680, why, { outcome: verdict === 'wartet' && !(changed && same) ? 'offen' : Object.keys(scan.marks).length ? 'verbessern' : 'ruhig', panel: true, news: step.kind === 'new' || step.kind === 'update', adopted: step.kind === 'new', same, wall: 660, more: p.more, greened: p.greened, greenable: p.greenable, fresh: p.fresh });
+      log.push([t + 660, 680]);
+      t += 660;
+    }
+    t += sched.nextDelay(t);
+  }
+  const mean = log.reduce((a, [, c]) => a + c, 0) / 600_000;
+  const worst = worstWindow(log);
+  // Gemessen: 0,23 Kern (Sparsam 0,21), höchstes Fenster 4,3 s. Ohne "gleicher Stein" und die Burst-Bremse ohne
+  // Übernahme (livePacing.ts) waren es 0,35 Kern: Jede Meldung lief als Burst bis zur Grenze.
+  assert.ok(mean <= 0.25, `Mittel ${mean.toFixed(3)} Kern`);
+  assert.ok(worst <= sched.total.cap + 680, `höchstes Fenster ${worst}`);
+});
+
+// ---------- Angriffe A1–A6 (Vorbild r0311/impl/adv.mjs), je alle Paare × 1, beide Modi ----------
+const RI = /^(resistance|resColor|instability|instColor)$/;
+/** Letzte Ziffer eine Stufe vor dem Endwert (Hochzählen: nur die letzte Stelle fehlt noch). */
+const oneDigit = (v) => (/\d$/.test(v) ? v.slice(0, -1) + String((Number(v.at(-1)) + 9) % 10) : v);
+/** Zwilling von Stein name: Feld k hat den Wert nv, in allen Aufnahmen sicher gelesen (schlimmster Fall). */
+function twinOf(name, k, nv) {
+  const A = STONES[name];
+  const id = `${name}~${k}`;
+  STONES[id] ??= { truth: { ...A.truth, [k]: nv }, shots: A.shots.map((sh) => ({ ...sh, vals: { ...sh.vals, [k]: nv }, marks: sh.marks.filter((m) => m !== k) })) };
+  return id;
+}
+const USER_KEYS = ['mass', 'scu', 'parts.0.pct', 'parts.0.quality', 'parts.1.pct'];
+
+/**
+ * Live lesen gegen eine Welt: segs [{ from, stone (Name oder null: kein Panel), over: { Feld: Wert }, overMs }] (over:
+ * so lange zeigt das Panel diese Werte, sicher gelesen; der Detektor sieht den Umsprung). Detektor wie ptimeline (sieht jede Änderung des
+ * Bilds), forced: Zeiten, zu denen er zusätzlich eine Änderung meldet (Kamera). userAt: Nutzer tippt dann das erste gelbe
+ * Feld aus USER_KEYS mit dem Wert, den er auf dem Panel sieht. Ergebnis: Stände der Felder (snaps) mit dem Stein, den
+ * sie zeigen (id), getippte Eingabe, CPU-Protokoll, Bursts.
+ */
+function world(segs, { mode, until, userAt = null, forced = [], costMul = 1 }) {
+  const sched = new ScanScheduler({ mode });
+  const voter = new LiveScanVoter();
+  voter.setMode(mode);
+  let scan = empty();
+  let shownId = null;
+  let typed = null;
+  const snaps = [];
+  const log = [];
+  const bursts = [];
+  const count = new Map();
+  const segAt = (x) => segs.filter((g) => g.from <= x).at(-1);
+  const view = (x) => {
+    const g = segAt(x);
+    const mod = !!g.over && x < g.from + g.overMs;
+    return { g, mod, key: g.stone ? g.stone + (mod ? '*' : '') : 'none' };
+  };
+  const user = (x) => {
+    if (typed || userAt === null || x < userAt || !shownId) return;
+    const { g } = view(x);
+    if (!g.stone) return;
+    const truth = STONES[g.stone].truth;
+    const k = USER_KEYS.find((f) => scan.marks?.[f] && fieldValue(scan, f) !== undefined && truth[f]);
+    if (!k) {
+      typed = { none: true };
+      return;
+    }
+    scan = type(voter, scan, k, truth[k]);
+    typed = { k, v: truth[k], at: x, id: g.stone };
+    snaps.push({ t: x, scan: structuredClone(scan), id: shownId });
+  };
+  const fq = [...forced];
+  let ref = null;
+  let prevKey = null;
+  let lastPanel = false;
+  let now = 0;
+  while (now < until) {
+    const c = view(now);
+    let check = { changed: null, steady: null };
+    if (ref !== null) {
+      let changed = c.key !== ref;
+      if (!changed && fq.length && now >= fq[0]) {
+        fq.shift();
+        changed = true;
+      }
+      check = { changed, steady: prevKey !== null && (changed || sched.wantsSteady) ? c.key === prevKey : null };
+    }
+    prevKey = c.key;
+    sched.tick(now, 7);
+    log.push([now, 7]);
+    const why = sched.decide(now, check);
+    if (!why) {
+      now += sched.nextDelay(now);
+      user(now);
+      continue;
+    }
+    let r = noPanel();
+    if (c.g.stone) {
+      const st = STONES[c.g.stone];
+      const i = count.get(c.g.stone) ?? 0;
+      count.set(c.g.stone, i + 1);
+      const shot = st.shots[i % st.shots.length];
+      // Zwischenwert sicher gelesen (schlimmster Fall)
+      r = shotRead(c.mod ? { ...shot, vals: { ...shot.vals, ...c.g.over }, marks: shot.marks.filter((k) => !(k in c.g.over)) } : shot);
+    }
+    const panel = r.panelFound;
+    const wall = (panel ? (lastPanel ? 660 : 950) : 320) * costMul;
+    const cpu = (panel ? (lastPanel ? 680 : 1000) : 340) * costMul;
+    lastPanel = panel;
+    const end = now + wall;
+    ref = c.key;
+    const reported = check.changed === true;
+    const changed = reported && why === 'Änderung';
+    const same = voter.repeats(r);
+    if (changed) voter.forgetPair();
+    if (why === 'folgen' || (why === 'Änderung' && sched.burstNext)) {
+      if (why === 'Änderung') bursts.push([]);
+      bursts.at(-1).push([now, wall]);
+    }
+    const step = voter.next(structuredClone(r), scan, check.changed !== false || check.steady === false, now, reported);
+    if (step.kind === 'new' || step.kind === 'update' || step.kind === 'preview') {
+      scan = structuredClone(step.scan);
+      if (step.kind === 'new' || (step.kind === 'preview' && step.fresh)) shownId = c.g.stone;
+    }
+    snaps.push({ t: end, scan: structuredClone(scan), id: shownId });
+    const verdict = step.kind === 'none' || step.kind === 'preview' ? step.why : null;
+    const open = !(changed && same) && (verdict === 'wartet' || verdict === 'unklar') && panel;
+    const outcome = open ? 'offen' : panel && Object.keys(scan.marks ?? {}).length ? 'verbessern' : 'ruhig';
+    const p = voter.power;
+    sched.read(end, cpu, why, {
+      outcome, panel, news: step.kind === 'new' || step.kind === 'update', adopted: step.kind === 'new', same, wall, pairAt: voter.pairFrom ?? undefined,
+      ...(mode === 'power' ? { shown: p.shown, more: p.more, greened: p.greened, greenable: p.greenable, fresh: p.fresh } : {}),
+    });
+    log.push([end, cpu]);
+    now = end + sched.nextDelay(end);
+    user(now);
+  }
+  // Auswertung gegen den Stein auf dem Bild (Panel weg: der zuletzt gezeigte)
+  const screenAt = (x) => segs.filter((g) => g.from <= x && g.stone).at(-1)?.stone ?? null;
+  const snapAt = (x) => snaps.filter((sn) => sn.t <= x).at(-1) ?? null;
+  /** Falsch grüne Felder zur Zeit x: own (Felder zeigen den Stein auf dem Bild), carry (getippt für einen anderen Stein), stale (Felder zeigen noch einen anderen Stein). */
+  const bad = (x) => {
+    const sn = snapAt(x);
+    const scr = screenAt(x);
+    if (!sn || !sn.id || !scr) return { own: [], carry: [], stale: [] };
+    const own = [];
+    const carry = [];
+    for (const k of greenWrong(sn.scan, scr)) {
+      if (typed && !typed.none && typed.k === k && fieldValue(sn.scan, k) === typed.v && typed.at <= x) {
+        if (typed.id !== scr) carry.push(k);
+      } else own.push(k);
+    }
+    return sn.id === scr ? { own, carry, stale: [] } : { own: [], carry: [], stale: [...own, ...carry] };
+  };
+  return { snaps, typed, log, bursts, bad, snapAt };
+}
+
+/** Alle Paare (a, b), a != b, mit fester Folge von Zeiten (statt Zufall). */
+const PAIRS = NAMES.flatMap((a) => NAMES.filter((b) => b !== a).map((b) => [a, b]));
+const jitter = (i, span) => ((i * 7919) % 1000) / 1000 * span;
+
+test('A1 Eingabe auf A 3 s vor dem Wechsel zu B: nie "fremd grün", vor dem Wechsel nie geändert', () => {
+  for (const mode of ['sparsam', 'power']) {
+    let carry = 0;
+    let replaced = 0;
+    PAIRS.forEach(([a, b], i) => {
+      const t0 = 25_000 + jitter(i, 5000);
+      const w = world([{ from: 0, stone: a }, { from: t0, stone: b }], { mode, until: t0 + 30_000, userAt: t0 - 3000 });
+      for (const sn of w.snaps) {
+        if (w.bad(sn.t).carry.length) carry++;
+        if (w.typed && !w.typed.none && sn.t >= w.typed.at && sn.t < t0) assert.equal(fieldValue(sn.scan, w.typed.k), w.typed.v, `${mode} ${a}->${b}: vor dem Wechsel geändert`);
+      }
+      if (w.typed && !w.typed.none && fieldValue(w.snaps.at(-1).scan, w.typed.k) !== w.typed.v) replaced++;
+    });
+    assert.equal(carry, 0, `${mode}: Eingabe von A bei B grün`);
+    assert.ok(replaced > 0, `${mode}: B ersetzt die Eingabe zu A (Regel 2), ${replaced}`);
+  }
+});
+
+test('A2 Masse: eine Ziffer fehlt 3–8 s (Detektor sieht den Umsprung): Power beendet falsches Grün ≤ 2,5 s danach', () => {
+  const res = {};
+  for (const mode of ['sparsam', 'power']) {
+    for (const [lo, hi] of [[3000, 4500], [6000, 8000]]) {
+      let runs = 0;
+      let longest = 0;
+      let at10 = 0;
+      let atEnd = 0;
+      PAIRS.forEach(([a, b], i) => {
+        const t0 = 25_000 + jitter(i, 5000);
+        const dur = lo + jitter(i + 3, hi - lo);
+        const until = t0 + 30_000;
+        const w = world([{ from: 0, stone: a }, { from: t0, stone: b, over: { mass: oneDigit(STONES[b].truth.mass) }, overMs: dur }], { mode, until });
+        const wrongAfter = w.snaps.filter((sn) => sn.t >= t0 + dur && w.bad(sn.t).own.some((k) => !RI.test(k)));
+        if (wrongAfter.length) {
+          runs++;
+          longest = Math.max(longest, (w.snaps.find((sn) => sn.t > wrongAfter.at(-1).t)?.t ?? until) - (t0 + dur));
+        }
+        if (w.bad(t0 + dur + 10_000).own.some((k) => !RI.test(k))) at10++;
+        if (w.bad(until - 1).own.some((k) => !RI.test(k))) atEnd++;
+      });
+      res[`${mode} ${lo}-${hi}`] = { runs, longest, at10, atEnd };
+    }
+  }
+  const info = JSON.stringify(res);
+  // Gemessen: 3–4,5 s Power 42 Läufe, danach höchstens 2,1 s, bei 10 s und am Ende 0; Sparsam 39 Läufe, bis 26,5 s, am
+  // Ende 36. 6–8 s: Power 4 Läufe bis 1,3 s; Sparsam 85, am Ende 75.
+  // Ein Zwischenstand, der länger als PAIR_HOLD_MS steht, wird in beiden Modi grün (bekannte Grenze von Regel 6).
+  // Power macht ihn mit der ersten Lesung nach dem Umsprung gelb (P); Sparsam erst mit einem neuen Paar.
+  for (const k of ['power 3000-4500', 'power 6000-8000']) {
+    assert.ok(res[k].longest <= 2500, info);
+    assert.equal(res[k].at10, 0, info);
+    assert.equal(res[k].atEnd, 0, info);
+  }
+  assert.ok(res['power 6000-8000'].runs > 0, `Gegenprobe: der Angriff greift: ${info}`);
+});
+
+test('A2b Zwischenstand 1–3 s (Masse, Anteil): nie falsch grün', () => {
+  for (const field of ['mass', 'parts.0.pct']) {
+    for (const mode of ['sparsam', 'power']) {
+      let wrong = 0;
+      PAIRS.forEach(([a, b], i) => {
+        const t0 = 25_000 + jitter(i, 5000);
+        const dur = 1000 + jitter(i + 5, 2000);
+        const w = world([{ from: 0, stone: a }, { from: t0, stone: b, over: { [field]: oneDigit(STONES[b].truth[field]) }, overMs: dur }], { mode, until: t0 + 30_000 });
+        wrong += w.snaps.filter((sn) => sn.t >= t0 && w.bad(sn.t).own.some((k) => !RI.test(k))).length;
+      });
+      assert.equal(wrong, 0, `${field} ${mode}`);
+    }
+  }
+});
+
+test('A3 Resistenz-Farbe 3,0–4,5 s falsch, dann richtig: Power beendet die falsche Farbe ≤ 2,5 s nach dem Umsprung', () => {
+  const res = {};
+  for (const mode of ['sparsam', 'power']) {
+    const after = [];
+    let atEnd = 0;
+    PAIRS.forEach(([a, b], i) => {
+      const t0 = 25_000 + jitter(i, 5000);
+      const dur = 3000 + jitter(i + 7, 1500);
+      const until = t0 + 30_000;
+      const flip = STONES[b].truth.resColor === 'white' ? 'green' : 'white';
+      const w = world([{ from: 0, stone: a }, { from: t0, stone: b, over: { resColor: flip }, overMs: dur }], { mode, until });
+      // Die (3 s und länger stehende) falsche Farbe grün: wie ein stehender Zwischenstand (A2), Regel 6 hält nur bis 3 s
+      const flipGreen = (x) => w.bad(x).own.some((k) => k === 'resColor' || k === 'resistance') && fieldValue(w.snapAt(x).scan, 'resColor') === flip;
+      const late = w.snaps.filter((sn) => sn.t >= t0 + dur && flipGreen(sn.t));
+      if (late.length) after.push((w.snaps.find((sn) => sn.t > late.at(-1).t)?.t ?? until) - (t0 + dur));
+      if (flipGreen(until - 1)) atEnd++;
+      assert.ok(!w.snaps.some((sn) => sn.t >= t0 && w.bad(sn.t).own.some((k) => !RI.test(k))), `${mode} ${a}->${b}: Zahl falsch grün`);
+    });
+    res[mode] = { runs: after.length, max: Math.max(0, ...after), atEnd };
+  }
+  // Gemessen: Power 46 Läufe, danach höchstens 2,1 s (Median 1,4 s), am Ende 0; Sparsam 38 Läufe, bis 26,5 s (Median
+  // 9,0 s), am Ende 8. Power zeigt die falsche Farbe öfter (schneller übernommen, noch während sie steht), aber kurz.
+  const info = JSON.stringify(res);
+  assert.ok(res.power.max <= 2500, info);
+  assert.equal(res.power.atEnd, 0, info);
+  assert.ok(res.power.atEnd <= res.sparsam.atEnd, info);
+});
+
+test('A4 Panel 0,5–3 s weg, dann Zwilling (Masse eine Ziffer anders): Felder hängen am Ende nie am alten Stein', () => {
+  const res = {};
+  for (const mode of ['sparsam', 'power']) {
+    let atEnd = 0;
+    NAMES.forEach((a, i) => {
+      for (let r = 0; r < 10; r++) {
+        const tg = 25_000 + jitter(i * 10 + r, 5000);
+        const gap = 500 + jitter(i * 10 + r + 1, 2500);
+        const b = twinOf(a, 'mass', oneDigit(STONES[a].truth.mass));
+        const w = world([{ from: 0, stone: a }, { from: tg, stone: null }, { from: tg + gap, stone: b }], { mode, until: tg + gap + 30_000 });
+        if (w.bad(tg + gap + 30_000 - 1).stale.some((k) => !RI.test(k))) atEnd++;
+        assert.ok(!w.snaps.some((sn) => sn.t >= tg + gap && w.bad(sn.t).own.some((k) => !RI.test(k))), `${mode} ${a}: Zahl falsch grün`);
+      }
+    });
+    res[mode] = atEnd;
+  }
+  // Gemessen mit den Steinen hier: beide 0 (Simulation r0311/impl/adv.mjs mit anderen Aufnahmen: Sparsam 24/330 am Ende,
+  // Power 0; die 5 dort gezählten Power-Läufe sind Resistenz von Stein11, siehe A3)
+  assert.equal(res.power, 0, JSON.stringify(res));
+});
+
+test('A5 Kamera bewegt sich 3× nach einer Eingabe (Meldung ohne neuen Stein): Eingabe bleibt', () => {
+  const res = {};
+  for (const mode of ['sparsam', 'power']) {
+    let typed = 0;
+    let lost = 0;
+    let green = 0;
+    NAMES.forEach((a, i) => {
+      for (let r = 0; r < 10; r++) {
+        const t0 = 25_000 + jitter(i * 10 + r, 5000);
+        const forced = [3000, 9000, 15_000].map((d, j) => t0 + d + jitter(i * 10 + r + j, 2000));
+        const w = world([{ from: 0, stone: a }], { mode, until: t0 + 30_000, userAt: t0, forced });
+        if (!w.typed || w.typed.none) continue;
+        typed++;
+        const last = w.snaps.at(-1).scan;
+        for (const sn of w.snaps) if (sn.t >= w.typed.at && fieldValue(sn.scan, w.typed.k) !== w.typed.v) lost++;
+        if (fieldValue(last, w.typed.k) === w.typed.v && !last.marks?.[w.typed.k]) green++;
+        assert.ok(!w.snaps.some((sn) => sn.t >= t0 && w.bad(sn.t).own.some((k) => !RI.test(k))), `${mode} ${a}: Zahl falsch grün`);
+      }
+    });
+    res[mode] = { typed, lost, green };
+  }
+  const info = JSON.stringify(res);
+  assert.equal(res.power.lost, 0, info);
+  assert.equal(res.sparsam.lost, 0, info);
+  // Gemessen: Sparsam 100/100 am Ende grün, Power 98/110 (getippt wird beim ersten gelben Feld: Power zeigt früher eins).
+  // Am Ende grün: Power etwas seltener (eine verrauschte Lesung desselben Steins zeigt eine Vorschau, Regel 5 lässt die
+  // Eingabe dann gelb, wenn das Paar sie anders liest; nie verloren, nie falsch grün)
+  assert.ok(res.power.green >= 0.85 * res.sparsam.green, info);
+});
+
+test('A6 langsamer PC (Kosten × 2,5): kein Burst, Lesungen und CPU wie Sparsam, nie grün falsch', () => {
+  let worst = 0;
+  let diffReads = 0;
+  PAIRS.forEach(([a, b], i) => {
+    const t0 = 25_000 + jitter(i, 5000);
+    const until = t0 + 30_000;
+    const out = {};
+    for (const mode of ['sparsam', 'power']) {
+      const w = world([{ from: 0, stone: a }, { from: t0, stone: b }], { mode, until, costMul: 2.5 });
+      assert.equal(w.bursts.length, 0, `${mode}: kein Burst`);
+      assert.ok(!w.snaps.some((sn) => w.bad(sn.t).own.some((k) => !RI.test(k))), `${mode} ${a}->${b}: Zahl falsch grün`);
+      out[mode] = w.log.filter(([, c]) => c > 7).length;
+      if (mode === 'power') worst = Math.max(worst, worstWindow(w.log));
+    }
+    diffReads = Math.max(diffReads, Math.abs(out.power - out.sparsam));
+  });
+  // Gemessen: Lesungen gleich, höchstes Fenster 2,5 s CPU
+  assert.ok(diffReads <= 1, `Lesungen Power/Sparsam bis ${diffReads} verschieden`);
+  assert.ok(worst <= 3000 + 40 * 7, `höchstes 10-s-Fenster ${worst}`);
 });
