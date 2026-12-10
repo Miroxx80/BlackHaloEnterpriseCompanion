@@ -515,9 +515,29 @@ export async function mount(root, api) {
     el('label', { class: 'chip mn-engine-chip' }, 'Texterkennung', engineSelect),
     engineNote,
   );
+  // Leistung für "Live lesen" (für alle Geräte, der PC liest; am PC gespeichert): Sparsam (Standard) oder Power (Test).
+  // Sichtbar wie der Knopf "Live lesen" nur mit Desktop-App (scanLive.capture).
+  const liveModeSelect = el(
+    'select',
+    { class: 'mn-chip-select', 'aria-label': 'Leistung für Live lesen' },
+    el('option', { value: 'sparsam' }, 'Sparsam'),
+    el('option', { value: 'power' }, 'Power (Test)'),
+  );
+  const liveModeNote = el('span', { class: 'chip mn-engine-note', role: 'note', hidden: true });
+  const liveModeField = el(
+    'span',
+    { class: 'mn-engine', hidden: true },
+    el(
+      'label',
+      { class: 'chip mn-engine-chip', title: 'Leistung für Live lesen (gilt für alle Geräte, der PC liest). Sparsam: wie bisher, höchstens ~0,3 CPU-Kern. Power: liest nach einem Steinwechsel öfter.' },
+      'Live lesen',
+      liveModeSelect,
+    ),
+    liveModeNote,
+  );
   const head = pageHead(api, {
     title: 'Mining',
-    meta: [buildChip, engineField, modelChip, hintBox],
+    meta: [buildChip, engineField, liveModeField, modelChip, hintBox],
     actions: [loadoutSelect, editButton],
   });
   renderHints(api.profile());
@@ -1320,13 +1340,22 @@ export async function mount(root, api) {
   let scanLiveNotesFor = '';
   const clock = (iso) => new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   const scanLiveText = (s) => {
-    if (s.status === 'übernommen' && s.appliedAt) return `Live · übernommen ${clock(s.appliedAt)}`;
-    return `Live · ${s.status}`;
+    const power = s.mode === 'power' ? ' · Power' : '';
+    if (s.status === 'übernommen' && s.appliedAt) return `Live · übernommen ${clock(s.appliedAt)}${power}`;
+    return `Live · ${s.status}${power}`;
+  };
+  const renderLiveMode = (s) => {
+    liveModeField.hidden = !s.capture;
+    if (!liveModeSelect.disabled) liveModeSelect.value = s.mode === 'power' ? 'power' : 'sparsam';
+    const power = s.mode === 'power';
+    liveModeNote.textContent = power ? 'Power liest nach einem Steinwechsel öfter (kurz ~0,7 Kern). Werte erscheinen sofort, erst gelb; grün wie bisher nach 3 s gleicher Lesung.' : '';
+    liveModeNote.hidden = !power;
   };
   const renderScanLive = () => {
     const s = scanLive;
     if (!s) return;
     scanLiveButton.hidden = !s.capture;
+    renderLiveMode(s);
     const text = s.on ? 'Live aus' : 'Live lesen';
     scanLiveButton.querySelector('.lbl').textContent = text;
     scanLiveButton.setAttribute('aria-label', text);
@@ -1358,6 +1387,18 @@ export async function mount(root, api) {
   api.on('scan-live', (s) => {
     scanLive = s;
     renderScanLive();
+  });
+  liveModeSelect.addEventListener('change', async () => {
+    const want = liveModeSelect.value;
+    liveModeSelect.disabled = true;
+    try {
+      scanLive = await api.post('/api/mining/scan/live/mode', { mode: want });
+    } catch (err) {
+      ocrNotes.replaceChildren(notice('alert', err.message));
+    } finally {
+      liveModeSelect.disabled = false;
+      renderScanLive();
+    }
   });
   api
     .get('/api/mining/scan/live')

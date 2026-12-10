@@ -3,6 +3,11 @@
 // Modus "Sparsam" (Verhalten bis 0.3.10) stehen unverändert in test/live-scan.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import sharp from 'sharp';
+import { startApp } from '../dist/core/app.js';
 import { ScanScheduler } from '../dist/modules/mining/livePacing.js';
 import { LiveScanVoter, PAIR_HOLD_MS } from '../dist/modules/mining/liveScan.js';
 
@@ -529,4 +534,185 @@ test('S11 Gesamtkonto: total = min(1, 2 × scanLiveCpuShare) Kern', () => {
   assert.equal(new ScanScheduler({ mode: 'power', cpuShare: 0.15 }).total.cap, 3000);
   assert.equal(new ScanScheduler({ mode: 'power', cpuShare: 0.7 }).total.cap, 10_000);
   assert.equal(new ScanScheduler({ cpuShare: 0.15 }).window.cap, 1500, 'Sparsam-Konto unverändert');
+});
+
+// ---------- App: Einstellung, Ablauf mit gefälschtem Bildschirm, Zeitleisten-Log ----------
+const fixture = (p) => readFileSync(new URL(`./fixtures/hud/panel-2026-11-26/${p}`, import.meta.url));
+const ROCK_A = 'region-dark-ice-3312kg.png';
+const ROCK_B = 'region-confirmed-6079kg.png';
+const screenOf = async (file) =>
+  sharp({ create: { width: 1920, height: 1080, channels: 3, background: '#202428' } })
+    .composite(file ? [{ input: fixture(file), left: 1184, top: 392 }] : [])
+    .png()
+    .toBuffer();
+
+/** Bildschirm wie in test/live-scan.test.mjs (nie zweimal dieselben Pixel). */
+function fakeScreen(png) {
+  const st = { png, raw: null, calls: 0 };
+  return {
+    st,
+    async set(next) {
+      st.png = next;
+      st.raw = null;
+    },
+    service: {
+      async capture(region) {
+        st.calls++;
+        return region ? sharp(st.png).extract({ left: region.x, top: region.y, width: region.width, height: region.height }).png().toBuffer() : st.png;
+      },
+      async captureRegion(region) {
+        st.calls++;
+        st.raw ??= await sharp(st.png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+        const { data, info } = st.raw;
+        const out = Buffer.alloc(region.width * region.height * 3);
+        for (let y = 0; y < region.height; y++) {
+          const from = ((region.y + y) * info.width + region.x) * 3;
+          data.copy(out, y * region.width * 3, from, from + region.width * 3);
+        }
+        out[0] = (st.calls * 7) & 255;
+        return { width: region.width, height: region.height, channels: 3, data: out, method: 'Test' };
+      },
+    },
+  };
+}
+
+/** App mit (oder ohne) Bildschirm starten; Log-Zeilen der App mitschreiben (console.log). */
+async function liveApp(dataRoot, screen, mining = {}) {
+  const lines = [];
+  const orig = console.log;
+  console.log = (...a) => lines.push(a.map(String).join(' '));
+  const app = await startApp({
+    overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' }, mining: { scanLiveCpuShare: 1, ...mining } } },
+    dataRoot,
+    localConfigPath: join(dataRoot, 'local.json'),
+    ...(screen ? { services: { 'desktop.screen': screen.service } } : {}),
+  });
+  const base = `http://127.0.0.1:${app.port}/api/mining`;
+  const post = async (p, body) => {
+    const res = await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    return { status: res.status, body: await res.json() };
+  };
+  const ws = new WebSocket(`ws://127.0.0.1:${app.port}/ws`);
+  const inbox = [];
+  ws.onmessage = (e) => inbox.push({ at: Date.now(), ...JSON.parse(e.data) });
+  await new Promise((r) => (ws.onopen = r));
+  const waitFor = async (pred, ms = 40000) => {
+    for (const end = Date.now() + ms; Date.now() < end; ) {
+      const m = inbox.find(pred);
+      if (m) return m;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error('Nachricht kam nicht');
+  };
+  const stop = async () => {
+    ws.close();
+    await app.stop();
+    console.log = orig;
+  };
+  return { app, base, post, ws, inbox, waitFor, lines, stop, get: async (p) => (await fetch(base + p)).json() };
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Zeitleisten-Zeilen (ohne Zeit/Level/Bereich des Loggers). */
+const timelineOf = (lines) => lines.map((l) => l.replace(/^.*?\[mining\] /, '')).filter((l) => l.startsWith('Live-Zeitleiste'));
+const TIMELINE_LINE = /^Live-Zeitleiste (sparsam|power) E(\d+|-) L(\d+|-) (Änderung|Folge|entscheiden|verbessern|nachsehen) @\d\d:\d\d:\d\d\.\d{3} t\+(\d+|-) Lesung \d+ ms CPU \d+ ms -> [^·]+ grün \d+\/\d+ \(\+\d+\) gelb \d+( · (Folge in \d+ ms|Ende: [^,]+, weiter sparsam))?$/;
+
+test('API1 POST /scan/live/mode: prüft, meldet, speichert, gilt nach Neustart, geht ohne Desktop-App', async () => {
+  const dataRoot = mkdtempSync(join(tmpdir(), 'bh-live-power-'));
+  let a = await liveApp(dataRoot, fakeScreen(await screenOf(ROCK_A)));
+  try {
+    assert.equal((await a.get('/scan/live')).mode, 'sparsam', 'Standard');
+    assert.equal((await a.post('/scan/live/mode', {})).status, 400);
+    const bad = await a.post('/scan/live/mode', { mode: 'x' });
+    assert.equal(bad.status, 400);
+    assert.match(bad.body.error, /sparsam.*power/);
+    const ok = await a.post('/scan/live/mode', { mode: 'power' });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.body.mode, 'power');
+    assert.equal((await a.get('/scan/live')).mode, 'power');
+    await a.waitFor((m) => m.type === 'mining:scan-live' && m.payload.mode === 'power');
+    assert.deepEqual(JSON.parse(readFileSync(join(dataRoot, 'mining', 'scan-live.json'), 'utf8')), { mode: 'power' });
+    assert.ok(timelineOf(a.lines).length === 0 && a.lines.some((l) => l.includes('Live lesen: Leistung Power')));
+  } finally {
+    await a.stop();
+  }
+  // Neustart: weiter power; ohne Desktop-App lässt sich die Einstellung trotzdem ändern
+  a = await liveApp(dataRoot, null);
+  try {
+    assert.equal((await a.get('/scan/live')).mode, 'power');
+    assert.equal((await a.post('/scan/live/mode', { mode: 'sparsam' })).status, 200);
+    assert.equal((await a.get('/scan/live')).mode, 'sparsam');
+    assert.ok(existsSync(join(dataRoot, 'mining', 'scan-live.json')));
+  } finally {
+    await a.stop();
+  }
+});
+
+test('API2 Power mit Stein A und B: Werte nach der ersten Lesung (gelb, ohne Kennung), Eingabe bleibt, grün nach dem Paar', async () => {
+  const dataRoot = mkdtempSync(join(tmpdir(), 'bh-live-power-'));
+  const screen = fakeScreen(await screenOf(ROCK_A));
+  const a = await liveApp(dataRoot, screen);
+  try {
+    await a.post('/scan/live/mode', { mode: 'power' });
+    a.ws.send(JSON.stringify({ type: 'mining:scan-watch', payload: { on: true } }));
+    await a.post('/scan/live', { on: true });
+    const first = await a.waitFor((m) => m.type === 'mining:scan' && m.payload.origin === 'ocr-live');
+    const pre = first.payload.scan;
+    assert.ok(!pre.ocrSample, 'Vorschau ohne Kennung');
+    assert.ok(pre.mass !== '' && pre.parts.length > 1, 'Werte stehen nach der ersten Lesung');
+    for (const k of ['mass', 'scu', 'resistance', 'instability']) if (pre[k] !== '') assert.equal(pre.marks[k], 'check', `${k} gelb`);
+    // Eigene Eingabe während der Vorschau
+    assert.equal((await a.post('/scan', { origin: 'test', base: '', ops: [{ op: 'set', field: 'mass', value: '3310' }] })).status, 200);
+    const adopted = await a.waitFor((m) => m.type === 'mining:scan' && m.payload.origin === 'ocr-live' && m.payload.scan.ocrSample);
+    assert.ok(adopted.at - first.at >= 2000, `grün erst nach dem Paar (${adopted.at - first.at} ms nach der Vorschau)`);
+    const scan = adopted.payload.scan;
+    assert.equal(scan.mass, '3310', 'Eingabe bleibt (eine Ziffer anders: kein Widerspruch, Regel 5)');
+    // Grün wie beim Knopf "Screenshot einlesen" desselben Bilds (gelb höchstens dort, wo der Knopf auch gelb liefert)
+    const manual = await (await fetch(`${a.base}/ocr`, { method: 'POST', headers: { 'content-type': 'image/png' }, body: await screenOf(ROCK_A) })).json();
+    assert.deepEqual({ ...scan, mass: '', marks: {}, ocrSample: '' }, { ...manual.draft, mass: '', marks: {}, ocrSample: '' });
+    assert.ok(Object.keys(scan.marks).every((k) => k === 'mass' || manual.marks[k]), `${Object.keys(scan.marks)} ⊆ ${Object.keys(manual.marks)}`);
+    // Stein B: sofort Vorschau, dann neuer Stein
+    await screen.set(await screenOf(ROCK_B));
+    const preB = await a.waitFor((m) => m.type === 'mining:scan' && m.payload.origin === 'ocr-live' && !m.payload.scan.ocrSample && m.at > adopted.at);
+    assert.notEqual(preB.payload.scan.scu, scan.scu, 'Werte von B');
+    assert.equal(preB.payload.scan.mass, '3310', 'Eingabe bleibt in der Vorschau (gelb)');
+    assert.equal(preB.payload.scan.marks.mass, 'check');
+    const newB = await a.waitFor((m) => m.type === 'mining:scan' && m.payload.origin === 'ocr-live' && m.payload.scan.ocrSample && m.payload.scan.ocrSample !== scan.ocrSample);
+    assert.ok(newB.at > preB.at);
+    assert.notEqual(newB.payload.scan.mass, '3310', 'Paar eines anderen Steins (Regel 2): ersetzt wie in Sparsam');
+    const tl = timelineOf(a.lines);
+    assert.ok(tl.some((l) => l.startsWith('Live-Zeitleiste power E1 L1 ')), tl.slice(0, 3).join('\n'));
+    assert.ok(tl.some((l) => / -> Vorschau neu /.test(l)), 'Vorschau im Log');
+    assert.ok(tl.some((l) => / -> neu /.test(l)), 'Übernahme im Log');
+  } finally {
+    await a.stop();
+  }
+});
+
+test('LOG1 Zeitleiste: Zeilenformat, Grenze je "Live an"', async () => {
+  const dataRoot = mkdtempSync(join(tmpdir(), 'bh-live-power-'));
+  const screen = fakeScreen(await screenOf(ROCK_A));
+  const a = await liveApp(dataRoot, screen, { scanTimelineMaxLines: 2 });
+  try {
+    a.ws.send(JSON.stringify({ type: 'mining:scan-watch', payload: { on: true } }));
+    await a.post('/scan/live', { on: true });
+    await a.waitFor((m) => m.type === 'mining:scan' && m.payload.origin === 'ocr-live');
+    await screen.set(await screenOf(ROCK_B));
+    await a.waitFor((m) => m.type === 'mining:scan' && m.payload.origin === 'ocr-live' && Number(m.payload.scan.mass) > 5000);
+    let tl = timelineOf(a.lines);
+    assert.equal(tl.filter((l) => TIMELINE_LINE.test(l)).length, 2, tl.join('\n'));
+    assert.equal(tl.length, 3, 'zwei Zeilen und ein Hinweis');
+    assert.match(tl[0], /^Live-Zeitleiste sparsam E1 L1 nachsehen @/);
+    assert.match(tl[2], /2 Zeilen erreicht/);
+    // Live aus/an: wieder Zeilen
+    await a.post('/scan/live', { on: false });
+    await a.post('/scan/live', { on: true });
+    const calls = screen.st.calls;
+    for (const end = Date.now() + 10000; Date.now() < end && timelineOf(a.lines).length < 4; ) await sleep(100);
+    tl = timelineOf(a.lines);
+    assert.ok(screen.st.calls > calls);
+    assert.match(tl[3], TIMELINE_LINE);
+    assert.match(tl[3], / E1 L1 /);
+  } finally {
+    await a.stop();
+  }
 });

@@ -27,7 +27,7 @@ import { loadGlyphModel } from './ocr/glyphs.js';
 import { DEFAULT_TRACKER, liveFrame, readSignatures, SIGNATURE_BAND, SignatureTracker, trackerOptionsFor, type LiveContact, type LiveFrameState, type SignatureTrace } from './ocr/signatures.js';
 import { frameHash } from '../../core/frameHash.js';
 import { loadTagFont } from './ocr/tagfont.js';
-import { DEFAULT_LIVE_PACING, DEFAULT_SCAN_PACING, FrameRate, liveInterval, livePause, scanPause, ScanScheduler, SharedCpu, type ScanOutcome, type ScanPhase, type ScanReadResult, type ScanWhy } from './livePacing.js';
+import { DEFAULT_LIVE_PACING, DEFAULT_SCAN_PACING, FrameRate, isLiveMode, liveInterval, livePause, scanPause, ScanScheduler, SharedCpu, type LiveMode, type ScanOutcome, type ScanPhase, type ScanReadResult, type ScanWhy } from './livePacing.js';
 import { ChangeDetector } from './panelChange.js';
 import { LiveScanVoter } from './liveScan.js';
 import { PROSPECTOR_1080 } from './ocr/layout.js';
@@ -88,7 +88,7 @@ const mod: BhModule = {
   manifest: {
     id: 'mining',
     name: 'Mining',
-    version: '0.3.1',
+    version: '0.4.0',
     roles: ['companion'],
     nav: { label: 'Mining', icon: 'mining', description: 'Mining Companion' },
     ui: true,
@@ -1093,6 +1093,10 @@ const mod: BhModule = {
     // readScan bekommt den Ausschnitt mit seiner Lage als RGB (dieselben Pixel wie ein 1920x1080-PNG damit, also gleiche
     // Schwellen wie beim Screenshot) und die Panel-Lage der letzten Lesung (liest dann nur die Beschriftungen dort, siehe
     // ReadScanOptions.hint).
+    // Leistung (seit 0.3.11, Mining 0.4.0; für alle Geräte, am PC gespeichert in scan-live.json, Startwert Config
+    // modules.mining.scanLiveMode): "sparsam" (Standard, wie oben) oder "power" (Test): nach einer Änderung sofort lesen,
+    // Werte sofort gelb zeigen, dann ~1 Lesung/s bis alles grün ist (höchstens 5); grün wie bisher (liveScan.ts Regel 7,
+    // livePacing.ts). Zeitleiste: je Lesung einer Episode eine Zeile "Live-Zeitleiste" im Log (beide Modi).
     const SCAN_REGION = (() => {
       const [x, y, width, height] = PROSPECTOR_1080.wide;
       return { x, y, width, height };
@@ -1104,7 +1108,22 @@ const mod: BhModule = {
     // CPU-Grenze aus der Config (modules.mining.scanLiveCpuShare, 0,1..1), z. B. für einen langsamen PC; sonst 0,3
     const scanShare = Number(ctx.config.scanLiveCpuShare);
     const scanPacing = { ...DEFAULT_SCAN_PACING, ...(Number.isFinite(scanShare) && scanShare > 0 ? { cpuShare: Math.min(1, Math.max(0.1, scanShare)) } : {}) };
-    const scanSchedule = new ScanScheduler({ cpuShare: scanPacing.cpuShare });
+    const scanModeFile = join(ctx.dataDir, 'scan-live.json');
+    let scanMode: LiveMode = isLiveMode(ctx.config.scanLiveMode) ? ctx.config.scanLiveMode : 'sparsam';
+    try {
+      if (existsSync(scanModeFile)) {
+        const saved = JSON.parse(readFileSync(scanModeFile, 'utf8')).mode;
+        if (isLiveMode(saved)) scanMode = saved;
+      }
+    } catch (err) {
+      ctx.log.warn(`Einstellung Live-Leistung nicht lesbar: ${(err as Error).message}`);
+    }
+    const scanSchedule = new ScanScheduler({ cpuShare: scanPacing.cpuShare, mode: scanMode });
+    liveVoter.setMode(scanMode);
+    /** Zeitleisten-Log: höchstens so viele Zeilen je "Live an" (Config scanTimelineMaxLines nur für Tests). */
+    const timelineMax = Number.isInteger(ctx.config.scanTimelineMaxLines) && (ctx.config.scanTimelineMaxLines as number) > 0 ? (ctx.config.scanTimelineMaxLines as number) : 3000;
+    /** Zeitleiste: geschriebene Zeilen, Nummer der Episode, Lesung darin, läuft eine Episode. */
+    const timeline = { lines: 0, episode: 0, read: 0, open: false, first: true };
     const panelChanges = new ChangeDetector([SCAN_REGION.x, SCAN_REGION.y], PROSPECTOR_1080.panel, PROSPECTOR_1080.search);
     /** Panel-Lage der letzten Lesung (Versatz bei Maßstab 1) als Hinweis für die nächste; null: unbekannt. */
     let scanHint: [number, number] | null = null;
@@ -1159,6 +1178,7 @@ const mod: BhModule = {
       cpuMs: scanLive.cpuMs,
       method: scanLive.method,
       capture: Boolean(screen),
+      mode: scanMode,
     });
     let lastScanBroadcast = '';
     /** Nur bei Änderung an die Geräte (nicht jede Lesung): Zustand, Übernahme, Stein. */
@@ -1194,7 +1214,14 @@ const mod: BhModule = {
      * at: Beginn der Lesung (Date.now()); ein Paar zählt erst, wenn die Werte seit PAIR_HOLD_MS gleich gelesen werden
      * (liveScan.ts, Regel 6).
      */
-    const scanRead = async (gen: number, img: PanelImage, hash: number, changed: boolean, moved: boolean, at: number): Promise<(ScanReadResult & { phase: ScanPhase }) | null> => {
+    /** Zeitleiste: Felder des Scans (6 + 3 je Zeile), davon grün (unmarkiert, nicht leer) und gelb. */
+    const fieldCount = (d: ScanDraft) => {
+      const keys = ['mass', 'resistance', 'resColor', 'instability', 'instColor', 'scu', ...d.parts.flatMap((_, i) => ['pct', 'ore', 'quality'].map((f) => `parts.${i}.${f}`))];
+      const marks = d.marks ?? {};
+      return { fields: keys.length, green: keys.filter((k) => !marks[k] && !!fieldValue(d, k)).length, yellow: keys.filter((k) => marks[k]).length };
+    };
+    type ScanReadOut = ScanReadResult & { phase: ScanPhase; verdict: string; wrote: boolean };
+    const scanRead = async (gen: number, img: PanelImage, hash: number, changed: boolean, moved: boolean, at: number, reported: boolean): Promise<ScanReadOut | null> => {
       const engineAt = engineGen;
       const manualAt = manualApplied;
       sharedCpu.scanBegin();
@@ -1232,7 +1259,7 @@ const mod: BhModule = {
       const same = liveVoter.repeats(read);
       const falseAlarm = changed && same;
       if (changed) liveVoter.forgetPair();
-      const step = liveVoter.next(read, current.scan, moved, at);
+      const step = liveVoter.next(read, current.scan, moved, at, reported);
       if (step.kind === 'new') {
         const sample = newOcrId();
         // Wie beim Knopf: Beispielbild nur mit Dev-Schalter, eins je Stein (nicht jede Lesung)
@@ -1248,14 +1275,39 @@ const mod: BhModule = {
         commitScan(validator.validateDraft(step.scan), 'ocr-live');
         scanLive.appliedAt = new Date().toISOString();
         ctx.log.debug(`Live lesen: ${step.changed.join(', ')} verbessert`);
+      } else if (step.kind === 'preview') {
+        // Power: nur Anzeige. Vorschau eines neuen Steins ohne Kennung (keine Dev-Beispiele, "Alles geprüft" darauf
+        // schreibt keine Wahrheit, Eingaben anderer Geräte bleiben gültig); erst die Übernahme vergibt eine Kennung
+        const scan = step.fresh ? { ...step.scan, ocrSample: undefined } : step.scan;
+        if (step.fresh) {
+          followConfirmed = null;
+          rowEdits++;
+          witnessGen++;
+        }
+        commitScan(validator.validateDraft(scan), 'ocr-live');
       }
       scanLive.ms = result.ms;
       // Abstimmung offen (noch kein stabiles Paar, Stein unklar): gleich weiterlesen, Anzeige "liest". Nach einem
       // Fehlalarm ist sie nur offen, weil das Paar oben vergessen wurde: keine Folge-Lesungen.
-      const open = !falseAlarm && step.kind === 'none' && (step.why === 'wartet' || step.why === 'unklar') && result.panelFound;
+      const verdict = step.kind === 'none' || step.kind === 'preview' ? step.why : null;
+      const open = !falseAlarm && (verdict === 'wartet' || verdict === 'unklar') && result.panelFound;
       const phase: ScanPhase = !result.panelFound ? 'kein Panel' : !open && liveVoter.isCurrentRock(read) ? 'übernommen' : 'liest';
       const outcome: ScanOutcome = open ? 'offen' : result.panelFound && Object.keys(current.scan.marks ?? {}).length ? 'verbessern' : 'ruhig';
-      return { phase, outcome, panel: result.panelFound, news: step.kind !== 'none', adopted: step.kind === 'new', same, pairAt: liveVoter.pairFrom ?? undefined };
+      const p = liveVoter.power;
+      const tl =
+        step.kind === 'new' ? 'neu' : step.kind === 'update' ? 'besser' : step.kind === 'preview' ? (step.fresh ? 'Vorschau neu' : 'Vorschau') : falseAlarm ? 'Fehlalarm' : step.why;
+      return {
+        phase,
+        outcome,
+        panel: result.panelFound,
+        news: step.kind === 'new' || step.kind === 'update',
+        adopted: step.kind === 'new',
+        same,
+        pairAt: liveVoter.pairFrom ?? undefined,
+        ...(scanMode === 'power' ? { shown: p.shown, more: p.more, greened: p.greened, greenable: p.greenable } : {}),
+        verdict: tl,
+        wrote: step.kind !== 'none',
+      };
     };
 
     /**
@@ -1315,7 +1367,7 @@ const mod: BhModule = {
           const radar0 = sharedCpu.radarInScan;
           const hash = why ? frameHash(img.data) : lastScanHash;
           if (why && hash !== lastScanHash && gen === scanGen && scanLive.on && !otherReading()) {
-            const reading = scanRead(gen, img, hash, changed && why === 'Änderung', moved, r0);
+            const reading = scanRead(gen, img, hash, changed && why === 'Änderung', moved, r0, changed);
             scanReading = reading;
             let r: Awaited<typeof reading>;
             try {
@@ -1332,10 +1384,12 @@ const mod: BhModule = {
               scanLive.cpuMs = Math.round(cpu);
               scanSchedule.read(end, cpu, why, { ...r, wall: end - r0 });
               next = slow ? scanPause(r.phase, end - t0, cpu, scanPacing, true) : scanSchedule.nextDelay(end);
+              logTimeline(why, r0, end, cpu, r.verdict, r.wrote);
             } else {
               // verworfen: CPU ist trotzdem verbraucht
-              scanSchedule.window.add(end, cpu);
+              scanSchedule.discarded(end, cpu);
               next = slow ? scanPause('liest', end - r0, cpu, scanPacing, true) : scanSchedule.nextDelay(end);
+              if (gen === scanGen && scanLive.on) logTimeline(why, r0, end, cpu, 'verworfen', false);
             }
           } else if (slow) {
             next = scanPause(scanLive.phase === 'pausiert' ? 'liest' : scanLive.phase, Date.now() - t0, cpuSince(c0), scanPacing, true);
@@ -1360,9 +1414,49 @@ const mod: BhModule = {
       if (scanLive.on) scanTimer = setTimeout(scanTick, next);
     };
 
+    /** Ortszeit mit ms (hh:mm:ss.mmm; der Logger schreibt nur Sekunden). */
+    const clockMs = (t: number) => {
+      const d = new Date(t);
+      const two = (n: number) => String(n).padStart(2, '0');
+      return `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}.${String(d.getMilliseconds()).padStart(3, '0')}`;
+    };
+    /**
+     * Zeitleisten-Log (beide Modi, Level info): eine Zeile je Lesung einer Episode (ab "Änderung" bzw. der ersten Lesung
+     * nach "Live an", bis die Abstimmung entschieden ist und kein Burst mehr läuft) und je Lesung, die Felder geändert
+     * hat. So lässt sich die echte Zeitleiste im Spiel aus %APPDATA%\BlackHalo\logs\blackhalo.log ablesen. Höchstens
+     * timelineMax Zeilen je "Live an" (~0,5 MB).
+     */
+    const logTimeline = (why: ScanWhy, start: number, end: number, cpu: number, verdict: string, wrote: boolean) => {
+      const info = scanSchedule.burstInfo;
+      if (why === 'Änderung' || timeline.first) {
+        timeline.episode++;
+        timeline.read = 0;
+        timeline.open = true;
+      }
+      timeline.first = false;
+      if (timeline.open) timeline.read++;
+      const inEpisode = timeline.open;
+      if (timeline.open && !info.active && !info.open) timeline.open = false;
+      if (!inEpisode && !wrote) return;
+      if (timeline.lines >= timelineMax) {
+        if (timeline.lines === timelineMax) ctx.log.info(`Live-Zeitleiste: ${timelineMax} Zeilen erreicht, weitere erst nach Live aus/an`);
+        timeline.lines = timelineMax + 1;
+        return;
+      }
+      timeline.lines++;
+      const n = fieldCount(current.scan);
+      const since = inEpisode && info.episodeAt !== null ? `t+${Math.round(start - info.episodeAt)}` : 't+-';
+      const tail = info.endReason ? ` · Ende: ${info.endReason}, weiter sparsam` : info.active && info.due !== null ? ` · Folge in ${Math.max(0, Math.round(info.due - end))} ms` : '';
+      const p = liveVoter.power;
+      ctx.log.info(
+        `Live-Zeitleiste ${scanMode} E${inEpisode ? timeline.episode : '-'} L${inEpisode ? timeline.read : '-'} ${why === 'folgen' ? 'Folge' : why} @${clockMs(start)} ${since} Lesung ${Math.round(end - start)} ms CPU ${Math.round(cpu)} ms -> ${verdict} grün ${n.green}/${n.fields} (+${verdict === 'verworfen' ? 0 : p.greened}) gelb ${n.yellow}${tail}`,
+      );
+    };
+
     const setScanLive = (on: boolean) => {
       if (on === scanLive.on) return;
       scanGen++;
+      Object.assign(timeline, { lines: 0, episode: 0, read: 0, open: false, first: true });
       scanLive.on = on;
       scanLive.status = on ? 'startet' : 'aus';
       scanLive.phase = 'pausiert';
@@ -1390,6 +1484,29 @@ const mod: BhModule = {
       if (body.on && !screen) return reply.code(501).send({ error: 'Live lesen geht nur, wenn Black Halo als Desktop-App läuft.' });
       if (body.on && ctx.config.ocr === false) return reply.code(409).send({ error: 'Texterkennung ist abgeschaltet (modules.mining.ocr = false).' });
       setScanLive(body.on);
+      return scanLiveState();
+    });
+
+    /**
+     * POST /api/mining/scan/live/mode { mode: "sparsam" | "power" }: Leistung für "Live lesen" (für alle Geräte, am PC
+     * gespeichert). Geht auch ohne Desktop-App und bei ausgeschaltetem Live lesen (nur Einstellung).
+     */
+    ctx.http.post('/scan/live/mode', async (req, reply) => {
+      const mode = ((req.body ?? {}) as { mode?: unknown }).mode;
+      if (!isLiveMode(mode)) return reply.code(400).send({ error: 'mode: "sparsam" oder "power"' });
+      try {
+        writeFileSync(scanModeFile, JSON.stringify({ mode }));
+      } catch (err) {
+        ctx.log.warn(`Einstellung Live-Leistung nicht gespeichert: ${(err as Error).message}`);
+      }
+      if (mode !== scanMode) {
+        scanMode = mode;
+        liveVoter.setMode(mode);
+        scanSchedule.setMode(mode);
+        resetScanPair();
+        ctx.log.info(`Live lesen: Leistung ${mode === 'power' ? 'Power' : 'Sparsam'}`);
+        broadcastScanLive(true);
+      }
       return scanLiveState();
     });
 

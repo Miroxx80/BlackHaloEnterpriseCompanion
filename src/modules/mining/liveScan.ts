@@ -456,7 +456,10 @@ export class LiveScanVoter {
       // Power mit Eingaben: Regel 2 ersetzt sie nur über sicher gelesene Werte des bisherigen Steins. Gelbe Zahlen des
       // übernommenen Paars können verlesen sein (Stein10: Masse "19", Qualitäten eine Zeile verrutscht); dagegen las ein
       // späteres Paar desselben Steins "deutlich anders", und die Eingabe ging verloren (Simulation: 1–5/220 je Lage).
-      const sure = !power || !this.userWorked(current) || rockChanged(this.sureRock(this.rock), prev, read);
+      // Andere Zeilenzahl oder ein sicher gelesener fester Wert anders (sameRock, in beiden Lesungen des Paars) zählt
+      // ebenfalls als sicherer Beleg (Bild A/B der App-Tests: 3 gegen 4 Zeilen, Masse von B nur gelb gelesen).
+      const sureRock = power ? this.sureRock(this.rock) : this.rock;
+      const sure = !power || !this.userWorked(current) || rockChanged(sureRock, prev, read) || (!sameRock(sureRock, prev) && !sameRock(sureRock, read));
       if (power && this.previewing) {
         // K: Eingaben von vor der Vorschau gehören zum alten Stein, die seit der Vorschau zum neuen (Regel 5). Ohne
         // sicheren Beleg gelten alle Eingaben weiter (Regel 5 ersetzt sie nur bei deutlichem Widerspruch).
