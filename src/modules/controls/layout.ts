@@ -4,7 +4,16 @@ import { BUTTON_STATE_FIELDS } from './telemetry/model.js';
 
 export class LayoutError extends Error {}
 
-export interface LayoutButton {
+/** Platz und Größe in px, Vielfache von 5. Entweder haben alle Elemente eines Layouts alle vier Werte oder keines. */
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Im Ordner zählt der Platz ab der linken oberen Ecke des Inhalts. */
+export interface LayoutButton extends Partial<Box> {
   id: string;
   label: string;
   /** Fehlt die Taste, sendet der Knopf nichts (Treiber game-action: dort zählt action). */
@@ -22,20 +31,29 @@ export interface LayoutButton {
   state?: string;
 }
 
-interface LayoutGroup {
-  id: string;
-  label: string;
-  code: string;
-  buttons: LayoutButton[];
-}
+type PanelId = 'log' | 'instruments' | 'ship';
+type ButtonItem = { type: 'button' } & LayoutButton;
+/** Platz und Größe sind das Außenmaß auf der Fläche. */
+type FolderItem = { type: 'folder'; id: string; label: string; code: string; buttons: LayoutButton[] } & Partial<Box>;
+type PanelItem = { type: 'panel'; id: PanelId } & Partial<Box>;
+type LayoutItem = ButtonItem | FolderItem | PanelItem;
 
 export interface Layout {
-  version: 1;
-  groups: LayoutGroup[];
+  version: 2;
+  items: LayoutItem[];
 }
 
-const MAX_GROUPS = 12;
-const MAX_BUTTONS = 24;
+/** Gleiche Werte wie in ui/geometry.js (ein Test vergleicht sie). */
+export const LIMITS = {
+  button: { minW: 80, minH: 60, maxW: 800, maxH: 600 },
+  folder: { minW: 200, minH: 140, maxW: 4000, maxH: 4000 },
+  panel: { minW: 200, minH: 120, maxW: 4000, maxH: 2000 },
+  folders: 12, perFolder: 24, loose: 48, area: 10000,
+};
+const GRID = 5;
+/** Platz im Ordner rund um den Inhalt, wie FOLDER in ui/geometry.js. */
+const FOLDER_EXTRA = { w: 30, h: 80 };
+const PANELS: readonly unknown[] = ['log', 'instruments', 'ship'] satisfies PanelId[];
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
 
 export function num(raw: unknown, name: string, min: number, max: number, fallback?: number): number | undefined {
@@ -61,22 +79,47 @@ function ident(raw: unknown): string {
   return raw;
 }
 
-/** Listeneintrag prüfen: einfache Fehler bekommen die Stelle vorangestellt, IDs müssen eindeutig sein. */
-function entries<T extends { id: string }>(list: unknown[], what: string, idName: string, seen: Set<string>, parse: (raw: unknown) => T, where = ''): T[] {
-  return list.map((raw, i) => {
-    const { id, label } = (raw ?? {}) as Record<string, unknown>;
-    try {
-      const item = parse(raw);
-      if (seen.has(item.id)) throw new LayoutError(`${idName} "${item.id}" kommt doppelt vor`);
-      seen.add(item.id);
-      return item;
-    } catch (err) {
-      if (err instanceof LayoutError) throw err;
-      const name = typeof label === 'string' && label ? `, „${label.slice(0, 40)}“` : '';
-      throw new LayoutError(`${what} #${i + 1}${typeof id === 'string' ? ` ("${id.slice(0, 40)}")` : ''}${where}${name}: ${(err as Error).message}`);
-    }
-  });
+interface EntryKind<T> {
+  /** Bezeichnung in Meldungen, z. B. "Button". */
+  what: string;
+  seen: Set<string>;
+  parse: (raw: unknown) => T;
+  /** Ort hinter der Bezeichnung, z. B. ' in Ordner "g"'. */
+  where?: string;
 }
+
+/** Listeneintrag Nummer n prüfen: einfache Fehler bekommen die Stelle vorangestellt, IDs müssen eindeutig sein. */
+function entry<T extends { id: string }>(raw: unknown, n: number, { what, seen, parse, where = '' }: EntryKind<T>): T {
+  const { id, label } = (raw ?? {}) as Record<string, unknown>;
+  try {
+    const item = parse(raw);
+    if (seen.has(item.id)) throw new LayoutError(`${what}-ID "${item.id}" kommt doppelt vor`);
+    seen.add(item.id);
+    return item;
+  } catch (err) {
+    if (err instanceof LayoutError) throw err;
+    const name = typeof label === 'string' && label ? `, „${label.slice(0, 40)}“` : '';
+    throw new LayoutError(`${what} #${n}${typeof id === 'string' ? ` ("${id.slice(0, 40)}")` : ''}${where}${name}: ${(err as Error).message}`);
+  }
+}
+
+function parseBox(raw: unknown, kind: 'button' | 'folder' | 'panel'): Partial<Box> {
+  const { x, y, w, h } = (raw ?? {}) as Record<string, unknown>;
+  const given = [x, y, w, h].filter((v) => v !== undefined).length;
+  if (given === 0) return {};
+  if (given < 4) throw new Error('x, y, w und h gehören zusammen');
+  const { minW, minH, maxW, maxH } = LIMITS[kind];
+  const side = (v: unknown, name: string, min: number, max: number): number => {
+    const n = num(v, name, min, max)!;
+    if (n % GRID !== 0) throw new Error(`${name} muss ein Vielfaches von ${GRID} sein`);
+    return n;
+  };
+  const box = { x: side(x, 'x', 0, LIMITS.area), y: side(y, 'y', 0, LIMITS.area), w: side(w, 'w', minW, maxW), h: side(h, 'h', minH, maxH) };
+  if (box.x + box.w > LIMITS.area || box.y + box.h > LIMITS.area) throw new Error(`ragt über die Fläche hinaus (höchstens ${LIMITS.area})`);
+  return box;
+}
+
+const isPlaced = (item: Partial<Box>): item is Box => item.x !== undefined;
 
 function parseButton(raw: unknown): LayoutButton {
   const { id, label, key, hold, icon, guarded, note, action, state } = (raw ?? {}) as Record<string, unknown>;
@@ -104,38 +147,109 @@ function parseButton(raw: unknown): LayoutButton {
     note: note === undefined ? undefined : text(note, 'note', 60),
     action,
     state,
+    ...parseBox(raw, 'button'),
   };
 }
 
-export function parseLayout(raw: unknown): Layout {
-  const { version, groups } = (raw ?? {}) as Record<string, unknown>;
-  if (version !== 1) throw new LayoutError('Layout: version muss 1 sein');
-  if (!Array.isArray(groups)) throw new LayoutError('Layout: groups muss eine Liste sein');
-  if (groups.length > MAX_GROUPS) throw new LayoutError(`Höchstens ${MAX_GROUPS} Gruppen erlaubt`);
-  const buttonIds = new Set<string>();
-  const parseGroup = (raw: unknown): LayoutGroup => {
-    const { id, label, code, buttons } = (raw ?? {}) as Record<string, unknown>;
-    const gid = ident(id);
-    if (typeof code !== 'string' || !/^[A-Z0-9]{2,3}$/.test(code)) throw new Error('code muss aus 2 bis 3 Zeichen A-Z und 0-9 bestehen');
-    if (!Array.isArray(buttons)) throw new Error('buttons muss eine Liste sein');
-    if (buttons.length > MAX_BUTTONS) throw new Error(`Je Gruppe sind höchstens ${MAX_BUTTONS} Buttons erlaubt`);
-    return { id: gid, label: text(label, 'label', 40), code, buttons: entries(buttons, 'Button', 'Button-ID', buttonIds, parseButton, ` in Gruppe "${gid}"`) };
+function parseFolder(raw: unknown, buttonIds: Set<string>): FolderItem {
+  const { id, label, code, buttons } = (raw ?? {}) as Record<string, unknown>;
+  const fid = ident(id);
+  if (typeof code !== 'string' || !/^[A-Z0-9]{2,3}$/.test(code)) throw new Error('code muss aus 2 bis 3 Zeichen A-Z und 0-9 bestehen');
+  if (!Array.isArray(buttons)) throw new Error('buttons muss eine Liste sein');
+  if (buttons.length > LIMITS.perFolder) throw new Error(`Je Ordner sind höchstens ${LIMITS.perFolder} Buttons erlaubt`);
+  const kind = { what: 'Button', seen: buttonIds, parse: parseButton, where: ` in Ordner "${fid}"` };
+  const folder: FolderItem = {
+    type: 'folder',
+    id: fid,
+    label: text(label, 'label', 40),
+    code,
+    buttons: buttons.map((b, i) => entry(b, i + 1, kind)),
+    ...parseBox(raw, 'folder'),
   };
-  return { version: 1, groups: entries(groups, 'Gruppe', 'Gruppen-ID', new Set(), parseGroup) };
+  // Knöpfe ohne Platz meldet parseLayout für das ganze Layout
+  if (isPlaced(folder) && folder.buttons.some((b) => isPlaced(b) && (b.x + b.w + FOLDER_EXTRA.w > folder.w! || b.y + b.h + FOLDER_EXTRA.h > folder.h!))) {
+    throw new Error('ist kleiner als sein Inhalt');
+  }
+  return folder;
+}
+
+function parsePanel(raw: unknown): PanelItem {
+  const { id } = (raw ?? {}) as Record<string, unknown>;
+  if (!PANELS.includes(id)) throw new Error('id muss log, instruments oder ship sein');
+  return { type: 'panel', id: id as PanelId, ...parseBox(raw, 'panel') };
+}
+
+/** Streng, nur Version 2. Für gespeicherte Dateien und Vorlagen: readLayout. */
+export function parseLayout(raw: unknown): Layout {
+  const { version, items } = (raw ?? {}) as Record<string, unknown>;
+  if (version === 1) throw new LayoutError('Diese Seite ist veraltet. Bitte neu laden und noch einmal speichern.');
+  if (version !== 2) throw new LayoutError('Layout: version muss 2 sein');
+  if (!Array.isArray(items)) throw new LayoutError('Layout: items muss eine Liste sein');
+  const typeOf = (item: unknown) => ((item ?? {}) as Record<string, unknown>).type;
+  const count = (type: string) => items.filter((i) => typeOf(i) === type).length;
+  if (count('folder') > LIMITS.folders) throw new LayoutError(`Höchstens ${LIMITS.folders} Ordner erlaubt`);
+  if (count('button') > LIMITS.loose) throw new LayoutError(`Höchstens ${LIMITS.loose} lose Buttons erlaubt`);
+
+  const buttonIds = new Set<string>(); // lose und in Ordnern gemeinsam: Gedrückt wird nur über die ID
+  const kinds: Record<string, EntryKind<LayoutItem>> = {
+    button: { what: 'Button', seen: buttonIds, parse: (b) => ({ type: 'button', ...parseButton(b) }) },
+    folder: { what: 'Ordner', seen: new Set(), parse: (f) => parseFolder(f, buttonIds) },
+    panel: { what: 'Panel', seen: new Set(), parse: parsePanel },
+  };
+  const unknownKind: EntryKind<LayoutItem> = {
+    what: 'Element',
+    seen: new Set(),
+    parse: () => { throw new Error('type muss "button", "folder" oder "panel" sein'); },
+  };
+  const numbers = new Map<string, number>(); // gezählt wird je Typ
+  const layout: Layout = {
+    version: 2,
+    items: items.map((item, i) => {
+      const type = typeOf(item);
+      if (typeof type !== 'string' || !Object.hasOwn(kinds, type)) return entry(item, i + 1, unknownKind);
+      const n = (numbers.get(type) ?? 0) + 1;
+      numbers.set(type, n);
+      return entry(item, n, kinds[type]);
+    }),
+  };
+  const all = layout.items.flatMap((i): Partial<Box>[] => (i.type === 'folder' ? [i, ...i.buttons] : [i]));
+  if (all.some(isPlaced) && !all.every(isPlaced)) throw new LayoutError('Layout: Entweder haben alle Elemente Platz und Größe oder keines');
+  return layout;
+}
+
+/** Version 1 kennt keine Plätze: Gleichnamige Felder sind dort bedeutungslos und dürfen die Datei nicht unlesbar machen. */
+function withoutBox(raw: unknown): unknown {
+  if (typeof raw !== 'object' || raw === null) return raw;
+  const { x, y, w, h, ...rest } = raw as Record<string, unknown>;
+  return rest;
+}
+
+/** Gespeicherte Datei oder Vorlage: Version 1 wird umgewandelt (Gruppen werden Ordner, Panels kommen dazu), dann streng geprüft. */
+export function readLayout(raw: unknown): Layout {
+  const { version, groups } = (raw ?? {}) as Record<string, unknown>;
+  if (version !== 1) return parseLayout(raw);
+  if (!Array.isArray(groups)) throw new LayoutError('Layout: groups muss eine Liste sein');
+  const folders = groups.map((group) => {
+    const folder = { ...(withoutBox(group) as Record<string, unknown> | null), type: 'folder' } as Record<string, unknown>;
+    return Array.isArray(folder.buttons) ? { ...folder, buttons: folder.buttons.map(withoutBox) } : folder;
+  });
+  return parseLayout({ version: 2, items: [{ type: 'panel', id: 'instruments' }, { type: 'panel', id: 'ship' }, ...folders, { type: 'panel', id: 'log' }] });
 }
 
 /** Gespeicherte Form: `key` statt `combo`, leere Felder weggelassen. */
 export function layoutToJson(layout: Layout): unknown {
   const clean = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+  const button = ({ combo, ...b }: LayoutButton) => clean({ ...b, key: combo?.spec });
   return {
-    version: 1,
-    groups: layout.groups.map((g) => ({
-      ...g,
-      buttons: g.buttons.map(({ combo, ...b }) => clean({ ...b, key: combo?.spec })),
-    })),
+    version: 2,
+    items: layout.items.map((i) => {
+      if (i.type === 'button') return button(i);
+      return i.type === 'folder' ? { ...i, buttons: i.buttons.map(button) } : i;
+    }),
   };
 }
 
+/** Alle Knöpfe in der Reihenfolge von items, Ordner aufgelöst. */
 export function allButtons(layout: Layout): LayoutButton[] {
-  return layout.groups.flatMap((g) => g.buttons);
+  return layout.items.flatMap((i): LayoutButton[] => (i.type === 'folder' ? i.buttons : i.type === 'button' ? [i] : []));
 }

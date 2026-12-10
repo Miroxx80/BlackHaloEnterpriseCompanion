@@ -49,7 +49,7 @@ test('echte Module: REST, UI-Dateien und WebSocket', async () => {
     assert.deepEqual(states, { controls: 'running', dev: 'running', mining: 'running', navigation: 'running', pairing: 'running', settings: 'running', status: 'running' });
 
     const { layout } = await (await fetch(`${base}/api/controls/layout`)).json();
-    assert.deepEqual(layout.groups.map((g) => g.id), ['start', 'flight', 'ship', 'power', 'defense']);
+    assert.deepEqual(layout.items.filter((i) => i.type === 'folder').map((f) => f.id), ['start', 'flight', 'ship', 'power', 'defense']);
 
     assert.equal((await fetch(`${base}/api/status`)).status, 200);
     assert.equal((await fetch(`${base}/`)).status, 200);

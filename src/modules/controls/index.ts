@@ -267,7 +267,7 @@ const mod: BhModule = {
     };
     hub.start();
 
-    ctx.log.info(`${allButtons(store.get()).length} Knöpfe in ${store.get().groups.length} Gruppen (Layout ${profile}), Treiber: ${driver.name}, Telemetrie: ${telemetry.source}`);
+    ctx.log.info(`${allButtons(store.get()).length} Knöpfe, ${store.get().items.filter((i) => i.type === 'folder').length} Ordner (Layout ${profile}), Treiber: ${driver.name}, Telemetrie: ${telemetry.source}`);
   },
 
   async stop() {

@@ -96,7 +96,7 @@ test('game-action gegen lokales Testspiel: Befehl, hold nur mit hold, Verfügbar
       });
       assert.equal(b.driver, 'game-action');
       assert.equal(b.available.ping, false);
-      assert.equal(b.layout.groups.flatMap((g) => g.buttons).find((x) => x.id === 'gear').action, 'v_toggle_landing_system');
+      assert.equal(b.layout.items.flatMap((i) => i.buttons ?? []).find((x) => x.id === 'gear').action, 'v_toggle_landing_system');
     });
   } finally { await game.close(); }
 });

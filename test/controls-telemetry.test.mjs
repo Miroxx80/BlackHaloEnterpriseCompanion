@@ -167,7 +167,7 @@ test('PTU mit Telemetrie vom Testspiel: Controls läuft, GET liefert Stand und S
     assert.equal(snap.status, 'connected');
     assert.ok(snap.hz > 0);
     const b = await get(app, '/layout');
-    const all = b.layout.groups.flatMap((g) => g.buttons);
+    const all = b.layout.items.flatMap((i) => i.buttons ?? []);
     assert.equal(b.telemetry, 'grpc');
     assert.equal(all.find((x) => x.id === 'landing-gear').state, 'vehicle.gear');
     assert.equal(all.find((x) => x.id === 'scan').state, undefined);

@@ -2,6 +2,7 @@ import { el, icon, chip, pageHead, panel, button, fmtDec } from '/ui.js';
 import { createShipView } from './shipView.js';
 import { applyMessage, buttonState, statusLine, instrumentRows } from './telemetryView.js';
 import { findButton, placeButton, removeButton, moveGroup, upsertGroup, removeGroup, uniqueId } from './layoutOps.js';
+import { toGroups, toItems } from './v1Bridge.js';
 import { buttonDialog, groupDialog, confirmDialog, closeDialog } from './dialogs.js';
 import { attachDrag } from './drag.js';
 
@@ -60,7 +61,8 @@ export async function mount(root, api) {
   );
 
   const groupsEl = el('div', { class: 'ctl-groups' });
-  let layout = { version: 1, groups: [] };
+  let original = { version: 2, items: [] }; // Stand des Servers; layout und draft sind dessen Gruppen-Sicht (v1Bridge.js)
+  let layout = toGroups(original);
   let rev = 0;
   let templateKeys = {};
   let loaded = false;
@@ -419,7 +421,7 @@ export async function mount(root, api) {
     }
   }
 
-  const save = () => commit(() => api.put('/api/controls/layout', { layout: draft, rev: baseRev }), 'Nicht gespeichert');
+  const save = () => commit(() => api.put('/api/controls/layout', { layout: toItems(draft, original), rev: baseRev }), 'Nicht gespeichert');
 
   async function resetLayout() {
     if (!(await confirmDialog('Alle Gruppen und Knöpfe auf die Standard-Vorlage zurücksetzen? Eigene Änderungen gehen verloren.', 'Zurücksetzen'))) return;
@@ -427,7 +429,8 @@ export async function mount(root, api) {
   }
 
   function takeLayout(d) {
-    layout = d.layout;
+    original = d.layout;
+    layout = toGroups(original);
     rev = d.rev;
     availability.clear();
     for (const [id, v] of Object.entries(d.available ?? {})) availability.set(id, v ?? null);
@@ -437,7 +440,7 @@ export async function mount(root, api) {
   function onRemoteLayout(d) {
     if (!loaded) early = d;
     else if (!editing || saving) takeLayout(d);
-    else if (rev === baseRev && JSON.stringify(d.layout) === JSON.stringify(layout)) rev = baseRev = d.rev; // nur neu gestarteter Server
+    else if (rev === baseRev && JSON.stringify(d.layout) === JSON.stringify(original)) rev = baseRev = d.rev; // nur neu gestarteter Server
     else if (d.rev !== baseRev) showConflict(d);
   }
   api.on('layout', (d) => {
