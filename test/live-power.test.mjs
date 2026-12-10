@@ -1668,11 +1668,12 @@ test('M1 Fehlalarm beendet den Burst nur, wenn der Stein schon Grün hat; M2 res
   assert.equal(s.burstInfo.episodeAt, null);
 });
 
-test('M3/8 Oberfläche: Hinweis zu beiden Stufen, Zahlen passen zum Konto (kurz bis ~0,9, über 10 s höchstens ~0,6)', () => {
+test('M3/8 Oberfläche: Auswahl ohne „(Test)“ und ohne Hinweistext daneben, Zahlen im Tooltip passen zum Konto', () => {
   const ui = readFileSync(new URL('../src/modules/mining/ui/index.js', import.meta.url), 'utf8');
   assert.ok(!ui.includes('~0,7 Kern'));
-  assert.ok(ui.includes('kurz bis ~0,9 Kern, über 10 s höchstens ~0,6'));
-  assert.ok(ui.includes('Sparsam: wie bisher, höchstens ~0,3 Kern über 10 s.'));
+  assert.ok(ui.includes('kurz bis ~0,9 Kern, über 10 s höchstens ~0,6'), 'Tooltip am Chip');
+  assert.ok(!ui.includes('Power (Test)'));
+  assert.ok(!ui.includes('liveModeNote'), 'kein Hinweistext neben der Auswahl (skalierte schlecht)');
   assert.ok(!ui.includes('sobald sie zweimal gleich gelesen sind'));
   assert.ok(ui.includes('scanLive.warning'), 'Warnung, wenn die Einstellung nicht gespeichert wurde');
 });

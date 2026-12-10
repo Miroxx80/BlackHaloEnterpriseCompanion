@@ -515,15 +515,14 @@ export async function mount(root, api) {
     el('label', { class: 'chip mn-engine-chip' }, 'Texterkennung', engineSelect),
     engineNote,
   );
-  // Leistung für "Live lesen" (für alle Geräte, der PC liest; am PC gespeichert): Sparsam (Standard) oder Power (Test).
+  // Leistung für "Live lesen" (für alle Geräte, der PC liest; am PC gespeichert): Sparsam (Standard) oder Power.
   // Sichtbar wie der Knopf "Live lesen" nur mit Desktop-App (scanLive.capture).
   const liveModeSelect = el(
     'select',
     { class: 'mn-chip-select', 'aria-label': 'Leistung für Live lesen' },
     el('option', { value: 'sparsam' }, 'Sparsam'),
-    el('option', { value: 'power' }, 'Power (Test)'),
+    el('option', { value: 'power' }, 'Power'),
   );
-  const liveModeNote = el('span', { class: 'chip mn-engine-note', role: 'note', hidden: true });
   const liveModeField = el(
     'span',
     { class: 'mn-engine', hidden: true },
@@ -533,7 +532,6 @@ export async function mount(root, api) {
       'Live lesen',
       liveModeSelect,
     ),
-    liveModeNote,
   );
   const head = pageHead(api, {
     title: 'Mining',
@@ -1348,13 +1346,6 @@ export async function mount(root, api) {
   const renderLiveMode = (s) => {
     liveModeField.hidden = !s.capture;
     if (!liveModeSelect.disabled) liveModeSelect.value = s.mode === 'power' ? 'power' : 'sparsam';
-    // Kurzer Hinweis zu beiden Stufen (sichtbar, nicht nur als Tooltip: am Handy gibt es keinen). Zahlen: Gesamtkonto
-    // min(1, 2 × 0,3) = 0,6 Kern je 10 s, gemessen 3-s-Spitzen bis ~0,86 Kern (Bugtest 0.3.11)
-    liveModeNote.textContent =
-      s.mode === 'power'
-        ? 'Power liest nach einem Steinwechsel öfter (kurz bis ~0,9 Kern, über 10 s höchstens ~0,6). Werte erscheinen sofort, erst gelb; grün wie bisher nach 3 s gleicher Lesung.'
-        : 'Sparsam: wie bisher, höchstens ~0,3 Kern über 10 s.';
-    liveModeNote.hidden = false;
   };
   const renderScanLive = () => {
     const s = scanLive;
