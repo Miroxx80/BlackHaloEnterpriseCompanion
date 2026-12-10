@@ -14,7 +14,7 @@
 - Größen (min bis max):
   - Knopf 80×60 bis 800×600, Standard 160×130, hervorgehoben 330×270
   - Ordner mindestens so groß wie der Inhalt, höchstens 4000×4000
-  - Panel 200×120 bis 4000×2000, Log-Standard 300×400
+  - Panel 200×120 bis 4000×2000, Log-Standard 300×210
 - Mengen: 12 Ordner, 24 Knöpfe je Ordner, 48 lose Knöpfe, jedes Panel höchstens einmal.
 - Maßstab bis 55 % der Layoutbreite. Automatische Anordnung ab 900 px Flächenbreite. Handy: Knöpfe ab 250 px Breite über die ganze Reihe.
 - Pfeiltasten 5 px, mit Umschalt 50 px, Strg+Pfeil ändert die Größe. Rasterlinien alle 50 px.
@@ -104,7 +104,7 @@ GRID = 5; GAP = 10; COLUMN_MIN = 530; AUTO_MIN = 900; SCALE_MIN = 0.55; WIDE_FRO
 LIMITS = { button: {minW:80,minH:60,maxW:800,maxH:600}, folder: {minW:200,minH:140,maxW:4000,maxH:4000},
            panel: {minW:200,minH:120,maxW:4000,maxH:2000}, folders:12, perFolder:24, loose:48, area:10000 }
 FOLDER = { left:15, top:65, right:15, bottom:15, head:50 }
-SIZES  = { button:{w:160,h:130}, guarded:{w:330,h:270}, folder:{w:360,h:210}, log:{w:300,h:400}, instruments:{h:310}, ship:{h:450} }
+SIZES  = { button:{w:160,h:130}, guarded:{w:330,h:270}, folder:{w:360,h:210}, log:{w:300,h:210}, instruments:{h:310}, ship:{h:450} }
 snap(v): number            // nächstes Vielfaches von 5
 snapDown(v): number
 overlaps(a: Box, b: Box): boolean                        // Berühren zählt nicht
@@ -201,7 +201,7 @@ Regeln:
   - Mit Telemetrie zuerst `instruments`, dann `ship`, je `min(W, 4000)` breit, 10 px Abstand.
   - Spaltenzahl `n = max(1, floor((W+10)/540))`, Spaltenbreite `snapDown((W − (n−1)·10)/n)`.
   - Ordner in Listenreihenfolge in die kürzeste Spalte, bei Gleichstand die linke. Knöpfe darin der Reihe nach per `freeSpot` in Spaltenbreite − 30. Ordnerhöhe = `folderMin(...).h`.
-  - Danach lose Knöpfe per `freeSpot` über die volle Breite unter allen Spalten, danach `log` in Spaltenbreite (höchstens 4000) × 400 in die kürzeste Spalte. Gibt es lose Knöpfe, beginnen alle Spalten unter ihnen.
+  - Danach lose Knöpfe per `freeSpot` über die volle Breite unter allen Spalten, danach `log` in Spaltenbreite (höchstens 4000) × 210 in die kürzeste Spalte. Gibt es lose Knöpfe, beginnen alle Spalten unter ihnen.
   - Ohne Telemetrie kommen vorhandene `instruments` und `ship` unter alles.
 - **`arrange`**:
   - Mit Positionen: `L` = rechter Rand der sichtbaren Elemente. `L ≤ avail` → Maßstab 1. `avail/L ≥ 0.55` → dieser Maßstab. Sonst `stack`.
@@ -211,9 +211,9 @@ Regeln:
 - **`stack`**: mit Positionen nach `y`, dann `x`, ohne Positionen in Listenreihenfolge. Dasselbe gilt im Ordner. Ordner und Panels sind `wide`, Knöpfe ab 250 px `buttonSize(...).w`.
 
 - [ ] Fehlschlagende Tests. Für LIVE die Vorlage in Version 2 im Test nachbauen (Ordner mit 5, 3, 7, 2, 1 Knöpfen, der erste hervorgehoben):
-  - „LIVE 1600 ohne Telemetrie“, Ordner als `[x,y,w,h]`: start `[0,0,795,350]`, flight `[805,0,795,210]`, ship `[805,220,795,350]`, power `[0,360,795,210]`, defense `[0,580,795,210]`, log `[805,580,795,400]`, instruments `[0,990,1600,310]`, Schiffs-Panel `[0,1310,1600,450]`
+  - „LIVE 1600 ohne Telemetrie“, Ordner als `[x,y,w,h]`: start `[0,0,795,350]`, flight `[805,0,795,210]`, ship `[805,220,795,350]`, power `[0,360,795,210]`, defense `[0,580,795,210]`, log `[805,580,795,210]`, instruments `[0,800,1600,310]`, Schiffs-Panel `[0,1120,1600,450]`
   - Knöpfe in start: 0/0, 340/0, 510/0, 340/140, 510/140
-  - „PTU 1600 mit Telemetrie“ (ein Ordner mit 4 Knöpfen): instruments `[0,0,1600,310]`, ship `[0,320,1600,450]`, Ordner `[0,780,795,210]`, log `[805,780,795,400]`
+  - „PTU 1600 mit Telemetrie“ (ein Ordner mit 4 Knöpfen): instruments `[0,0,1600,310]`, ship `[0,320,1600,450]`, Ordner `[0,780,795,210]`, log `[805,780,795,210]`
   - Spaltenzahl: 900 → 1, 1069 → 1, 1070 → 2 (Breite 530); bei 2400 sind Panels 2400 breit
   - „Maßstab“ bei Layoutbreite 1600: avail 1600 → 1; 970 → 0.60625 und `width` 1600; 880 → 0.55 fest; 879 → `stack`
   - „Ohne Positionen“: 900 → `fixed`, 899 → `stack`
@@ -326,7 +326,7 @@ Jedes Element auf der Fläche ist ein `.tile` mit `data-ref="button:x"`.
   - CSS: volle Breite für `.view` und `.banner` nur unter `body[data-view="controls"]`.
   - Die Statuszeile bleibt unter dem Seitenkopf. Der Bearbeitungsmodus nutzt vorerst die alte Gruppenansicht, die Fläche ist dabei ausgeblendet.
 - [ ] PRÜFBEFEHL → grün
-- [ ] Browser bei 1920, 1280 und 390 px (Aufbau siehe Aufgabe 9): Seite gefüllt, kein waagerechtes Scrollen, Knopf drückt, Ordner einklappen überlebt Neuladen, Mining-Seite weiter 1180 px breit
+- [ ] Browser bei 1920, 1280 und 390 px (Aufbau siehe Aufgabe 9): Seite gefüllt, kein waagerechtes Scrollen, Knopf drückt, Ordner einklappen überlebt Neuladen, Mining-Seite unverändert
 - [ ] Commit: `Controls: Seite als Rasterfläche in voller Breite`
 
 ## Aufgabe 7: Bearbeiten ohne Ziehen

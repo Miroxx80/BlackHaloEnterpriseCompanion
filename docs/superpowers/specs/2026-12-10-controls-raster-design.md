@@ -46,7 +46,7 @@ Alles auf der Controls-Seite unter dem Seitenkopf liegt auf einer Fläche mit 5-
 |---|---|---|
 | Knopf | 160 × 130, hervorgehoben 330 × 270 | 80 × 60 bis 800 × 600 |
 | Ordner | passend zum Inhalt | mindestens so groß wie der Inhalt, höchstens 4000 × 4000 |
-| Panel „Rückmeldung“ (Log) | 300 × 400 | 200 × 120 bis 4000 × 2000, Inhalt scrollt |
+| Panel „Rückmeldung“ (Log) | 300 × 210 | 200 × 120 bis 4000 × 2000, Inhalt scrollt |
 | Panels „Instrumente“ und „Schiffsansicht“ (nur mit Telemetrie, PTU) | volle Breite | wie Log |
 
 - **Knöpfe** liegen lose auf der Fläche oder in einem Ordner. Bei kleinen Größen entfallen zuerst Zusatztext, dann Symbol; Name und Taste bleiben, lange Texte werden gekürzt.
