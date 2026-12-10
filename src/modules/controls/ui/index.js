@@ -7,6 +7,7 @@ import { attachDrag } from './drag.js';
 import { createPressLock } from './pressLock.js';
 import { createFeedback } from './feedback.js';
 import { createTelemetryPanels } from './telemetryPanels.js';
+import { createCanvas } from './canvas.js';
 import { keyButton, keyMeta } from './tiles.js';
 
 const FLASH_MS = 220;
@@ -43,9 +44,13 @@ export async function mount(root, api) {
     button('Fertig', { variant: 'primary', iconName: 'check', onclick: () => save() }),
   );
 
-  const { alertEl, logEl, add: log, showAlert, showError, hideAlert, destroy: destroyFeedback } = createFeedback();
+  const { alertEl, logEl, add: log, showAlert, showError, hideAlert, destroy: destroyFeedback } = createFeedback({ onUncover: () => pressLock.release() });
 
+  const emptyEl = el('p', { class: 'empty', hidden: true }, 'Keine Knöpfe. Über „Bearbeiten“ Ordner und Knöpfe anlegen.');
+  let canvas = null; // Fläche der Normalansicht, entsteht mit dem ersten Layout
+  // Bis die Fläche selbst bearbeitbar ist, zeigt der Bearbeitungsmodus die Gruppenansicht
   const groupsEl = el('div', { class: 'ctl-groups' });
+  const editView = el('div', { class: 'editing', hidden: true }, groupsEl);
   let original = { version: 2, items: [] }; // Stand des Servers; layout und draft sind dessen Gruppen-Sicht (v1Bridge.js)
   let layout = toGroups(original);
   let rev = 0;
@@ -63,12 +68,10 @@ export async function mount(root, api) {
   let reloadPending = false; // Treiber oder Telemetrie haben während der Bearbeitung gewechselt: danach neu laden
   let snapshot = null; // Telemetrie-Stand, nur bei telemetry !== 'off'
   let telemetryOn = false;
-  let renderTelemetry = () => {};
   const stateEls = new Map(); // id -> .key-state
   const availability = new Map(); // id -> true | false | null
 
-  const grid0 = el('div', { class: 'controls-grid' }, groupsEl, logEl);
-  root.append(head, editbar, alertEl, grid0);
+  root.append(head, editbar, alertEl, emptyEl, editView);
 
   function later(fn, ms) {
     const t = setTimeout(() => {
@@ -107,37 +110,37 @@ export async function mount(root, api) {
   });
 
   // ---- Verfügbarkeit (Treiber game-action) ----
-  function refreshAvailability() {
-    for (const [id, key] of els) {
-      const unavailable = availability.get(id) === false;
-      if (unavailable) key.setAttribute('aria-disabled', 'true');
-      else key.removeAttribute('aria-disabled');
-      const m = key.querySelector('.key-meta');
-      m.textContent = unavailable ? 'nicht verfügbar' : keyMeta(byId.get(id));
-      m.classList.toggle('na', unavailable);
-    }
+  function showAvailability(id) {
+    const b = byId.get(id);
+    const key = els.get(id);
+    if (!b || !key) return; // Ordner eingeklappt oder Knopf inzwischen gelöscht
+    const unavailable = availability.get(id) === false;
+    if (unavailable) key.setAttribute('aria-disabled', 'true');
+    else key.removeAttribute('aria-disabled');
+    const m = key.querySelector('.key-meta');
+    m.textContent = unavailable ? 'nicht verfügbar' : keyMeta(b);
+    m.classList.toggle('na', unavailable);
   }
   api.on('availability', (map) => {
     for (const [id, v] of Object.entries(map ?? {})) availability.set(id, v ?? null);
-    refreshAvailability();
+    for (const id of els.keys()) showAvailability(id);
   });
 
-  // ---- Telemetrie: Statuszeile, Instrumente, Zustand am Knopf ----
+  // ---- Telemetrie: Statuszeile, Instrumente, Schiffsansicht, Zustand am Knopf ----
+  function showState(id) {
+    const node = stateEls.get(id);
+    if (!node) return;
+    const s = buttonState(byId.get(id), snapshot);
+    node.className = `key-state tone-${s?.tone ?? 'unknown'}`;
+    node.textContent = s?.text ?? 'unbekannt';
+  }
+
   async function setupTelemetry(data) {
     const panels = createTelemetryPanels(data.telemetry);
     head.after(panels.statusEl);
-    alertEl.after(panels.instrumentsEl);
-    // Schiffsansicht: Knopfleiste zieht in das Panel um
-    panels.keysSlot.append(groupsEl);
-    grid0.prepend(panels.shipEl);
-
-    renderTelemetry = () => {
+    const showSnapshot = () => {
       panels.update(snapshot);
-      for (const [id, node] of stateEls) {
-        const s = buttonState(byId.get(id), snapshot);
-        node.className = `key-state tone-${s?.tone ?? 'unknown'}`;
-        node.textContent = s?.text ?? 'unbekannt';
-      }
+      for (const id of stateEls.keys()) showState(id);
     };
 
     try {
@@ -145,20 +148,26 @@ export async function mount(root, api) {
     } catch (err) {
       snapshot = { source: data.telemetry, status: 'error', reason: err.message || String(err), state: {}, hz: 0 };
     }
-    renderTelemetry();
+    showSnapshot();
     api.on('telemetry', (msg) => {
       snapshot = applyMessage(snapshot, msg);
-      renderTelemetry();
+      showSnapshot();
     });
+    return panels;
   }
 
   const pressLock = createPressLock({ isEditing: () => editing });
 
-  // ---- Layout: Gruppen und Knöpfe ----
+  // ---- Layout: Ordner und Knöpfe ----
   /** Einziger Weg zu einem Tastendruck: nie beim Bearbeiten oder Speichern, bei offenem Dialog oder gesperrtem Zeiger. */
   function press(b) {
     if (editing || saving || document.querySelector('dialog[open]') || pressLock.locked()) return;
-    if (availability.get(b.id) === false) {
+    // Die Fläche zeichnet während eines Klicks nicht neu: b ist der gezeigte Stand, der Server sendet schon den neuen.
+    const now = byId.get(b.id);
+    if (!now || now.key !== b.key || now.hold !== b.hold || now.action !== b.action) {
+      showAlert('Belegung wurde gerade geändert, bitte noch einmal drücken', { title: b.label });
+      canvas.render(original, false, true);
+    } else if (availability.get(b.id) === false) {
       showAlert('Diese Aktion ist im Spiel gerade nicht verfügbar', { title: b.label });
       blink(b.id, 'failed', FAILED_MS);
     } else if (!api.send('press', { id: b.id })) {
@@ -177,6 +186,9 @@ export async function mount(root, api) {
     });
     els.set(b.id, key);
     if (stateEl) stateEls.set(b.id, stateEl);
+    else stateEls.delete(b.id);
+    showAvailability(b.id);
+    showState(b.id);
     const node = editing
       ? el('div', { class: 'k-edit' }, key, el('span', { class: 'k-tools' }, tool('wrench', `${b.label} ändern`, () => editButton(b.id), `e:${b.id}`), tool('trash', `${b.label} löschen`, () => deleteButton(b.id))))
       : key;
@@ -209,26 +221,31 @@ export async function mount(root, api) {
     const add = editing
       ? el('button', { type: 'button', class: 'k-add', 'aria-label': `Knopf zu ${g.label} hinzufügen`, 'data-f': `a:${g.id}`, onclick: () => editButton(null, g.id) }, icon('plus'), 'Knopf')
       : null;
-    return panel({ idx: g.code, title: g.label, id: `h-ctl-${g.id}`, actions: tools }, el('div', { class: 'keys', 'data-group': g.id }, g.buttons.map(keyEl), add));
+    return panel({ idx: g.code, title: g.label, id: `h-ctl-edit-${g.id}`, actions: tools }, el('div', { class: 'keys', 'data-group': g.id }, g.buttons.map(keyEl), add));
   }
 
+  const buttonsOf = (v2) => v2.items.flatMap((i) => (i.type === 'folder' ? i.buttons : i.type === 'button' ? [i] : []));
+
   function render() {
-    const shown = editing ? draft : layout;
+    byId.clear();
+    for (const b of editing ? draft.groups.flatMap((g) => g.buttons) : buttonsOf(original)) byId.set(b.id, b);
+    editbar.hidden = editView.hidden = !editing;
+    editBtn.hidden = canvas.el.hidden = editing;
+    emptyEl.hidden = editing || original.items.some((i) => i.type !== 'panel');
+    if (editing) return renderGroups();
+    groupsEl.replaceChildren();
+    canvas.render(original, false);
+  }
+
+  function renderGroups() {
     const focused = document.activeElement?.dataset?.f; // Fokus über das Neuzeichnen retten (Tastaturbedienung)
-    for (const m of [els, byId, stateEls]) m.clear();
-    for (const g of shown.groups) for (const b of g.buttons) byId.set(b.id, b);
-    const [first, ...rest] = shown.groups.map(groupEl);
+    const [first, ...rest] = draft.groups.map(groupEl);
     groupsEl.replaceChildren(
-      ...(first ? [first] : editing ? [] : [el('p', { class: 'empty' }, 'Keine Knöpfe. Über „Bearbeiten“ Gruppen und Knöpfe anlegen.')]),
+      ...(first ? [first] : []),
       ...(rest.length ? [el('div', { class: 'ctl-rest' }, rest)] : []),
-      ...(editing ? [el('button', { type: 'button', class: 'g-add', 'data-f': 'g-add', onclick: () => editGroup(null) }, icon('plus'), 'Gruppe')] : []),
+      el('button', { type: 'button', class: 'g-add', 'data-f': 'g-add', onclick: () => editGroup(null) }, icon('plus'), 'Gruppe'),
     );
     if (focused) groupsEl.querySelector(`[data-f="${CSS.escape(focused)}"]`)?.focus();
-    grid0.classList.toggle('editing', editing);
-    editbar.hidden = !editing;
-    editBtn.hidden = editing;
-    renderTelemetry();
-    refreshAvailability();
   }
 
   // ---- Bearbeitungsmodus ----
@@ -316,10 +333,7 @@ export async function mount(root, api) {
       stopEdit(await request());
     } catch (err) {
       if (err.status === 409 && err.body?.layout) showConflict(err.body);
-      else {
-        showError(err, failTitle);
-        alertEl.scrollIntoView({ block: 'center' }); // „Fertig“ ist auch weiter unten erreichbar, die Meldung steht oben
-      }
+      else showError(err, failTitle);
     } finally {
       saving = groupsEl.inert = editbar.inert = false;
     }
@@ -348,6 +362,7 @@ export async function mount(root, api) {
     else if (d.rev !== baseRev) showConflict(d);
   }
   api.on('layout', (d) => {
+    if (loaded && !canvas) return location.reload(); // der Seitenaufbau war gescheitert
     received++;
     onRemoteLayout(d);
   });
@@ -381,7 +396,16 @@ export async function mount(root, api) {
       chip('Treiber', data.driver),
     );
     head.querySelector('.page-title').append(meta);
-    if (telemetryOn) await setupTelemetry(data);
+    const tm = telemetryOn ? await setupTelemetry(data) : null;
+    canvas = createCanvas({
+      profile,
+      telemetry: () => telemetryOn,
+      panels: { log: logEl, instruments: tm?.instrumentsEl, ship: tm?.shipEl },
+      buttonNode: keyEl,
+      folderTools: () => [],
+      panelTools: () => [],
+    });
+    root.append(canvas.el);
     loaded = true;
     takeLayout(early ?? data);
   } catch (err) {
@@ -392,6 +416,7 @@ export async function mount(root, api) {
   return () => {
     detachDrag?.();
     closeDialog();
+    canvas?.destroy();
     pressLock.destroy();
     destroyFeedback();
     for (const t of timers) clearTimeout(t);

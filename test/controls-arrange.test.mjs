@@ -38,14 +38,14 @@ function assertValid(layout, telemetry, where) {
 test('LIVE 1600 ohne Telemetrie', () => {
   const out = autoLayout(live(), 1600, false);
   assert.deepEqual(boxes(out), {
-    'panel:instruments': [0, 990, 1600, 310],
-    'panel:ship': [0, 1310, 1600, 450],
+    'panel:instruments': [0, 800, 1600, 310],
+    'panel:ship': [0, 1120, 1600, 450],
     'folder:start': [0, 0, 795, 350],
     'folder:flight': [805, 0, 795, 210],
     'folder:ship': [805, 220, 795, 350],
     'folder:power': [0, 360, 795, 210],
     'folder:defense': [0, 580, 795, 210],
-    'panel:log': [805, 580, 795, 400],
+    'panel:log': [805, 580, 795, 210],
   });
   assert.deepEqual(get(out, 'folder:start').buttons.map(boxOf), [
     [0, 0, 330, 270], [340, 0, 160, 130], [510, 0, 160, 130], [340, 140, 160, 130], [510, 140, 160, 130],
@@ -56,7 +56,7 @@ test('PTU 1600 mit Telemetrie', () => {
     'panel:instruments': [0, 0, 1600, 310],
     'panel:ship': [0, 320, 1600, 450],
     'folder:main': [0, 780, 795, 210],
-    'panel:log': [805, 780, 795, 400],
+    'panel:log': [805, 780, 795, 210],
   });
 });
 test('Spaltenzahl', () => {
@@ -79,9 +79,9 @@ test('Lose Knöpfe liegen unter allen Spalten, das Log darunter', () => {
     'folder:g': [805, 780, 795, 210],
     'button:a': [0, 1000, 160, 130],
     'button:b': [170, 1000, 330, 270],
-    'panel:log': [0, 1280, 795, 400],
+    'panel:log': [0, 1280, 795, 210],
   });
-  assert.deepEqual(boxes(autoLayout(layoutOf(button('a'), panel('log')), 900, false)), { 'button:a': [0, 0, 160, 130], 'panel:log': [0, 140, 900, 400] });
+  assert.deepEqual(boxes(autoLayout(layoutOf(button('a'), panel('log')), 900, false)), { 'button:a': [0, 0, 160, 130], 'panel:log': [0, 140, 900, 210] });
   assert.deepEqual(autoLayout(layoutOf(), 900, true).items, []);
 });
 test('Vorlagen und größte Version-1-Layouts: nichts überlappt, der Server nimmt sie an', () => {

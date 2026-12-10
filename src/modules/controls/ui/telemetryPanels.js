@@ -24,5 +24,5 @@ export function createTelemetryPanels(source) {
     ship.update(snap);
   }
 
-  return { statusEl, instrumentsEl, shipEl: ship.el, keysSlot: ship.keysSlot, update };
+  return { statusEl, instrumentsEl, shipEl: ship.el, update };
 }

@@ -15,7 +15,7 @@ export const LIMITS = {
 export const FOLDER = { left: 15, top: 65, right: 15, bottom: 15, head: 50 };
 export const SIZES = {
   button: { w: 160, h: 130 }, guarded: { w: 330, h: 270 }, folder: { w: 360, h: 210 },
-  log: { w: 300, h: 400 }, instruments: { h: 310 }, ship: { h: 450 },
+  log: { w: 300, h: 210 }, instruments: { h: 310 }, ship: { h: 450 },
 };
 /** Panels, die nur mit Telemetrie gezeigt werden. */
 export const TELEMETRY_PANELS = ['instruments', 'ship'];

@@ -360,6 +360,9 @@ body.offline .live i { background: var(--text-faint); animation: none; }
 
 
 /* ===================== Controls ===================== */
+/* Nur hier die ganze Breite. Fester Platz für die Bildlaufleiste, sonst springt der Maßstab, wenn sie kommt und geht */
+body[data-view="controls"] :is(.view, .banner) { max-width: none; }
+html:has(body[data-view="controls"]) { scrollbar-gutter: stable; }
 .ctl-groups { display: grid; gap: 20px; }
 .ctl-rest { columns: 2; column-gap: 20px; }
 .ctl-rest > .panel { break-inside: avoid; margin-bottom: 20px; }
@@ -408,6 +411,95 @@ body.offline .key { opacity: .55; }
 .key:active .key-state, .key.flash .key-state { color: var(--on-amber); }
 .key[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
 .key-meta.na { color: var(--warn); }
+
+/* Controls: Fläche. Plätze und Größen setzt canvas.js, die --folder-Maße kommen aus geometry.js */
+.canvas-area { position: relative; transform-origin: 0 0; }
+.canvas-area.is-fixed .tile { position: absolute; }
+.canvas-area.is-stack, .is-stack .folder-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.is-stack .wide { grid-column: 1 / -1; }
+.canvas-ghost { position: absolute; z-index: 5; border: 2px dashed var(--amber); background: color-mix(in srgb, var(--amber) 14%, transparent); pointer-events: none; }
+
+/* Ordner: Rahmen als Innenschatten, damit die Knöpfe genau auf dem Raster liegen */
+.folder { height: 100%; border: 0; box-shadow: inset 0 0 0 1px var(--line); }
+.folder::before { top: 0; left: 0; }
+.folder > .panel-head { height: var(--folder-head); min-height: 0; padding: 0 12px 0 0; }
+.folder h2 { align-self: stretch; align-items: center; min-width: 0; padding-left: 18px; }
+.folder h2:has(> .folder-toggle) { padding: 0; }
+.folder > .panel-head:has(.folder-toggle) { padding: 0; }
+.folder-toggle { display: flex; align-items: center; gap: 10px; width: 100%; height: 100%; min-width: 0; padding: 0 16px 0 18px; border: 0; background: transparent; text-align: left; letter-spacing: inherit; text-transform: inherit; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: background .15s var(--ease); }
+.folder-toggle:hover { background: var(--s2); }
+.folder-toggle:focus-visible { outline-offset: -2px; }
+.folder-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-count { flex: none; font-family: var(--font-body); font-size: var(--fs-xs); letter-spacing: .02em; text-transform: none; color: var(--text-faint); font-weight: 400; }
+.folder-toggle .ic { color: var(--text-faint); transition: transform .15s var(--ease); }
+.folder-toggle:hover .ic { color: var(--text); }
+.folder-toggle[aria-expanded="false"] .ic { transform: rotate(180deg); }
+.is-fixed .folder-body { position: absolute; left: var(--folder-left); top: var(--folder-top); }
+.is-stack .folder-body { padding: 12px; }
+.is-target > .folder { box-shadow: inset 0 0 0 2px var(--amber); }
+
+/* Panels: Kopf fest, Inhalt scrollt */
+.tile-panel { container-type: inline-size; }
+.tile-panel > .panel { display: flex; flex-direction: column; height: 100%; }
+.tile-panel > .panel > .panel-head { flex: none; min-height: calc(var(--folder-head) - 1px); }
+.tile-panel > .panel > :not(.panel-head) { min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.tile-panel .panel-body { margin: 0; padding: 15px; }
+/* Feste Höhe, sonst rutschen mit jedem Eintrag die Knöpfe darunter weiter */
+.is-stack [data-ref="panel:log"] { height: 210px; }
+
+/* Knöpfe füllen ihren Platz. Wird er klein, entfallen erst Hinweis und Zustand, dann das Symbol */
+.tile-button { container-type: size; }
+.is-stack .tile-button { height: 130px; }
+.is-stack .tile-button.wide:has(> .key-guard) { height: 180px; }
+.tile .key-guard { height: 100%; }
+.tile .key { width: 100%; height: 100%; min-height: 0; padding: 12px 14px; gap: 4px; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); }
+.tile .key-top { min-width: 0; }
+.tile .keycap { display: block; min-width: 34px; max-width: 100%; margin-left: auto; line-height: 26px; text-align: center; overflow: hidden; text-overflow: ellipsis; }
+.tile .keycap-action, .tile .keycap.missing { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-width: 0; line-height: 1.15; text-align: right; }
+.tile .key-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; hyphens: auto; font-size: 18px; letter-spacing: .06em; }
+.tile .key-state { margin-top: 3px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile .key-meta { min-height: 0; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container (min-width: 250px) and (min-height: 180px) {
+  .tile .key { padding: 16px 18px; }
+  .tile .key .ic-l { width: 36px; height: 36px; }
+  .tile .key-name { font-size: 26px; }
+}
+@container (min-height: 240px) {
+  .tile .key-name { -webkit-line-clamp: 3; }
+}
+@container (max-height: 239.9px) and (min-width: 250px) {
+  .tile .key:has(.key-state) .key-name { -webkit-line-clamp: 1; }
+}
+@container (max-height: 179.9px) {
+  .tile .key-guard { padding: 6px; }
+  .tile .key-guard .key { padding: 8px 12px; }
+}
+@container (max-height: 149.9px) {
+  .tile .key:has(.key-state):has(.key-meta:not(:empty)) .key-name { -webkit-line-clamp: 1; }
+}
+@container (max-height: 129.9px) {
+  .tile .key:is(:has(.key-state), :has(.key-meta:not(:empty))) .key-name { -webkit-line-clamp: 1; }
+  .tile .key:has(.key-state) .key-meta { display: none; }
+}
+@container (max-height: 109.9px) or (max-width: 119.9px) {
+  .tile .key { padding: 10px 12px; }
+  .tile .key-state, .tile .key-meta { display: none; }
+}
+@container (max-height: 109.9px) {
+  .tile .key-guard { padding: 4px; }
+  .tile .key .key-name { -webkit-line-clamp: 1; }
+}
+@container (max-height: 89.9px) or (max-width: 109.9px) {
+  .tile .key-top .ic { display: none; }
+  .tile .key-name { font-size: 16px; }
+}
+@container (max-height: 89.9px) {
+  .tile .key { padding: 7px 10px; gap: 2px; }
+  .tile .key-guard .key { padding: 5px 8px; }
+  .tile .keycap { height: 20px; min-height: 0; padding: 0 6px; border-bottom-width: 2px; font-size: 11px; line-height: 17px; }
+  .tile .keycap-action, .tile .keycap.missing { font-size: 10px; -webkit-line-clamp: 1; }
+}
+
 /* Controls: Bearbeitungsmodus */
 /* Klebt beim Scrollen oben (Handy: unter der Kopfzeile, siehe unten) */
 .editbar { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin: -6px 0 20px; padding: 10px 12px 10px 26px; background: color-mix(in srgb, var(--amber) 10%, var(--s1)); border: var(--bw) solid color-mix(in srgb, var(--amber) 55%, transparent); }
@@ -460,7 +552,6 @@ dialog.dlg::backdrop { background: rgba(5, 6, 8, .72); }
 .tm-status.is-warn .led { background: var(--warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 22%, transparent); }
 .tm-status.is-bad { color: var(--bad); }
 .tm-status.is-bad .led { background: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 22%, transparent); }
-.panel:has(> .panel-body > .inst-grid) { margin-bottom: 20px; }
 .inst-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 .inst { display: grid; gap: 4px; padding: 10px 12px; background: var(--bg-deep); border: var(--bw) solid var(--line); min-width: 0; }
 .inst-label { font-family: var(--font-head); font-size: var(--fs-xs); font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--text-faint); }
@@ -484,6 +575,15 @@ dialog.dlg::backdrop { background: rgba(5, 6, 8, .72); }
 .ship-img.is-outline { width: 100%; aspect-ratio: 400 / 240; background: currentColor; -webkit-mask: var(--ship-mask) center / contain no-repeat; mask: var(--ship-mask) center / contain no-repeat; }
 .ship-title { margin: 0; font-family: var(--font-head); font-stretch: 87.5%; font-weight: 700; font-size: 16px; letter-spacing: .1em; text-transform: uppercase; color: var(--text); }
 .ship-hint { margin: 0; font-family: var(--font-head); font-weight: 600; font-size: 16px; letter-spacing: .08em; text-align: center; overflow-wrap: anywhere; }
+/* Etwas flacher, damit die Instrumente in die Standardhöhe des Panels passen */
+.tile-panel .inst-grid > .inst { align-content: start; gap: 2px; padding: 7px 12px; }
+/* Schmales Panel: Der Aufbau richtet sich nach der Breite des Panels, nicht des Fensters */
+@container (max-width: 480px) {
+  .inst-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .ship-main { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ship-stage { grid-column: 1 / -1; grid-row: 1; min-height: 150px; }
+  .ship-fields { grid-row: 2; }
+}
 
 .alert { position: relative; display: flex; align-items: center; gap: 12px; margin: 0 0 16px; padding: 12px 10px 12px 28px; background: color-mix(in srgb, var(--bad) 12%, var(--s1)); border: var(--bw) solid color-mix(in srgb, var(--bad) 60%, transparent); }
 .alert::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 12px; background: repeating-linear-gradient(-45deg, var(--bad) 0 5px, var(--bg) 5px 10px); }
@@ -491,7 +591,10 @@ dialog.dlg::backdrop { background: rgba(5, 6, 8, .72); }
 .alert p { margin: 0; flex: 1; font-size: 14px; }
 .alert b { font-family: var(--font-head); letter-spacing: .08em; text-transform: uppercase; color: var(--bad); margin-right: 4px; }
 
-.controls-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
+/* Meldung der Controls-Seite: schwebt über dem Inhalt, damit kein Knopf unter dem Finger wegrutscht */
+.ctl-alert { position: fixed; z-index: 15; top: 16px; left: calc(var(--rail-w) + 32px); right: 32px; width: fit-content; max-width: 640px; margin: 0 auto; box-shadow: 0 8px 28px rgba(0, 0, 0, .6); }
+.ctl-alert p { min-width: 0; overflow-wrap: anywhere; }
+
 .log { list-style: none; margin: 0; padding: 6px 0; font-size: var(--fs-s); }
 .log li { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 16px; }
 .log kbd { font-family: var(--font-mono); font-size: 12px; color: var(--text-faint); margin-left: 4px; }
@@ -528,9 +631,6 @@ dialog.dlg::backdrop { background: rgba(5, 6, 8, .72); }
 .lead { max-width: 68ch; margin: 0 0 20px; color: var(--text-dim); }
 
 /* ===================== Tablet: schmale Icon-Leiste ===================== */
-@media (max-width: 1099px) {
-  .controls-grid { grid-template-columns: minmax(0, 1fr); }
-}
 @media (max-width: 899px) {
   :root { --rail-w: 92px; }
   .brand { justify-content: center; padding: 16px 0; }
@@ -613,6 +713,7 @@ dialog.dlg::backdrop { background: rgba(5, 6, 8, .72); }
   /* Klebende Leiste kompakt, damit die Kacheln Platz behalten; top = Höhe von .topbar */
   .editbar { top: calc(53px + env(safe-area-inset-top)); gap: 6px 8px; padding: 8px 10px 8px 22px; }
   .editbar p { flex-basis: 100%; font-size: 13px; line-height: 1.35; }
+  .ctl-alert { top: calc(61px + env(safe-area-inset-top)); left: max(16px, env(safe-area-inset-left)); right: max(16px, env(safe-area-inset-right)); }
   .editbar .btn { min-height: 40px; height: 40px; padding: 0 10px; font-size: 13px; }
   .editing .ctl-groups button { scroll-margin-top: 210px; }
   .keys { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px; }
@@ -620,10 +721,6 @@ dialog.dlg::backdrop { background: rgba(5, 6, 8, .72); }
   .key-label { font-size: 17px; }
   .key .ic-l { width: 28px; height: 28px; }
   .key-guard .key-label { font-size: 22px; }
-  .inst-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .ship-main { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ship-stage { grid-column: 1 / -1; grid-row: 1; min-height: 150px; }
-  .ship-fields { grid-row: 2; }
   .tm-status { font-size: 13px; padding: 8px 12px; }
 
   .qr { width: 180px; height: 180px; }

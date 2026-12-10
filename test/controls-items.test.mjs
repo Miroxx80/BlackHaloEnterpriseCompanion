@@ -155,7 +155,7 @@ test('Neue Elemente: erster freier Platz, Standardgröße, Größe eingerastet',
   let l = addFolder(layoutOf(), { id: 'f', label: 'F', code: 'FF' }, ctx);
   assert.deepEqual(l.items, [{ type: 'folder', id: 'f', label: 'F', code: 'FF', buttons: [], ...box(0, 0, 360, 210) }]);
   l = addPanel(l, 'log', ctx);
-  assert.deepEqual(at(l, 'panel:log'), [370, 0, 300, 400]);
+  assert.deepEqual(at(l, 'panel:log'), [370, 0, 300, 210]);
   assert.deepEqual(addPanel(l, 'log', ctx), l, 'jedes Panel höchstens einmal');
   l = addButton(l, { id: 'a', label: 'A', key: 'n' }, null, ctx);
   assert.deepEqual(find(l, ref('button:a')).item, { type: 'button', id: 'a', label: 'A', key: 'n', ...box(680, 0) });
