@@ -3,7 +3,7 @@
 // Modus "Sparsam" (Verhalten bis 0.3.10) stehen unverändert in test/live-scan.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -33,7 +33,8 @@ function slowRun(seq, f = 1, tick = 7) {
 
 test('S12 Sparmodus-Fix: normale warme Lesungen (Median ~0,8 s) nie im alten Takt, langsamer PC weiter', () => {
   // Bis 0.3.10 entschied die teuerste der letzten 10 Lesungen mit Faktor 0,8: dieselbe Folge lief 16/32 Lesungen im
-  // alten Takt. Jetzt Median mit 0,85 (Schwelle bei Prüfungen à 7 ms: 1156 ms Median).
+  // alten Takt. Jetzt typicalWarm mit 0,85 (Schwelle bei Prüfungen à 7 ms: 1156 ms; erst Median, nach dem Bugtest
+  // 0.3.11 das Mittel mit der teuersten durch die zweitteuerste ersetzt).
   assert.equal(slowRun(WARM_REAL).on, 0, 'echte Folge ×1');
   assert.equal(slowRun(WARM_REAL, 1.15).on, 0, 'echte Folge ×1,15');
   // ×1,5 (langsamer PC, Median der Folge ~1,2 s): die teuren Abschnitte im alten Takt (gemessen 22/33)
@@ -127,20 +128,36 @@ test('V2 Grün nur über die Abstimmung: vor PAIR_HOLD_MS kein grünes Feld, dan
   assert.deepEqual(scan, ws);
 });
 
-test('V3 Y + Rücknahme: getippte Masse wird bei einer unsicheren Meldung vorläufig gelb, nach dem Paar wieder grün', () => {
+test('V3 Y + Rücknahme: getippte Masse wird bei einer Vorschau vorläufig gelb, zurück auf dem Stein wieder grün', () => {
   const { v, scan: a } = powerWithA();
-  let scan = type(v, a, 'mass', '8095');
+  let scan = { ...type(v, a, 'mass', '8095'), ocrSample: 'sA' };
   let s;
-  // Gemeldete Lesung von A, alle Zahlen gelb (kein sicherer Anker): nicht sameRockStrict -> Vorschau
+  // Schwache gemeldete Lesung von A (alle Zahlen gelb, kein Anker, nichts deutlich anders): keine Vorschau (Bugtest
+  // 0.3.11, Befund 3), nur P: nicht sicher gleich gelesene Zahlen gelb, die Eingabe bleibt grün, Kennung bleibt
   ({ s, scan } = step(v, scan, read({}, NUMBERS_A), 4000, true));
   assert.equal(s.kind, 'preview');
+  assert.equal(s.fresh, false);
+  assert.equal(scan.ocrSample, 'sA');
+  assert.equal(scan.marks.mass, undefined);
+  assert.equal(scan.marks.scu, 'check');
+  // Gemeldete Lesung eines anderen Steins: Vorschau, Eingabe vorläufig gelb (Wert unverändert)
+  ({ s, scan } = step(v, scan, read(B), 5000, true));
+  assert.equal(s.kind, 'preview');
+  assert.equal(s.fresh, true);
   assert.equal(scan.mass, '8095', 'Wert unverändert');
   assert.equal(scan.marks.mass, 'check', 'vorläufig gelb');
-  for (const at of [5000, 6000, 7000]) {
+  scan.ocrSample = 'sB'; // index.ts: Kennung der Vorschau
+  // Wieder A mit sicherem Anker: Stand von vor der Vorschau (mit Kennung), Eingabe wieder grün
+  ({ s, scan } = step(v, scan, read({}), 6000, true));
+  assert.equal(s.kind, 'update');
+  assert.equal(scan.ocrSample, 'sA', 'Kennung von A zurück');
+  assert.equal(scan.marks.mass, undefined, 'wieder grün');
+  assert.equal(scan.parts.length, 3);
+  for (const at of [7000, 8000, 9000, 10000]) {
     ({ s, scan } = step(v, scan, read({}), at));
     assert.equal(scan.mass, '8095', `${at}: Wert nie geändert`);
   }
-  assert.equal(scan.marks.mass, undefined, 'Paar desselben Steins: wieder grün');
+  assert.deepEqual(scan.marks, {});
   assert.ok(v.touched.fields.has('mass'), 'bleibt Eingabe');
 });
 
@@ -232,8 +249,9 @@ test('V7 gelbe Felder folgen der letzten Lesung, grüne nie', () => {
 });
 
 test('V8 unklar während einer Vorschau: Regel 5 übernimmt (sonst blieben die Felder dauerhaft gelb)', () => {
-  const unclear = { mass: '7479', parts: [part('9.97', '', ''), part('40.66', '', ''), part('49.37', 'inert', '')] };
-  const marks = ['mass', 'scu', 'parts.0.pct', 'parts.1.pct', 'parts.2.pct', 'parts.0.ore', 'parts.1.ore', 'parts.0.quality', 'parts.1.quality'];
+  // Andere Zeilenzahl (Vorschau), alle Zahlen gelb: weder Regel 2 noch sicher derselbe Stein
+  const unclear = { mass: '7479', parts: [part('9.97', '', ''), part('90.03', 'inert', '')] };
+  const marks = ['mass', 'scu', 'parts.0.pct', 'parts.1.pct', 'parts.0.ore', 'parts.0.quality'];
   const { v, scan: a } = powerWithA();
   let { s, scan } = step(v, a, read(unclear, marks), 4000, true);
   assert.equal(s.kind, 'preview');
@@ -241,6 +259,7 @@ test('V8 unklar während einer Vorschau: Regel 5 übernimmt (sonst blieben die F
   for (const at of [5000, 6000, 7000]) ({ s, scan } = step(v, scan, read(unclear, marks), at));
   assert.equal(s.kind, 'new', 'Regel 5 statt unklar/gleich');
   assert.equal(scan.mass, '7479');
+  assert.equal(v.power.newRock, false, 'nicht nach Regel 2: löst die Burst-Bremse nicht');
   // Sparsam (ohne Vorschau): erst nach UNCLEAR_REPLACE Paaren
   const w = new LiveScanVoter();
   let ws = empty();
@@ -251,6 +270,22 @@ test('V8 unklar während einer Vorschau: Regel 5 übernimmt (sonst blieben die F
     if (x.kind === 'new' || x.kind === 'update') ws = structuredClone(x.scan);
   }
   assert.equal(kinds.at(-1), 'unklar');
+  // Nur eine Zahl deutlich anders, gleiche Zeilen, kein Anker: keine Vorschau, P zeigt den Wert gelb, ersetzt wird
+  // wie in Sparsam nach UNCLEAR_REPLACE Paaren (Bugtest 0.3.11, Befund 3)
+  const one = { mass: '7479', parts: [part('9.97', '', ''), part('40.66', '', ''), part('49.37', 'inert', '')] };
+  const oneMarks = ['mass', 'scu', 'parts.0.pct', 'parts.1.pct', 'parts.2.pct', 'parts.0.ore', 'parts.1.ore', 'parts.0.quality', 'parts.1.quality'];
+  const x = powerWithA();
+  ({ s, scan } = step(x.v, x.scan, read(one, oneMarks), 4000, true));
+  assert.equal(s.fresh, false);
+  assert.equal(x.v.power.fresh, true, 'ohne Anker: für den Takt vielleicht ein neuer Stein (Burst läuft weiter)');
+  assert.equal(scan.mass, '7479');
+  assert.equal(scan.marks.mass, 'check');
+  const seen = [];
+  for (const at of [5000, 6000, 7000, 8000]) {
+    ({ s, scan } = step(x.v, scan, read(one, oneMarks), at));
+    seen.push(s.kind === 'none' ? s.why : s.kind);
+  }
+  assert.deepEqual(seen, ['wartet', 'wartet', 'unklar', 'new']);
 });
 
 test('V9 more/greened/greenable: Kennzahlen für den Takt, gelbe Eingaben halten nicht offen', () => {
@@ -258,7 +293,7 @@ test('V9 more/greened/greenable: Kennzahlen für den Takt, gelbe Eingaben halten
   v.setMode('power');
   let scan = empty();
   ({ scan } = step(v, scan, read({}), 0, true));
-  assert.deepEqual({ ...v.power }, { more: true, greened: 0, greenable: false, shown: true, fresh: true });
+  assert.deepEqual({ ...v.power }, { more: true, greened: 0, greenable: false, shown: true, fresh: true, newRock: false, anyGreen: false });
   ({ scan } = step(v, scan, read({}, ['scu']), 1000));
   assert.equal(v.power.greenable, false, 'wartet: noch kein Paar');
   ({ scan } = step(v, scan, read({}, ['scu']), 3000));
@@ -287,7 +322,7 @@ test('V10 "Alles geprüft" + Vorschau: alles vorläufig gelb, derselbe Stein wie
     v.userOps([{ op: 'unmark', sample: 's1' }], 's1');
     let s;
     let out;
-    ({ s, scan: out } = step(v, scan, read({}, NUMBERS_A), 4000, true));
+    ({ s, scan: out } = step(v, scan, read(B), 4000, true));
     assert.equal(s.kind, 'preview');
     assert.deepEqual({ ...out, marks: {} }, { ...scan, marks: {} }, 'Werte unverändert');
     assert.ok(fieldsOf(out).every((k) => k === 'gadget' || out.marks[k]), 'alles vorläufig gelb');
@@ -443,10 +478,16 @@ test('S5 Ende: alles grün, Panel weg, zweimal kein Panel; erste Lesung ohne Pan
   assert.equal(s.burstInfo.active, true, 'zweite Lesung mit Panel: weiter');
 });
 
-test('S6 langsame Lesungen: > 1,5 s beendet den Burst, Median über 1,5 s lässt ihn gar nicht beginnen', () => {
+test('S6 langsame Lesungen: > 1,5 s (Mittel der letzten zwei) beendet den Burst, Median über 1,5 s lässt ihn gar nicht beginnen', () => {
+  // Ein einzelner Ausreißer (1519 ms nach 700 ms) beendet ihn nicht (Bugtest 0.3.11, M1), zwei langsame hintereinander schon
   const s = primed();
-  burst(s, 2000, { wall: 1600 });
+  burst(s, 2000, { wall: 1519 });
+  assert.equal(s.burstInfo.active, true, 'ein Ausreißer: weiter');
+  follow(s, { wall: 1600 });
   assert.equal(s.burstInfo.endReason, 'Lesung > 1,5 s');
+  const one = primed();
+  burst(one, 2000, { wall: 2400 });
+  assert.equal(one.burstInfo.endReason, 'Lesung > 1,5 s', 'eine sehr langsame Lesung (Mittel mit 700 ms über 1,5 s)');
   const slow = new ScanScheduler({ mode: 'power', cpuShare: 1 });
   let t = 0;
   for (let i = 0; i < 5; i++) {
@@ -638,7 +679,7 @@ async function liveApp(dataRoot, screen, mining = {}) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Zeitleisten-Zeilen (ohne Zeit/Level/Bereich des Loggers). */
 const timelineOf = (lines) => lines.map((l) => l.replace(/^.*?\[mining\] /, '')).filter((l) => l.startsWith('Live-Zeitleiste'));
-const TIMELINE_LINE = /^Live-Zeitleiste (sparsam|power) E(\d+|-) L(\d+|-) (Änderung|Folge|entscheiden|verbessern|nachsehen) @\d\d:\d\d:\d\d\.\d{3} t\+(\d+|-) Lesung \d+ ms CPU \d+ ms -> [^·]+ grün \d+\/\d+ \(\+\d+\) gelb \d+( · (Folge in \d+ ms|Ende: [^,]+, weiter sparsam))?$/;
+const TIMELINE_LINE = /^Live-Zeitleiste (sparsam|power) E(\d+|-) L(\d+|-) (Änderung|Folge|entscheiden|verbessern|nachsehen) @\d\d:\d\d:\d\d\.\d{3} t\+(\d+|-) Lesung \d+ ms CPU \d+ ms -> [^·]+ grün \d+\/\d+ \([+-]\d+\) gelb \d+( · (Folge in \d+ ms|Ende: [^,]+, weiter sparsam))?$/;
 
 test('API1 POST /scan/live/mode: prüft, meldet, speichert, gilt nach Neustart, geht ohne Desktop-App', async () => {
   const dataRoot = mkdtempSync(join(tmpdir(), 'bh-live-power-'));
@@ -663,15 +704,29 @@ test('API1 POST /scan/live/mode: prüft, meldet, speichert, gilt nach Neustart, 
   a = await liveApp(dataRoot, null);
   try {
     assert.equal((await a.get('/scan/live')).mode, 'power');
-    assert.equal((await a.post('/scan/live/mode', { mode: 'sparsam' })).status, 200);
+    const saved = await a.post('/scan/live/mode', { mode: 'sparsam' });
+    assert.equal(saved.status, 200);
+    assert.equal(saved.body.warning, undefined);
     assert.equal((await a.get('/scan/live')).mode, 'sparsam');
     assert.ok(existsSync(join(dataRoot, 'mining', 'scan-live.json')));
   } finally {
     await a.stop();
   }
+  // Nicht beschreibbar (Ordner statt Datei): gilt bis zum Neustart, die Antwort sagt es (Bugtest 0.3.11, Befund 9)
+  const blocked = mkdtempSync(join(tmpdir(), 'bh-live-power-'));
+  mkdirSync(join(blocked, 'mining', 'scan-live.json'), { recursive: true });
+  a = await liveApp(blocked, null);
+  try {
+    const r = await a.post('/scan/live/mode', { mode: 'power' });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.mode, 'power');
+    assert.match(r.body.warning, /nicht gespeichert/);
+  } finally {
+    await a.stop();
+  }
 });
 
-test('API2 Power mit Stein A und B: Werte nach der ersten Lesung (gelb, ohne Kennung), Eingabe bleibt, grün nach dem Paar', async () => {
+test('API2 Power mit Stein A und B: Werte nach der ersten Lesung (gelb, eigene Kennung), Eingabe bleibt, grün nach dem Paar', async () => {
   const dataRoot = mkdtempSync(join(tmpdir(), 'bh-live-power-'));
   const screen = fakeScreen(await screenOf(ROCK_A));
   const a = await liveApp(dataRoot, screen);
@@ -681,14 +736,22 @@ test('API2 Power mit Stein A und B: Werte nach der ersten Lesung (gelb, ohne Ken
     await a.post('/scan/live', { on: true });
     const first = await a.waitFor((m) => m.type === 'mining:scan' && m.payload.origin === 'ocr-live');
     const pre = first.payload.scan;
-    assert.ok(!pre.ocrSample, 'Vorschau ohne Kennung');
+    // Seit dem Bugtest 0.3.11: Die Vorschau hat eine eigene Kennung, die Übernahme behält sie (Befund 4, I3)
+    assert.ok(pre.ocrSample, 'Vorschau mit Kennung');
     assert.ok(pre.mass !== '' && pre.parts.length > 1, 'Werte stehen nach der ersten Lesung');
     for (const k of ['mass', 'scu', 'resistance', 'instability']) if (pre[k] !== '') assert.equal(pre.marks[k], 'check', `${k} gelb`);
+    // Eingabe zu einem anderen (älteren) Stand: abgelehnt (409), auch während der Vorschau
+    assert.equal((await a.post('/scan', { origin: 'test', base: 'alt-1', ops: [{ op: 'set', field: 'scu', value: '1.11' }] })).status, 409);
     // Eigene Eingabe während der Vorschau
-    assert.equal((await a.post('/scan', { origin: 'test', base: '', ops: [{ op: 'set', field: 'mass', value: '3310' }] })).status, 200);
-    const adopted = await a.waitFor((m) => m.type === 'mining:scan' && m.payload.origin === 'ocr-live' && m.payload.scan.ocrSample);
-    assert.ok(adopted.at - first.at >= 2000, `grün erst nach dem Paar (${adopted.at - first.at} ms nach der Vorschau)`);
-    const scan = adopted.payload.scan;
+    assert.equal((await a.post('/scan', { origin: 'test', base: pre.ocrSample, ops: [{ op: 'set', field: 'mass', value: '3310' }] })).status, 200);
+    const nSeen = () => a.lines.filter((l) => l.includes('neuer Stein übernommen')).length;
+    for (const end = Date.now() + 40000; Date.now() < end && nSeen() < 1; ) await sleep(50);
+    assert.equal(nSeen(), 1, 'übernommen');
+    const adoptedAt = Date.now();
+    assert.ok(adoptedAt - first.at >= 2000, `grün erst nach dem Paar (${adoptedAt - first.at} ms nach der Vorschau)`);
+    const scan = (await a.get('/scan')).scan;
+    assert.equal(scan.ocrSample, pre.ocrSample, 'Übernahme behält die Kennung der Vorschau');
+    const adopted = { at: adoptedAt };
     assert.equal(scan.mass, '3310', 'Eingabe bleibt (eine Ziffer anders: kein Widerspruch, Regel 5)');
     // Grün wie beim Knopf "Screenshot einlesen" desselben Bilds (gelb höchstens dort, wo der Knopf auch gelb liefert)
     const manual = await (await fetch(`${a.base}/ocr`, { method: 'POST', headers: { 'content-type': 'image/png' }, body: await screenOf(ROCK_A) })).json();
@@ -696,12 +759,18 @@ test('API2 Power mit Stein A und B: Werte nach der ersten Lesung (gelb, ohne Ken
     assert.ok(Object.keys(scan.marks).every((k) => k === 'mass' || manual.marks[k]), `${Object.keys(scan.marks)} ⊆ ${Object.keys(manual.marks)}`);
     // Stein B: sofort Vorschau, dann neuer Stein
     await screen.set(await screenOf(ROCK_B));
-    const preB = await a.waitFor((m) => m.type === 'mining:scan' && m.payload.origin === 'ocr-live' && !m.payload.scan.ocrSample && m.at > adopted.at);
+    const preB = await a.waitFor((m) => m.type === 'mining:scan' && m.payload.origin === 'ocr-live' && m.payload.scan.ocrSample && m.payload.scan.ocrSample !== scan.ocrSample);
     assert.notEqual(preB.payload.scan.scu, scan.scu, 'Werte von B');
     assert.equal(preB.payload.scan.mass, '3310', 'Eingabe bleibt in der Vorschau (gelb)');
     assert.equal(preB.payload.scan.marks.mass, 'check');
-    const newB = await a.waitFor((m) => m.type === 'mining:scan' && m.payload.origin === 'ocr-live' && m.payload.scan.ocrSample && m.payload.scan.ocrSample !== scan.ocrSample);
-    assert.ok(newB.at > preB.at);
+    // Verspätete Eingabe zu Stein A während der Vorschau von B: abgelehnt (bis zum Bugtest 0.3.11 angenommen)
+    if ((await a.get('/scan')).scan.ocrSample === preB.payload.scan.ocrSample) {
+      assert.equal((await a.post('/scan', { origin: 'test', base: scan.ocrSample, ops: [{ op: 'set', field: 'scu', value: '9.99' }] })).status, 409);
+    }
+    for (const end = Date.now() + 40000; Date.now() < end && nSeen() < 2; ) await sleep(50);
+    assert.equal(nSeen(), 2, 'B übernommen');
+    const newB = { payload: { scan: (await a.get('/scan')).scan } };
+    assert.equal(newB.payload.scan.ocrSample, preB.payload.scan.ocrSample, 'Kennung der Vorschau von B');
     assert.notEqual(newB.payload.scan.mass, '3310', 'Paar eines anderen Steins (Regel 2): ersetzt wie in Sparsam');
     const tl = timelineOf(a.lines);
     assert.ok(tl.some((l) => l.startsWith('Live-Zeitleiste power E1 L1 ')), tl.slice(0, 3).join('\n'));
@@ -1412,4 +1481,198 @@ test('A6 langsamer PC (Kosten × 2,5): kein Burst, Lesungen und CPU wie Sparsam,
   // Gemessen: Lesungen gleich, höchstes Fenster 2,5 s CPU
   assert.ok(diffReads <= 1, `Lesungen Power/Sparsam bis ${diffReads} verschieden`);
   assert.ok(worst <= 3000 + 40 * 7, `höchstes 10-s-Fenster ${worst}`);
+});
+
+// ---------- Befunde aus dem Bugtest 0.3.11 (Sicherheit/Logik und UI) ----------
+test('BT1 Eingabe eine Ziffer neben der sicheren Lesung (vor dem ersten Stein, in der Vorschau) bleibt, keine zweite Übernahme', () => {
+  // Vor dem ersten Stein 8096 getippt, OCR liest 8095 sicher: bis 0.3.11-Bugtest ersetzte das nächste Paar die Eingabe
+  // (Regel 2 gegen den eigenen, als "sicher" gemerkten Wert) grün und mit zweiter Kennung
+  const v = new LiveScanVoter();
+  v.setMode('power');
+  let scan = type(v, empty(), 'mass', '8096');
+  let s;
+  const kinds = [];
+  for (let at = 0; at <= 12_000; at += 1000) {
+    ({ s, scan } = step(v, scan, read({}), at, at === 0));
+    kinds.push(s.kind);
+  }
+  assert.equal(kinds.filter((k) => k === 'new').length, 1, kinds.join(','));
+  assert.equal(scan.mass, '8096');
+  assert.equal(scan.marks.mass, 'check', 'Paar liest 8095: gelb');
+  // Während der Vorschau von B getippt (6375, OCR 6376)
+  const w = powerWithA();
+  let ws;
+  ({ scan: ws } = step(w.v, w.scan, read(B), 10_000, true));
+  ws = type(w.v, ws, 'mass', '6375');
+  const wk = [];
+  for (let at = 11_000; at <= 22_000; at += 1000) {
+    ({ s, scan: ws } = step(w.v, ws, read(B), at));
+    wk.push(s.kind);
+  }
+  assert.equal(wk.filter((k) => k === 'new').length, 1, wk.join(','));
+  assert.equal(ws.mass, '6375');
+  assert.equal(ws.marks.mass, 'check');
+});
+
+test('BT2 kurzer Blick auf Stein B (1–2 Lesungen, andere Zeilenzahl), dann zurück zu A: Stand von A mit Kennung, keine B-Werte', () => {
+  for (const n of [1, 2]) {
+    const { v, scan: a } = powerWithA();
+    let scan = { ...a, ocrSample: 'sA' };
+    let s;
+    for (let i = 0; i < n; i++) ({ scan } = step(v, scan, read(B), 4000 + i * 1000, i === 0));
+    assert.equal(scan.parts.length, 2, 'Vorschau zeigt B');
+    scan.ocrSample = 'sB';
+    ({ s, scan } = step(v, scan, read({}), 4000 + n * 1000, true));
+    assert.equal(s.kind, 'update');
+    assert.equal(scan.ocrSample, 'sA');
+    assert.equal(scan.parts.length, 3);
+    for (let at = 5000 + n * 1000; at < 40_000; at += 1000) ({ scan } = step(v, scan, read({}), at));
+    assert.deepEqual(scan, { ...a, ocrSample: 'sA' }, `${n}: nach der Rückkehr wieder ganz A (grün)`);
+  }
+  // Rückkehr ohne Meldung (Detektor übersieht sie): eine Lesung mit sicherem Anker genügt
+  const { v, scan: a } = powerWithA();
+  let { scan } = step(v, a, read(B), 4000, true);
+  ({ scan } = step(v, scan, read({}), 5000, false));
+  assert.equal(scan.parts.length, 3);
+  assert.equal(scan.mass, '8095');
+});
+
+test('BT3 Fehlalarm auf demselben Stein mit schwacher Lesung: keine Vorschau neu, keine Übernahme, Kennung bleibt; Regel 5 im unklar-Pfad löst die Bremse nicht', () => {
+  const { v, scan: a } = powerWithA();
+  let scan = { ...a, ocrSample: 'sA' };
+  let s;
+  const kinds = [];
+  for (let at = 4000; at < 64_000; at += 1000) {
+    const reported = at % 4000 === 0;
+    ({ s, scan } = step(v, scan, read({}, reported ? NUMBERS_A : []), at, reported));
+    kinds.push(s.kind + (s.fresh ? '*' : ''));
+  }
+  assert.ok(!kinds.includes('new') && !kinds.includes('preview*'), kinds.join(','));
+  assert.equal(scan.ocrSample, 'sA');
+  // Takt: Übernahme mit newRock false (Regel 5 im unklar-Pfad) setzt die Bremse nicht zurück
+  for (const newRock of [false, true]) {
+    const t = primed();
+    burst(t, 2000, { fresh: true, more: false, outcome: 'ruhig' });
+    burst(t, 4000, { fresh: true, more: false, outcome: 'ruhig', news: true, adopted: true, newRock });
+    t.tick(6000, 7);
+    assert.equal(t.decide(6000, ck(true, false)), newRock ? 'Änderung' : null, newRock ? 'Übernahme nach Regel 2: Bremse gelöst' : 'gebremst: kein Burst');
+  }
+});
+
+test('BT5 slowPc: Mittel der warmen Lesungen, teuerste durch zweitteuerste ersetzt (zweigeteilte Kosten alter Takt, Testrechner bis × 1,2 nie)', () => {
+  assert.equal(slowRun(WARM_REAL, 1.2).on, 0, 'Testrechner × 1,2');
+  const bi = Array.from({ length: 30 }, (_, i) => (i % 5 < 3 ? 800 : 2000)); // 60 % 0,8 s, 40 % 2,0 s
+  assert.ok(slowRun(bi).on >= 20, `zweigeteilt 60/40: ${slowRun(bi).on}/30 (Median: 0)`);
+  assert.equal(slowRun([800, 820, 790, 4000, 810, 805, 830, 800, 900, 880]).on, 0, 'ein großer Ausreißer');
+});
+
+test('BT6 Umschalten Power -> Sparsam mitten im Burst: Burst-Lesungen zählen danach im Sparsam-Konto', () => {
+  const s = primed();
+  burst(s, 2000);
+  follow(s);
+  const used = s.window.used(4000);
+  s.setMode('sparsam');
+  assert.ok(s.window.used(4000) >= used + 2 * 680 - 1, `${used} -> ${s.window.used(4000)}`);
+});
+
+test('BT7 Umschalten auf Sparsam während einer Vorschau: gilt erst nach der Vorschau (keine gelbe Eingabe, keine B-Zeilen, Eingabe zu B bleibt)', () => {
+  // a) zurück zu A: Eingabe wieder grün, Zeilen von A
+  let { v, scan: a } = powerWithA();
+  let scan = type(v, a, 'scu', '31.48');
+  ({ scan } = step(v, scan, read(B), 4000, true));
+  assert.equal(scan.marks.scu, 'check');
+  v.setMode('sparsam');
+  assert.equal(v.liveMode, 'power', 'Vorschau läuft noch');
+  for (let at = 5000; at < 15_000; at += 1000) ({ scan } = step(v, scan, read({}), at, at === 5000));
+  assert.equal(v.liveMode, 'sparsam');
+  assert.deepEqual(scan.marks, {});
+  assert.equal(scan.parts.length, 3);
+  // b) Eingabe während der Vorschau für B, dann Sparsam: das Paar von B behält sie (gelb, Paar liest 6376)
+  ({ v, scan: a } = powerWithA());
+  ({ scan } = step(v, a, read(B), 4000, true));
+  scan = type(v, scan, 'mass', '6375');
+  v.setMode('sparsam');
+  for (let at = 5000; at < 15_000; at += 1000) ({ scan } = step(v, scan, read(B), at));
+  assert.equal(v.liveMode, 'sparsam');
+  assert.equal(scan.mass, '6375');
+});
+
+test('BT10 Kostenschätzung im Anlauf: mit erst einer oder zwei warmen Messungen mindestens die kalte Lesung', () => {
+  const s = new ScanScheduler();
+  s.read(2500, 2500, 'nachsehen', { outcome: 'offen', panel: true, news: false, wall: 2500 });
+  s.read(15_000, 900, 'entscheiden', { outcome: 'ruhig', panel: true, news: true, adopted: true, wall: 900 });
+  assert.equal(s.warmCost, 2500);
+  s.read(20_000, 900, 'nachsehen', { outcome: 'ruhig', panel: true, news: false, wall: 900 });
+  s.read(25_000, 950, 'nachsehen', { outcome: 'ruhig', panel: true, news: false, wall: 950 });
+  assert.equal(s.warmCost, 950);
+});
+
+test('I1 Power: Eingabe in der gelben Phase (auch deutlich anders, über eine zweite Vorschau) wird nie durch die OCR ersetzt', () => {
+  for (const typed of ['12.34', '18.38']) {
+    const { v, scan: a } = powerWithA();
+    let { scan } = step(v, a, read(B, ['scu']), 4000, true);
+    scan = type(v, scan, 'scu', typed);
+    // Werte zählen noch: zweite Vorschau neu (gemeldet, nicht sicher A)
+    ({ scan } = step(v, scan, read({ ...B, mass: '3188' }, ['scu', 'mass']), 5000, true));
+    let s;
+    const kinds = [];
+    for (let at = 6000; at < 20_000; at += 1000) {
+      ({ s, scan } = step(v, scan, read(B), at));
+      kinds.push(s.kind);
+    }
+    assert.ok(kinds.includes('new'), kinds.join(','));
+    assert.equal(scan.scu, typed, `${typed}: Eingabe bleibt`);
+    assert.equal(scan.marks.scu, 'check', `${typed}: gelb (Paar liest 18.39)`);
+    assert.equal(scan.mass, '6376');
+  }
+});
+
+test('I2 Power: Eingabe zum alten Stein wandert nicht auf einen deutlich anderen Stein (Regel 2 wie Sparsam)', () => {
+  const { v, scan: a } = powerWithA();
+  let scan = type(v, a, 'scu', '99.99');
+  ({ scan } = step(v, scan, read(B, ['mass', 'parts.0.pct', 'parts.1.pct', 'parts.0.quality']), 4000, true));
+  let s;
+  const kinds = [];
+  for (let at = 5000; at < 30_000; at += 1000) {
+    ({ s, scan } = step(v, scan, read(B, ['mass', 'parts.0.pct', 'parts.1.pct', 'parts.0.quality']), at));
+    kinds.push(s.kind === 'none' ? s.why : s.kind);
+  }
+  assert.equal(scan.scu, '18.39', 'SCU von B');
+  assert.equal(kinds.filter((k) => k === 'new').length, 1, kinds.join(','));
+  assert.ok(kinds.slice(kinds.indexOf('new') + 1).every((k) => k !== 'unklar'), 'danach kein endloses "unklar"');
+  // Sparsam: dasselbe Ergebnis
+  const w = new LiveScanVoter();
+  let ws = empty();
+  for (const at of [0, 1000, 2000, 3000]) {
+    const x = w.next(read({}), ws, false, at);
+    if (x.kind === 'new') ws = structuredClone(x.scan);
+  }
+  ws = type(w, ws, 'scu', '99.99');
+  for (let at = 4000; at < 30_000; at += 1000) {
+    if (at === 4000) w.forgetPair();
+    const x = w.next(read(B, ['mass', 'parts.0.pct', 'parts.1.pct', 'parts.0.quality']), ws, at === 4000, at);
+    if (x.kind === 'new' || x.kind === 'update') ws = structuredClone(x.scan);
+  }
+  assert.equal(ws.scu, '18.39');
+});
+
+test('M1 Fehlalarm beendet den Burst nur, wenn der Stein schon Grün hat; M2 reset vergisst die Zeit der Änderung', () => {
+  let s = primed();
+  burst(s, 2000, { same: true, anyGreen: false });
+  assert.equal(s.burstInfo.active, true, 'Stein noch ganz gelb: weiterlesen');
+  s = primed();
+  burst(s, 2000, { same: true, anyGreen: true });
+  assert.equal(s.burstInfo.endReason, 'Fehlalarm');
+  assert.ok(s.burstInfo.episodeAt !== null);
+  s.reset();
+  assert.equal(s.burstInfo.episodeAt, null);
+});
+
+test('M3/8 Oberfläche: Hinweis zu beiden Stufen, Zahlen passen zum Konto (kurz bis ~0,9, über 10 s höchstens ~0,6)', () => {
+  const ui = readFileSync(new URL('../src/modules/mining/ui/index.js', import.meta.url), 'utf8');
+  assert.ok(!ui.includes('~0,7 Kern'));
+  assert.ok(ui.includes('kurz bis ~0,9 Kern, über 10 s höchstens ~0,6'));
+  assert.ok(ui.includes('Sparsam: wie bisher, höchstens ~0,3 Kern über 10 s.'));
+  assert.ok(!ui.includes('sobald sie zweimal gleich gelesen sind'));
+  assert.ok(ui.includes('scanLive.warning'), 'Warnung, wenn die Einstellung nicht gespeichert wurde');
 });

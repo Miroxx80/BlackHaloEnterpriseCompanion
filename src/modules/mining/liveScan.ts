@@ -44,23 +44,41 @@
  * 7. Leistung "Power" (seit 0.3.11, Mining 0.4.0; Standard ist "Sparsam" = Regeln 1–6 wie bisher): eine Anzeige-Schicht
  *    über derselben Abstimmung (nextPower). Grün entsteht weiter nur über Regel 1–6 (decide); die Schicht macht Felder
  *    nur gelb oder ändert Werte gelber Felder:
- *    - Vorschau: Nach einer gemeldeten Änderung, die nicht sicher derselbe Stein ist (sameRockStrict), beim ersten Stein,
- *      oder wenn zwei Lesungen ohne Meldung ein Paar bilden und beide deutlich anders sind als die grünen Felder
- *      (clearlyOther, der Detektor hat den Wechsel übersehen): Alle Felder ohne Eingabe zeigen die Lesung, alle gelb.
- *      Der bisherige Stein (für Regel 2) bleibt, bis die Abstimmung entscheidet.
+ *    - Vorschau: Nach einer gemeldeten Änderung, die nicht sicher derselbe Stein ist (sameRockStrict) und deutlich anders
+ *      als die grünen Felder liest (clearlyOther) oder eine andere Zeilenzahl hat, beim ersten Stein, oder wenn zwei
+ *      Lesungen ohne Meldung ein Paar bilden und beide deutlich anders sind als die grünen Felder (der Detektor hat den
+ *      Wechsel übersehen): Alle Felder ohne Eingabe zeigen die Lesung, alle gelb. Der bisherige Stein (für Regel 2)
+ *      bleibt, bis die Abstimmung entscheidet. Eine gemeldete Lesung ohne sicheren Zahlenanker, die nichts deutlich
+ *      anders liest, ist keine Vorschau, sondern P (Bugtest 0.3.11: sonst begann jede Meldung bei schwachen Lesungen eine
+ *      Vorschau, die nach Regel 5 als "neuer Stein" endete; neue Kennung, Fehlalarm-Bremse ausgehebelt).
+ *    - Zurück zum Stein: Liest während einer Vorschau eine Lesung sicher den bisherigen Stein (sameRockStrict), oder
+ *      endet die Vorschau im unklar-Pfad ohne Hinweis auf einen anderen Stein, kommt der Stand von vor der Vorschau
+ *      zurück (mit Kennung; Eingaben seit der Vorschau bleiben), danach P (grün bleibt nur, was die Lesung sicher gleich
+ *      liest, auch Resistenz/Instabilität: sameRockStrict hält auch ähnliche Steine für denselben). Sonst blieben
+ *      nach einem kurzen Blick auf Stein B dessen Zeilen gelb auf A stehen (Bugtest 0.3.11).
  *    - Y: Eingaben bleiben bei einer Vorschau stehen, werden aber vorläufig gelb (provisional). Die Abstimmung sieht sie
  *      ohne diese Markierung; bestätigt sie denselben Stein (Regel 3) oder entscheidet sie nach Regel 5, gelten deren
  *      Markierungen (die Eingabe wird wieder grün).
  *    - K: Ersetzt wird wie bisher nur mit Paar-Beleg (Regel 2). Während einer Vorschau gehören Eingaben von davor zum
- *      alten Stein (ersetzt), Eingaben seit der Vorschau zum neuen (Regel 5). Mit Eingaben zählt als Beleg nur, was der
- *      bisherige Stein sicher gelesen hatte (seine gelben Zahlen leer), oder eine andere Zeilenzahl / ein sicher anderer
- *      fester Wert in beiden Lesungen des Paars (sameRock): Gelbe Zahlen eines verlesenen Paars (Stein10: Masse "19")
- *      ließen sonst ein späteres Paar desselben Steins "deutlich anders" lesen, und die Eingabe ging verloren. Was der
- *      Nutzer vor dem ersten Paar eingetragen hat und Regel 5 behielt, gilt danach als sicher gelesen.
- *    - P: Gemeldete Änderung bei sicher demselben Stein: Grüne Felder (Masse, SCU, Zusammensetzung), die die Lesung nicht
- *      sicher gleich liest, werden gelb; Resistenz/Instabilität nur, wenn die Lesung Wert oder Farbe sicher anders liest.
- *    - Gelbe Felder ohne Eingabe zeigen den Wert der letzten Lesung (beim Hochzählen sichtbar, "Flackern").
- *    - Während einer Vorschau entscheidet ein Paar, das nicht sicher derselbe Stein ist, nach Regel 5 (statt "unklar").
+ *      alten Stein (ersetzt wie in Sparsam), Eingaben seit der Vorschau zum neuen: Regel 5 behält sie dort immer (gelb,
+ *      wo das Paar anders liest), auch bei deutlichem Widerspruch (der Nutzer hat sie für den gezeigten Stein getippt).
+ *      Außerhalb einer Vorschau zählt mit Eingaben als Beleg nur, was der bisherige Stein sicher gelesen hatte (seine
+ *      gelben Zahlen leer), oder eine andere Zeilenzahl / ein sicher anderer fester Wert in beiden Lesungen des Paars
+ *      (sameRock): Gelbe Zahlen eines verlesenen Paars (Stein10: Masse "19") ließen sonst ein späteres Paar desselben
+ *      Steins "deutlich anders" lesen, und die Eingabe ging verloren. Der Stein für Regel 2 kommt nur aus Lesungen, nie
+ *      aus Eingaben (bis zum Bugtest 0.3.11 galt eine von Regel 5 behaltene Eingabe als sicher gelesen; das nächste Paar
+ *      las dann "sicher anders" und ersetzte sie).
+ *    - P: Gemeldete Änderung ohne Vorschau: Grüne Felder (Masse, SCU, Zusammensetzung), die die Lesung nicht sicher
+ *      gleich liest, werden gelb (mit dem Wert der Lesung). Resistenz/Instabilität bei sicher demselben Stein nur, wenn
+ *      die Lesung Wert oder Farbe sicher anders liest (Module ändern sie), ohne sicheren Zahlenanker wie die Zahlen.
+ *      Ohne Anker läuft der Burst weiter (vielleicht ein ähnlicher Stein); die Bremse (livePacing.ts) begrenzt das.
+ *    - Gelbe Felder ohne Eingabe zeigen den Wert der letzten Lesung (beim Hochzählen sichtbar, "Flackern"); während einer
+ *      Vorschau ohne Zeilen-Eingabe auch deren Zeilen.
+ *    - Während einer Vorschau entscheidet ein Paar, das nicht sicher derselbe Stein ist, nach Regel 5 (statt "unklar"),
+ *      wenn es einen Hinweis auf einen anderen Stein gibt (sonst zurück zum Stein).
+ *    - Kennung: index.ts gibt der Vorschau eine eigene Kennung und behält sie bei der Übernahme (Eingaben während der
+ *      Vorschau gehören dazu; Eingaben zum alten Stein lehnt der Server ab).
+ *    - Umschalten auf Sparsam während einer Vorschau gilt erst, wenn die Vorschau endet.
  *    Die Schicht arbeitet nur mit Zeiten (at); ohne at gilt immer Sparsam.
  */
 import type { ScanDraft } from './scanState.js';
@@ -251,9 +269,16 @@ export interface PowerInfo {
   shown: boolean;
   /** ... eines vermutlich neuen Steins. */
   fresh: boolean;
+  /**
+   * Ein neuer Stein wurde übernommen, und zwar nach Regel 2 oder als erster Stein (nicht nach Regel 5 im unklar-Pfad
+   * einer Vorschau). Nur das löst die Fehlalarm-Bremse des Bursts (livePacing.ts burstMisses).
+   */
+  newRock: boolean;
+  /** Ein Feld ohne Eingabe ist grün (der Stein hat schon Grün). */
+  anyGreen: boolean;
 }
 
-const noPower = (): PowerInfo => ({ more: false, greened: 0, greenable: false, shown: false, fresh: false });
+const noPower = (): PowerInfo => ({ more: false, greened: 0, greenable: false, shown: false, fresh: false, newRock: false, anyGreen: false });
 
 const keysOf = (d: ScanDraft) => [...TOP, ...partKeys(d)];
 const COLOR_KEYS = new Set(['resColor', 'instColor']);
@@ -285,13 +310,28 @@ export class LiveScanVoter {
   private touchedPreview: UserTouch = noTouch();
   /** decide ging bis zu first oder merge (Stein entschieden, auch wenn sich nichts ändert). */
   private resolved = false;
-  /** decide endete in first (Regel 5). */
-  private viaFirst = false;
+  /** decide endete in first (Regel 5) im unklar-Pfad einer Vorschau (kein Beleg nach Regel 2). */
+  private viaUnclear = false;
+  /** Power: decide sagt "zurück zum bisherigen Stein" (Vorschau endet ohne neuen Stein). */
+  private backToRock = false;
+  /** Power: Stand der Felder vor der Vorschau (für "zurück zum Stein"). */
+  private saved: ScanDraft | null = null;
+  /** Umschalten auf Sparsam während einer Vorschau: gilt, sobald sie endet. */
+  private pendingMode: LiveMode | null = null;
   /** Power: Kennzahlen der letzten Lesung (Takt, Zeitleiste). */
   power: PowerInfo = noPower();
 
-  /** Leistung umschalten (zur Laufzeit). Das Paar beginnt neu; eine offene Vorschau endet (gelbe Felder bleiben gelb). */
+  /**
+   * Leistung umschalten (zur Laufzeit). Das Paar beginnt neu. Läuft eine Vorschau (Power), gilt Sparsam erst, wenn sie
+   * endet (Übernahme, zurück zum Stein, Felder geleert): Sparsam kennt weder vorläufig gelbe Eingaben noch Eingaben
+   * seit der Vorschau, beides blieb sonst falsch stehen (Eingabe dauerhaft gelb, B-Zeilen auf A, Eingabe zu B ersetzt).
+   */
   setMode(mode: LiveMode) {
+    if (this.previewing && mode !== 'power') {
+      this.pendingMode = mode;
+      return;
+    }
+    this.pendingMode = null;
     if (mode === this.mode) return;
     this.mode = mode;
     this.forgetPair();
@@ -303,11 +343,43 @@ export class LiveScanVoter {
     return this.mode;
   }
 
+  /** Power: Die Felder zeigen gerade eine Vorschau (index.ts: vorläufige Kennung). */
+  get inPreview(): boolean {
+    return this.previewing;
+  }
+
   /** Vorschau abgeschlossen (Abstimmung entschieden, Stein übernommen oder Felder geleert). */
   private endPreview() {
     this.previewing = false;
     this.provisional.clear();
     this.touchedPreview = noTouch();
+    this.saved = null;
+    if (this.pendingMode) {
+      this.mode = this.pendingMode;
+      this.pendingMode = null;
+    }
+  }
+
+  /** Lässt sich der Stand von vor der Vorschau wiederherstellen (Eingaben seit der Vorschau passen hinein)? */
+  private canRestore(current: ScanDraft): boolean {
+    const tp = this.touchedPreview;
+    const s = this.saved;
+    if (!s || tp.all || tp.rows) return false;
+    return [...tp.fields].every((k) => fieldValue(current, k) === undefined || fieldValue(s, k) !== undefined);
+  }
+
+  /** Zurück zum Stand von vor der Vorschau (Eingaben seit der Vorschau bleiben, mit ihren Markierungen). Beendet sie. */
+  private restore(current: ScanDraft): ScanDraft {
+    const out: ScanDraft = { ...structuredClone(this.saved!), marks: { ...(this.saved!.marks ?? {}) } };
+    for (const k of this.touchedPreview.fields) {
+      const v = fieldValue(current, k);
+      if (v === undefined || fieldValue(out, k) === undefined) continue;
+      setField(out, k, v);
+      if (current.marks?.[k]) out.marks![k] = 'check';
+      else delete out.marks![k];
+    }
+    this.endPreview();
+    return out;
   }
 
   /** Paar vergessen (Live aus/an, andere Texterkennung: Lesungen zweier Erkennungen nicht mischen). */
@@ -432,7 +504,8 @@ export class LiveScanVoter {
    */
   private decide(read: LiveRead, current: ScanDraft, moved: boolean, at: number | undefined, power: boolean): LiveStep {
     this.resolved = false;
-    this.viaFirst = false;
+    this.viaUnclear = false;
+    this.backToRock = false;
     const prev = this.prev;
     this.prev = read;
     if (!read.panelFound) {
@@ -463,15 +536,16 @@ export class LiveScanVoter {
       // späteres Paar desselben Steins "deutlich anders", und die Eingabe ging verloren (Simulation: 1–5/220 je Lage).
       // Andere Zeilenzahl oder ein sicher gelesener fester Wert anders (sameRock, in beiden Lesungen des Paars) zählt
       // ebenfalls als sicherer Beleg (Bild A/B der App-Tests: 3 gegen 4 Zeilen, Masse von B nur gelb gelesen).
+      if (power && this.previewing) {
+        // K: Eingaben von vor der Vorschau gehören zum alten Stein (ersetzt wie in Sparsam: Regel 2 mit dem ganzen
+        // Stein), die seit der Vorschau zum neuen (Regel 5 behält sie). Bis zum Bugtest 0.3.11 galt hier der Schutz unten
+        // auch für Eingaben von davor: Eine Eingabe zum alten Stein wanderte so auf einen deutlich anderen Stein.
+        this.touched = this.touchedPreview;
+        this.resolved = true;
+        return this.first(current, pair, prev, read, true);
+      }
       const sureRock = power ? this.sureRock(this.rock) : this.rock;
       const sure = !power || !this.userWorked(current) || rockChanged(sureRock, prev, read) || (!sameRock(sureRock, prev) && !sameRock(sureRock, read));
-      if (power && this.previewing) {
-        // K: Eingaben von vor der Vorschau gehören zum alten Stein, die seit der Vorschau zum neuen (Regel 5). Ohne
-        // sicheren Beleg gelten alle Eingaben weiter (Regel 5 ersetzt sie nur bei deutlichem Widerspruch).
-        if (sure) this.touched = this.touchedPreview;
-        this.resolved = true;
-        return this.first(current, pair, prev, read);
-      }
       if (sure) return this.replace(pair);
     }
     if (sameRockStrict(this.rock, prev, read)) {
@@ -487,10 +561,18 @@ export class LiveScanVoter {
     const hint = clearDifferences(this.rock, prev, read) > 0 || !sameRock(this.rock, read);
     if (!hint) this.unclear = 0;
     if (!hint || ++this.unclear < UNCLEAR_REPLACE || this.userWorked(current)) {
-      // Power: Die Vorschau zeigt schon die Werte der Lesung (gelb); "unklar" ließe sie dauerhaft gelb stehen
+      // Power: Die Vorschau zeigt schon die Werte der Lesung (gelb); "unklar" ließe sie dauerhaft gelb stehen. Mit einem
+      // Hinweis auf einen anderen Stein: Regel 5 (Eingaben bleiben, gelb wo das Paar anders liest). Ohne Hinweis zurück
+      // zum bisherigen Stein (nextPower, danach P): Bis zum Bugtest 0.3.11 endete hier auch eine Meldung auf demselben
+      // Stein (schwache Lesung, kein Zahlenanker) als neuer Stein mit neuer Kennung.
       if (power && this.previewing) {
+        if (!hint && this.canRestore(current)) {
+          this.backToRock = true;
+          return { kind: 'none', why: 'unklar' };
+        }
         this.resolved = true;
-        return this.first(current, pair, prev, read);
+        this.viaUnclear = true;
+        return this.first(current, pair, prev, read, true);
       }
       return { kind: 'none', why: 'unklar' };
     }
@@ -547,14 +629,25 @@ export class LiveScanVoter {
       }
     }
     const isUser = (k: string) => this.touched.all || this.touched.fields.has(k) || (this.touched.rows && k.startsWith('parts.')) || this.provisional.has(k);
-    const view: ScanDraft = { ...structuredClone(current), marks: { ...(current.marks ?? {}) } };
-    const marks = view.marks!;
     const rows = read.draft.parts.length;
-    // (1) Vorschau neu?
+    // Liest die Lesung sicher den bisherigen Stein (sicherer Zahlenanker, nichts deutlich anders)?
+    const anchored = this.rock !== null && sameRockStrict(this.rock, read, read);
+    // (0) Zurück zum Stein: Vorschau läuft, die Lesung ist sicher der bisherige Stein (kurzer Blick auf einen anderen)
+    let restored = false;
+    let base = current;
+    if (this.previewing && anchored && this.canRestore(current)) {
+      base = this.restore(current);
+      restored = true;
+    }
+    const view: ScanDraft = { ...structuredClone(base), marks: { ...(base.marks ?? {}) } };
+    const marks = view.marks!;
+    // (1) Vorschau neu? Gemeldet: nicht sicher derselbe Stein und (schon in einer Vorschau, andere Zeilenzahl oder
+    // deutlich anders als die grünen Felder). Ohne Anker und ohne deutlichen Unterschied: P statt Vorschau.
     const fresh =
-      (this.rock === null && (!this.previewing || reported)) ||
-      (this.rock !== null && reported && !sameRockStrict(this.rock, read, read)) ||
-      (!reported && !!w && !!prevRead?.panelFound && stablePair(prevRead, read) && clearlyOther(this.shownView(w), prevRead) && clearlyOther(this.shownView(w), read));
+      !restored &&
+      ((this.rock === null && (!this.previewing || reported)) ||
+        (this.rock !== null && reported && !anchored && (this.previewing || !w || w.parts.length !== rows || clearlyOther(this.shownView(w), read))) ||
+        (!reported && !!w && !!prevRead?.panelFound && stablePair(prevRead, read) && clearlyOther(this.shownView(w), prevRead) && clearlyOther(this.shownView(w), read)));
     if (fresh) {
       const userParts = partKeys(current).filter(isUser);
       const keepRows = t.all || t.rows || (current.parts.length !== rows && userParts.length > 0);
@@ -582,40 +675,25 @@ export class LiveScanVoter {
         if (v !== undefined && (!keepRows || !k.startsWith('parts.'))) setField(view, k, v);
         marks[k] = 'check';
       }
-      if (!this.previewing) this.touchedPreview = noTouch();
+      if (!this.previewing) {
+        // Stand vor der Vorschau merken (zurück zum Stein)
+        this.touchedPreview = noTouch();
+        this.saved = structuredClone(current);
+      }
       this.previewing = true;
-    } else if (reported && this.rock && sameRockStrict(this.rock, read, read) && view.parts.length === rows) {
-      // (2) P: gemeldete Änderung, sicher derselbe Stein: grüne Felder, die die Lesung nicht sicher gleich liest, gelb
-      for (const k of ['mass', 'scu', ...partKeys(view)]) {
-        const now = fieldValue(view, k);
-        if (isUser(k) || marks[k] || !now) continue;
-        const got = fieldValue(read.draft, k) ?? '';
-        if (read.marks[k] || got === '' || got !== now) {
-          marks[k] = 'check';
-          if (got) setField(view, k, got);
-        }
-      }
-      const sureOther = (k: string) => {
-        const got = fieldValue(read.draft, k);
-        return !read.marks[k] && !!got && got !== fieldValue(view, k);
-      };
-      for (const [value, color] of PAIRS) {
-        if (isUser(value) || isUser(color) || (marks[value] && marks[color])) continue;
-        if (!sureOther(value) && !sureOther(color)) continue;
-        for (const k of [value, color]) {
-          marks[k] = 'check';
-          const got = fieldValue(read.draft, k);
-          if (got) setField(view, k, got);
-        }
-      }
+    } else if ((reported || restored) && this.rock && view.parts.length === rows) {
+      // (2) P: gemeldete Änderung ohne Vorschau. Zurück zum Stein: P auch für Resistenz/Instabilität wie ohne Anker (grün
+      // bleibt nur, was die Lesung sicher gleich liest): sameRockStrict hielt in der Prüfung (P29, Stein2 -> Stein3, gleiche
+      // Erze und Qualitäten) auch eine Lesung des ähnlichen Steins für A, und dessen Instabilität kam grün zurück
+      this.applyP(view, read, isUser, anchored && !restored);
     }
-    // (3) Gelbe Felder ohne Eingabe zeigen die letzte Lesung
-    if (!this.touched.all && view.parts.length === rows) {
-      for (const k of keysOf(view)) {
-        const got = fieldValue(read.draft, k);
-        if (!isUser(k) && marks[k] && got) setField(view, k, got);
-      }
+    // (3) Gelbe Felder ohne Eingabe zeigen die letzte Lesung; während einer Vorschau ohne Zeilen-Eingabe auch deren Zeilen
+    if (this.previewing && !this.touched.all && !this.touched.rows && view.parts.length !== rows && !partKeys(view).some(isUser)) {
+      view.parts = structuredClone(read.draft.parts);
+      for (const k of Object.keys(marks)) if (k.startsWith('parts.')) delete marks[k];
+      for (const k of partKeys(view)) marks[k] = 'check';
     }
+    if (!this.touched.all && view.parts.length === rows) this.showRead(view, read, isUser);
     // (4) Abstimmung auf dem Stand ohne die vorläufigen Markierungen (Eingaben mit den Markierungen des Nutzers)
     const viewC: ScanDraft = { ...structuredClone(view), marks: { ...marks } };
     for (const k of this.provisional) delete viewC.marks![k];
@@ -625,22 +703,27 @@ export class LiveScanVoter {
     const differs = (a: ScanDraft, b: ScanDraft) =>
       a.parts.length !== b.parts.length
         ? keysOf(a)
-        : keysOf(a).filter((k) => fieldValue(a, k) !== fieldValue(b, k) || !a.marks?.[k] !== !b.marks?.[k]);
+        : keysOf(a).filter((k) => fieldValue(a, k) !== fieldValue(b, k) || !a.marks?.[k] !== !b.marks?.[k] || a.ocrSample !== b.ocrSample);
     let out: LiveStep;
-    if (step.kind === 'new' && this.viaFirst && this.rock) {
-      // Regel 5 hat Eingaben behalten (typische Lage: der Nutzer tippt während der Vorschau): Sie gelten für Regel 2 als
-      // sichere Werte dieses Steins (wie typedRock), nicht der Wert des Paars an dieser Stelle.
-      const tt = this.touched;
-      for (const k of keysOf(step.scan)) {
-        const v = fieldValue(step.scan, k);
-        if (!v || !(tt.all || tt.fields.has(k) || (tt.rows && k.startsWith('parts.'))) || fieldValue(this.rock.draft, k) === undefined) continue;
-        setField(this.rock.draft, k, v);
-        delete this.rock.marks[k];
-      }
-    }
+    const newRock = step.kind === 'new' && !this.viaUnclear;
     if (step.kind === 'new' || step.kind === 'update') {
       out = step;
       this.endPreview();
+    } else if (this.backToRock) {
+      // Vorschau endet ohne neuen Stein (unklar-Pfad ohne Hinweis, siehe decide; gleiche Zeilen, sameRock): Stand von vor
+      // der Vorschau, dann P (grün bleibt nur, was das Paar sicher gleich liest, auch Resistenz/Instabilität)
+      const back = this.restore(current);
+      if (back.parts.length === rows) {
+        this.applyP(back, read, isUser, false);
+        if (!this.touched.all) this.showRead(back, read, isUser);
+      } else for (const k of keysOf(back)) if (!isUser(k)) back.marks![k] = 'check';
+      this.written = structuredClone(back);
+      const changed = differs(back, current);
+      out = changed.length ? { kind: 'update', scan: back, changed } : { kind: 'none', why: 'unklar' };
+    } else if (restored) {
+      // Zurück zum Stein (Lesung mit Anker): Vorschau ist zu Ende, der Stand von davor gilt wieder (mit Kennung)
+      const changed = differs(view, current);
+      out = changed.length ? { kind: 'update', scan: view, changed } : step;
     } else if (this.resolved && step.kind === 'none' && step.why === 'gleich') {
       // Derselbe Stein bestätigt (oder Regel 5 ohne Änderung): vorläufige Markierungen fallen weg
       const had = this.provisional.size > 0;
@@ -660,9 +743,54 @@ export class LiveScanVoter {
       greened: free.filter((k) => !final.marks?.[k] && !!fieldValue(final, k) && (!!current.marks?.[k] || fieldValue(current, k) !== fieldValue(final, k))).length,
       greenable: step.kind !== 'none' || step.why !== 'wartet',
       shown: out.kind === 'preview',
-      fresh,
+      // Für den Takt: nur "sicher derselbe Stein" beendet den Burst nach der ersten Lesung ("gleicher Stein")
+      fresh: fresh || (reported && !anchored),
+      newRock,
+      anyGreen: free.some((k) => !final.marks?.[k] && !!fieldValue(final, k)),
     };
     return out;
+  }
+
+  /** Gelbe Felder ohne Eingabe zeigen den Wert der Lesung (gleiche Zeilen). */
+  private showRead(view: ScanDraft, read: LiveRead, isUser: (k: string) => boolean) {
+    for (const k of keysOf(view)) {
+      const got = fieldValue(read.draft, k);
+      if (!isUser(k) && view.marks?.[k] && got) setField(view, k, got);
+    }
+  }
+
+  /**
+   * P (Regel 7) auf view (ändert view und seine Markierungen): grüne Felder (Masse, SCU, Zusammensetzung), die read nicht
+   * sicher gleich liest, werden gelb mit dem Wert der Lesung. Resistenz/Instabilität mit Farbe: ist read sicher derselbe
+   * Stein (anchored), nur wenn read Wert oder Farbe sicher anders liest (Module ändern sie); sonst wie die Zahlen, wenn
+   * read Wert und Farbe nicht beide sicher gleich liest (Bugtest 0.3.11: ohne Anker keine Vorschau mehr, P übernimmt
+   * deren Schutz, sonst blieb z. B. die Instabilität eines ähnlichen Steins grün).
+   */
+  private applyP(view: ScanDraft, read: LiveRead, isUser: (k: string) => boolean, anchored: boolean) {
+    const marks = (view.marks ??= {});
+    for (const k of ['mass', 'scu', ...partKeys(view)]) {
+      const now = fieldValue(view, k);
+      if (isUser(k) || marks[k] || !now) continue;
+      const got = fieldValue(read.draft, k) ?? '';
+      if (read.marks[k] || got === '' || got !== now) {
+        marks[k] = 'check';
+        if (got) setField(view, k, got);
+      }
+    }
+    const sureOther = (k: string) => {
+      const got = fieldValue(read.draft, k);
+      return !read.marks[k] && !!got && got !== fieldValue(view, k);
+    };
+    const sureSame = (k: string) => !read.marks[k] && !!fieldValue(read.draft, k) && fieldValue(read.draft, k) === fieldValue(view, k);
+    for (const [value, color] of PAIRS) {
+      if (isUser(value) || isUser(color) || (marks[value] && marks[color])) continue;
+      if (anchored ? !sureOther(value) && !sureOther(color) : sureSame(value) && sureSame(color)) continue;
+      for (const k of [value, color]) {
+        marks[k] = 'check';
+        const got = fieldValue(read.draft, k);
+        if (got) setField(view, k, got);
+      }
+    }
   }
 
   /** Regel 6 je Feld: Seit wann liest jede Lesung den Wert so (leer zählt als anders: dazwischen ungesehen)? */
@@ -715,9 +843,9 @@ export class LiveScanVoter {
    * - Sonst bleiben die Eingaben: getippte Felder, bei geänderten Zeilen die ganze Zusammensetzung. Grün bleibt davon
    *   nur, was das Paar genauso liest; alles andere wird gelb (ein grüner Wert darf nie falsch sein).
    * - Nach "Alles geprüft" oder Ersetzen bleibt alles stehen; nur Felder, die das Paar sicher anders liest, werden gelb.
+   * keepTyped (Power, Vorschau): Eingaben nie ersetzen, auch bei deutlichem Widerspruch.
    */
-  private first(current: ScanDraft, pair: LiveRead, prev: LiveRead, latest: LiveRead): LiveStep {
-    this.viaFirst = true;
+  private first(current: ScanDraft, pair: LiveRead, prev: LiveRead, latest: LiveRead, keepTyped = false): LiveStep {
     const t = this.touched;
     const typed = this.typedRock(current);
     const sureOther = (k: string) => {
@@ -732,7 +860,9 @@ export class LiveScanVoter {
     const agreed = (k: string) => fieldValue(latest.draft, k) === fieldValue(prev.draft, k);
     const contradicts =
       fixed.some((k) => sureOther(k) && (k.endsWith('.ore') || clear(k))) || fixed.filter((k) => !k.endsWith('.ore') && agreed(k) && clear(k)).length >= 2;
-    if (contradicts) return this.replace(pair);
+    // Power, Eingaben seit der Vorschau (keepTyped): Der Nutzer hat sie für den gezeigten Stein getippt, sie bleiben (gelb,
+    // wo das Paar anders liest). Bis zum Bugtest 0.3.11 ersetzte ein deutlicher Widerspruch sie still durch die OCR (grün).
+    if (contradicts && !keepTyped) return this.replace(pair);
     if (t.all) {
       const scan = structuredClone(current);
       const marks = { ...(current.marks ?? {}) };

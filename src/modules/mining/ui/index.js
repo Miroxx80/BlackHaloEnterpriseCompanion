@@ -529,7 +529,7 @@ export async function mount(root, api) {
     { class: 'mn-engine', hidden: true },
     el(
       'label',
-      { class: 'chip mn-engine-chip', title: 'Leistung für Live lesen (gilt für alle Geräte, der PC liest). Sparsam: wie bisher, höchstens ~0,3 CPU-Kern. Power: liest nach einem Steinwechsel öfter.' },
+      { class: 'chip mn-engine-chip', title: 'Leistung für Live lesen (gilt für alle Geräte, der PC liest). Sparsam: wie bisher, höchstens ~0,3 CPU-Kern über 10 s. Power: liest nach einem Steinwechsel öfter, kurz bis ~0,9 Kern, über 10 s höchstens ~0,6.' },
       'Live lesen',
       liveModeSelect,
     ),
@@ -1328,10 +1328,11 @@ export async function mount(root, api) {
   captureButton.title = 'Nimmt den Hauptbildschirm des Spiel-PCs auf und liest den Scan (z. B. vom Handy aus, während du im Spiel bist)';
   captureButton.hidden = true;
 
-  // Live lesen: Der PC liest das Scan-Panel selbst, solange der Schalter an ist (für alle Geräte gleich). Werte kommen erst
-  // nach zwei gleichen Lesungen in die Felder; was du tippst oder bestätigst, bleibt. Nur Anzeige, steuert nichts im Spiel.
+  // Live lesen: Der PC liest das Scan-Panel selbst, solange der Schalter an ist (für alle Geräte gleich). Werte werden grün,
+  // wenn sie 3 s lang gleich gelesen sind (Power zeigt sie vorher schon gelb); was du tippst oder bestätigst, bleibt. Nur
+  // Anzeige, steuert nichts im Spiel.
   const scanLiveButton = button('Live lesen', { iconName: 'scan', onclick: () => toggleScanLive() });
-  scanLiveButton.title = 'Der PC liest das Scan-Panel laufend und übernimmt die Werte, sobald sie zweimal gleich gelesen sind';
+  scanLiveButton.title = 'Der PC liest das Scan-Panel laufend und übernimmt die Werte, sobald sie 3 s lang gleich gelesen sind (Power: vorher schon gelb)';
   scanLiveButton.hidden = true;
   scanLiveButton.classList.add('mn-scanlive-btn');
   const scanLiveLine = el('p', { class: 'mn-dim mn-scanlive', role: 'status', hidden: true });
@@ -1347,9 +1348,13 @@ export async function mount(root, api) {
   const renderLiveMode = (s) => {
     liveModeField.hidden = !s.capture;
     if (!liveModeSelect.disabled) liveModeSelect.value = s.mode === 'power' ? 'power' : 'sparsam';
-    const power = s.mode === 'power';
-    liveModeNote.textContent = power ? 'Power liest nach einem Steinwechsel öfter (kurz ~0,7 Kern). Werte erscheinen sofort, erst gelb; grün wie bisher nach 3 s gleicher Lesung.' : '';
-    liveModeNote.hidden = !power;
+    // Kurzer Hinweis zu beiden Stufen (sichtbar, nicht nur als Tooltip: am Handy gibt es keinen). Zahlen: Gesamtkonto
+    // min(1, 2 × 0,3) = 0,6 Kern je 10 s, gemessen 3-s-Spitzen bis ~0,86 Kern (Bugtest 0.3.11)
+    liveModeNote.textContent =
+      s.mode === 'power'
+        ? 'Power liest nach einem Steinwechsel öfter (kurz bis ~0,9 Kern, über 10 s höchstens ~0,6). Werte erscheinen sofort, erst gelb; grün wie bisher nach 3 s gleicher Lesung.'
+        : 'Sparsam: wie bisher, höchstens ~0,3 Kern über 10 s.';
+    liveModeNote.hidden = false;
   };
   const renderScanLive = () => {
     const s = scanLive;
@@ -1393,6 +1398,8 @@ export async function mount(root, api) {
     liveModeSelect.disabled = true;
     try {
       scanLive = await api.post('/api/mining/scan/live/mode', { mode: want });
+      // Am PC nicht gespeichert (gilt nur bis zum Neustart)
+      if (scanLive.warning) ocrNotes.replaceChildren(notice('alert', scanLive.warning));
     } catch (err) {
       ocrNotes.replaceChildren(notice('alert', err.message));
     } finally {

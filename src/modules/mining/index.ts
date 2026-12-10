@@ -1128,6 +1128,8 @@ const mod: BhModule = {
     const panelChanges = new ChangeDetector([SCAN_REGION.x, SCAN_REGION.y], PROSPECTOR_1080.panel, PROSPECTOR_1080.search);
     /** Panel-Lage der letzten Lesung (Versatz bei Maßstab 1) als Hinweis für die nächste; null: unbekannt. */
     let scanHint: [number, number] | null = null;
+    /** Power: Kennung der laufenden Vorschau (behält die Übernahme); null: keine Vorschau. */
+    let previewSample: string | null = null;
     const scanLive = {
       on: false,
       status: 'aus',
@@ -1211,7 +1213,7 @@ const mod: BhModule = {
       const marks = d.marks ?? {};
       return { fields: keys.length, green: keys.filter((k) => !marks[k] && !!fieldValue(d, k)).length, yellow: keys.filter((k) => marks[k]).length };
     };
-    type ScanReadOut = ScanReadResult & { phase: ScanPhase; verdict: string; wrote: boolean };
+    type ScanReadOut = ScanReadResult & { phase: ScanPhase; verdict: string; wrote: boolean; greenDelta: number };
     /**
      * Eine Lesung des aufgenommenen Bilds. Gibt die Lage für Anzeige und Takt zurück; null: verworfen (inzwischen aus-
      * oder umgeschaltet oder per Knopf eingelesen). Der Aufrufer hat geprüft, dass sonst nichts liest, und setzt
@@ -1221,7 +1223,8 @@ const mod: BhModule = {
      * (Screenshot); dann bildet sie nur ein Paar, wenn sie alle sicheren Werte genauso liest (liveScan.ts, Regel 1).
      * at: Beginn der Lesung (Date.now()); ein Paar zählt erst, wenn die Werte seit PAIR_HOLD_MS gleich gelesen werden
      * (liveScan.ts, Regel 6). reported: Der Detektor meldete vor der Lesung eine Änderung (nur Power: Vorschau, P; siehe
-     * liveScan.ts Regel 7). verdict und wrote im Ergebnis: Ergebnis und "Felder geschrieben" für das Zeitleisten-Log.
+     * liveScan.ts Regel 7). verdict, wrote und greenDelta im Ergebnis: Ergebnis, "Felder geschrieben" und Änderung der
+     * Zahl grüner Felder für das Zeitleisten-Log.
      */
     const scanRead = async (gen: number, img: PanelImage, hash: number, changed: boolean, moved: boolean, at: number, reported: boolean): Promise<ScanReadOut | null> => {
       const engineAt = engineGen;
@@ -1261,9 +1264,12 @@ const mod: BhModule = {
       const same = liveVoter.repeats(read);
       const falseAlarm = changed && same;
       if (changed) liveVoter.forgetPair();
+      const greenBefore = fieldCount(current.scan).green;
       const step = liveVoter.next(read, current.scan, moved, at, reported);
       if (step.kind === 'new') {
-        const sample = newOcrId();
+        // Power: Übernahme nach einer Vorschau behält deren Kennung (Eingaben während der Vorschau gehören zu diesem
+        // Stein; das Feld, in dem gerade getippt wird, bleibt auf den Geräten stehen, adoptRemote sameScan)
+        const sample = previewSample && current.scan.ocrSample === previewSample ? previewSample : newOcrId();
         // Wie beim Knopf: Beispielbild nur mit Dev-Schalter, eins je Stein (nicht jede Lesung)
         if (devSetting('saveOcrSamples') && panelPng.length) keepSample(sample, panelPng, { ...result, live: true }, samplesDir, MAX_SAMPLES, nativePng);
         followConfirmed = null;
@@ -1278,16 +1284,21 @@ const mod: BhModule = {
         scanLive.appliedAt = new Date().toISOString();
         ctx.log.debug(`Live lesen: ${step.changed.join(', ')} verbessert`);
       } else if (step.kind === 'preview') {
-        // Power: nur Anzeige. Vorschau eines neuen Steins ohne Kennung (keine Dev-Beispiele, "Alles geprüft" darauf
-        // schreibt keine Wahrheit, Eingaben anderer Geräte bleiben gültig); erst die Übernahme vergibt eine Kennung
-        const scan = step.fresh ? { ...step.scan, ocrSample: undefined } : step.scan;
+        // Power: nur Anzeige. Die Vorschau eines neuen Steins bekommt eine eigene (vorläufige) Kennung, die die Übernahme
+        // behält: Eingaben zum alten Stein, die erst jetzt ankommen, lehnt der Server ab (base), Eingaben während der
+        // Vorschau gelten weiter. Kein Dev-Beispiel bis zur Übernahme ("Alles geprüft" schreibt ohne Bild keine Wahrheit).
+        // Bis zum Bugtest 0.3.11 hatte die Vorschau keine Kennung (409-Schutz fehlte, Mischwerte beim Tippen).
+        let scan = step.scan;
         if (step.fresh) {
+          if (!previewSample || current.scan.ocrSample !== previewSample) previewSample = newOcrId();
+          scan = { ...step.scan, ocrSample: previewSample };
           followConfirmed = null;
           rowEdits++;
           witnessGen++;
         }
         commitScan(validator.validateDraft(scan), 'ocr-live');
       }
+      if (!liveVoter.inPreview) previewSample = null;
       scanLive.ms = result.ms;
       // Abstimmung offen (noch kein stabiles Paar, Stein unklar): gleich weiterlesen, Anzeige "liest". Nach einem
       // Fehlalarm ist sie nur offen, weil das Paar oben vergessen wurde: keine Folge-Lesungen.
@@ -1306,9 +1317,10 @@ const mod: BhModule = {
         adopted: step.kind === 'new',
         same,
         pairAt: liveVoter.pairFrom ?? undefined,
-        ...(scanMode === 'power' ? { shown: p.shown, more: p.more, greened: p.greened, greenable: p.greenable, fresh: p.fresh } : {}),
+        ...(scanMode === 'power' ? { shown: p.shown, more: p.more, greened: p.greened, greenable: p.greenable, fresh: p.fresh, newRock: p.newRock, anyGreen: p.anyGreen } : {}),
         verdict: tl,
         wrote: step.kind !== 'none',
+        greenDelta: fieldCount(current.scan).green - greenBefore,
       };
     };
 
@@ -1386,12 +1398,12 @@ const mod: BhModule = {
               scanLive.cpuMs = Math.round(cpu);
               scanSchedule.read(end, cpu, why, { ...r, wall: end - r0 });
               next = slow ? scanPause(r.phase, end - t0, cpu, scanPacing, true) : scanSchedule.nextDelay(end);
-              logTimeline(why, r0, end, cpu, r.verdict, r.wrote);
+              logTimeline(why, r0, end, cpu, r.verdict, r.wrote, r.greenDelta);
             } else {
               // verworfen: CPU ist trotzdem verbraucht
               scanSchedule.discarded(end, cpu);
               next = slow ? scanPause('liest', end - r0, cpu, scanPacing, true) : scanSchedule.nextDelay(end);
-              if (gen === scanGen && scanLive.on) logTimeline(why, r0, end, cpu, 'verworfen', false);
+              if (gen === scanGen && scanLive.on) logTimeline(why, r0, end, cpu, 'verworfen', false, 0);
             }
           } else if (slow) {
             next = scanPause(scanLive.phase === 'pausiert' ? 'liest' : scanLive.phase, Date.now() - t0, cpuSince(c0), scanPacing, true);
@@ -1428,7 +1440,7 @@ const mod: BhModule = {
      * hat. So lässt sich die echte Zeitleiste im Spiel aus %APPDATA%\BlackHalo\logs\blackhalo.log ablesen. Höchstens
      * timelineMax Zeilen je "Live an" (~0,5 MB).
      */
-    const logTimeline = (why: ScanWhy, start: number, end: number, cpu: number, verdict: string, wrote: boolean) => {
+    const logTimeline = (why: ScanWhy, start: number, end: number, cpu: number, verdict: string, wrote: boolean, greenDelta: number) => {
       const info = scanSchedule.burstInfo;
       if (why === 'Änderung' || timeline.first) {
         timeline.episode++;
@@ -1449,9 +1461,10 @@ const mod: BhModule = {
       const n = fieldCount(current.scan);
       const since = inEpisode && info.episodeAt !== null ? `t+${Math.round(start - info.episodeAt)}` : 't+-';
       const tail = info.endReason ? ` · Ende: ${info.endReason}, weiter sparsam` : info.active && info.due !== null ? ` · Folge in ${Math.max(0, Math.round(info.due - end))} ms` : '';
-      const p = liveVoter.power;
+      // (+N/-N): so viele grüne Felder mehr/weniger als vor der Lesung (beide Modi; bis zum Bugtest 0.3.11 nur Power)
+      const delta = `${greenDelta < 0 ? '-' : '+'}${Math.abs(greenDelta)}`;
       ctx.log.info(
-        `Live-Zeitleiste ${scanMode} E${inEpisode ? timeline.episode : '-'} L${inEpisode ? timeline.read : '-'} ${why === 'folgen' ? 'Folge' : why} @${clockMs(start)} ${since} Lesung ${Math.round(end - start)} ms CPU ${Math.round(cpu)} ms -> ${verdict} grün ${n.green}/${n.fields} (+${verdict === 'verworfen' ? 0 : p.greened}) gelb ${n.yellow}${tail}`,
+        `Live-Zeitleiste ${scanMode} E${inEpisode ? timeline.episode : '-'} L${inEpisode ? timeline.read : '-'} ${why === 'folgen' ? 'Folge' : why} @${clockMs(start)} ${since} Lesung ${Math.round(end - start)} ms CPU ${Math.round(cpu)} ms -> ${verdict} grün ${n.green}/${n.fields} (${delta}) gelb ${n.yellow}${tail}`,
       );
     };
 
@@ -1496,10 +1509,13 @@ const mod: BhModule = {
     ctx.http.post('/scan/live/mode', async (req, reply) => {
       const mode = ((req.body ?? {}) as { mode?: unknown }).mode;
       if (!isLiveMode(mode)) return reply.code(400).send({ error: 'mode: "sparsam" oder "power"' });
+      // Nicht gespeichert: gilt bis zum Neustart, die Antwort sagt es (warning), die Oberfläche zeigt es an
+      let warning: string | undefined;
       try {
         writeFileSync(scanModeFile, JSON.stringify({ mode }));
       } catch (err) {
         ctx.log.warn(`Einstellung Live-Leistung nicht gespeichert: ${(err as Error).message}`);
+        warning = 'Einstellung nicht gespeichert, sie gilt nur bis zum Neustart.';
       }
       if (mode !== scanMode) {
         scanMode = mode;
@@ -1509,7 +1525,7 @@ const mod: BhModule = {
         ctx.log.info(`Live lesen: Leistung ${mode === 'power' ? 'Power' : 'Sparsam'}`);
         broadcastScanLive(true);
       }
-      return scanLiveState();
+      return warning ? { ...scanLiveState(), warning } : scanLiveState();
     });
 
     /**

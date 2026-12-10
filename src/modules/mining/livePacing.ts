@@ -101,7 +101,7 @@ export class FrameRate {
 //   cpuShare (wie bisher 0,3 Kern) für Lesungen und Prüfungen zusammen. Ein Burst von 3–4 Lesungen geht also, solange
 //   vorher wenig gelesen wurde.
 // - Passt ein Paar nicht bequem ins Konto (zwei typische warme Lesungen über 85 % des Platzes neben den Prüfungen:
-//   langsamer PC mit Lesungen ab ~1,15 s im Median, oder kleiner scanLiveCpuShare), kämen die beiden Lesungen eines
+//   langsamer PC mit Lesungen ab ~1,15 s im Mittel (typicalWarm), oder kleiner scanLiveCpuShare), kämen die beiden Lesungen eines
 //   Paars oft ~10 s auseinander,
 //   langsamer als beim alten Takt. Dann gilt der alte Takt (slowPc): Lesungen mit Anlass, sobald seit dem Ende der
 //   letzten (cpu + zwei Prüfungen) / cpuShare - wall vergangen ist (wie scanPause; "entscheiden" wartet stattdessen auf
@@ -112,6 +112,10 @@ export class FrameRate {
 //   teuerste von 10 fast immer über der Schwelle (1120/1088/1061 ms bei Prüfungen à 5/7/8,7 ms), und normale Lesungen
 //   liefen in 51–77 % der Zeit im alten Takt (echte App-Läufe: 16/32, 20/31, 17/27 Lesungen). Mit dem Median: 0/32,
 //   0/31, 0/27; Schwelle 1190/1156/1127 ms. Langsamer PC (×1,46, Median 1206 ms) weiter 60–67 % alter Takt, ×2,5 immer.
+//   Nach dem Bugtest 0.3.11 statt des Medians das Mittel (die teuerste durch die zweitteuerste ersetzt): Bei
+//   zweigeteilten Kosten (60 % 0,8 s, 40 % 2,0 s) lag der Median unter der Schwelle (alter Takt nur 40 % der Zeit,
+//   Übernahme im Mittel 15,5 statt 11,4 s); jetzt 82 %, 13,4 s. Die echte Folge des Testrechners bleibt bis × 1,2 ganz
+//   im neuen Takt (Zahlen bei typicalWarm).
 //   Die Kosten für das Konto (cost, warmCost) bleiben die teuerste Lesung: Das Konto hält weiter jedes Fenster.
 // - Kosten einer Lesung: die teuerste der letzten costMemory Lesungen mit Panel, getrennt kalt (das Bild davor ohne
 //   Panel) und warm, höchstens costTtlMs alt (die neueste zählt immer). Ohne warme Messung zählt eine warme Lesung
@@ -199,6 +203,9 @@ export function scanPause(phase: ScanPhase, wallMs: number, cpuMs: number, opts:
   return Math.round(Math.max(minPause, target - wall, Math.max(0, cpuMs) / opts.cpuShare - wall));
 }
 
+/** So viele warme Messungen braucht die Schätzung warmCost, bevor sie unter die gemessene kalte Lesung gehen darf. */
+const WARM_SURE = 3;
+
 /** Rundung (ms): Summen gleitender Mittel landen sonst knapp über cap, und eine Lesung wartet ein ganzes Fenster. */
 const CPU_EPS = 1e-6;
 
@@ -238,6 +245,15 @@ export class CpuWindow {
   /** Einträge im Konto (für Tests: bleibt begrenzt). */
   get size(): number {
     return this.items.length;
+  }
+
+  /** Alle Einträge (Ende, CPU), älteste zuerst. */
+  entries(): { end: number; cpu: number }[] {
+    return this.items.map((it) => ({ ...it }));
+  }
+
+  clear() {
+    this.items = [];
   }
 
   /** CPU (ms) der Arbeit, die nach now - windowMs endete. */
@@ -312,6 +328,13 @@ export interface ScanReadResult {
   greenable?: boolean;
   /** Power: Die Lesung zeigte einen (vermutlich) neuen Stein (Vorschau neu); false: sicher derselbe Stein. */
   fresh?: boolean;
+  /**
+   * Power: Übernahme (adopted) nach Regel 2 oder als erster Stein; false: nach Regel 5 im unklar-Pfad einer Vorschau
+   * (löst die Bremse burstMisses nicht). Fehlt: wie adopted.
+   */
+  newRock?: boolean;
+  /** Power: Der Stein hat schon ein grünes Feld (fehlt: ja). Ohne Grün beendet ein Fehlalarm den Burst nicht. */
+  anyGreen?: boolean;
 }
 
 /** Warum ein Burst (Power) endete (für das Zeitleisten-Log). */
@@ -360,7 +383,7 @@ interface ScanScheduleOptions {
   /** Warme Lesung, bevor eine gemessen ist: dieser Anteil der kalten (gemessen warm/kalt ~0,7). */
   warmRatio: number;
   /**
-   * slowPc: alter Takt, wenn zwei typische warme Lesungen (Median) mehr als dieser Anteil des Platzes neben den
+   * slowPc: alter Takt, wenn zwei typische warme Lesungen (typicalWarm) mehr als dieser Anteil des Platzes neben den
    * Prüfungen brauchen. 0,85 ist die höchste Schwelle, bei der eine Lesung von 1200 ms (Prüfung 7 ms) noch als langsam
    * gilt (0,9 ergäbe 1224 ms).
    */
@@ -478,6 +501,8 @@ export class ScanScheduler {
   private burstMisses = 0;
   /** Power: Seit dem letzten Burst kam noch keine Übernahme. */
   private burstPending = false;
+  /** Power: Burst-Lesungen (nur in total gebucht), damit sie beim Umschalten auf Sparsam ins Konto window kommen. */
+  private readonly burstCpu: CpuWindow;
 
   constructor(opts: Partial<ScanScheduleOptions> = {}) {
     this.o = { ...DEFAULT_SCAN_SCHEDULE, ...opts };
@@ -485,11 +510,21 @@ export class ScanScheduler {
     this.window = new CpuWindow(this.o.windowMs, this.o.cpuShare);
     this.ticks = new CpuWindow(this.o.windowMs, this.o.cpuShare);
     this.total = new CpuWindow(this.o.windowMs, Math.min(1, this.o.powerShareFactor * this.o.cpuShare));
+    this.burstCpu = new CpuWindow(this.o.windowMs, 1);
   }
 
-  /** Leistung umschalten (zur Laufzeit). Ein laufender Burst endet; die Konten bleiben (CPU ist verbraucht). */
+  /**
+   * Leistung umschalten (zur Laufzeit). Ein laufender Burst endet; die Konten bleiben (CPU ist verbraucht). Nach Sparsam
+   * kommen die Burst-Lesungen der letzten windowMs ins Konto window (bis zum Bugtest 0.3.11 sah es sie nicht, und das
+   * schlechteste 10-s-Fenster beim Umschalten mitten im Burst lag bei 0,74 Kern).
+   */
   setMode(mode: LiveMode) {
-    this.mode = isLiveMode(mode) ? mode : 'sparsam';
+    const next = isLiveMode(mode) ? mode : 'sparsam';
+    if (next === 'sparsam' && this.mode === 'power') {
+      for (const it of this.burstCpu.entries()) this.window.add(it.end, it.cpu);
+      this.burstCpu.clear();
+    }
+    this.mode = next;
     this.burst = null;
     this.burstNext = false;
   }
@@ -504,6 +539,15 @@ export class ScanScheduler {
     const v = [...this.walls].sort((a, b) => a - b);
     const m = v.length >> 1;
     return (v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2) > this.o.burstSlowMs;
+  }
+
+  /**
+   * Power: Lesedauer für das Ende "Lesung > 1,5 s": Mittel (= Median) der letzten zwei Lesungen mit Panel. Eine einzelne
+   * langsame Lesung (Ausreißer 1,2–1,5 s gemessen, einmal 1519 ms) beendete den Burst sonst (Bugtest 0.3.11).
+   */
+  private get recentWall(): number {
+    const w = this.walls.slice(-2);
+    return w.length ? w.reduce((a, b) => a + b, 0) / w.length : 0;
   }
 
   /** Power: Passt Arbeit mit cost ins Gesamtkonto (dazu zwei Prüfungen)? */
@@ -554,6 +598,8 @@ export class ScanScheduler {
     this.ended = null;
     this.burstMisses = 0;
     this.burstPending = false;
+    // Sonst zeigte die erste Zeile der Zeitleiste nach Live aus/an die Zeit seit einer alten Änderung (Bugtest 0.3.11)
+    this.changeAt = null;
   }
 
   /** Geschätzte CPU einer kalten Lesung (siehe costs; ohne Messung firstCostMs, aber nicht unter einer warmen). */
@@ -565,10 +611,15 @@ export class ScanScheduler {
   /**
    * Geschätzte CPU einer warmen Lesung (siehe costs). Ohne Messung warmRatio x kalt: Die erste Lesung ist kalt und
    * enthält oft noch das Laden der Erkennung; als warme Schätzung genommen, schaltete sie den langsamen Takt (slowPc)
-   * schon bei ~1,1 s ein, und das erste Paar kam ~3 s später als nötig.
+   * schon bei ~1,1 s ein, und das erste Paar kam ~3 s später als nötig. Mit erst einer oder zwei warmen Messungen
+   * mindestens die gemessene kalte: Eine einzelne billige warme Lesung ist noch keine Schätzung (Bugtest 0.3.11, Kosten
+   * 55 % 0,9 s / 45 % 2,5 s: nach kalt 2,5 s und warm 0,9 s wurde mit 0,9 s geschätzt, gelesen 2,5 s, das 10-s-Fenster
+   * lag bei 0,36 statt 0,3 Kern; später nie mehr).
    */
   private get warmCost(): number {
-    return this.costs.length ? Math.max(...this.costs.map((c) => c.cpu)) : this.o.warmRatio * this.coldCost;
+    if (!this.costs.length) return this.o.warmRatio * this.coldCost;
+    const warm = Math.max(...this.costs.map((c) => c.cpu));
+    return this.costs.length < WARM_SURE ? Math.max(warm, ...this.coldCosts.map((c) => c.cpu)) : warm;
   }
 
   /** Geschätzte CPU der nächsten Lesung: warm oder kalt. */
@@ -632,19 +683,26 @@ export class ScanScheduler {
   }
 
   /**
-   * Typische warme Lesung (für slowPc): Median der letzten costMemory warmen Lesungen; ohne Messung warmRatio x kalt.
-   * Nicht die teuerste (warmCost): Ein einzelner Ausreißer unter zehn Lesungen schaltete sonst den alten Takt ein.
+   * Typische warme Lesung (für slowPc): Mittel der letzten costMemory warmen Lesungen, die teuerste dabei durch die
+   * zweitteuerste ersetzt (ab drei Lesungen); ohne Messung warmRatio x kalt. Nicht die teuerste (warmCost, bis 0.3.10):
+   * Ein einzelner Ausreißer unter zehn Lesungen schaltete sonst den alten Takt ein. Nicht der Median (erste Fassung
+   * 0.3.11): Bei zweigeteilten Kosten (60 % 0,8 s, 40 % 2,0 s) lag er unter der Schwelle, und Übernahmen dauerten im
+   * geschlossenen Kreis im Mittel 15,5 statt 11,4 s (Bugtest 0.3.11; jetzt 13,4 s). Nicht das 75. Perzentil (Vorschlag
+   * dort): gleich gut bei 60/40, aber die echte Folge des Testrechners lief schon bei Kosten × 1,1 in 8/33 Lesungen im
+   * alten Takt. Gemessen (gleitend über 10, Schwelle 1156 ms), Testrechner × 1 / 1,1 / 1,15 / 1,2 / 1,3 / 1,46:
+   * 0, 0, 0, 0, 8, 22 von 33 (Median: 0, 0, 0, 2, 3, ~18); zweigeteilt 60/40 79 % der Zeit (Median 39 %), 55/45
+   * (0,9/2,5 s) 97 % (48 %), 70/30 (0,8/1,8 s) 48 % (11 %); ein Ausreißer von 4 s unter neun Lesungen à 0,8–0,9 s nie.
    */
   private get typicalWarm(): number {
     if (!this.costs.length) return this.o.warmRatio * this.coldCost;
     const v = this.costs.map((c) => c.cpu).sort((a, b) => a - b);
-    const m = v.length >> 1;
-    return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+    if (v.length > 2) v[v.length - 1] = v[v.length - 2];
+    return v.reduce((a, b) => a + b, 0) / v.length;
   }
 
   /**
    * Passt ein Paar nicht bequem ins Konto (zwei typische warme Lesungen über slowPcRoom = 85 % des Kontos neben den
-   * Prüfungen; bei 0,3 Kern ab ~1,15 s Median)? Dann alter Takt: Sonst wartete die zweite Lesung oft ein ganzes
+   * Prüfungen; bei 0,3 Kern ab ~1,15 s im Mittel, siehe typicalWarm)? Dann alter Takt: Sonst wartete die zweite Lesung oft ein ganzes
    * Fenster, bis das vorige Paar draußen ist, der alte Takt braucht nur cpu / cpuShare.
    */
   private get slowPc(): boolean {
@@ -771,7 +829,7 @@ export class ScanScheduler {
       if (this.burstPending) this.burstMisses++;
       this.burstPending = true;
     }
-    if (r.adopted) {
+    if (r.adopted && r.newRock !== false) {
       this.burstMisses = 0;
       this.burstPending = false;
     }
@@ -779,6 +837,7 @@ export class ScanScheduler {
     const b = why === 'Änderung' || why === 'folgen' ? this.burst : null;
     // Burst-Lesungen nur im Gesamtkonto, alle anderen in beiden
     if (!b) this.window.add(end, cpu);
+    else this.burstCpu.add(end, cpu);
     this.total.add(end, cpu);
     if (r.panel) {
       this.walls.push(wall);
@@ -833,11 +892,13 @@ export class ScanScheduler {
     b.lastStart = end - wall;
     b.lastWall = wall;
     let reason: BurstEnd | null = null;
-    if (b.reads === 1 && why === 'Änderung' && r.same) reason = 'Fehlalarm';
+    // Fehlalarm (liest dasselbe wie die Lesung davor) nur, wenn der Stein schon Grün hat: Steht er noch ganz gelb (z. B.
+    // nach einem Burst, der früh endete), brächte das Weiterlesen das erste Grün (Bugtest 0.3.11: Stein10 8 s ganz gelb)
+    if (b.reads === 1 && why === 'Änderung' && r.same && r.anyGreen !== false) reason = 'Fehlalarm';
     else if (!r.panel) {
       if (b.panelSeen) reason = 'Panel weg';
       else if (b.reads >= 2) reason = 'kein Panel';
-    } else if (wall > this.o.burstSlowMs) reason = 'Lesung > 1,5 s';
+    } else if (this.recentWall > this.o.burstSlowMs) reason = 'Lesung > 1,5 s';
     else if (r.more === false) reason = 'alles grün';
     // Erste Lesung zeigt denselben Stein (kein neuer Stein, nur P): Burst lohnt nicht. Sonst lief jede Meldung ohne
     // neuen Stein (Kamera, Rauschen, Detektor-Fehlalarm mit leicht anders gelesenem Bild) bis zur Grenze: P machte
