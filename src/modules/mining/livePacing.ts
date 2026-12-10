@@ -100,12 +100,19 @@ export class FrameRate {
 // - CPU-Konto (CpuWindow) statt einer Pause nach jeder Lesung: In jedem Zeitfenster von windowMs (10 s) höchstens
 //   cpuShare (wie bisher 0,3 Kern) für Lesungen und Prüfungen zusammen. Ein Burst von 3–4 Lesungen geht also, solange
 //   vorher wenig gelesen wurde.
-// - Passt ein Paar nicht bequem ins Konto (zwei Lesungen über 80 % des Platzes neben den Prüfungen: langsamer PC mit
-//   Lesungen ab ~1,1 s, oder kleiner scanLiveCpuShare), kämen die beiden Lesungen eines Paars oft ~10 s auseinander,
+// - Passt ein Paar nicht bequem ins Konto (zwei typische warme Lesungen über 85 % des Platzes neben den Prüfungen:
+//   langsamer PC mit Lesungen ab ~1,15 s im Median, oder kleiner scanLiveCpuShare), kämen die beiden Lesungen eines
+//   Paars oft ~10 s auseinander,
 //   langsamer als beim alten Takt. Dann gilt der alte Takt (slowPc): Lesungen mit Anlass, sobald seit dem Ende der
 //   letzten (cpu + zwei Prüfungen) / cpuShare - wall vergangen ist (wie scanPause; "entscheiden" wartet stattdessen auf
 //   pairAt); dazwischen wird nicht geprüft. Seit der Endprüfung gilt dabei auch das Konto: Jedes 10-s-Fenster hält cap
 //   (vorher nur im Mittel, über 10 s bis zu cap plus eine Lesung). Auf dem Testrechner (Lesung ~0,7 s) greift slowPc nie.
+//   Seit 0.3.11 (Mining 0.4.0) entscheidet der Median der letzten warmen Lesungen (typicalWarm, Faktor slowPcRoom 0,85),
+//   nicht mehr die teuerste mit 0,8: Gemessen (BlackHaloOCR warm Median 826 ms, p90 1073 ms, max 1299 ms) lag die
+//   teuerste von 10 fast immer über der Schwelle (1120/1088/1061 ms bei Prüfungen à 5/7/8,7 ms), und normale Lesungen
+//   liefen in 51–77 % der Zeit im alten Takt (echte App-Läufe: 16/32, 20/31, 17/27 Lesungen). Mit dem Median: 0/32,
+//   0/31, 0/27; Schwelle 1190/1156/1127 ms. Langsamer PC (×1,46, Median 1206 ms) weiter 60–67 % alter Takt, ×2,5 immer.
+//   Die Kosten für das Konto (cost, warmCost) bleiben die teuerste Lesung: Das Konto hält weiter jedes Fenster.
 // - Kosten einer Lesung: die teuerste der letzten costMemory Lesungen mit Panel, getrennt kalt (das Bild davor ohne
 //   Panel) und warm, höchstens costTtlMs alt (die neueste zählt immer). Ohne warme Messung zählt eine warme Lesung
 //   warmRatio der kalten (vorher so viel wie die kalte: Eine kalte Lesung von 1,1 s schaltete slowPc ein). Keine
@@ -315,6 +322,12 @@ interface ScanScheduleOptions {
   costTtlMs: number;
   /** Warme Lesung, bevor eine gemessen ist: dieser Anteil der kalten (gemessen warm/kalt ~0,7). */
   warmRatio: number;
+  /**
+   * slowPc: alter Takt, wenn zwei typische warme Lesungen (Median) mehr als dieser Anteil des Platzes neben den
+   * Prüfungen brauchen. 0,85 ist die höchste Schwelle, bei der eine Lesung von 1200 ms (Prüfung 7 ms) noch als langsam
+   * gilt (0,9 ergäbe 1224 ms).
+   */
+  slowPcRoom: number;
 }
 
 export const DEFAULT_SCAN_SCHEDULE: ScanScheduleOptions = {
@@ -337,6 +350,7 @@ export const DEFAULT_SCAN_SCHEDULE: ScanScheduleOptions = {
   costMemory: 10,
   costTtlMs: 120_000,
   warmRatio: 0.7,
+  slowPcRoom: 0.85,
 };
 
 /**
@@ -476,12 +490,23 @@ export class ScanScheduler {
   }
 
   /**
-   * Passt ein Paar nicht bequem ins Konto (zwei Lesungen über 80 % des Kontos neben den Prüfungen; bei 0,3 Kern ab
-   * ~1,1 s je warmer Lesung)? Dann alter Takt: Sonst wartete die zweite Lesung oft ein ganzes Fenster, bis das vorige
-   * Paar draußen ist, der alte Takt braucht nur cpu / cpuShare.
+   * Typische warme Lesung (für slowPc): Median der letzten costMemory warmen Lesungen; ohne Messung warmRatio x kalt.
+   * Nicht die teuerste (warmCost): Ein einzelner Ausreißer unter zehn Lesungen schaltete sonst den alten Takt ein.
+   */
+  private get typicalWarm(): number {
+    if (!this.costs.length) return this.o.warmRatio * this.coldCost;
+    const v = this.costs.map((c) => c.cpu).sort((a, b) => a - b);
+    const m = v.length >> 1;
+    return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+  }
+
+  /**
+   * Passt ein Paar nicht bequem ins Konto (zwei typische warme Lesungen über slowPcRoom = 85 % des Kontos neben den
+   * Prüfungen; bei 0,3 Kern ab ~1,15 s Median)? Dann alter Takt: Sonst wartete die zweite Lesung oft ein ganzes
+   * Fenster, bis das vorige Paar draußen ist, der alte Takt braucht nur cpu / cpuShare.
    */
   private get slowPc(): boolean {
-    return 2 * this.warmCost > 0.8 * (this.window.cap - this.tickShare);
+    return 2 * this.typicalWarm > this.o.slowPcRoom * (this.window.cap - this.tickShare);
   }
 
   /**
