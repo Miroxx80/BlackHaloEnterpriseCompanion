@@ -129,8 +129,8 @@ test('Maßstab', () => {
 test('Eingefrorene Ansicht gilt weiter', () => {
   const layout = layoutOf(button('a', box(0, 0)), panel('log', box(1300, 0, 300, 400)));
   const frozen = { mode: 'fixed', scale: 0.7, width: 1800 };
-  const { mode, scale, width } = arrange(layout, 500, false, frozen);
-  assert.deepEqual({ mode, scale, width }, frozen);
+  // Elemente mit Box, nicht { item, wide } wie untereinander.
+  assert.deepEqual(arrange(layout, 500, false, frozen), { ...frozen, height: 400, items: layout.items });
   assert.equal(arrange(layout, 1600, false, { mode: 'stack', scale: 1, width: 390 }).mode, 'stack');
   assert.equal(get(arrange(ptu(), 1000, false, { mode: 'fixed', scale: 1, width: 1600 }), 'folder:main').w, 795);
 });
@@ -175,6 +175,11 @@ test('Überlappung im Ordner lässt ihn wachsen und schiebt den Nachbarn', () =>
   assert.deepEqual(get(out, 'folder:f').buttons.map((b) => b.y), [0, 140]);
   assert.deepEqual(boxes(out), { 'folder:f': [0, 0, 360, 350], 'folder:g': [0, 360, 360, 210] });
   assert.deepEqual(get(settleLayout(layout, false, ['button:q']), 'folder:f').buttons.map((b) => b.y), [140, 0]);
+});
+test('Ordner wächst in der Breite', () => {
+  const buttons = [{ id: 'p', label: 'p', ...box(170, 0, 160, 130) }];
+  const out = settleLayout(layoutOf(folder('f', 0, { ...box(0, 0, 200, 210), buttons })), false);
+  assert.deepEqual(boxes(out), { 'folder:f': [0, 0, 360, 210] });
 });
 test('Entwurf zum Bearbeiten', () => {
   const fixed = { mode: 'fixed', scale: 1, width: 1600 };

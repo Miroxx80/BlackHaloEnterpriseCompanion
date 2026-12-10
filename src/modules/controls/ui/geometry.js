@@ -17,10 +17,12 @@ export const SIZES = {
   button: { w: 160, h: 130 }, guarded: { w: 330, h: 270 }, folder: { w: 360, h: 210 },
   log: { w: 300, h: 400 }, instruments: { h: 310 }, ship: { h: 450 },
 };
+/** Panels, die nur mit Telemetrie gezeigt werden. */
+export const TELEMETRY_PANELS = ['instruments', 'ship'];
 
-const TELEMETRY_PANELS = ['instruments', 'ship'];
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
-const byPosition = (a, b) => a.y - b.y || a.x - b.x;
+/** Reihenfolge von oben nach unten, dann von links nach rechts. */
+export const byPosition = (a, b) => a.y - b.y || a.x - b.x;
 
 // "+ 0" macht aus -0 eine 0.
 export const snap = (v) => Math.round(v / GRID) * GRID + 0;

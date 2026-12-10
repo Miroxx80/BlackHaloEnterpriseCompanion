@@ -1,29 +1,21 @@
-import { el, icon, chip, pageHead, panel, button, fmtDec } from '/ui.js';
-import { createShipView } from './shipView.js';
-import { applyMessage, buttonState, statusLine, instrumentRows } from './telemetryView.js';
+import { el, icon, chip, pageHead, panel, button } from '/ui.js';
+import { applyMessage, buttonState } from './telemetryView.js';
 import { findButton, placeButton, removeButton, moveGroup, upsertGroup, removeGroup, uniqueId } from './layoutOps.js';
 import { toGroups, toItems } from './v1Bridge.js';
 import { buttonDialog, groupDialog, confirmDialog, closeDialog } from './dialogs.js';
 import { attachDrag } from './drag.js';
+import { createPressLock } from './pressLock.js';
+import { createFeedback } from './feedback.js';
+import { createTelemetryPanels } from './telemetryPanels.js';
+import { keyButton, keyMeta } from './tiles.js';
 
-const ALERT_MS = 6000;
 const FLASH_MS = 220;
 const FAILED_MS = 700;
-const LOG_MAX = 12;
-/**
- * Schutz gegen Tastendruck nach dem Bearbeiten: Ein Finger (oder Mausknopf), der dabei aufgesetzt wurde, löst auch
- * nach dem Ende des Modus nichts aus, und danach noch so lange nicht (der Klick kommt erst nach dem Loslassen).
- * Ebenso lange gilt die Sperre ab dem Ende des Modus: Das Speichern kann länger dauern als die Sperre ab dem Loslassen.
- */
-const LOCK_AFTER_MS = 600;
-/** Ein so lange gehaltener Zeiger ohne Loslassen gilt als verloren (kein Klick mehr zu erwarten). */
-const LOCK_STALE_MS = 15000;
 
 export async function mount(root, api) {
   const els = new Map(); // id -> Knopf
   const byId = new Map(); // id -> Button-Daten
   const timers = new Set();
-  let alertTimer = null;
   let driverName = '';
   let telemetryKind = '';
   let profile = null; // 'live' | 'ptu', zu dem das Layout gehört
@@ -51,14 +43,7 @@ export async function mount(root, api) {
     button('Fertig', { variant: 'primary', iconName: 'check', onclick: () => save() }),
   );
 
-  const alertText = el('p');
-  const alertEl = el(
-    'div',
-    { class: 'alert', role: 'alert', hidden: true },
-    icon('edge'),
-    alertText,
-    button('Meldung schließen', { variant: 'ghost', iconName: 'x', iconOnly: true, onclick: hideAlert }),
-  );
+  const { alertEl, logEl, add: log, showAlert, showError, hideAlert, destroy: destroyFeedback } = createFeedback();
 
   const groupsEl = el('div', { class: 'ctl-groups' });
   let original = { version: 2, items: [] }; // Stand des Servers; layout und draft sind dessen Gruppen-Sicht (v1Bridge.js)
@@ -81,11 +66,8 @@ export async function mount(root, api) {
   let renderTelemetry = () => {};
   const stateEls = new Map(); // id -> .key-state
   const availability = new Map(); // id -> true | false | null
-  const logList = el('ul', { class: 'log', hidden: true });
-  const logEmpty = el('p', { class: 'panel-body empty' }, 'Noch keine Eingaben.');
-  const logPanel = panel({ idx: 'LOG', title: 'Rückmeldung', id: 'h-controls-log' }, logList, logEmpty);
 
-  const grid0 = el('div', { class: 'controls-grid' }, groupsEl, logPanel);
+  const grid0 = el('div', { class: 'controls-grid' }, groupsEl, logEl);
   root.append(head, editbar, alertEl, grid0);
 
   function later(fn, ms) {
@@ -96,23 +78,6 @@ export async function mount(root, api) {
     timers.add(t);
     return t;
   }
-
-  function hideAlert() {
-    clearTimeout(alertTimer);
-    alertTimer = null;
-    alertEl.hidden = true;
-  }
-
-  /** Fehlermeldung zeigen. title: optional fett davor (z. B. Button-Name). autoHide: nach ALERT_MS ausblenden. */
-  function showAlert(text, { title, autoHide = true } = {}) {
-    alertText.replaceChildren(...(title ? [el('b', {}, title), ' '] : []), text);
-    alertEl.hidden = false;
-    clearTimeout(alertTimer);
-    alertTimer = autoHide ? setTimeout(hideAlert, ALERT_MS) : null;
-  }
-
-  /** Fehler, der stehen bleibt, bis er geschlossen wird. */
-  const showError = (err, title) => showAlert(err.message || String(err), { title, autoHide: false });
 
   const blinkTimers = new Map(); // `${id}:${cls}` -> Timer
   function blink(id, cls, ms) {
@@ -125,22 +90,6 @@ export async function mount(root, api) {
     void b.offsetWidth; // Animation neu starten, wenn schnell hintereinander gedrückt wird
     b.classList.add(cls);
     blinkTimers.set(k, later(() => b.classList.remove(cls), ms));
-  }
-
-  function log(label, keySpec, ok) {
-    const time = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    logList.prepend(
-      el(
-        'li',
-        {},
-        el('time', {}, time),
-        el('span', {}, label, keySpec ? el('kbd', {}, keySpec) : null),
-        el('span', { class: `st ${ok ? 'ok' : 'bad'}` }, ok ? 'Gesendet' : 'Fehler'),
-      ),
-    );
-    while (logList.children.length > LOG_MAX) logList.lastElementChild.remove();
-    logList.hidden = false;
-    logEmpty.hidden = true;
   }
 
   // ---- Rückmeldung vom PC ----
@@ -175,31 +124,17 @@ export async function mount(root, api) {
 
   // ---- Telemetrie: Statuszeile, Instrumente, Zustand am Knopf ----
   async function setupTelemetry(data) {
-    const led = el('i', { class: 'led' });
-    const text = el('span');
-    const statusEl = el('div', { class: 'tm-status', role: 'status' }, led, text);
-    const grid = el('div', { class: 'inst-grid' });
-    const instPanel = panel({ idx: 'TM', title: 'Instrumente', id: 'h-controls-inst' }, el('div', { class: 'panel-body' }, grid));
-    head.after(statusEl);
-    alertEl.after(instPanel);
+    const panels = createTelemetryPanels(data.telemetry);
+    head.after(panels.statusEl);
+    alertEl.after(panels.instrumentsEl);
     // Schiffsansicht: Knopfleiste zieht in das Panel um
-    const ship = createShipView();
-    ship.keysSlot.append(groupsEl);
-    grid0.prepend(ship.el);
+    panels.keysSlot.append(groupsEl);
+    grid0.prepend(panels.shipEl);
 
     renderTelemetry = () => {
-      const snap = snapshot ?? { source: data.telemetry, status: 'searching', reason: 'Warte auf Daten', state: {}, hz: 0 };
-      const st = statusLine(snap);
-      statusEl.className = `tm-status is-${st.tone}`;
-      text.textContent = st.text;
-      grid.replaceChildren(
-        ...instrumentRows(snap).map((r) =>
-          el('div', { class: `inst tone-${r.tone}${r.stale ? ' is-stale' : ''}` }, el('span', { class: 'inst-label' }, r.label), el('span', { class: 'inst-value' }, r.value)),
-        ),
-      );
-      ship.update(snap);
+      panels.update(snapshot);
       for (const [id, node] of stateEls) {
-        const s = buttonState(byId.get(id), snap);
+        const s = buttonState(byId.get(id), snapshot);
         node.className = `key-state tone-${s?.tone ?? 'unknown'}`;
         node.textContent = s?.text ?? 'unbekannt';
       }
@@ -217,29 +152,12 @@ export async function mount(root, api) {
     });
   }
 
-  // ---- Sperre für Finger und Mausknöpfe, die beim Bearbeiten aufgesetzt wurden (siehe LOCK_AFTER_MS) ----
-  const lockedPointers = new Map(); // pointerId -> Zeitpunkt des Aufsetzens
-  let lockUntil = 0;
-  const onLockDown = (e) => {
-    if (editing) lockedPointers.set(e.pointerId, performance.now());
-    else lockedPointers.delete(e.pointerId); // derselbe Zeiger kann nicht zweimal unten sein: alter Eintrag ist erledigt
-  };
-  const onLockUp = (e) => {
-    if (lockedPointers.delete(e.pointerId)) lockUntil = performance.now() + LOCK_AFTER_MS;
-  };
-  window.addEventListener('pointerdown', onLockDown, true);
-  window.addEventListener('pointerup', onLockUp, true);
-  window.addEventListener('pointercancel', onLockUp, true);
-  function gestureLocked() {
-    const now = performance.now();
-    for (const [id, t] of lockedPointers) if (now - t > LOCK_STALE_MS) lockedPointers.delete(id);
-    return lockedPointers.size > 0 || now < lockUntil;
-  }
+  const pressLock = createPressLock({ isEditing: () => editing });
 
   // ---- Layout: Gruppen und Knöpfe ----
   /** Einziger Weg zu einem Tastendruck: nie beim Bearbeiten oder Speichern, bei offenem Dialog oder gesperrtem Zeiger. */
   function press(b) {
-    if (editing || saving || document.querySelector('dialog[open]') || gestureLocked()) return;
+    if (editing || saving || document.querySelector('dialog[open]') || pressLock.locked()) return;
     if (availability.get(b.id) === false) {
       showAlert('Diese Aktion ist im Spiel gerade nicht verfügbar', { title: b.label });
       blink(b.id, 'failed', FAILED_MS);
@@ -250,29 +168,15 @@ export async function mount(root, api) {
     }
   }
 
-  const keyMeta = (b) => (b.hold ? `Halten · ${fmtDec(b.hold / 1000, 1)} s` : (b.note ?? ''));
-
   function keyEl(b) {
-    const action = driverName === 'game-action' && b.action;
-    const cap = action || b.key || 'Taste fehlt';
-    const state = telemetryOn && b.state ? el('span', { class: 'key-state' }) : null;
-    const key = el(
-      'button',
-      {
-        type: 'button',
-        class: 'key',
-        'data-id': b.id,
-        'aria-label': editing ? `${b.label} ändern` : `${b.label}, ${action ? `Aktion ${action}` : b.key ? `Taste ${b.key}` : 'Taste fehlt'}${b.hold ? ', wird gehalten' : ''}`,
-        'data-f': `k:${b.id}`,
-        onclick: () => (editing ? editButton(b.id) : press(b)),
-      },
-      editing ? el('span', { class: 'grip', 'aria-hidden': 'true' }) : null,
-      el('span', { class: 'key-top' }, icon(b.icon ?? 'key', 'l'), el('span', { class: action ? 'keycap keycap-action' : `keycap${b.key ? '' : ' missing'}` }, cap)),
-      el('span', { class: 'key-label' }, b.label, state),
-      el('span', { class: `key-meta${b.hold ? ' hold' : ''}` }, keyMeta(b)),
-    );
+    const { key, stateEl } = keyButton(b, {
+      action: driverName === 'game-action',
+      editing,
+      showState: telemetryOn,
+      onclick: () => (editing ? editButton(b.id) : press(b)),
+    });
     els.set(b.id, key);
-    if (state) stateEls.set(b.id, state);
+    if (stateEl) stateEls.set(b.id, stateEl);
     const node = editing
       ? el('div', { class: 'k-edit' }, key, el('span', { class: 'k-tools' }, tool('wrench', `${b.label} ändern`, () => editButton(b.id), `e:${b.id}`), tool('trash', `${b.label} löschen`, () => deleteButton(b.id))))
       : key;
@@ -357,7 +261,7 @@ export async function mount(root, api) {
     detachDrag = null;
     editing = false;
     draft = null;
-    lockUntil = performance.now() + LOCK_AFTER_MS;
+    pressLock.release();
     showConflict(null);
     if (d) takeLayout(d);
     else render();
@@ -488,10 +392,8 @@ export async function mount(root, api) {
   return () => {
     detachDrag?.();
     closeDialog();
-    window.removeEventListener('pointerdown', onLockDown, true);
-    window.removeEventListener('pointerup', onLockUp, true);
-    window.removeEventListener('pointercancel', onLockUp, true);
-    clearTimeout(alertTimer);
+    pressLock.destroy();
+    destroyFeedback();
     for (const t of timers) clearTimeout(t);
     timers.clear();
   };

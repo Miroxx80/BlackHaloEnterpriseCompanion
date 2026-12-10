@@ -1,15 +1,13 @@
 // Was auf der Controls-Fläche wo gezeigt wird: feste Plätze, automatisch oder untereinander. Kein DOM, die Eingabe bleibt unverändert.
 import {
-  GAP, COLUMN_MIN, AUTO_MIN, SCALE_MIN, WIDE_FROM, LIMITS, FOLDER, SIZES,
-  snapDown, settle, freeSpot, bounds, folderMin, buttonSize, keyOf, isPlaced, visibleItems,
+  GAP, COLUMN_MIN, AUTO_MIN, SCALE_MIN, WIDE_FROM, LIMITS, FOLDER, SIZES, TELEMETRY_PANELS,
+  byPosition, snapDown, settle, freeSpot, bounds, folderMin, buttonSize, keyOf, isPlaced, visibleItems,
 } from './geometry.js';
 
-const TELEMETRY_PANELS = ['instruments', 'ship'];
 /** Höchstmaße der Knöpfe beim automatischen Anordnen: Erst wenn etwas über die Grenzen ragt, gilt die nächste Stufe. */
 const BUTTON_CAPS = [{ w: Infinity, h: Infinity }, SIZES.button, { w: 160, h: 100 }];
 
 const isTelemetry = (item) => item.type === 'panel' && TELEMETRY_PANELS.includes(item.id);
-const byPosition = (a, b) => a.y - b.y || a.x - b.x;
 
 /** Wie settle, aber für Elemente ohne eigenen Schlüssel. */
 function settleBy(items, key, first) {
