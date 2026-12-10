@@ -1082,12 +1082,13 @@ const mod: BhModule = {
     // ---------- Scan-Panel live lesen ----------
     // Schalter "Live lesen" im Kasten Scan: Die Desktop-App nimmt den Suchbereich des Scan-Panels regelmäßig auf und liest
     // ihn mit derselben Erkennung wie "Am PC einlesen" (readScan, gewählte Texterkennung). In die Felder kommt eine Lesung
-    // nur über liveScan.ts (zwei gleiche Lesungen hintereinander, Eingaben des Nutzers bleiben). Nur anzeigen, nie
+    // nur über liveScan.ts (zwei gleiche Lesungen hintereinander, grün erst nach PAIR_HOLD_MS gleicher Lesung, Eingaben
+    // des Nutzers bleiben; in Power vorher als gelbe Vorschau). Nur anzeigen, nie
     // steuern: hier wird nichts an das Spiel gesendet. Läuft nur, solange eine Mining-Seite offen ist (scan-watch) und
     // Star Citizen vorne ist.
     // Takt (livePacing.ts, ScanScheduler): alle ~250 ms eine Prüfung (Bereichsaufnahme + Änderungsdetektor,
     // panelChange.ts); gelesen wird bei einer Änderung, solange die Abstimmung offen ist, und ohne Anlass etwa alle 5 s,
-    // alles innerhalb des CPU-Kontos (0,3 Kern je 10 s). Ohne schnelle Aufnahme (Screenshot): wie bis Mining 0.3.0 nach
+    // alles innerhalb des CPU-Kontos (0,3 Kern je 10 s; Power dazu ein Gesamtkonto von 0,6 Kern). Ohne schnelle Aufnahme (Screenshot): wie bis Mining 0.3.0 nach
     // jeder Lesung scanPause, aufgenommen wird aber erst, wenn das Konto eine Lesung zulässt. Aufnahme: schnelle
     // Bereichsaufnahme wie beim Radar (bei 1920x1080 pixelgleich zum Screenshot), sonst der Screenshot-Ausschnitt.
     // readScan bekommt den Ausschnitt mit seiner Lage als RGB (dieselben Pixel wie ein 1920x1080-PNG damit, also gleiche
@@ -1204,6 +1205,13 @@ const mod: BhModule = {
     /** Läuft gerade ein Einlesen per Knopf oder laufen Vergleichsbilder? Dann keine Live-Lesung (nie zwei gleichzeitig). */
     const otherReading = () => capturing || witnessRuns > 0 || manualReads > 0;
 
+    /** Zeitleiste: Felder des Scans (6 + 3 je Zeile), davon grün (unmarkiert, nicht leer) und gelb. */
+    const fieldCount = (d: ScanDraft) => {
+      const keys = ['mass', 'resistance', 'resColor', 'instability', 'instColor', 'scu', ...d.parts.flatMap((_, i) => ['pct', 'ore', 'quality'].map((f) => `parts.${i}.${f}`))];
+      const marks = d.marks ?? {};
+      return { fields: keys.length, green: keys.filter((k) => !marks[k] && !!fieldValue(d, k)).length, yellow: keys.filter((k) => marks[k]).length };
+    };
+    type ScanReadOut = ScanReadResult & { phase: ScanPhase; verdict: string; wrote: boolean };
     /**
      * Eine Lesung des aufgenommenen Bilds. Gibt die Lage für Anzeige und Takt zurück; null: verworfen (inzwischen aus-
      * oder umgeschaltet oder per Knopf eingelesen). Der Aufrufer hat geprüft, dass sonst nichts liest, und setzt
@@ -1212,15 +1220,9 @@ const mod: BhModule = {
      * moved: Das Bild ist seit der letzten Lesung anders, stand vor der Lesung nicht still oder ist nicht verglichen
      * (Screenshot); dann bildet sie nur ein Paar, wenn sie alle sicheren Werte genauso liest (liveScan.ts, Regel 1).
      * at: Beginn der Lesung (Date.now()); ein Paar zählt erst, wenn die Werte seit PAIR_HOLD_MS gleich gelesen werden
-     * (liveScan.ts, Regel 6).
+     * (liveScan.ts, Regel 6). reported: Der Detektor meldete vor der Lesung eine Änderung (nur Power: Vorschau, P; siehe
+     * liveScan.ts Regel 7). verdict und wrote im Ergebnis: Ergebnis und "Felder geschrieben" für das Zeitleisten-Log.
      */
-    /** Zeitleiste: Felder des Scans (6 + 3 je Zeile), davon grün (unmarkiert, nicht leer) und gelb. */
-    const fieldCount = (d: ScanDraft) => {
-      const keys = ['mass', 'resistance', 'resColor', 'instability', 'instColor', 'scu', ...d.parts.flatMap((_, i) => ['pct', 'ore', 'quality'].map((f) => `parts.${i}.${f}`))];
-      const marks = d.marks ?? {};
-      return { fields: keys.length, green: keys.filter((k) => !marks[k] && !!fieldValue(d, k)).length, yellow: keys.filter((k) => marks[k]).length };
-    };
-    type ScanReadOut = ScanReadResult & { phase: ScanPhase; verdict: string; wrote: boolean };
     const scanRead = async (gen: number, img: PanelImage, hash: number, changed: boolean, moved: boolean, at: number, reported: boolean): Promise<ScanReadOut | null> => {
       const engineAt = engineGen;
       const manualAt = manualApplied;

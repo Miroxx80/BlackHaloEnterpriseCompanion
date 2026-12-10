@@ -106,7 +106,7 @@ export class FrameRate {
 //   langsamer als beim alten Takt. Dann gilt der alte Takt (slowPc): Lesungen mit Anlass, sobald seit dem Ende der
 //   letzten (cpu + zwei Prüfungen) / cpuShare - wall vergangen ist (wie scanPause; "entscheiden" wartet stattdessen auf
 //   pairAt); dazwischen wird nicht geprüft. Seit der Endprüfung gilt dabei auch das Konto: Jedes 10-s-Fenster hält cap
-//   (vorher nur im Mittel, über 10 s bis zu cap plus eine Lesung). Auf dem Testrechner (Lesung ~0,7 s) greift slowPc nie.
+//   (vorher nur im Mittel, über 10 s bis zu cap plus eine Lesung).
 //   Seit 0.3.11 (Mining 0.4.0) entscheidet der Median der letzten warmen Lesungen (typicalWarm, Faktor slowPcRoom 0,85),
 //   nicht mehr die teuerste mit 0,8: Gemessen (BlackHaloOCR warm Median 826 ms, p90 1073 ms, max 1299 ms) lag die
 //   teuerste von 10 fast immer über der Schwelle (1120/1088/1061 ms bei Prüfungen à 5/7/8,7 ms), und normale Lesungen
@@ -140,7 +140,6 @@ export class FrameRate {
 // Strenger wird sie: Ein Paar über eine erkannte Änderung hinweg gibt es nicht, und eine Lesung in ein Bild, das sich
 // seit der letzten Lesung geändert hat oder gerade bewegt, bildet nur ein Paar, wenn sie alle sicheren Werte genauso
 // liest (index.ts scanRead, liveScan.ts).
-//
 //
 // Leistung "Power" (seit 0.3.11, Mining 0.4.0; Standard "Sparsam" = alles oben unverändert): Nach einer erkannten
 // Änderung wird sofort gelesen (ohne auf Stillstand zu warten), danach etwa jede Sekunde ("folgen", Abstand
@@ -842,8 +841,8 @@ export class ScanScheduler {
     else if (r.more === false) reason = 'alles grün';
     // Erste Lesung zeigt denselben Stein (kein neuer Stein, nur P): Burst lohnt nicht. Sonst lief jede Meldung ohne
     // neuen Stein (Kamera, Rauschen, Detektor-Fehlalarm mit leicht anders gelesenem Bild) bis zur Grenze: P machte
-    // Felder gelb, die nächsten Lesungen wieder grün (Neues, keine Bremse). Gemessen: 5 % Fehlalarme an echten Steinen
-    // 0,32–0,37 Kern im Mittel, so wie Sparsam (~0,21–0,27).
+    // Felder gelb, die nächsten Lesungen wieder grün (Neues, keine Bremse). Gemessen bei 5 % Fehlalarmen an echten
+    // Steinen im Mittel: vorher 0,32–0,37 Kern, mit diesem Ende und der Bremse (burstMisses) 0,23–0,28 (Sparsam 0,21–0,27).
     else if (b.reads === 1 && why === 'Änderung' && r.fresh === false && !r.adopted) reason = 'gleicher Stein';
     else {
       if ((r.greened ?? 0) > 0) b.idle = 0;

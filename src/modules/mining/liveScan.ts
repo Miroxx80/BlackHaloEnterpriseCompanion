@@ -1,6 +1,7 @@
 /**
  * "Live lesen" des Scan-Panels: Welche Lesung kommt wann in die Felder? Reine Logik ohne Bildschirm und Server
- * (getestet in test/live-scan.test.mjs, gemessen an den 11 echten Steinen aus test/fixtures/hud/witness/stones.json).
+ * (getestet in test/live-scan.test.mjs und, für Regel 7, test/live-power.test.mjs; gemessen an den 11 echten Steinen
+ * aus test/fixtures/hud/witness/stones.json).
  *
  * Grundsatz wie beim Einlesen per Knopf: Ein grüner (unmarkierter) Wert darf nie falsch sein, im Zweifel gelb.
  *
@@ -201,7 +202,7 @@ export function sameRockStrict(rock: LiveRead, prev: LiveRead, latest: LiveRead)
  * Zusammensetzung) in beiden sicher gelesen und verschieden, oder zwei Zahlen deutlich anders. Nur für die Anzeige in
  * Power (Vorschau), nie für Grün oder Ersetzen.
  */
-export function clearlyOther(rock: LiveRead, read: LiveRead): boolean {
+function clearlyOther(rock: LiveRead, read: LiveRead): boolean {
   const rowsSame = rock.draft.parts.length === read.draft.parts.length;
   const fixed = ['mass', 'scu', ...(rowsSame ? partKeys(read.draft) : [])];
   for (const k of fixed) {
