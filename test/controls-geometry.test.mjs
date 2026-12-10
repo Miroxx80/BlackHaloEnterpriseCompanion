@@ -55,6 +55,14 @@ test('Freier Platz', () => {
   assert.deepEqual(freeSpot([guarded, box(340, 0, 160, 130), box(510, 0, 160, 130)], size, 765), { x: 340, y: 140 });
   assert.deepEqual(freeSpot([guarded], size, 100), { x: 0, y: 280 });
 });
+test('Freier Platz mit Abstand zu allen Nachbarn', () => {
+  const size = { w: 160, h: 130 };
+  assert.deepEqual(freeSpot([box(0, 0, 330, 270), box(0, 300, 325, 100)], size, 765), { x: 340, y: 0 });
+  assert.deepEqual(freeSpot([box(0, 0, 160, 130), box(170, 0, 160, 125)], size, 330), { x: 170, y: 135 });
+});
+test('Wegrücken: bei gleichem y bleibt das linke Element', () => {
+  assert.deepEqual(settle([rect('b', 50, 0), rect('a', 0, 0)]).map((r) => r.y), [110, 0]);
+});
 test('Ordnergröße', () => {
   assert.deepEqual(bounds([]), { w: 0, h: 0 });
   assert.deepEqual(folderMin([]), { w: 200, h: 140 });
