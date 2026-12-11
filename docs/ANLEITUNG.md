@@ -30,22 +30,22 @@ Im Spiel bestätigt sind bisher `v`, `tab` und `b` halten; die übrigen Tasten b
 Auf der Seite liegen drei Arten von Elementen:
 
 - **Knöpfe** lösen etwas im Spiel aus. Sie liegen in einem Ordner oder lose auf der Seite.
-- **Ordner** sind Rahmen mit Titel, nur zum Sortieren. Klickst du auf den Titel, klappt der Ordner zu oder wieder auf. Das merkt sich jedes Gerät für sich; beim Bearbeiten sind alle Ordner offen.
+- **Ordner** sind Rahmen mit Titel, nur zum Sortieren. Klickst du auf den Titel, klappt der Ordner zu oder wieder auf. Das merkt sich jedes Gerät für sich und je Layout; beim Bearbeiten sind alle Ordner offen.
 - **Panels** zeigen etwas an: **Rückmeldung** (die letzten Eingaben) und, nur unter PTU mit Telemetrie, **Instrumente** und **Schiff**.
 
 Mit **Bearbeiten** (oben rechts auf der Controls-Seite) richtest du die Seite ein. Solange das läuft oder ein Dialog offen ist, geht **nichts** ans Spiel. Auch ein Finger, der beim Beenden noch auf dem Bildschirm liegt, löst nichts aus; nach dem Loslassen bleiben die Knöpfe noch gut eine halbe Sekunde gesperrt. Oben erscheint eine Leiste:
 
 - **Fertig** speichert, **Abbrechen** verwirft alle Änderungen seit „Bearbeiten“.
-- **Auf Standard zurücksetzen** stellt nach einer Rückfrage die Vorlage wieder her, mit allen Plätzen (am Handy nur das Pfeil-Symbol). Das gilt sofort für alle Geräte; „Abbrechen“ holt das alte Layout nicht zurück.
+- **Auf Standard zurücksetzen** (am Handy nur das Pfeil-Symbol) gibt es nur im Layout „Standard“. Es stellt nach einer Rückfrage die Vorlage wieder her, mit allen Plätzen. Das gilt sofort für alle Geräte, die „Standard“ zeigen; „Abbrechen“ holt das alte Layout nicht zurück.
 
 **Ungespeicherte Änderungen:** Wechselst du beim Bearbeiten auf eine andere Seite, fragt das Tool „Änderungen verwerfen?“. Mit **Weiter bearbeiten** bleibt alles, wie es ist, mit **Verwerfen** sind die Änderungen weg. Beim Schließen des Programmfensters kommt dieselbe Frage. Beim Neuladen oder Schließen im Browser fragt der Browser selbst nach; manche Handy-Browser (z. B. Safari auf dem iPhone) tun das nicht. **Nicht** gefragt wird bei „Beenden“ im Tray-Menü, beim Installieren eines Updates und beim Herunterfahren von Windows.
 
 Meldet „Fertig“ „Keine Verbindung zum PC“, sind deine Änderungen noch da: Verbindung prüfen und noch einmal „Fertig“ drücken.
 
-**Verschieben und Größe ändern** (am PC oder Tablet, nicht am Handy):
+**Verschieben und Größe ändern** (geht auf jedem Gerät; steht am Handy oder in einem schmalen Fenster alles untereinander, brauchst du dort zuerst ein [eigenes Layout](#eigenes-layout-für-handy-tablet-oder-schmales-fenster)):
 
 - **Mit der Maus:** Knopf irgendwo anfassen und ziehen, Ordner und Panels an der Titelleiste. Die Ecke rechts unten ändert die Größe.
-- **Mit Finger oder Stift:** nur am Griff ziehen, dem kleinen Streifenmuster oben auf dem Knopf bzw. auf dem Titel. Sonst scrollt die Seite. Die Größe änderst du auch hier an der Ecke rechts unten.
+- **Mit Finger oder Stift:** nur am Griff ziehen, dem kleinen Streifenmuster oben auf dem Knopf bzw. auf dem Titel (bei sehr flachen Knöpfen zählt die ganze Fläche links neben der Ecke). Sonst scrollt die Seite. Die Größe änderst du auch hier an der Ecke rechts unten.
 - Ein gestrichelter Rahmen zeigt, wo das Element landet. Alles rastet in kleinen Schritten von 5 Pixeln ein. Am Bildschirmrand scrollt die Seite mit, `Esc` bricht das Ziehen ab.
 - **In einen Ordner und heraus:** Knopf auf den Ordner ziehen bzw. daneben ablegen. Ein Ordner nimmt beim Verschieben seine Knöpfe mit und wird größer, wenn sie mehr Platz brauchen. Ordner und Panels passen nicht in einen Ordner.
 - **Es liegt nie etwas übereinander:** Ist der Platz belegt, rückt das andere Element nach unten. Lücken bleiben, wie du sie lässt.
@@ -59,7 +59,7 @@ Meldet „Fertig“ „Keine Verbindung zum PC“, sind deine Änderungen noch d
 - **Auslösen:** **Tippen** (kurzer Druck) oder **Halten** (0,1 bis 10 Sekunden), für Aktionen, die im Spiel langes Drücken verlangen. Auch bei „Halten“ genügt Antippen: Das Tool hält die Taste für dich, und der Knopf füllt sich dabei von unten nach oben, auf allen verbundenen Geräten. Voll ist er, wenn die eingestellte Zeit um ist. Läuft vorher noch eine andere Taste, füllt er sich erst, wenn er dran ist. Tippst du währenddessen noch einmal, hält das Tool die Taste danach ein weiteres Mal. Klappt der Druck nicht, verschwindet die Füllung, und eine Meldung nennt den Grund.
 - **Symbol:** das Bild auf dem Knopf.
 - **Ordner:** in welchem Ordner der Knopf liegt, oder „Kein Ordner“.
-- **Größe:** Breite und Höhe als Zahl (nicht am Handy).
+- **Größe:** Breite und Höhe als Zahl (fehlt, solange alles untereinander steht).
 - **Aussehen:** Rand, Farben und Leuchten, ganz unten zum Aufklappen (siehe unten).
 
 **Übernehmen** schließt den Dialog, gespeichert wird erst mit „Fertig“.
@@ -88,7 +88,7 @@ Meldet „Fertig“ „Keine Verbindung zum PC“, sind deine Änderungen noch d
 - **Hervorgehobene Knöpfe** (in der Vorlage „Flugbereit“, größer und mit orangen Warnstreifen): Ein eigenes Aussehen ersetzt die Warnstreifen, nach dem Zurücksetzen sind sie wieder da. Die Farbe beim Aufladen allein ändert daran nichts.
 - **Immer gleich** bleiben wichtige Anzeigen: gedrückt ist orange, ein Fehler rot. Ein Knopf, der nicht verfügbar ist oder keine Verbindung hat, verliert so lange seine eigenen Farben.
 
-Auch das Aussehen wird erst mit „Fertig“ gespeichert. Es gilt für alle Geräte, für LIVE und PTU getrennt.
+Auch das Aussehen wird erst mit „Fertig“ gespeichert. Es gehört zum Layout und gilt auf allen Geräten, die dieses Layout zeigen.
 
 **Löschen:** Papierkorb am Element. Liegen in einem Ordner noch Knöpfe, fragt das Tool nach: **Knöpfe behalten** lässt sie lose an ihrem Platz, **Mit Knöpfen löschen** entfernt alles.
 
@@ -104,21 +104,55 @@ Geht etwas nicht, sagt eine Meldung, warum.
 
 ### Großer Bildschirm, kleiner Bildschirm, Handy
 
-Das Layout gilt **je Profil** (LIVE und PTU getrennt) für **alle Geräte** und wirkt nach „Fertig“ sofort, ohne Neustart. Jedes Gerät zeigt es passend zu seinem Platz:
+Layouts gelten **je Profil** (LIVE und PTU getrennt). Am Anfang gibt es nur „Standard“, das zeigen alle Geräte. Änderungen wirken nach „Fertig“ sofort und ohne Neustart auf allen Geräten, die dasselbe Layout zeigen. Jedes Gerät zeigt es passend zu seinem Platz:
 
 - **Genug Platz:** genau so, wie du es eingerichtet hast.
 - **Etwas zu schmal** (z. B. Laptop statt großem Monitor): alles gleichmäßig verkleinert. Bearbeiten geht auch so.
 - **Viel zu schmal** (z. B. Handy): alles untereinander, von oben nach unten und von links nach rechts, kleine Knöpfe zu zweit nebeneinander.
 
-Solange du die Vorlage nie bearbeitet hast, ordnet jeder Bildschirm sie selbst an. Beim ersten „Bearbeiten“ am großen Bildschirm übernimmt das Tool genau die Plätze, die du gerade siehst.
+Solange du „Standard“ nie bearbeitet hast, ordnet jeder Bildschirm es selbst an. Beim ersten „Bearbeiten“ am großen Bildschirm übernimmt das Tool genau die Plätze, die du gerade siehst.
 
-**Am Handy** kannst du Elemente ändern, anlegen und löschen und einen Knopf im Dialog in einen anderen Ordner legen. Verschieben und Größe ändern geht dort nicht; die Plätze vom großen Bildschirm bleiben erhalten. Neues kommt ans Ende.
+**Steht alles untereinander,** kannst du Elemente ändern, anlegen und löschen und einen Knopf im Dialog in einen anderen Ordner legen. Neues kommt ans Ende, die Plätze vom großen Bildschirm bleiben erhalten. Zum Verschieben und für die Größe braucht dieser Bildschirm ein eigenes Layout.
+
+### Eigenes Layout für Handy, Tablet oder schmales Fenster
+
+1. **Bearbeiten** antippen, dann in der Leiste **Eigenes Layout für diesen Bildschirm**. Den Knopf gibt es nur, wenn alles untereinander steht und schon etwas auf der Seite liegt.
+2. Namen prüfen oder ändern (Vorschlag z. B. „Handy hoch“) und **Anlegen**. Deine Knöpfe kommen in ein neues Layout, das auf diesen Bildschirm passt, auch mit Änderungen, die du noch nicht gespeichert hast. Das bisherige Layout bleibt, wie es war.
+3. Du bist gleich weiter im Bearbeiten: am Streifen oben auf dem Knopf ziehen, die Größe an der Ecke rechts unten ändern.
+4. **Fertig** speichert. Das Layout selbst gibt es schon seit „Anlegen“; „Abbrechen“ verwirft nur, was du danach geändert hast.
+
+Wird die Seite nur verkleinert gezeigt (z. B. auf manchen Tablets), fehlt der Knopf. Du kannst dann direkt ziehen oder über **Layouts** → **Neues Layout** eins für diesen Bildschirm anlegen.
+
+### Mehrere Layouts
+
+Oben rechts auf der Controls-Seite öffnet **Layouts** die Liste. Gibt es mehr als eins, steht daneben eine Auswahl zum schnellen Wechseln. Beim Bearbeiten ist beides ausgeblendet.
+
+- **Wechseln:** Layout in der Liste antippen oder in der Auswahl wählen.
+- **Neues Layout:** **Name**, **Inhalt** (das aktuelle Layout kopieren, die Standard-Vorlage oder unter LIVE eine der Vorlagen unten) und **Bildschirmgröße** („Dieser Bildschirm“ oder Handy bzw. Tablet, hoch oder quer). Nach der Bildschirmgröße richten sich die Plätze. **Anlegen** wechselt gleich dorthin.
+- **Umbenennen** (Schraubenschlüssel), **Duplizieren** (Kopie-Symbol) und **Löschen** (Papierkorb, mit Rückfrage) stehen neben jedem Layout. „Standard“ lässt sich nur duplizieren.
+- **Höchstens 12 eigene** je Profil, dazu „Standard“. Jeder Name geht nur einmal, höchstens 40 Zeichen.
+
+Gut zu wissen:
+
+- **Jedes Layout ist eine eigenständige Kopie.** Änderst du eine Taste, gilt das nur in diesem Layout. In den anderen musst du sie ebenfalls ändern.
+- **Jedes Gerät merkt sich seine Auswahl,** für LIVE und PTU getrennt. Sie steht im Browser und hängt an der Adresse des PCs: Ändert sich die Adresse, wähle das Layout auf dem Gerät neu. Das Layout selbst liegt auf dem PC und bleibt.
+- **Beim Drehen wechselt das Layout nicht von selbst.** Lege für hoch und quer je eins an und wechsle über die Auswahl.
+- **Löschen gilt für alle Geräte** und lässt sich nicht rückgängig machen. Wer das Layout gerade zeigt, sieht danach „Standard“ und eine Meldung. Wer es gerade bearbeitet, behält seinen Entwurf; „Fertig“ legt es neu an.
+
+### Vorlagen Kampf, Mining und Salvage (nur LIVE)
+
+Unter **Layouts** → **Neues Layout** → **Inhalt** stehen „Vorlage Kampf“, „Vorlage Mining“ und „Vorlage Salvage“. Sie nutzen die Standardtasten von Star Citizen 4.10.
+
+- **Tasten geändert?** Hast du im Spiel andere Tasten eingestellt, passe die Knöpfe an (Bearbeiten, Knopf antippen).
+- **„Raketenmodus“** (Kampf) hat im Spiel keine Standardtaste. Belege ihn dort mit rechte Alt + M (`ralt+m`) oder trage am Knopf deine eigene Taste ein.
+- **Maustasten und Mausrad** kann das Tool nicht drücken. Laser an, Laserleistung, Rakete starten und der Abstand beim Salvage fehlen deshalb und bleiben an der Maus.
+- **Noch nicht im Spiel getestet:** Bestätigt sind nur die oben genannten (`v`, `tab` und `b` halten). Probiere die übrigen Tasten aus, bevor du dich darauf verlässt.
 
 ### Mehrere Geräte und Sicherungen
 
-Nach einem Verbindungsabriss holt sich jedes Gerät den aktuellen Stand neu. Ändert ein anderes Gerät das Layout, während du bearbeitest, erscheint „Layout wurde auf einem anderen Gerät geändert.“ mit der Wahl „Neu laden“ oder „Meine Änderungen behalten“. Wechselt jemand währenddessen das **Profil**, gehen ungespeicherte Änderungen ohne Nachfrage verloren.
+Nach einem Verbindungsabriss holt sich jedes Gerät den aktuellen Stand neu. Ändert ein anderes Gerät dasselbe Layout, während du es bearbeitest, erscheint „Layout wurde auf einem anderen Gerät geändert.“ mit der Wahl „Neu laden“ oder „Meine Änderungen behalten“. Wechselt jemand währenddessen das **Profil**, gehen ungespeicherte Änderungen ohne Nachfrage verloren.
 
-Gespeichert wird auf dem PC in `%APPDATA%\BlackHalo\data\controls\layout-live.json` bzw. `layout-ptu.json` (bei `npm start` unter `data\controls\`). Vor jedem Speichern und Zurücksetzen bleibt der vorige Stand als `.bak` daneben liegen. Ist die Layout-Datei beschädigt, gilt beim Start die Sicherung, ist auch die unbrauchbar, die Vorlage.
+Gespeichert wird auf dem PC in `%APPDATA%\BlackHalo\data\controls\` (bei `npm start` unter `data\controls\`): „Standard“ in `layout-live.json` bzw. `layout-ptu.json`, jedes eigene Layout als eine Datei im Ordner `presets-live\` bzw. `presets-ptu\`. Vor jedem Speichern und Zurücksetzen bleibt der vorige Stand als `.bak` daneben liegen; beim Löschen eines Layouts verschwindet auch seine Sicherung. Ist eine Datei beschädigt, gilt beim Start die Sicherung. Ist auch die unbrauchbar, zeigt „Standard“ die Vorlage; ein eigenes Layout fehlt dann in der Liste, seine Datei bleibt liegen.
 
 **Layouts aus einer Testversion mit Gruppen** übernimmt das Tool von selbst: Aus jeder Gruppe wird ein Ordner. Vor dem ersten Speichern oder Zurücksetzen legt es die alte Datei einmalig als `.v1` daneben (z. B. `layout-live.json.v1`) und überschreibt sie nie. Zurück zum alten Stand: Tool beenden, `layout-live.json` löschen und eine Kopie der `.v1`-Datei so nennen. Meldet eine noch offene Seite „Diese Seite ist veraltet“, lade sie neu.
 
@@ -143,7 +177,7 @@ Ein Knopfdruck ist genau eine Tastenaktion bzw. ein Befehl, wie bei einem Stream
 
 Unter `modules.controls` in `%APPDATA%\BlackHalo\config\local.json`, wirkt nach einem Neustart:
 
-- **`buttons`:** ersetzt die Vorlage beider Profile durch einen einzigen Ordner „Knöpfe“ (höchstens 24 Knöpfe). Ein auf der Seite gespeichertes Layout geht vor. Ein Fehler in der Liste verhindert den Start von Controls, der Grund steht im Log.
+- **`buttons`:** ersetzt die Standard-Vorlage beider Profile durch einen einzigen Ordner „Knöpfe“ (höchstens 24 Knöpfe). Ein auf der Seite gespeichertes „Standard“ geht vor, eigene Layouts bleiben unberührt. Ein Fehler in der Liste verhindert den Start von Controls, der Grund steht im Log.
 
   ```json
   {

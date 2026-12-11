@@ -2,8 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { settleLayout, autoLayout, arrange, draftFor } from '../dist/modules/controls/ui/arrange.js';
-import { overlaps, keyOf, visibleItems } from '../dist/modules/controls/ui/geometry.js';
+import { settleLayout, autoLayout, fitLayout, arrange, draftFor } from '../dist/modules/controls/ui/arrange.js';
+import { overlaps, keyOf, visibleItems, LIMITS } from '../dist/modules/controls/ui/geometry.js';
 import { readLayout, parseLayout, layoutToJson } from '../dist/modules/controls/layout.js';
 
 const box = (x, y, w = 100, h = 100) => ({ x, y, w, h });
@@ -194,6 +194,77 @@ test('Entwurf zum Bearbeiten', () => {
     assert.notEqual(draft.items[0], layout.items[0]);
   }
 });
+// ---- fitLayout: Plätze für eine feste, auch schmale Breite ----
+const WIDTHS = [325, 355, 685, 710, 865];
+const readJson = (path) => JSON.parse(readFileSync(`src/modules/controls/data/${path}.json`, 'utf8'));
+const loose = (count, guarded = () => false) => layoutOf(...Array.from({ length: count }, (_, i) => button(`b${i}`, guarded(i) ? { guarded: true } : {})));
+/** Alles außer Plätzen und Reihenfolge. */
+const content = (layout) => {
+  const strip = ({ x, y, w, h, buttons, ...rest }) => ({ ...rest, ...(buttons && { buttons: sorted(buttons) }) });
+  const sorted = (list) => list.map(strip).sort((a, b) => (`${a.type}:${a.id}` < `${b.type}:${b.id}` ? -1 : 1));
+  return sorted(layout.items);
+};
+
+function fitCases() {
+  const big = autoLayout(live(), 1590, true);
+  big.items.push(button('riese', box(0, 3000, 800, 600)), button('zwerg', box(900, 3000, 80, 60)));
+  const mixed = withPanels(folder('f', 5), button('a', { guarded: true }), folder('g', 0), button('b'), folder('h', 8));
+  const full = (guarded) => withPanels(...Array.from({ length: LIMITS.folders }, (_, n) => {
+    const f = folder(`f${n}x`, LIMITS.perFolder);
+    f.buttons.forEach((b) => { if (guarded) b.guarded = true; });
+    return f;
+  }), ...loose(LIMITS.loose, () => guarded).items);
+  return {
+    ...Object.fromEntries(['live', 'ptu'].map((p) => [`Standard ${p}`, layoutToJson(readLayout(readJson(`layouts/${p}`)))])),
+    ...Object.fromEntries(['kampf', 'mining', 'salvage'].map((t) => [`Vorlage ${t}`, layoutToJson(parseLayout(readJson(`templates/live/${t}`)))])),
+    'mit Plätzen für 1590': autoLayout(live(), 1590, true), 'eigene Größen': big, gemischt: mixed, 'gemischt 1590': autoLayout(mixed, 1590, false),
+    'lose, jeder fünfte hervorgehoben': loose(14, (i) => i % 5 === 0), leer: layoutOf(), 'voll normal': full(false), 'voll hervorgehoben': full(true),
+  };
+}
+
+test('fitLayout: gültig, nichts überlappt, nicht breiter als verlangt, nichts verloren, Eingabe unverändert', () => {
+  for (const [name, layout] of Object.entries(fitCases())) {
+    for (const width of WIDTHS) {
+      for (const telemetry of [false, true]) {
+        const where = `${name} ${width} ${telemetry}`;
+        const before = structuredClone(layout);
+        const out = fitLayout(layout, width, telemetry);
+        assert.deepEqual(layout, before, where);
+        assertValid(out, true, where); // true: auch ausgeblendete Panels
+        assert.deepEqual(content(out), content(layout), where);
+        for (const i of out.items) assert.ok(i.x + i.w <= width, `${where}: ${keyOf(i)} endet bei ${i.x + i.w}`);
+      }
+    }
+  }
+});
+test('fitLayout: Das Ergebnis passt ohne Verkleinern auf den Bildschirm', () => {
+  for (const [name, layout] of Object.entries(fitCases())) {
+    if (!layout.items.length) continue;
+    for (const width of WIDTHS) {
+      const out = fitLayout(layout, width, false);
+      const view = arrange(out, width, false);
+      assert.deepEqual([view.mode, view.scale, view.width], ['fixed', 1, width], `${name} ${width}`);
+      assert.deepEqual(view.items, visibleItems(out, false));
+    }
+  }
+});
+test('fitLayout: vorhandene Plätze bestimmen die Reihenfolge, auch im Ordner; ohne Plätze die Liste', () => {
+  const order = (items) => [...items].sort((a, b) => a.y - b.y || a.x - b.x).map((i) => i.id);
+  const abc = [['a', 200, 0], ['b', 0, 0], ['c', 0, 200]];
+  const placed = layoutOf(...abc.map(([id, x, y]) => button(id, box(x, y))));
+  const inFolder = layoutOf(folder('f', 0, { ...box(0, 0, 400, 500), buttons: abc.map(([id, x, y]) => ({ id, label: id, ...box(x, y) })) }));
+  for (const width of WIDTHS) {
+    assert.deepEqual(order(fitLayout(placed, width, false).items), ['b', 'a', 'c']);
+    assert.deepEqual(order(fitLayout(inFolder, width, false).items[0].buttons), ['b', 'a', 'c']);
+    assert.deepEqual(order(fitLayout(layoutOf(button('z'), button('a'), button('m')), width, false).items), ['z', 'a', 'm']);
+  }
+});
+test('fitLayout: zwei Knöpfe nebeneinander am Handy, hervorgehobene über die ganze Reihe, krumme Breiten rasten ein', () => {
+  const layout = layoutOf(button('a'), button('b'), button('c', { guarded: true }));
+  assert.deepEqual(boxes(fitLayout(layout, 355, false)), { 'button:a': [0, 0, 170, 130], 'button:b': [180, 0, 170, 130], 'button:c': [0, 140, 350, 180] });
+  assert.deepEqual(fitLayout(layout, 359.6, false), fitLayout(layout, 355, false));
+});
+
 test('Eingabe bleibt unverändert', () => {
   const overlapping = autoLayout(live(), 1600, true);
   overlapping.items.forEach((i) => { i.y = 0; i.buttons?.forEach((b) => { b.x = b.y = 0; }); });

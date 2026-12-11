@@ -156,13 +156,13 @@ test('Aufladen: Beginn beim Absenden, Abbruch bei Fehler, ohne Aktion nichts', a
 
       assert.equal((await post(app, '/press/ping')).status, 200);
       await until(() => seen().length >= 2);
-      const expected = [{ id: 'ping', ms: 500 }, 'pressed ping'];
+      const expected = [{ preset: 'standard', id: 'ping', ms: 500 }, 'pressed ping'];
       assert.deepEqual(seen(), expected);
 
       answer = 'FAILED';
       assert.equal((await post(app, '/press/ping')).status, 409);
       await until(() => seen().length >= 4);
-      expected.push({ id: 'ping', ms: 500 }, { id: 'ping', ms: 0 });
+      expected.push({ preset: 'standard', id: 'ping', ms: 500 }, { preset: 'standard', id: 'ping', ms: 0 });
       assert.deepEqual(seen(), expected);
 
       // Ohne Aktion wird nichts gesendet. Das folgende pressed zeigt, dass alles davor angekommen ist

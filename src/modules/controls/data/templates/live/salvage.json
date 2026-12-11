@@ -1,0 +1,119 @@
+{
+  "version": 2,
+  "name": "Salvage",
+  "items": [
+    {
+      "type": "button",
+      "id": "salvage-mode",
+      "label": "Salvage-Modus",
+      "key": "m",
+      "icon": "wrench"
+    },
+    {
+      "type": "button",
+      "id": "beam-left",
+      "label": "Strahl links",
+      "key": "ralt+a",
+      "icon": "bolt"
+    },
+    {
+      "type": "button",
+      "id": "beam-right",
+      "label": "Strahl rechts",
+      "key": "ralt+d",
+      "icon": "bolt"
+    },
+    {
+      "type": "button",
+      "id": "fracture",
+      "label": "Fraktur",
+      "key": "ralt+w",
+      "icon": "edge"
+    },
+    {
+      "type": "button",
+      "id": "disintegrate",
+      "label": "Desintegration",
+      "key": "ralt+s",
+      "icon": "module"
+    },
+    {
+      "type": "button",
+      "id": "focus-all",
+      "label": "Alle Düsen wählen",
+      "key": "lalt+s",
+      "icon": "target"
+    },
+    {
+      "type": "button",
+      "id": "focus-left",
+      "label": "Düse links wählen",
+      "key": "lalt+a",
+      "icon": "target"
+    },
+    {
+      "type": "button",
+      "id": "focus-right",
+      "label": "Düse rechts wählen",
+      "key": "lalt+d",
+      "icon": "target"
+    },
+    {
+      "type": "button",
+      "id": "focus-fracture",
+      "label": "Fraktur wählen",
+      "key": "lalt+w",
+      "icon": "target"
+    },
+    {
+      "type": "button",
+      "id": "gimbal",
+      "label": "Gimbal",
+      "key": "g",
+      "icon": "controls"
+    },
+    {
+      "type": "button",
+      "id": "gimbal-reset",
+      "label": "Gimbal zurücksetzen",
+      "key": "lalt+g",
+      "icon": "reset"
+    },
+    {
+      "type": "button",
+      "id": "scan-mode",
+      "label": "Scan-Modus",
+      "key": "v",
+      "icon": "scan"
+    },
+    {
+      "type": "button",
+      "id": "scan-ping",
+      "label": "Scan-Ping",
+      "key": "tab",
+      "icon": "target"
+    },
+    {
+      "type": "button",
+      "id": "scm-nav",
+      "label": "SCM / NAV",
+      "key": "b",
+      "icon": "quantum",
+      "hold": 500
+    },
+    {
+      "type": "button",
+      "id": "decoupled",
+      "label": "Entkoppelt",
+      "key": "c",
+      "icon": "swap"
+    },
+    {
+      "type": "button",
+      "id": "portlocks",
+      "label": "Halterungen",
+      "key": "ralt+k",
+      "icon": "gadget"
+    }
+  ]
+}

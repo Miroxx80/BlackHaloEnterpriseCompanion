@@ -5,7 +5,7 @@ import { LIMITS, GRID, snap } from './geometry.js';
 import { folderCode } from './items.js';
 import { field, check, pressGroup } from './formParts.js';
 import { styleForm } from './styleForm.js';
-import { keyButton, withGuard, folderNode, tile } from './tiles.js';
+import { keyButton, withGuard, folderNode, tile, tool } from './tiles.js';
 
 const ICONS = {
   key: 'Tastatur', gear: 'Fahrwerk', lights: 'Licht', power: 'Energie', bolt: 'Blitz', quantum: 'Quantum', scan: 'Scan', mine: 'Mining',
@@ -305,6 +305,91 @@ export function panelDialog(options) {
     body: options.map(({ id, label }) => button(label, { iconName: 'plus', onclick: () => finish(id) })),
     foot: cancelBtn(finish),
   }));
+}
+
+/**
+ * Fußzeile, die etwas auf dem Server anlegt oder ändert: Bei einem Fehler bleibt der Dialog offen und zeigt die Meldung.
+ * values() liefert die Eingaben oder null, submit(werte) ändert. Ergebnis des Dialogs: true nach Erfolg.
+ */
+function submitParts(finish, okLabel, values, submit) {
+  const failed = el('p', { class: 'opt-msg', role: 'alert' });
+  const ok = button(okLabel, { variant: 'primary', iconName: 'check', onclick: apply });
+  async function apply() {
+    const v = ok.disabled ? null : values();
+    if (!v) return;
+    failed.textContent = '';
+    ok.disabled = true;
+    try {
+      await submit(v);
+      finish(true);
+    } catch (err) {
+      failed.textContent = err.network ? 'Keine Verbindung zum PC. Versuch es gleich noch einmal.' : err.message || String(err);
+      ok.disabled = false;
+    }
+  }
+  const onEnter = (e) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault();
+    apply();
+  };
+  return { failed, onEnter, foot: [cancelBtn(finish), ok] };
+}
+
+/** Name eines Layouts. submit(name) wie bei submitParts, text: Erklärung darüber. */
+export function nameDialog({ title, name, okLabel, text, submit }) {
+  return openDialog({ idx: 'LA', title }, (finish) => {
+    const input = nameInput(name);
+    const { failed, onEnter, foot } = submitParts(finish, okLabel, () => (filled(input) ? input.value.trim() : null), submit);
+    input.addEventListener('keydown', onEnter);
+    return { body: [text && el('p', { class: 'dlg-text' }, text), field('Name', null, input), failed], foot };
+  });
+}
+
+/**
+ * Layouts wechseln und verwalten. fixed: Dieses Layout lässt sich nur wechseln und duplizieren.
+ * Ergebnis: null | { action: 'new' } | { action: 'switch' | 'rename' | 'duplicate' | 'remove', preset }.
+ */
+export function layoutsDialog({ presets, current, fixed }) {
+  return openDialog({ idx: 'LA', title: 'Layouts' }, (finish) => ({
+    body: [
+      el('p', { class: 'dlg-text' }, 'Jedes Gerät merkt sich, welches Layout es zeigt. Antippen wechselt.'),
+      el('ul', { class: 'layout-list' }, presets.map((preset) => {
+        const { id, name } = preset;
+        const act = (action) => () => finish({ action, preset });
+        const shown = id === current;
+        const pick = el('button', { type: 'button', class: 'layout-pick', 'aria-current': shown ? 'true' : null, onclick: shown ? () => finish(null) : act('switch') },
+          el('span', {}, name), shown ? el('small', {}, 'Wird gezeigt') : null);
+        return el('li', {}, pick,
+          id === fixed ? null : tool('wrench', `${name} umbenennen`, act('rename')),
+          tool('copy', `${name} duplizieren`, act('duplicate')),
+          id === fixed ? null : tool('trash', `${name} löschen`, act('remove')));
+      })),
+    ],
+    foot: [button('Schließen', { onclick: () => finish(null) }), button('Neues Layout', { variant: 'primary', iconName: 'plus', onclick: () => finish({ action: 'new' }) })],
+  }));
+}
+
+/**
+ * Neues Layout. screens: [{ label, width, name }], templates: [{ name }]. Solange kein Name eingetippt ist, gilt suggest(name) der Vorlage oder der Größe.
+ * submit({ name, width, content }) wie bei submitParts, content: 'current', 'standard' oder die Nummer der Vorlage.
+ */
+export function newLayoutDialog({ screens, templates, suggest, submit }) {
+  return openDialog({ idx: 'LA', title: 'Neues Layout' }, (finish) => {
+    const select = (label, options) => el('select', { class: 'select', 'aria-label': label }, options.map(([value, text]) => el('option', { value }, text)));
+    const name = nameInput(suggest(screens[0].name));
+    const content = select('Inhalt', [['current', 'Aktuelles Layout kopieren'], ['standard', 'Standard-Vorlage'], ...templates.map((t, n) => [n, `Vorlage ${t.name}`])]);
+    const screen = select('Bildschirmgröße', screens.map((s, n) => [n, s.label]));
+    let typed = false;
+    name.addEventListener('input', () => (typed = true));
+    for (const s of [content, screen]) s.addEventListener('change', () => typed || (name.value = suggest(templates[content.value]?.name ?? screens[screen.value].name)));
+    const values = () => filled(name) && { name: name.value.trim(), width: screens[screen.value].width, content: content.value };
+    const { failed, onEnter, foot } = submitParts(finish, 'Anlegen', values, submit);
+    name.addEventListener('keydown', onEnter);
+    return {
+      body: [field('Name', null, name), field('Inhalt', null, content), field('Bildschirmgröße', el('small', {}, 'Danach richten sich die Plätze'), screen), failed],
+      foot,
+    };
+  });
 }
 
 /** Sicherheitsabfrage: true nur bei Klick auf okLabel. */

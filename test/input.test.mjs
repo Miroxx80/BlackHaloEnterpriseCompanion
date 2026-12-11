@@ -223,7 +223,7 @@ test('controls: Aufladen wird nur bei Knöpfen mit Haltezeit an alle gemeldet, v
     assert.equal(await press('kurz'), 200);
     assert.deepEqual(await take(1), [['pressed', 'kurz']]);
 
-    const once = [['charge', { id: 'lang', ms: 150 }], ['pressed', 'lang']];
+    const once = [['charge', { preset: 'standard', id: 'lang', ms: 150 }], ['pressed', 'lang']];
     assert.equal(await press('lang'), 200);
     assert.deepEqual(await take(1), once);
 
@@ -246,13 +246,13 @@ async function withModule(broadcast, fn) {
     dir: fileURLToPath(new URL('../dist/modules/controls', import.meta.url)),
     log: { debug() {}, info() {}, warn() {}, error: (...a) => errors.push(a.join(' ')) },
     services: { get: () => undefined, provide() {} },
-    http: { get() {}, put() {}, delete() {}, post: keep },
+    http: { get() {}, put() {}, patch() {}, delete() {}, post: keep },
     ws: { on() {}, broadcast, clientCount: () => 0 },
   });
   const press = async (id) => {
     let status = 200;
     const reply = { code: (n) => { status = n; return reply; }, send: (b) => b };
-    await routes['/press/:id']({ params: { id } }, reply);
+    await routes['/press/:id']({ params: { id }, query: {} }, reply);
     return status;
   };
   try {
