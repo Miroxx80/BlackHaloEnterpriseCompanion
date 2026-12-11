@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { draftFor } from '../dist/modules/controls/ui/arrange.js';
-import { sameLayout, setBox, updateButton, moveButton, addButton, removeItem } from '../dist/modules/controls/ui/items.js';
+import { sameLayout, setBox, updateButton, updateFolder, moveButton, addButton, removeItem } from '../dist/modules/controls/ui/items.js';
 import { createUnloadGuard } from '../dist/modules/controls/ui/unloadGuard.js';
 
 const ctx = { width: 1600, telemetry: false, stacked: false };
@@ -43,6 +43,21 @@ test('Änderung und Rückänderung: Name, Taste, Platz, Größe, Ordner', () => 
   const inside = moveButton(base, 'a', 'f', box(220, 0), ctx);
   assert.equal(sameLayout(base, inside), false);
   assert.equal(sameLayout(base, moveButton(inside, 'a', null, box(0, 0), ctx)), true, 'Reihenfolge in der Liste zählt mit Plätzen nicht');
+});
+test('Aussehen setzen, ändern und entfernen, am Knopf und am Ordner', () => {
+  const base = placed();
+  const { type, x, y, w, h, ...a } = base.items[0];
+  const style = { width: 'medium', edge: '#4fb3ff' };
+  for (const [what, set] of [
+    ['Knopf', (layout, s) => updateButton(layout, { ...a, style: s }, null, null, ctx)],
+    ['Ordner', (layout, s) => updateFolder(layout, { id: 'f', label: 'F', code: 'FF', style: s })],
+  ]) {
+    const styled = set(base, style);
+    assert.equal(sameLayout(base, styled), false, what);
+    assert.equal(sameLayout(styled, set(base, { ...style })), true, what);
+    assert.equal(sameLayout(styled, set(styled, { ...style, edge: '#e5484d' })), false, `${what}: nur die Randfarbe`);
+    assert.equal(sameLayout(base, set(styled, undefined)), true, `${what}: wieder entfernt`);
+  }
 });
 test('Anlegen und Löschen', () => {
   const base = placed();

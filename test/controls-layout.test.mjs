@@ -216,6 +216,45 @@ test('Grenzen: Server und Oberfläche rechnen gleich', () => {
   }
 });
 
+// ---- Aussehen ----
+const STYLE = { border: 'striped', width: 'medium', edge: '#4fb3ff', glow: true, face: '#1b2a41' };
+
+test('Aussehen: loser Knopf, Knopf im Ordner und Ordner überstehen den Rundweg; ohne Angabe fehlt das Feld', () => {
+  const l = V2(loose('a', { style: STYLE }), folder('g', [{ id: 'b', label: 'B', style: { glow: true } }], { style: { face: '#1b2a41' } }));
+  assert.deepEqual(layoutToJson(parseLayout(l)), l);
+  assert.equal(JSON.stringify(parseLayout(V2(loose('a', { style: { face: '#1B2A41', border: 'dashed' } }))).items[0].style), '{"border":"dashed","face":"#1b2a41"}');
+  for (const extra of [{}, { style: {} }, { style: { border: 'solid', width: 'thin', glow: false } }]) {
+    const out = layoutToJson(parseLayout(V2(loose('a', extra), folder('g', [{ id: 'b', label: 'B', ...extra }], extra), logAt())));
+    for (const item of [...out.items, ...out.items[1].buttons]) assert.equal('style' in item, false, `${item.id} ${JSON.stringify(extra)}`);
+  }
+});
+
+test('Aussehen: Fehler mit Ort, am Panel übergangen', () => {
+  for (const [raw, re] of [
+    [L([{ id: 'x', label: 'X', style: { edge: 'rot' } }]), /^Button #1 \("x"\) in Ordner "g", „X“: style\.edge muss eine Farbe wie #4fb3ff sein$/],
+    [V2(loose('x', { style: { foo: 1 } })), /^Button #1 \("x"\), „B“: style: unbekanntes Feld „foo“$/],
+    [L([], { style: { width: 2 } }), /^Ordner #1 \("g"\), „G“: style\.width muss thin, medium oder thick sein$/],
+    [L([], { style: null }), /^Ordner #1 \("g"\), „G“: style muss ein Objekt sein$/],
+  ]) assert.throws(() => parseLayout(raw), (e) => e instanceof LayoutError && re.test(e.message), String(re));
+  assert.deepEqual(layoutToJson(parseLayout(V2(logAt({ style: { foo: 1 } })))), V2(logAt()));
+});
+
+test('Aussehen: Version 1 kennt keines, fremde Felder machen die Datei nicht unlesbar', () => {
+  const style = { face: 'rot' };
+  const odd = readLayout(V1([{ id: 'a', label: 'A', style }], { style }));
+  assert.deepEqual(layoutToJson(odd), layoutToJson(readLayout(V1([{ id: 'a', label: 'A' }]))));
+});
+
+test('Vorhandene Dateien der Version 2 werden byteweise gleich wieder ausgegeben', () => {
+  // Feldreihenfolge wie von 0.3.11 geschrieben
+  const button = { id: 'b', label: 'B', hold: 500, icon: 'gear', guarded: true, note: 'N', action: 'v_lights', state: 'vehicle.lights', ...at(0, 0, 160, 130), key: 'lalt+n' };
+  const placed = V2({ type: 'button', ...button, id: 'a' }, { type: 'folder', id: 'g', label: 'G', code: 'GG', buttons: [button], ...at(200, 0, 360, 210) }, logAt(at(600, 0, 300, 400)));
+  for (const layout of [placed, layoutToJson(readLayout(live)), layoutToJson(readLayout(ptu))]) {
+    const text = JSON.stringify(layout, null, 2);
+    assert.equal(JSON.stringify(layoutToJson(readLayout(JSON.parse(text))), null, 2), text);
+  }
+});
+
 const quiet = { debug() {}, info() {}, warn() {}, error() {} };
 let file;
 beforeEach(() => { file = join(mkdtempSync(join(tmpdir(), 'bh-layout-')), 'layout-live.json'); });
@@ -542,6 +581,22 @@ test('REST layout: ungültige Positionen -> 400, gültige werden gespeichert und
   assert.equal((await put(app, { layout: good, rev })).status, 200);
   assert.deepEqual((await getLayout(app)).layout, good);
 }));
+
+test('REST layout: Aussehen wird gespeichert und überlebt den Neustart, ungültiges -> 400 ohne Datei', async () => {
+  const dataRoot = mkdtempSync(join(tmpdir(), 'bh-lay-'));
+  const path = join(dataRoot, 'controls', 'layout-live.json');
+  const good = V2(loose('a', { style: STYLE }), folder('g', [{ id: 'b', label: 'B', style: { glow: true } }], { style: { face: '#1b2a41' } }));
+  await withApp({}, async (app) => {
+    const { rev } = await getLayout(app);
+    const bad = await put(app, { layout: V2(loose('a', { style: { foo: 1 } })), rev });
+    assert.equal(bad.status, 400);
+    assert.match((await bad.json()).error, /Button #1 \("a"\).*unbekanntes Feld „foo“/);
+    assert.equal(existsSync(path), false);
+    assert.equal((await put(app, { layout: good, rev })).status, 200);
+    assert.deepEqual((await getLayout(app)).layout, good);
+  }, { dataRoot });
+  await withApp({}, async (app) => assert.deepEqual((await getLayout(app)).layout, good), { dataRoot });
+});
 
 test('Layout der Version 1: laden, Knopf ändern, speichern; alte Datei liegt in .v1', async () => {
   const dataRoot = oldDataRoot();

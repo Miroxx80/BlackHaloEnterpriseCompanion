@@ -13,6 +13,13 @@ const contentOf = ({ type, x, y, w, h, ...content }) => content;
 /** type steht nur auf der Fläche, im Ordner liegen ohnehin nur Knöpfe. */
 const buttonItem = (button, folderId) => (folderId === null ? { type: 'button', ...contentOf(button) } : contentOf(button));
 
+/** Ändert item: Aussehen ersetzen, undefined entfernt es. */
+function withStyle(item, style) {
+  if (style) item.style = style;
+  else delete item.style;
+  return item;
+}
+
 export function find(layout, { type, id }) {
   const item = layout.items.find((i) => i.type === type && i.id === id);
   if (item) return { item, folder: null };
@@ -150,14 +157,21 @@ export function dropPlan(layout, ref, kind, grab, point, ctx) {
   return { folderId: folder?.id ?? null, box, ghost: { ...box, x: box.x + origin.x, y: box.y + origin.y } };
 }
 
-export function addFolder(layout, { id, label, code }, ctx) {
-  return insert(layout, { type: 'folder', id, label, code, buttons: [] }, null, SIZES.folder, ctx);
+export function addFolder(layout, { id, label, code, style }, ctx) {
+  return insert(layout, withStyle({ type: 'folder', id, label, code, buttons: [] }, style), null, SIZES.folder, ctx);
 }
 
-export function updateFolder(layout, { id, label, code }) {
+export function updateFolder(layout, { id, label, code, style }) {
   const next = structuredClone(layout);
   const folder = findFolder(next, id);
-  if (folder) Object.assign(folder, { label, code });
+  if (folder) withStyle(Object.assign(folder, { label, code }), style);
+  return next;
+}
+
+/** Gleiches Aussehen für alle Knöpfe des Ordners, undefined entfernt es. */
+export function styleFolderButtons(layout, folderId, style) {
+  const next = structuredClone(layout);
+  findFolder(next, folderId)?.buttons.forEach((b) => withStyle(b, style));
   return next;
 }
 

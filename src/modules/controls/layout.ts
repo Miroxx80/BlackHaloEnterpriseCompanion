@@ -1,6 +1,7 @@
 import { isBlockedAction } from './input/blocklist.js';
 import { parseCombo, type KeyCombo } from './input/keys.js';
 import { BUTTON_STATE_FIELDS } from './telemetry/model.js';
+import { parseStyle, type Style } from './ui/style.js';
 
 export class LayoutError extends Error {}
 
@@ -29,12 +30,14 @@ export interface LayoutButton extends Partial<Box> {
   action?: string;
   /** Normfeld aus der Telemetrie, dessen Wert der Knopf anzeigt (nur Anzeige, löst nie etwas aus). */
   state?: string;
+  /** Eigenes Aussehen. Fehlt es, gilt der Standard. */
+  style?: Style;
 }
 
 type PanelId = 'log' | 'instruments' | 'ship';
 type ButtonItem = { type: 'button' } & LayoutButton;
 /** Platz und Größe sind das Außenmaß auf der Fläche. */
-type FolderItem = { type: 'folder'; id: string; label: string; code: string; buttons: LayoutButton[] } & Partial<Box>;
+type FolderItem = { type: 'folder'; id: string; label: string; code: string; style?: Style; buttons: LayoutButton[] } & Partial<Box>;
 type PanelItem = { type: 'panel'; id: PanelId } & Partial<Box>;
 type LayoutItem = ButtonItem | FolderItem | PanelItem;
 
@@ -122,7 +125,7 @@ function parseBox(raw: unknown, kind: 'button' | 'folder' | 'panel'): Partial<Bo
 const isPlaced = (item: Partial<Box>): item is Box => item.x !== undefined;
 
 function parseButton(raw: unknown): LayoutButton {
-  const { id, label, key, hold, icon, guarded, note, action, state } = (raw ?? {}) as Record<string, unknown>;
+  const { id, label, key, hold, icon, guarded, note, action, state, style } = (raw ?? {}) as Record<string, unknown>;
   const bid = ident(id);
   if (icon !== undefined && (typeof icon !== 'string' || !/^[A-Za-z][A-Za-z0-9]{0,31}$/.test(icon))) {
     throw new Error('icon muss ein Icon-Name sein (z. B. "gear")');
@@ -147,12 +150,13 @@ function parseButton(raw: unknown): LayoutButton {
     note: note === undefined ? undefined : text(note, 'note', 60),
     action,
     state,
+    style: parseStyle(style),
     ...parseBox(raw, 'button'),
   };
 }
 
 function parseFolder(raw: unknown, buttonIds: Set<string>): FolderItem {
-  const { id, label, code, buttons } = (raw ?? {}) as Record<string, unknown>;
+  const { id, label, code, style, buttons } = (raw ?? {}) as Record<string, unknown>;
   const fid = ident(id);
   if (typeof code !== 'string' || !/^[A-Z0-9]{2,3}$/.test(code)) throw new Error('code muss aus 2 bis 3 Zeichen A-Z und 0-9 bestehen');
   if (!Array.isArray(buttons)) throw new Error('buttons muss eine Liste sein');
@@ -163,6 +167,7 @@ function parseFolder(raw: unknown, buttonIds: Set<string>): FolderItem {
     id: fid,
     label: text(label, 'label', 40),
     code,
+    style: parseStyle(style),
     buttons: buttons.map((b, i) => entry(b, i + 1, kind)),
     ...parseBox(raw, 'folder'),
   };
@@ -217,10 +222,10 @@ export function parseLayout(raw: unknown): Layout {
   return layout;
 }
 
-/** Version 1 kennt keine Plätze: Gleichnamige Felder sind dort bedeutungslos und dürfen die Datei nicht unlesbar machen. */
+/** Version 1 kennt weder Plätze noch Aussehen: Gleichnamige Felder sind dort bedeutungslos und dürfen die Datei nicht unlesbar machen. */
 function withoutBox(raw: unknown): unknown {
   if (typeof raw !== 'object' || raw === null) return raw;
-  const { x, y, w, h, ...rest } = raw as Record<string, unknown>;
+  const { x, y, w, h, style, ...rest } = raw as Record<string, unknown>;
   return rest;
 }
 
@@ -244,7 +249,7 @@ export function layoutToJson(layout: Layout): unknown {
     version: 2,
     items: layout.items.map((i) => {
       if (i.type === 'button') return button(i);
-      return i.type === 'folder' ? { ...i, buttons: i.buttons.map(button) } : i;
+      return i.type === 'folder' ? clean({ ...i, buttons: i.buttons.map(button) }) : i;
     }),
   };
 }

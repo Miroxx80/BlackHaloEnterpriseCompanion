@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  find, setBox, addButton, updateButton, moveButton, addFolder, updateFolder, addPanel, removeItem, dissolveFolder,
+  find, setBox, addButton, updateButton, moveButton, addFolder, updateFolder, styleFolderButtons, addPanel, removeItem, dissolveFolder,
   dropPlan, limitError, uniqueId, folderCode,
 } from '../dist/modules/controls/ui/items.js';
 import { LIMITS, overlaps, keyOf, visibleItems, isPlaced } from '../dist/modules/controls/ui/geometry.js';
@@ -203,6 +203,57 @@ test('updateFolder und removeItem', () => {
   assert.deepEqual(removeItem(l, ref('folder:main')).items, [l.items[1]]);
   assert.deepEqual(removeItem(l, ref('button:b')).items, [folder('main', box(0, 0, 360, 210)), l.items[1]]);
   assert.deepEqual(removeItem(l, ref('button:weg')), l);
+});
+test('Aussehen bleibt bei jeder Änderung am Platz und beim Auflösen', () => {
+  const style = { border: 'dashed', edge: '#4fb3ff' };
+  const own = { width: 'thick', face: '#1b2a41' };
+  const l = layoutOf(
+    folder('f', { ...box(0, 0, 360, 210), style: own }, { ...inner('b', box(0, 0)), style }),
+    folder('g', box(400, 0, 360, 210)),
+    { ...button('a', box(800, 0)), style },
+  );
+  const styleOf = (layout, key) => find(layout, ref(key)).item.style;
+  for (const [what, next, key, expected] of [
+    ['Knopf verschieben', setBox(l, ref('button:a'), box(900, 300), ctx), 'button:a', style],
+    ['Ordner verschieben', setBox(l, ref('folder:f'), box(0, 400, 400, 300), ctx), 'folder:f', own],
+    ['hinein', moveButton(l, 'a', 'g', box(0, 0), ctx), 'button:a', style],
+    ['heraus', moveButton(l, 'b', null, box(800, 300), ctx), 'button:b', style],
+    ['von Ordner zu Ordner', moveButton(l, 'b', 'g', box(0, 0), ctx), 'button:b', style],
+    ['ändern', updateButton(l, { id: 'b', label: 'B', style }, 'f', null, ctx), 'button:b', style],
+    ['ändern mit Ordnerwechsel', updateButton(l, { id: 'b', label: 'B', style }, 'g', { w: 200, h: 100 }, ctx), 'button:b', style],
+    ['auflösen', dissolveFolder(l, 'f'), 'button:b', style],
+  ]) {
+    assert.deepEqual(styleOf(next, key), expected, what);
+    assertValid(next, false, what);
+  }
+  assert.equal('style' in find(updateButton(l, { id: 'b', label: 'B' }, 'f', null, ctx), ref('button:b')).item, false, 'ohne style entfernt');
+});
+test('Ordner: Aussehen anlegen, setzen und entfernen', () => {
+  const style = { glow: true, face: '#1b2a41' };
+  const added = addFolder(layoutOf(), { id: 'f', label: 'F', code: 'FF', style }, ctx);
+  assert.deepEqual(added.items, [{ type: 'folder', id: 'f', label: 'F', code: 'FF', style, buttons: [], ...box(0, 0, 360, 210) }]);
+  const l = layoutOf(folder('f', box(0, 0, 360, 210), inner('b', box(0, 0))));
+  const names = { id: 'f', label: 'f', code: 'XX' };
+  const styled = freeze(updateFolder(l, { ...names, style }));
+  assert.deepEqual(styled.items, [{ ...l.items[0], style }], 'Knöpfe unverändert');
+  assert.deepEqual(updateFolder(styled, { ...names, style: { width: 'thick' } }).items[0].style, { width: 'thick' }, 'ersetzt, nicht gemischt');
+  assert.deepEqual(updateFolder(styled, { ...names, style: undefined }), l);
+});
+test('styleFolderButtons: alle Knöpfe eines Ordners, sonst nichts', () => {
+  const style = { border: 'striped' };
+  const old = { edge: '#e5484d' };
+  const l = layoutOf(
+    folder('f', { ...box(0, 0, 360, 210), style: old }, { ...inner('b', box(0, 0)), style: old }, inner('c', box(170, 0))),
+    folder('g', box(400, 0, 360, 210), { ...inner('d', box(0, 0)), style: old }),
+    { ...button('a', box(800, 0)), style: old },
+  );
+  const [f, ...rest] = l.items;
+  const next = freeze(styleFolderButtons(l, 'f', style));
+  assert.deepEqual(next.items, [{ ...f, buttons: f.buttons.map((b) => ({ ...b, style })) }, ...rest]);
+  assertValid(next, false);
+  const reset = styleFolderButtons(next, 'f', undefined);
+  assert.deepEqual(reset.items, [{ ...f, buttons: [inner('b', box(0, 0)), inner('c', box(170, 0))] }, ...rest]);
+  assert.deepEqual(styleFolderButtons(l, 'weg', style), l);
 });
 test('Handy mit Positionen: Neues unter allem, der Rest bleibt', () => {
   const l = layoutOf(folder('f', box(0, 0, 360, 210), inner('b', box(0, 0))), button('a', box(700, 0)), panel('ship', box(0, 300, 1600, 450)));
