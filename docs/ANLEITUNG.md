@@ -12,9 +12,9 @@ Einstellungen, Zugangsschlüssel und Loadouts liegen unter `%APPDATA%\BlackHalo`
 
 Controls ist im Standard **aus** (nicht im Menü, das Tool sendet keine Tasten). Einschalten unter **Einstellungen**, Abschnitt **Allgemein** (gilt für LIVE und PTU gleich); ein Eintrag in der lokalen Config (`"modules": { "controls": { "enabled": … } }`) überstimmt den Schalter. Tasten gehen immer nur an **StarCitizen.exe**; das Ziel ist fest und nicht einstellbar.
 
-Die Knöpfe liegen in **Gruppen**. Solange du nichts änderst, gilt die mitgelieferte Vorlage des Profils:
+In der mitgelieferten Vorlage liegen die Knöpfe in **Ordnern**. Solange du nichts änderst, gilt die Vorlage des Profils:
 
-| Profil | Gruppe | Knöpfe |
+| Profil | Ordner | Knöpfe |
 |---|---|---|
 | LIVE | Start und Landung | Flugbereit `ralt+r`, Fahrwerk `n`, VTOL `k`, Landeanfrage `lalt+n`, Auto-Landung `n` (0,5 s halten) |
 | LIVE | Flug | SCM / NAV `b` (0,5 s halten), Entkoppelt `c`, Tempomat `lalt+c` |
@@ -25,24 +25,79 @@ Die Knöpfe liegen in **Gruppen**. Solange du nichts änderst, gilt die mitgelie
 
 Im Spiel bestätigt sind bisher `v`, `tab` und `b` halten; die übrigen Tasten bitte im Spiel prüfen. „Türen & Rampe“ hat im Spiel keine Standardtaste (Hinweis „Im Spiel belegen“): Belege im Spiel `ralt+o` oder trage hier deine eigene Taste ein.
 
-### Knöpfe und Gruppen bearbeiten
+### Knöpfe, Ordner und Panels bearbeiten
 
-**Bearbeiten** (oben rechts auf der Controls-Seite) startet den Bearbeitungsmodus, auch am Handy. Solange er läuft oder ein Dialog offen ist, geht **nichts** ans Spiel. Auch ein Finger, der beim Beenden noch auf dem Bildschirm liegt, löst nichts aus; nach dem Loslassen bleiben die Knöpfe noch gut eine halbe Sekunde gesperrt.
+Auf der Seite liegen drei Arten von Elementen:
 
-- **Knopf ändern:** Knopf antippen (oder Schraubenschlüssel). Im Dialog:
-  - **Name:** höchstens 40 Zeichen.
-  - **Taste:** eintippen oder **Aufnehmen** und die Taste bzw. Kombination auf der Tastatur drücken. `Esc` bricht die Aufnahme ab, ein Klick daneben auch; die bisherige Taste bleibt dann. Daneben steht die Taste der Vorlage („Standard: …“). Ohne Taste zeigt der Knopf „Taste fehlt“ und sendet keine Taste.
-  - **Spiel-Aktion:** nur unter PTU. Aktionsname des Spiels, z. B. `v_lights`, nötig für den Treiber `game-action` (siehe unten).
-  - **Auslösen:** **Tippen** (kurzer Druck) oder **Halten** (0,1 bis 10 Sekunden), für Aktionen, die im Spiel langes Drücken verlangen.
-  - **Symbol** und **Position:** Gruppe wählen, „Nach vorn“ / „Nach hinten“.
-- **Verschieben:** Knopf ziehen, auch in eine andere Gruppe. Mit dem Finger am Griff oben auf dem Knopf ziehen, sonst scrollt die Seite.
-- **Anlegen und löschen:** „+ Knopf“ in jeder Gruppe, „+ Gruppe“ ganz unten, Papierkorb am Knopf bzw. an der Gruppe. Gruppen lassen sich umbenennen (Name und Kürzel) und nach oben schieben. Höchstens 12 Gruppen mit je 24 Knöpfen.
+- **Knöpfe** lösen etwas im Spiel aus. Sie liegen in einem Ordner oder lose auf der Seite.
+- **Ordner** sind Rahmen mit Titel, nur zum Sortieren. Klickst du auf den Titel, klappt der Ordner zu oder wieder auf. Das merkt sich jedes Gerät für sich; beim Bearbeiten sind alle Ordner offen.
+- **Panels** zeigen etwas an: **Rückmeldung** (die letzten Eingaben) und, nur unter PTU mit Telemetrie, **Instrumente** und **Schiff**.
+
+Mit **Bearbeiten** (oben rechts auf der Controls-Seite) richtest du die Seite ein. Solange das läuft oder ein Dialog offen ist, geht **nichts** ans Spiel. Auch ein Finger, der beim Beenden noch auf dem Bildschirm liegt, löst nichts aus; nach dem Loslassen bleiben die Knöpfe noch gut eine halbe Sekunde gesperrt. Oben erscheint eine Leiste:
+
 - **Fertig** speichert, **Abbrechen** verwirft alle Änderungen seit „Bearbeiten“.
-- **Auf Standard zurücksetzen** stellt nach einer Rückfrage die Vorlage wieder her. Das gilt sofort für alle Geräte; „Abbrechen“ holt das alte Layout nicht zurück.
+- **Auf Standard zurücksetzen** stellt nach einer Rückfrage die Vorlage wieder her, mit allen Plätzen (am Handy nur das Pfeil-Symbol). Das gilt sofort für alle Geräte; „Abbrechen“ holt das alte Layout nicht zurück.
 
-Das Layout gilt **je Profil** (LIVE und PTU getrennt) für **alle Geräte** und wirkt sofort, ohne Neustart. Nach einem Verbindungsabriss holt sich jedes Gerät den aktuellen Stand neu. Ändert ein anderes Gerät das Layout, während du bearbeitest, erscheint „Layout wurde auf einem anderen Gerät geändert.“ mit der Wahl „Neu laden“ oder „Meine Änderungen behalten“. Wechselt jemand währenddessen das **Profil**, gehen ungespeicherte Änderungen verloren.
+**Wichtig:** Wechselst du beim Bearbeiten auf eine andere Seite oder lädst neu, ohne auf „Fertig“ zu drücken, sind die Änderungen weg. Das Tool fragt nicht nach.
+
+**Verschieben und Größe ändern** (am PC oder Tablet, nicht am Handy):
+
+- **Mit der Maus:** Knopf irgendwo anfassen und ziehen, Ordner und Panels an der Titelleiste. Die Ecke rechts unten ändert die Größe.
+- **Mit Finger oder Stift:** nur am Griff ziehen, dem kleinen Streifenmuster oben auf dem Knopf bzw. auf dem Titel. Sonst scrollt die Seite. Die Größe änderst du auch hier an der Ecke rechts unten.
+- Ein gestrichelter Rahmen zeigt, wo das Element landet. Alles rastet in kleinen Schritten von 5 Pixeln ein. Am Bildschirmrand scrollt die Seite mit, `Esc` bricht das Ziehen ab.
+- **In einen Ordner und heraus:** Knopf auf den Ordner ziehen bzw. daneben ablegen. Ein Ordner nimmt beim Verschieben seine Knöpfe mit und wird größer, wenn sie mehr Platz brauchen. Ordner und Panels passen nicht in einen Ordner.
+- **Es liegt nie etwas übereinander:** Ist der Platz belegt, rückt das andere Element nach unten. Lücken bleiben, wie du sie lässt.
+- **Mit der Tastatur:** Element mit `Tab` auswählen (nach dem Ziehen ist es schon ausgewählt). Die Pfeiltasten verschieben es, mit `Strg` ändern sie die Größe, zusammen mit `Umschalt` in großen Schritten (50 statt 5 Pixel). `Esc` macht die letzte Folge von Pfeiltasten rückgängig.
+
+**Knopf ändern:** Knopf anklicken oder antippen (oder Schraubenschlüssel). Im Dialog:
+
+- **Name:** höchstens 40 Zeichen.
+- **Taste:** eintippen oder **Aufnehmen** und die Taste bzw. Kombination auf der Tastatur drücken. `Esc` bricht die Aufnahme ab, ein Klick daneben auch; die bisherige Taste bleibt dann. Daneben steht die Taste der Vorlage („Standard: …“). Ohne Taste zeigt der Knopf „Taste fehlt“ und sendet keine Taste.
+- **Spiel-Aktion:** nur unter PTU. Aktionsname des Spiels, z. B. `v_lights`, nötig für den Treiber `game-action` (siehe unten).
+- **Auslösen:** **Tippen** (kurzer Druck) oder **Halten** (0,1 bis 10 Sekunden), für Aktionen, die im Spiel langes Drücken verlangen.
+- **Symbol:** das Bild auf dem Knopf.
+- **Ordner:** in welchem Ordner der Knopf liegt, oder „Kein Ordner“.
+- **Größe:** Breite und Höhe als Zahl (nicht am Handy).
+
+**Übernehmen** schließt den Dialog, gespeichert wird erst mit „Fertig“.
+
+**Kleine Knöpfe** haben beim Bearbeiten keinen Platz für Schraubenschlüssel und Papierkorb. Tippe oder klicke den Knopf dann einfach an: Im Dialog kannst du ihn ändern und mit „Löschen“ entfernen. Das betrifft Knöpfe unter 130 Pixel Breite oder 90 Pixel Höhe, auf Geräten mit Touchscreen schon unter 160 Pixel Breite. Auch in der normalen Ansicht zeigen sehr kleine Knöpfe weniger: Zusatzzeilen und Symbol fallen weg, Name und Taste bleiben.
+
+**Anlegen:** In der Leiste stehen **+ Knopf** (lose), **+ Ordner** und **+ Panel**. Das Neue kommt auf den ersten freien Platz. Das Plus in der Titelleiste eines Ordners legt einen Knopf in diesem Ordner an. „+ Panel“ holt ein gelöschtes Panel zurück; jedes gibt es nur einmal, sind alle da, ist der Knopf ausgegraut.
+
+**Ordner ändern:** Der Schraubenschlüssel in der Titelleiste ändert **Name** und **Kürzel** (2 bis 3 Zeichen).
+
+**Löschen:** Papierkorb am Element. Liegen in einem Ordner noch Knöpfe, fragt das Tool nach: **Knöpfe behalten** lässt sie lose an ihrem Platz, **Mit Knöpfen löschen** entfernt alles.
+
+**Grenzen:**
+
+| Element | Höchstens | Größe in Pixel |
+|---|---|---|
+| Knopf | 24 je Ordner, 48 ohne Ordner | 80 × 60 bis 800 × 600 |
+| Ordner | 12 | 200 × 140 bis 4000 × 4000, mindestens so groß wie der Inhalt |
+| Panel | jedes einmal | 200 × 120 bis 4000 × 2000 |
+
+Geht etwas nicht, sagt eine Meldung, warum.
+
+### Großer Bildschirm, kleiner Bildschirm, Handy
+
+Das Layout gilt **je Profil** (LIVE und PTU getrennt) für **alle Geräte** und wirkt nach „Fertig“ sofort, ohne Neustart. Jedes Gerät zeigt es passend zu seinem Platz:
+
+- **Genug Platz:** genau so, wie du es eingerichtet hast.
+- **Etwas zu schmal** (z. B. Laptop statt großem Monitor): alles gleichmäßig verkleinert. Bearbeiten geht auch so.
+- **Viel zu schmal** (z. B. Handy): alles untereinander, von oben nach unten und von links nach rechts, kleine Knöpfe zu zweit nebeneinander.
+
+Solange du die Vorlage nie bearbeitet hast, ordnet jeder Bildschirm sie selbst an. Beim ersten „Bearbeiten“ am großen Bildschirm übernimmt das Tool genau die Plätze, die du gerade siehst.
+
+**Am Handy** kannst du Elemente ändern, anlegen und löschen und einen Knopf im Dialog in einen anderen Ordner legen. Verschieben und Größe ändern geht dort nicht; die Plätze vom großen Bildschirm bleiben erhalten. Neues kommt ans Ende.
+
+### Mehrere Geräte und Sicherungen
+
+Nach einem Verbindungsabriss holt sich jedes Gerät den aktuellen Stand neu. Ändert ein anderes Gerät das Layout, während du bearbeitest, erscheint „Layout wurde auf einem anderen Gerät geändert.“ mit der Wahl „Neu laden“ oder „Meine Änderungen behalten“. Wechselt jemand währenddessen das **Profil**, gehen ungespeicherte Änderungen verloren.
 
 Gespeichert wird auf dem PC in `%APPDATA%\BlackHalo\data\controls\layout-live.json` bzw. `layout-ptu.json` (bei `npm start` unter `data\controls\`). Vor jedem Speichern und Zurücksetzen bleibt der vorige Stand als `.bak` daneben liegen. Ist die Layout-Datei beschädigt, gilt beim Start die Sicherung, ist auch die unbrauchbar, die Vorlage.
+
+**Layouts aus einer Testversion mit Gruppen** übernimmt das Tool von selbst: Aus jeder Gruppe wird ein Ordner. Vor dem ersten Speichern oder Zurücksetzen legt es die alte Datei einmalig als `.v1` daneben (z. B. `layout-live.json.v1`) und überschreibt sie nie. Zurück zum alten Stand: Tool beenden, `layout-live.json` löschen und eine Kopie der `.v1`-Datei so nennen. Meldet eine noch offene Seite „Diese Seite ist veraltet“, lade sie neu.
 
 **Nach dem Update von 0.3.10 oder älter:** Eigene Buttons und Anordnungen von früher werden nicht übernommen, bitte neu anlegen. Die alten Dateien im selben Ordner (`buttons-live.json`, `buttons-ptu.json`, `layouts\`, `shapes.json`) benutzt das Tool nicht mehr; es ändert und löscht sie nicht.
 
@@ -65,7 +120,7 @@ Ein Knopfdruck ist genau eine Tastenaktion bzw. ein Befehl, wie bei einem Stream
 
 Unter `modules.controls` in `%APPDATA%\BlackHalo\config\local.json`, wirkt nach einem Neustart:
 
-- **`buttons`:** ersetzt die Vorlage beider Profile durch eine einzige Gruppe „Knöpfe“ (höchstens 24). Ein auf der Seite gespeichertes Layout geht vor. Ein Fehler in der Liste verhindert den Start von Controls, der Grund steht im Log.
+- **`buttons`:** ersetzt die Vorlage beider Profile durch einen einzigen Ordner „Knöpfe“ (höchstens 24 Knöpfe). Ein auf der Seite gespeichertes Layout geht vor. Ein Fehler in der Liste verhindert den Start von Controls, der Grund steht im Log.
 
   ```json
   {

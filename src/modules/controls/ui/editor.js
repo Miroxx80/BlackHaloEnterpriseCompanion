@@ -17,7 +17,7 @@ const INFO = {
 
 /**
  * Bearbeiten der Fläche: Entwurf, Leiste, Dialogabläufe, Ziehen und Tastatur. Gespeichert und gezeichnet wird in index.js,
- * onChange() meldet jeden neuen Stand. apply() ist der einzige Weg, den Entwurf von außen zu ändern.
+ * onChange() meldet jeden neuen Stand.
  */
 export function createEditor({ canvas, feedback, telemetry, withAction, templateKeys, onChange, onSave, onCancel, onReset, onResolve }) {
   let draft = null; // Entwurf, null: es wird nicht bearbeitet
@@ -268,5 +268,5 @@ export function createEditor({ canvas, feedback, telemetry, withAction, template
     if (!drawing) session = null;
   });
 
-  return { bar, active, draft: () => draft, ctx, start, load, stop, setConflict, apply, openButton, openFolder, remove };
+  return { bar, active, draft: () => draft, start, load, stop, setConflict, openButton, openFolder, remove };
 }

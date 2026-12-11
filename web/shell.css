@@ -363,10 +363,6 @@ body.offline .live i { background: var(--text-faint); animation: none; }
 /* Nur hier die ganze Breite. Fester Platz für die Bildlaufleiste, sonst springt der Maßstab, wenn sie kommt und geht */
 body[data-view="controls"] :is(.view, .banner) { max-width: none; }
 html:has(body[data-view="controls"]) { scrollbar-gutter: stable; }
-.ctl-groups { display: grid; gap: 20px; }
-.ctl-rest { columns: 2; column-gap: 20px; }
-.ctl-rest > .panel { break-inside: avoid; margin-bottom: 20px; }
-.keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; padding: 16px 18px 18px; }
 .key-guard { grid-column: span 2; grid-row: span 2; padding: 10px; background: var(--hazard); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 22px), calc(100% - 22px) 100%, 0 100%); }
 .key-guard .key { width: 100%; height: 100%; min-height: 0; --face: var(--bg-deep); --edge: var(--amber); }
 .key-guard .key-label { font-size: 26px; }
@@ -594,13 +590,6 @@ body.offline .key { opacity: .55; }
 }
 .editing .tile.dragging { opacity: .5; cursor: grabbing; }
 .editing .tile.dragging-size { cursor: nwse-resize; }
-.k-add, .g-add { position: relative; display: grid; place-items: center; align-content: center; gap: 6px; border: var(--bw) dashed var(--line-strong); background: transparent; color: var(--text-faint); font-family: var(--font-head); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
-.k-add { min-height: 128px; }
-.g-add { min-height: 90px; width: 100%; }
-.k-add:hover, .g-add:hover { color: var(--text); border-color: var(--text-faint); }
-.k-add .ic, .g-add .ic { color: var(--amber); }
-.drop-before::after, .drop-after::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--amber); }
-.drop-after::after { inset: 0 0 0 auto; }
 dialog.dlg { width: min(460px, 92vw); max-height: 92vh; padding: 0; border: 0; background: transparent; color: var(--text); overflow: auto; }
 dialog.dlg::backdrop { background: rgba(5, 6, 8, .72); }
 .dlg-body { display: grid; gap: 14px; padding: 18px; }
@@ -782,7 +771,6 @@ dialog.dlg::backdrop { background: rgba(5, 6, 8, .72); }
   .verdict { padding-left: 30px; gap: 12px; }
   .verdict .ic { width: 28px; height: 28px; }
 
-  .ctl-rest { columns: 1; }
   /* Klebende Leiste kompakt, damit die Kacheln Platz behalten; top = Höhe von .topbar */
   .editbar { top: calc(53px + env(safe-area-inset-top)); gap: 6px 8px; padding: 8px 10px 8px 22px; }
   .editbar > p { flex-basis: 100%; font-size: 13px; line-height: 1.35; }
@@ -793,7 +781,6 @@ dialog.dlg::backdrop { background: rgba(5, 6, 8, .72); }
   .ctl-alert { top: calc(61px + env(safe-area-inset-top)); left: max(16px, env(safe-area-inset-left)); right: max(16px, env(safe-area-inset-right)); }
   .editbar .btn { padding: 0 10px; font-size: 13px; }
   .editing :is(button, .panel-head) { scroll-margin: calc(var(--bar) + 69px) 0 calc(var(--tabbar-h) + 16px); }
-  .keys { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px; }
   .key { min-height: 124px; padding: 14px 12px 16px; }
   .key-label { font-size: 17px; }
   .key .ic-l { width: 28px; height: 28px; }

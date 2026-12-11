@@ -168,7 +168,7 @@ Datenordner (`data/` bzw. `%APPDATA%\BlackHalo\data\`, je Modul `data/<id>/`):
 | Datei/Ordner | Inhalt |
 |---|---|
 | `core/settings.json` | Profil, Optionen je Profil, Modul-Schalter, Experimentelle Funktionen (`version: 2`) |
-| `controls/layout-live.json`, `layout-ptu.json` | Controls-Layout je Profil (mit `.bak`) |
+| `controls/layout-live.json`, `layout-ptu.json` | Controls-Layout je Profil (mit `.bak`, dazu `.v1` und `.kaputt`, siehe [Layout](#layout-layoutts-layoutstorets)) |
 | `controls/proto/`, `controls/fieldmap.json` | Schema-Dateien des Spiels (legt der Nutzer ab), eigene Fieldmap (optional) |
 | `mining/loadouts.json`, `scan.json`, `ocr-engine.json`, `signature-location.json`, `scan-live.json` | Loadouts, aktueller Scan, gewählte Texterkennung, Ort fürs Live-Lesen, Leistung fürs Live lesen des Scans (`{ mode }`) |
 | `mining/ocr-samples/` (`confirmed/`, `witness/`), `signature-samples/`, `signature-frames/`, `signature-frames-dense/` | Dev-Beispiele (nur mit Dev-Modul und Schalter) |
@@ -242,15 +242,36 @@ Tests: `test/experimental.test.mjs`.
 
 ## Controls: Layout und Knöpfe
 
-Standard aus, für alle Profile gleich (Schalter unter Einstellungen → Allgemein, `general.modules.controls.enabled`; Treiber und Telemetrie je Profil, Standardwerte in `src/core/settings.ts`, `DEFAULT_SETTINGS`). Reihenfolge: `config/default.json`, dann Einstellungen, dann `local.json`. Ausgeschaltete Module zeigt die Shell nicht. Das Ziel der Tasten ist fest `StarCitizen.exe` (`TARGET_PROCESS` in `src/modules/controls/index.ts`); ein anderes `target.process` aus der Config wird mit einer Warnung im Log ignoriert. Bedienung: [Anleitung, Tasten anpassen](ANLEITUNG.md#tasten-anpassen). Entwurf und Entscheidungen: [Design vom 2026-12-07](superpowers/specs/2026-12-07-controls-live-layout-design.md).
+Standard aus, für alle Profile gleich (Schalter unter Einstellungen → Allgemein, `general.modules.controls.enabled`; Treiber und Telemetrie je Profil, Standardwerte in `src/core/settings.ts`, `DEFAULT_SETTINGS`). Reihenfolge: `config/default.json`, dann Einstellungen, dann `local.json`. Ausgeschaltete Module zeigt die Shell nicht. Das Ziel der Tasten ist fest `StarCitizen.exe` (`TARGET_PROCESS` in `src/modules/controls/index.ts`); ein anderes `target.process` aus der Config wird mit einer Warnung im Log ignoriert. Bedienung: [Anleitung, Tasten anpassen](ANLEITUNG.md#tasten-anpassen). Entwurf und Entscheidungen: [Raster vom 2026-12-10](superpowers/specs/2026-12-10-controls-raster-design.md), Grundlage (Bearbeiten auf der Seite, ein Layout je Profil): [Design vom 2026-12-07](superpowers/specs/2026-12-07-controls-live-layout-design.md).
 
 ### Aufbau des Moduls (`src/modules/controls`)
 
 - `telemetry/`: lesen. `config.ts` (Config prüfen), `model.ts` (Normfelder, Fieldmap-Auswertung, Diff), `source.ts` (Schnittstelle einer Quelle, Status-Automat), `grpc.ts` (Quelle `grpc`; `off` = keine Quelle), `hub.ts` (Zustand, Status, WS `controls:telemetry`), `throttle.ts`, `ships.ts` (Schiff -> Bild).
 - `game/`: Verbindung zum Spiel. `client.ts` (gRPC-Client), `schema.ts` (sucht `<dataDir>/proto/**/*.proto`), `loopback.ts` (nur lokale Adressen), `backoff.ts`.
 - `input/`: drücken. Treiber `mock`, `windows`, `game-action` (`gameActionDriver.ts`, `actionTransport.ts`), `blocklist.ts` (feste Sperrliste der Aktionen), `sequence.ts`, `keys.ts` (Tastennamen, gesperrte System-Kombinationen).
-- `layout.ts`: Layout-Modell und die einzige Prüfung (`parseLayout`). `layoutStore.ts`: Speicher je Profil mit Revision und Sicherung.
-- `ui/`: `index.js` (Seite, Bearbeitungsmodus, Senden), `dialogs.js` (Dialoge für Knopf, Gruppe, Rückfrage), `drag.js` (Ziehen mit Maus und Touch), `layoutOps.js` (reine Layout-Funktionen) und `keyCapture.js` (`KeyboardEvent.code` -> Tastenname), beide in Node testbar; `telemetryView.js` (Statuszeile, Instrumente), `shipView.js` (Schiffsansicht), `ships/` (Umrisse).
+- `layout.ts`: Layout-Modell (Version 2), die einzige Prüfung (`parseLayout`) und die Umwandlung von Version 1 (`readLayout`). `layoutStore.ts`: Speicher je Profil mit Revision und Sicherungen.
+- `ui/` (* = ohne DOM, in Node testbar):
+
+  | Datei | Aufgabe |
+  |---|---|
+  | `index.js` | Seite: Laden, Senden (`press()`), Speichern, Konflikt |
+  | `canvas.js` | Fläche zeichnen, Maßstab, Ordner einklappen (`localStorage`, `bh-controls-closed-<profil>`), Vorschau beim Ziehen |
+  | `tiles.js` | DOM für Knopf, Ordner, Panel-Werkzeuge und Griffe |
+  | `editor.js` | Bearbeiten: Entwurf, Leiste, Dialogabläufe, Fokus, Tastatur |
+  | `drag.js` | Zeiger zum Verschieben und Größe ändern |
+  | `dialogs.js` | Dialoge für Knopf, Ordner, Ordner löschen, Panel, Rückfrage |
+  | `geometry.js` * | Raster, Grenzen, Größen, Rechnen mit Rechtecken |
+  | `arrange.js` * | was wo gezeigt wird: feste Plätze, automatisch, untereinander |
+  | `items.js` * | Layout-Änderungen (neues Layout statt Änderung am alten), Ablageort beim Ziehen, Grenzen |
+  | `keyMove.js` * | Pfeiltasten |
+  | `keyCapture.js` * | `KeyboardEvent.code` -> Tastenname |
+  | `pressLock.js` * | Sperre für Zeiger, die beim Bearbeiten aufgesetzt wurden |
+  | `feedback.js` | Meldungen und Panel „Rückmeldung“ |
+  | `telemetryPanels.js`, `shipView.js` | Statuszeile, Instrumente, Schiffsansicht |
+  | `telemetryView.js` * | Texte und Werte dafür |
+  | `ships/` | Umrisse |
+
+  Das CSS dazu steht im Abschnitt „Controls“ in `web/shell.css`.
 - `data/`: `layouts/live.json` und `layouts/ptu.json` (Vorlagen), `fieldmap.json`, `ships/index.json`, `ships/QUELLEN.md`.
 
 Regel: `input/**` importiert nichts aus `telemetry/**` und umgekehrt (Regeltest). Telemetrie löst nie einen Druck aus. `dataDir` von Controls ist `<dataRoot>/controls`. Eine Änderung an `controls.telemetry` braucht einen Neustart.
@@ -258,15 +279,20 @@ Regel: `input/**` importiert nichts aus `telemetry/**` und umgekehrt (Regeltest)
 ### Layout (`layout.ts`, `layoutStore.ts`)
 
 ```json
-{ "version": 1, "groups": [
-  { "id": "start", "label": "Start und Landung", "code": "ST", "buttons": [
-    { "id": "auto-land", "label": "Auto-Landung", "key": "n", "hold": 500, "icon": "gear" } ] } ] }
+{ "version": 2, "items": [
+  { "type": "panel", "id": "log", "x": 0, "y": 0, "w": 300, "h": 210 },
+  { "type": "folder", "id": "start", "label": "Start und Landung", "code": "ST", "x": 310, "y": 0, "w": 360, "h": 210, "buttons": [
+    { "id": "auto-land", "label": "Auto-Landung", "key": "n", "hold": 500, "icon": "gear", "x": 0, "y": 0, "w": 160, "h": 130 } ] },
+  { "type": "button", "id": "lights", "label": "Lichter", "key": "l", "x": 680, "y": 0, "w": 160, "h": 130 } ] }
 ```
 
+- **Elemente** (`items`): `button` (loser Knopf), `folder` (Ordner mit `id`, `label`, `code`, `buttons`; Knöpfe darin ohne `type`) und `panel` (`id` ist `log`, `instruments` oder `ship`, jedes höchstens einmal).
+- **Platz und Größe:** `x`, `y`, `w`, `h` in px, Vielfache von 5. Beim Ordner das Außenmaß auf der Fläche, beim Knopf im Ordner ab der linken oberen Ecke des Inhalts (15 px von links, 65 px von oben, `FOLDER` in `geometry.js`). Entweder haben alle Elemente alle vier Werte, auch die Knöpfe in Ordnern, oder keines: Dann ordnet jedes Gerät selbst an.
 - **Knopf:** Pflicht sind `id` und `label`. Optional `key`, `hold` (ms, 10–10000), `icon` (Name aus `web/icons.js`), `guarded` (größer, mit Warnrahmen, ohne Rückfrage), `note` (Hinweis am Knopf), `action` (Aktionsname für `game-action`), `state` (Feld aus `BUTTON_STATE_FIELDS`, nur Anzeige). `guarded`, `note` und `state` haben kein Feld im Dialog, bleiben beim Bearbeiten aber erhalten; ebenso `action` unter LIVE, wo „Spiel-Aktion“ nicht erscheint.
-- **Prüfung** (`parseLayout`, deutsche Meldungen mit Stelle): gilt gleich für Vorlage, Config-Liste, Datei und Speichern. Höchstens 12 Gruppen mit je 24 Knöpfen, eindeutige IDs, Tasten über `parseCombo` (gespeichert normalisiert, z. B. `alt+N` → `lalt+n`; sperrt System-Kombinationen), Aktionen gegen `blocklist.ts`.
-- **Vorlage** (`loadTemplate`): `data/layouts/<profil>.json`. Steht `modules.controls.buttons` in `local.json`, ersetzt die Liste sie als eine Gruppe `main`; ein Fehler darin lässt das Modul beim Start scheitern.
-- **Datei** `<dataDir>/layout-<profil>.json`, atomar geschrieben (`.tmp`, umbenennen). Vor `save` und `reset` sichert der Speicher den vorigen Stand als `.bak`, aber nur, wenn er lesbar und gültig ist. Beim Start: ohne Datei die Vorlage (auch wenn eine `.bak` da ist, so nach dem Zurücksetzen), bei kaputter Datei (Warnung im Log) die `.bak`, ist auch die unbrauchbar, die Vorlage.
+- **Prüfung** (`parseLayout`, deutsche Meldungen mit Stelle): gilt gleich für Vorlage, Config-Liste, Datei und Speichern. Höchstens 12 Ordner mit je 24 Knöpfen und 48 lose Knöpfe. IDs eindeutig, für alle Knöpfe gemeinsam (gedrückt wird nur über die ID); ein Ordner darf so heißen wie ein Knopf, deshalb Verweise in der Oberfläche immer mit Typ (`folder:start`). Größen: Knopf 80×60 bis 800×600, Ordner 200×140 bis 4000×4000 und nie kleiner als der Inhalt, Panel 200×120 bis 4000×2000, alles innerhalb von 0 bis 10000 px. Die Grenzen stehen in `layout.ts` und `ui/geometry.js`, ein Test vergleicht sie. Überlappung lehnt der Server nicht ab, die Oberfläche löst sie auf. Tasten über `parseCombo` (gespeichert normalisiert, z. B. `alt+N` → `lalt+n`; sperrt System-Kombinationen), Aktionen gegen `blocklist.ts`.
+- **Version 1** (`{ "version": 1, "groups": [ … ] }`, so noch die Vorlagen und die Config-Liste): `readLayout` wandelt beim Lesen um. Gruppen werden Ordner ohne Platz, die drei Panels kommen dazu, `x`/`y`/`w`/`h` aus Version 1 zählen nicht. Lesen schreibt nichts. `PUT` nimmt nur Version 2; Version 1 (alter Tab) ergibt 400 „Diese Seite ist veraltet. …“.
+- **Vorlage** (`loadTemplate`): `data/layouts/<profil>.json`. Steht `modules.controls.buttons` in `local.json`, ersetzt die Liste sie als ein Ordner `main`; ein Fehler darin lässt das Modul beim Start scheitern.
+- **Datei** `<dataDir>/layout-<profil>.json`, atomar geschrieben (`.tmp`, umbenennen). Vor `save` und `reset` sichert der Speicher den vorigen Stand als `.bak`, aber nur, wenn er lesbar und gültig ist; ein unlesbarer kommt nach `.kaputt`. Davor legt er das letzte Layout in Version 1 (aus der Datei, sonst aus der `.bak`) einmalig als `.v1` ab; eine vorhandene `.v1` bleibt. Beim Start: ohne Datei die Vorlage (auch wenn eine `.bak` da ist, so nach dem Zurücksetzen), bei kaputter Datei (Warnung im Log) die `.bak`, ist auch die unbrauchbar, die Vorlage.
 - **Revision** (`rev`): zufällig, neu bei jedem Start und jeder Änderung. Speichern gegen eine alte `rev` ergibt 409, es geht nichts still verloren.
 - Dateien bis 0.3.10 (`buttons-<profil>.json`, `layouts/` samt der Sicherungen `layouts/*.json.v1` aus 0.3.10, `shapes.json`) liest das Modul nicht und fasst sie nicht an.
 
@@ -279,13 +305,17 @@ Regel: `input/**` importiert nichts aus `telemetry/**` und umgekehrt (Regeltest)
 - `GET /telemetry`: aktueller Telemetrie-Stand.
 - WS an alle: `controls:layout` (`{ rev, layout, available }`) nach `PUT` und `DELETE`, `controls:availability`, `controls:pressed`, `controls:telemetry`.
 
-**Oberfläche** (`ui/index.js`):
+**Oberfläche** (`ui/`):
 
 - Nur `press()` sendet, und nie im Bearbeitungsmodus, beim Speichern, bei offenem Dialog oder gesperrtem Zeiger: Wer beim Bearbeiten aufsetzt, löst auch danach nichts aus, bis 600 ms nach dem Loslassen und nach dem Ende des Modus (`LOCK_AFTER_MS`).
-- Bearbeitet wird ein Entwurf, gespeichert gegen die `rev` vom Start. Kommt währenddessen ein anderes Layout, zeigt die Leiste den Konflikt.
+- **Ansicht** (`arrange`): Passt das Layout, steht es 1:1 da; ist die Fläche schmaler, wird sie bis 55 % (`SCALE_MIN`) gleichmäßig verkleinert, darunter steht alles untereinander (`stack`: zwei Spalten, Ordner, Panels und Knöpfe ab 250 px Breite über beide). Ohne Plätze ordnet `autoLayout` ab 900 px Flächenbreite in Spalten an, darunter gilt ebenfalls `stack`. Beim Bearbeiten bleiben Art, Maßstab und Breite eingefroren.
+- **Ganze Breite** nur für Controls: `body[data-view="controls"]` in `web/shell.css`.
+- **Ändern:** Bearbeitet wird ein Entwurf (`draftFor`: ohne Plätze übernimmt er die gerade gezeigten, untereinander bleibt er ohne), gespeichert gegen die `rev` vom Start. Jede Änderung geht durch `limitError`, bevor sie gilt. Kommt währenddessen ein anderes Layout, zeigt die Leiste den Konflikt. Seitenwechsel und Neuladen verwerfen den Entwurf ohne Rückfrage.
+- **Überlappung** (`settle`): Das geänderte Element behält seinen Platz, was darunter liegt, rückt mit 10 px Abstand nach unten, auch in Kette. Pfeiltasten rechnen immer vom Stand bei Beginn der Tastenfolge (`keyMove.js`), damit unterwegs nichts weggeschoben bleibt. Ohne Telemetrie bleiben die Plätze ihrer Panels gespeichert; nach dem Einschalten weichen diese Panels den übrigen Elementen.
+- **Neuzeichnen:** In der normalen Ansicht wartet `canvas.js` bis zum Ende eines laufenden Klicks, sonst ginge der Druck verloren. Hat sich die Belegung inzwischen geändert, meldet `press()` das, statt zu senden.
 - Bei jedem Verbindungsaufbau (`api.onConnect`) lädt die Seite das Layout neu, sonst könnte ein Gerät eine alte Taste anzeigen. Läuft inzwischen ein anderes Profil, lädt sich die Seite ganz neu und verwirft den Entwurf; ein anderer Treiber oder eine andere Telemetrie-Quelle wartet, bis das Bearbeiten beendet ist.
 
-Tests: `test/controls-layout.test.mjs` (Prüfung, Speicher, API), `test/controls-layout-ui.test.mjs` (`layoutOps.js`, `keyCapture.js`).
+Tests: `test/controls-layout.test.mjs` (Prüfung, Umwandlung, Speicher, API), `controls-geometry` (`geometry.js`), `controls-arrange` (`arrange.js`), `controls-items` (`items.js`), `controls-layout-ui` (`keyMove.js`, `keyCapture.js`), `controls-lock` (`pressLock.js`), `controls-view` (`telemetryView.js`), `controls-telemetry` und `controls-fixwave` (Telemetrie, Treiber, Sperrliste). Zeichnen, Ziehen und Dialoge haben keinen automatischen Test im Repo, sie wurden im Browser geprüft.
 
 ### Fieldmap aktualisieren
 
