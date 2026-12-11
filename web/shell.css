@@ -513,9 +513,10 @@ body.offline .key { opacity: .55; }
 /* Unter der Leiste statt schwebend: Die Knöpfe der Leiste bleiben frei */
 .editbar > .ctl-alert { position: absolute; top: calc(100% + 8px); left: 0; right: 0; }
 
-/* Fläche beim Bearbeiten: Linien alle 50 px, unten Platz für Neues. --scale und --bar (Höhe der Leiste) setzt editor.js */
-.editing:has(> .is-fixed) { margin-bottom: calc(400px * var(--scale)); }
-.editing > .is-fixed { --grid-px: calc(1px / var(--scale)); --grid-color: color-mix(in srgb, var(--line) 60%, transparent); isolation: isolate; }
+/* Fläche beim Bearbeiten: Linien alle 50 px, unten Platz für Neues. --scale und --bar (Höhe der Leiste) setzt editor.js.
+   Der Maßstab steht fest: In einem schmaleren Fenster scrollt nur die Fläche. Der Rand lässt Platz für Umrisse und Griffe */
+.editing:has(> .is-fixed) { position: relative; box-sizing: content-box; margin: -10px -10px 0; padding: 10px 10px calc(400px * var(--scale)); overflow: auto hidden; }
+.editing > .is-fixed { position: absolute; --grid-px: calc(1px / var(--scale)); --grid-color: color-mix(in srgb, var(--line) 60%, transparent); isolation: isolate; }
 .editing > .is-fixed::before { content: ""; position: absolute; z-index: -1; inset: 0 0 -400px;
   background: linear-gradient(90deg, var(--grid-color) var(--grid-px), transparent 0) 0 0 / 50px 50px, linear-gradient(var(--grid-color) var(--grid-px), transparent 0) 0 0 / 50px 50px; }
 /* Tastaturfokus nicht unter der klebenden Leiste verstecken */
@@ -533,7 +534,7 @@ body.offline .key { opacity: .55; }
 }
 .editing .is-new { animation: is-new 1.2s var(--ease); }
 @keyframes is-new { 0%, 60% { box-shadow: 0 0 0 4px var(--amber); } }
-.editing .key { cursor: pointer; --edge: color-mix(in srgb, var(--amber) 45%, var(--line-strong)); background: repeating-linear-gradient(45deg, var(--edge) 0 6px, var(--bg) 6px 10px); }
+.editing .key { --edge: color-mix(in srgb, var(--amber) 45%, var(--line-strong)); background: repeating-linear-gradient(45deg, var(--edge) 0 6px, var(--bg) 6px 10px); }
 /* Die Werkzeuge liegen auf dem Platz der Taste. Ist der Knopf dafür zu klein, führt das Anklicken zum Ändern und Löschen */
 .k-edit { position: relative; height: 100%; }
 @container (min-width: 130px) and (min-height: 90px) {
@@ -541,6 +542,13 @@ body.offline .key { opacity: .55; }
 }
 @container (max-width: 129.9px) or (max-height: 89.9px) {
   .k-edit .k-tools { display: none; }
+}
+@media (any-pointer: coarse) {
+  /* Neben den Werkzeugen bliebe kein Platz für den Griff */
+  @container (max-width: 159.9px) {
+    .is-fixed .k-tools { display: none; }
+    .is-fixed .k-edit .keycap { visibility: visible; }
+  }
 }
 .k-tools, .g-tools { display: flex; gap: 4px; }
 .k-tools { position: absolute; top: 8px; right: 8px; }
@@ -553,14 +561,44 @@ body.offline .key { opacity: .55; }
 }
 .k-tool:hover { color: var(--text); border-color: var(--text-faint); }
 .k-tool.del { color: var(--bad); }
-/* Griff: großes Touch-Ziel links neben den Werkzeugen (12 + 64 px), gezeichnet wird nur der Streifen in der Mitte */
-.grip { position: absolute; left: 0; right: 80px; top: 0; height: 32px; touch-action: none; background: repeating-linear-gradient(90deg, var(--text-faint) 0 3px, transparent 3px 6px) center 6px / 28px 6px no-repeat; opacity: .7; }
+/* Ziehen, siehe drag.js. --grab: kleinstes Ziel, auf der verkleinerten Fläche entsprechend größer */
+.editing { --grab: calc(24px / var(--scale)); }
+@media (any-pointer: coarse) {
+  .editing { --grab: calc(32px / var(--scale)); }
+}
+.editing .is-fixed :is(.tile-button, .panel-head) { cursor: grab; }
+.editing .is-fixed .key { cursor: inherit; }
+.editing .is-fixed .panel-head { user-select: none; }
+.editing .is-fixed .panel-head h2 { position: relative; align-self: stretch; align-items: center; }
+/* Griff für Finger und Stift: im Kopf der ganze Titel, im Knopf alles links neben den Werkzeugen. Gezeichnet wird nur der Streifen */
+.grip { position: absolute; inset: 0; touch-action: none; background: repeating-linear-gradient(90deg, var(--text-faint) 0 3px, transparent 3px 6px) center 5px / 28px 6px no-repeat; opacity: .7; }
+.key > .grip { right: 96px; bottom: auto; height: max(40px, var(--grab)); }
+.is-stack .grip { display: none; }
+/* Griff für die Größe, unter den Werkzeugen */
+.sizer { position: absolute; right: 0; bottom: 0; z-index: 1; width: var(--grab); height: var(--grab); cursor: nwse-resize; touch-action: none; }
+.sizer::after { content: ""; position: absolute; right: 3px; bottom: 3px; width: 11px; height: 11px; border: solid var(--amber); border-width: 0 2px 2px 0; }
+.tile-button > .sizer { height: min(var(--grab), 100cqh - 54px); }
+/* Innen reicht ein Knopf bis in die Ecke: nur der Rand des Ordners und ein Streifen davor */
+.sizer.slim { right: -10px; bottom: -10px; width: calc(var(--grab) + 10px); height: calc(var(--grab) + 10px); clip-path: polygon(100% 0, 100% 100%, 0 100%, 0 calc(100% - 25px), calc(100% - 25px) calc(100% - 25px), calc(100% - 25px) 0); }
+.sizer.slim::after { right: 13px; bottom: 13px; }
+/* Ohne Werkzeuge teilen sich die Griffe den Knopf */
+@container (max-width: 129.9px) or (max-height: 89.9px) {
+  .key > .grip { right: 0; height: 20px; background-position-x: 8px; } /* Streifen neben der Taste */
+  .tile-button > .sizer { width: min(var(--grab), 45cqw); height: min(var(--grab), 60cqh); }
+}
+@media (any-pointer: coarse) {
+  @container (max-width: 159.9px) or (max-height: 89.9px) {
+    .key > .grip { right: min(var(--grab), 45cqw); height: 100%; background-position-x: 8px; }
+    .tile-button > .sizer { width: min(var(--grab), 45cqw); height: min(var(--grab), 60cqh); }
+  }
+}
+.editing .tile.dragging { opacity: .5; cursor: grabbing; }
+.editing .tile.dragging-size { cursor: nwse-resize; }
 .k-add, .g-add { position: relative; display: grid; place-items: center; align-content: center; gap: 6px; border: var(--bw) dashed var(--line-strong); background: transparent; color: var(--text-faint); font-family: var(--font-head); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
 .k-add { min-height: 128px; }
 .g-add { min-height: 90px; width: 100%; }
 .k-add:hover, .g-add:hover { color: var(--text); border-color: var(--text-faint); }
 .k-add .ic, .g-add .ic { color: var(--amber); }
-.key.dragging { opacity: .5; }
 .drop-before::after, .drop-after::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--amber); }
 .drop-after::after { inset: 0 0 0 auto; }
 dialog.dlg { width: min(460px, 92vw); max-height: 92vh; padding: 0; border: 0; background: transparent; color: var(--text); overflow: auto; }

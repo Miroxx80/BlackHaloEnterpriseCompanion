@@ -1,5 +1,5 @@
 // Dialoge des Bearbeitungsmodus. Alle bauen auf openDialog auf: <dialog class="dlg"> mit showModal(), beim Schließen entfernt.
-import { el, icon, panel, button } from '/ui.js';
+import { el, icon, panel, button, fmtDec } from '/ui.js';
 import { comboFromCodes, isModifierCode } from './keyCapture.js';
 import { LIMITS, GRID, snap } from './geometry.js';
 import { folderCode } from './items.js';
@@ -59,6 +59,9 @@ function check(input, ok) {
 const filled = (input) => check(input, input.value.trim() !== '');
 /** Format wie in layout.ts; ob die Aktion gesperrt ist, prüft der Server beim Speichern. */
 const ACTION = /^[a-z][a-z0-9_]{1,63}$/;
+
+/** Haltedauer in Sekunden. */
+const HOLD = { min: 0.1, max: 10 };
 
 /** Gruppe aus Knöpfen mit aria-pressed, genau einer gedrückt. */
 function pressGroup(cls, items, value, onChange) {
@@ -145,13 +148,20 @@ export function buttonDialog({ button: b, folders, folderId, size, templateKey, 
     }
 
     // Auslösen: Tippen oder Halten
-    const holdInput = el('input', { class: 'input', type: 'number', step: 0.1, min: 0.1, max: 10, value: (b.hold ?? 1000) / 1000, 'aria-label': 'Haltedauer in Sekunden' });
+    const holdInput = el('input', { class: 'input', type: 'number', step: 0.1, ...HOLD, value: (b.hold ?? 1000) / 1000, 'aria-label': 'Haltedauer in Sekunden' });
     const holdWrap = el('label', { class: 'unit', 'data-unit': 's', hidden: !b.hold }, holdInput);
+    const holdHint = el('p', { class: 'opt-msg', role: 'status' });
+    function holdOk() {
+      const sec = holdInput.valueAsNumber; // leer oder ungültig: NaN, passt nie
+      const ok = check(holdInput, sec >= HOLD.min && sec <= HOLD.max);
+      holdHint.textContent = ok ? '' : `Bitte eine Zahl eingeben: ${fmtDec(HOLD.min, 1)} bis ${HOLD.max} Sekunden`;
+      return ok;
+    }
     let mode = b.hold ? 'hold' : 'tap';
     const seg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Auslösen' },
       pressGroup('seg-btn', [['tap', 'Tippen', 'Tippen'], ['hold', 'Halten', 'Halten']], mode, (v) => {
         mode = v;
-        holdWrap.hidden = v !== 'hold';
+        holdWrap.hidden = holdHint.hidden = v !== 'hold';
       }),
     );
 
@@ -182,14 +192,13 @@ export function buttonDialog({ button: b, folders, folderId, size, templateKey, 
 
     const apply = () => {
       if (held) stopRec(prev); // laufende Aufnahme: bisherige Taste behalten statt sie zu leeren
-      const sec = holdInput.valueAsNumber;
-      if (!filled(name) || (mode === 'hold' && !check(holdInput, sec >= 0.1 && sec <= 10))) return;
+      if (!filled(name) || (mode === 'hold' && !holdOk())) return;
       if (withAction && !actionOk()) return;
       if (size && !sizeOk()) return;
       const { id, state, guarded, note } = b;
       const action = withAction ? actionInput.value.trim() || undefined : b.action;
       const key = keyInput.value.trim() || undefined;
-      const hold = mode === 'hold' ? Math.round(sec * 1000) : undefined;
+      const hold = mode === 'hold' ? Math.round(holdInput.valueAsNumber * 1000) : undefined;
       const result = {
         button: { id, label: name.value.trim(), key, hold, icon: iconName, guarded, note, action, state },
         folderId: folderSel.value || null,
@@ -203,7 +212,7 @@ export function buttonDialog({ button: b, folders, folderId, size, templateKey, 
         field('Name', null, name),
         field('Taste', templateKey !== undefined ? el('small', {}, `Standard: ${templateKey ?? 'keine'}`) : null, el('div', { class: 'dlg-two' }, keyInput, recBtn), keyHint),
         withAction ? field('Spiel-Aktion', el('small', {}, 'Optional, nötig für Treiber „game-action“'), actionInput, actionHint) : null,
-        field('Auslösen', el('small', {}, 'Halten: 0,1–10 s'), seg, holdWrap),
+        field('Auslösen', el('small', {}, 'Halten: 0,1–10 s'), seg, holdWrap, holdHint),
         field('Symbol', null, icons),
         field('Ordner', null, folderSel),
         size ? field('Größe', el('small', {}, `Breite × Höhe in ${GRID}er-Schritten`), el('div', { class: 'dlg-size' },

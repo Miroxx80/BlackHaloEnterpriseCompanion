@@ -1,8 +1,9 @@
 import { el } from '/ui.js';
 import { arrange } from './arrange.js';
 import { FOLDER, byPosition, keyOf } from './geometry.js';
-import { tile, folderNode, setPanelTools } from './tiles.js';
+import { tile, sizer, folderNode, setPanelTools } from './tiles.js';
 
+const CORNER = 60; // in dieser Ecke eines Ordners liegt sein Griff für die Größe
 const CLICK_MS = 100; // so lange kann der Klick nach dem Loslassen eines Fingers noch kommen
 
 /**
@@ -23,6 +24,8 @@ export function createCanvas({ profile, telemetry, panels, buttonNode, folderToo
   let frozen;
   let view = { mode: 'fixed', scale: 1, width: 0 };
   let drawnWidth = 0;
+  let shownHeight = 0;
+  let height = 0; // wächst beim Ziehen mit der Vorschau über shownHeight hinaus
 
   // ---- Eingeklappte Ordner, nur für dieses Gerät ----
   const storeKey = `bh-controls-closed-${profile}`;
@@ -99,27 +102,39 @@ export function createCanvas({ profile, telemetry, panels, buttonNode, folderToo
     flush();
   }
 
+  /** Plätze und Größen lassen sich hier ändern, nicht untereinander. */
+  const movable = () => editing && view.mode === 'fixed';
+
+  function setHeight(h) {
+    height = h;
+    area.style.height = `${h}px`;
+    root.style.height = `${h * view.scale}px`;
+  }
+
   function buttonTile({ button, box, wide }, folderId) {
-    return tile(`button:${button.id}`, { type: 'button', box, wide }, buttonNode(button, folderId));
+    return tile(`button:${button.id}`, { type: 'button', box, wide }, buttonNode(button, folderId), movable() && sizer());
   }
 
   function itemTile({ item, box, wide, buttons }) {
     if (item.type === 'button') return buttonTile({ button: item, box, wide }, null);
-    const movable = editing && view.mode === 'fixed'; // per Tastatur, nicht untereinander
     if (item.type === 'panel') {
       const node = panels[item.id];
-      setPanelTools(node, editing ? panelTools(item) : [], movable ? keyOf(item) : null);
-      return tile(keyOf(item), { type: 'panel', box, wide }, node);
+      setPanelTools(node, editing ? panelTools(item) : [], movable() ? keyOf(item) : null);
+      return tile(keyOf(item), { type: 'panel', box, wide }, node, movable() && sizer());
     }
     const open = editing || !closed.has(item.id);
     const node = folderNode(item, {
       open,
       onToggle: editing ? null : () => toggleFolder(item.id),
       tools: editing ? folderTools(item) : [],
-      moveKey: movable ? keyOf(item) : null,
+      moveKey: movable() ? keyOf(item) : null,
     }, open ? buttons.map((b) => buttonTile(b, item.id)) : []);
-    return tile(keyOf(item), { type: 'folder', box: box && !open ? { ...box, h: FOLDER.head } : box, wide }, node);
+    return tile(keyOf(item), { type: 'folder', box: box && !open ? { ...box, h: FOLDER.head } : box, wide }, node, movable() && sizer(reachesCorner(item)));
   }
+
+  const reachesCorner = ({ w, h, buttons }) => buttons.some((b) => (
+    FOLDER.left + b.x + b.w > w - CORNER && FOLDER.top + b.y + b.h > h - CORNER
+  ));
 
   /** Feste Plätze in die Form der Ansicht untereinander bringen. Reihenfolge im DOM wie beim Lesen: nach y, dann x. */
   const fixedEntries = (items) => [...items].sort(byPosition).map((item) => ({
@@ -145,10 +160,12 @@ export function createCanvas({ profile, telemetry, panels, buttonNode, folderToo
     area.className = `canvas-area is-${mode}`;
     Object.assign(area.style, {
       width: fixed ? `${width}px` : '',
-      height: fixed ? `${shown.height}px` : '',
+      height: '',
       transform: scale === 1 ? '' : `scale(${scale})`,
     });
-    root.style.height = fixed ? `${shown.height * scale}px` : '';
+    root.style.height = '';
+    shownHeight = height = shown.height;
+    if (fixed) setHeight(height);
     area.replaceChildren(...(fixed ? fixedEntries(shown.items) : shown.items).map(itemTile), ghost);
 
     for (const [node, top] of scrolled) node.scrollTop = top;
@@ -186,7 +203,13 @@ export function createCanvas({ profile, telemetry, panels, buttonNode, folderToo
     /** Vorschau beim Ziehen: Platz auf der Fläche und der Ordner, in den abgelegt wird. null blendet sie aus. */
     showGhost(box, folderId = null) {
       ghost.hidden = !box;
-      if (box) Object.assign(ghost.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` });
+      if (box) {
+        Object.assign(ghost.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` });
+        // Nur wachsen: Schrumpfen verschöbe die Seite unter dem Zeiger
+        if (box.y + box.h > height) setHeight(box.y + box.h);
+      } else if (height > shownHeight) {
+        setHeight(shownHeight);
+      }
       const target = box && folderId !== null ? `folder:${folderId}` : null;
       for (const node of area.querySelectorAll('.tile-folder')) node.classList.toggle('is-target', node.dataset.ref === target);
     },

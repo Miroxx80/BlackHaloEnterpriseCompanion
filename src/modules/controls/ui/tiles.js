@@ -1,7 +1,13 @@
 import { el, icon, fmtDec } from '/ui.js';
 
+/** Hinweis in der Bearbeitungsleiste, beschreibt auch jedes Element, das die Pfeiltasten verschieben. */
+export const EDIT_INFO = 'ctl-edit-info';
+
 /** Zusatzzeile unter dem Namen: Haltedauer, sonst der Hinweis. */
 export const keyMeta = (b) => (b.hold ? `Halten · ${fmtDec(b.hold / 1000, 1)} s` : (b.note ?? ''));
+
+/** Hier ziehen Finger und Stift, siehe drag.js. */
+const grip = () => el('span', { class: 'grip', 'aria-hidden': 'true' });
 
 /** Knopf zeichnen. action: Aktionsnamen statt Taste zeigen, falls vorhanden. showState: Platz für den Telemetrie-Zustand. */
 export function keyButton(b, { action: useAction, editing, showState, onclick }) {
@@ -15,9 +21,11 @@ export function keyButton(b, { action: useAction, editing, showState, onclick })
       class: 'key',
       'data-id': b.id,
       'aria-label': editing ? `${b.label} ändern` : `${b.label}, ${action ? `Aktion ${action}` : b.key ? `Taste ${b.key}` : 'Taste fehlt'}${b.hold ? ', wird gehalten' : ''}`,
+      'aria-describedby': editing ? EDIT_INFO : null,
       'data-f': `k:${b.id}`,
       onclick,
     },
+    editing ? grip() : null,
     el('span', { class: 'key-top' }, icon(b.icon ?? 'key', 'l'), el('span', { class: action ? 'keycap keycap-action' : `keycap${b.key ? '' : ' missing'}` }, cap)),
     el('span', { class: 'key-label' }, el('span', { class: 'key-name' }, b.label), stateEl),
     el('span', { class: `key-meta${b.hold ? ' hold' : ''}` }, keyMeta(b)),
@@ -32,18 +40,31 @@ export function tile(ref, { type, box, wide }, ...children) {
   return el('div', { class: `tile tile-${type}${wide ? ' wide' : ''}`, 'data-ref': ref, style: px(box) }, children);
 }
 
+/** Griff für die Größe in der rechten unteren Ecke einer Kachel. slim: nur der Rand, weil innen ein Knopf bis in die Ecke reicht. */
+export function sizer(slim) {
+  /** Ohne Ziehen wie ein Klick auf das Element. */
+  function onclick(e) {
+    const target = e.target.parentElement.querySelector('.key, .panel-head');
+    target.focus({ preventScroll: true });
+    target.click();
+  }
+  return el('span', { class: `sizer${slim ? ' slim' : ''}`, 'aria-hidden': 'true', onclick });
+}
+
 /** Kleiner Knopf mit Symbol in einer Kachel oder im Kopf eines Ordners oder Panels. */
 export function tool(name, label, onclick) {
   return el('button', { type: 'button', class: `k-tool${name === 'trash' ? ' del' : ''}`, 'aria-label': label, title: label, onclick }, icon(name, 's'));
 }
 
-/** Kopf per Tastatur erreichbar machen, um das Element zu verschieben. moveKey wie keyOf(), null: nur Überschrift. */
+/** Kopf per Tastatur und Griff erreichbar machen, um das Element zu verschieben. moveKey wie keyOf(), null: nur Überschrift. */
 function setMovable(head, moveKey) {
-  const attrs = { tabindex: 0, role: 'group', 'aria-labelledby': head.querySelector('h2').id, 'aria-describedby': 'ctl-edit-info', 'data-f': `h:${moveKey}` };
+  const attrs = { tabindex: 0, role: 'group', 'aria-labelledby': head.querySelector('h2').id, 'aria-describedby': EDIT_INFO, 'data-f': `h:${moveKey}` };
   for (const [name, value] of Object.entries(attrs)) {
     if (moveKey) head.setAttribute(name, value);
     else head.removeAttribute(name);
   }
+  head.querySelector('.grip')?.remove();
+  if (moveKey) head.querySelector('h2').append(grip());
 }
 
 /** Ordner: Kopf mit Titel (ohne onToggle kein Knopf) und, wenn offen, der Inhalt. */
@@ -71,7 +92,7 @@ export function folderNode(f, { open, onToggle, tools, moveKey }, buttons) {
 /** Werkzeuge im Kopf eines Panels austauschen. Der Knoten selbst bleibt, weil Log und Telemetrie hineinschreiben. */
 export function setPanelTools(node, tools, moveKey) {
   const head = node.querySelector('.panel-head');
-  setMovable(head, moveKey);
   head.querySelector('.g-tools')?.remove();
   if (tools.length) head.append(el('span', { class: 'g-tools' }, tools));
+  setMovable(head, moveKey);
 }

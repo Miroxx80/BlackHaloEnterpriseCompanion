@@ -337,6 +337,7 @@ export async function mount(root, api) {
 
   return () => {
     closeDialog();
+    editor?.stop();
     canvas?.destroy();
     pressLock.destroy();
     feedback.destroy();

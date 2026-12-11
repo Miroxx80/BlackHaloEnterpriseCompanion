@@ -1,20 +1,22 @@
 import { el, button } from '/ui.js';
 import { draftFor } from './arrange.js';
+import { attachDrag } from './drag.js';
 import { LIMITS, SIZES, TELEMETRY_PANELS, keyOf } from './geometry.js';
 import {
-  find, addButton, updateButton, addFolder, updateFolder, addPanel, removeItem, dissolveFolder, limitError, uniqueId,
+  find, setBox, addButton, updateButton, moveButton, addFolder, updateFolder, addPanel, removeItem, dissolveFolder, dropPlan, limitError, uniqueId,
 } from './items.js';
 import { arrowStep, startMove, moveStep } from './keyMove.js';
+import { EDIT_INFO } from './tiles.js';
 import { buttonDialog, folderDialog, deleteFolderDialog, panelDialog, closeDialog } from './dialogs.js';
 
 const PANELS = [{ id: 'log', label: 'Rückmeldung' }, { id: 'instruments', label: 'Instrumente' }, { id: 'ship', label: 'Schiff' }];
 const INFO = {
-  fixed: 'Anklicken zum Ändern. Mit Tab auswählen: Pfeiltasten verschieben, Strg + Pfeil ändert die Größe, mit Umschalt in großen Schritten.',
+  fixed: 'Ziehen verschiebt (Finger: am Griff), die Ecke rechts unten ändert die Größe, Anklicken öffnet. Tastatur: Pfeile verschieben, mit Strg ändern sie die Größe, mit Umschalt in großen Schritten.',
   stack: 'Antippen zum Ändern. Plätze und Größen änderst du am breiten Bildschirm.',
 };
 
 /**
- * Bearbeiten der Fläche: Entwurf, Leiste, Dialogabläufe und Tastatur. Gespeichert und gezeichnet wird in index.js,
+ * Bearbeiten der Fläche: Entwurf, Leiste, Dialogabläufe, Ziehen und Tastatur. Gespeichert und gezeichnet wird in index.js,
  * onChange() meldet jeden neuen Stand. apply() ist der einzige Weg, den Entwurf von außen zu ändern.
  */
 export function createEditor({ canvas, feedback, telemetry, withAction, templateKeys, onChange, onSave, onCancel, onReset, onResolve }) {
@@ -24,7 +26,7 @@ export function createEditor({ canvas, feedback, telemetry, withAction, template
 
   // ---- Leiste ----
   const infoText = el('span');
-  const info = el('p', { id: 'ctl-edit-info' }, el('b', {}, 'Bearbeitungsmodus.'), ' ', infoText);
+  const info = el('p', { id: EDIT_INFO }, el('b', {}, 'Bearbeitungsmodus.'), ' ', infoText);
   const conflictEls = [
     el('p', { role: 'alert' }, el('b', {}, 'Layout wurde auf einem anderen Gerät geändert.'), ' Neu laden verwirft deinen Entwurf.'),
     button('Neu laden', { iconName: 'reset', onclick: () => onResolve(true) }),
@@ -34,7 +36,7 @@ export function createEditor({ canvas, feedback, telemetry, withAction, template
   const panelBtn = addTool('Panel', openPanel);
   const bar = el(
     'div',
-    { class: 'editbar', hidden: true, tabindex: -1 },
+    { class: 'editbar', role: 'group', 'aria-label': 'Bearbeiten', hidden: true, tabindex: -1 },
     info,
     conflictEls,
     el('div', { class: 'editbar-add' }, addBtn, addTool('Ordner', () => openFolder(null)), panelBtn),
@@ -46,6 +48,7 @@ export function createEditor({ canvas, feedback, telemetry, withAction, template
       button('Fertig', { variant: 'primary', iconName: 'check', onclick: onSave }),
     ),
   );
+  bar.addEventListener('click', interrupt, true);
   // Höhe der klebenden Leiste: Was den Fokus bekommt, soll nicht darunter liegen
   new ResizeObserver(() => canvas.el.style.setProperty('--bar', `${bar.offsetHeight}px`)).observe(bar);
 
@@ -68,6 +71,7 @@ export function createEditor({ canvas, feedback, telemetry, withAction, template
   }
 
   function replace(next) {
+    cancelDrag(); // das gezogene Element wird neu gezeichnet
     draft = next;
     panelBtn.disabled = !missingPanels().length;
     drawing = true; // Neuzeichnen nimmt dem Element kurz den Fokus, das beendet keine Tastenfolge
@@ -82,15 +86,21 @@ export function createEditor({ canvas, feedback, telemetry, withAction, template
     return !error;
   }
 
-  function apply(next) {
+  /** Eine andere Aktion: Die Tastenfolge ist zu Ende, laufendes Ziehen bricht ab. */
+  function interrupt() {
     session = null;
+    cancelDrag();
+  }
+
+  function apply(next) {
+    interrupt();
     return change(next);
   }
 
   /** Ansicht für dieses Layout einfrieren und einen Entwurf daraus machen. */
   function load(layout) {
     closeDialog();
-    session = null;
+    interrupt();
     draft = null;
     canvas.unfreeze();
     canvas.render(layout, false, true);
@@ -111,7 +121,7 @@ export function createEditor({ canvas, feedback, telemetry, withAction, template
 
   function stop() {
     closeDialog();
-    session = null;
+    interrupt();
     draft = null;
     bar.hidden = true;
     feedback.dock(null);
@@ -120,6 +130,7 @@ export function createEditor({ canvas, feedback, telemetry, withAction, template
   }
 
   function setConflict(on) {
+    interrupt(); // die Leiste ändert ihre Höhe, die Fläche rutscht unter dem Zeiger weg
     const focused = bar.contains(document.activeElement);
     info.hidden = on;
     for (const e of conflictEls) e.hidden = !on;
@@ -149,7 +160,7 @@ export function createEditor({ canvas, feedback, telemetry, withAction, template
   // ---- Anlegen, ändern, löschen ----
   async function openButton(id, folderId) {
     if (!active()) return;
-    session = null;
+    interrupt();
     const isNew = id === null;
     const found = isNew ? null : find(draft, { type: 'button', id });
     const item = found?.item ?? { id: uniqueId(draft, 'Neuer Knopf', 'knopf'), label: 'Neuer Knopf', icon: 'key' };
@@ -176,7 +187,7 @@ export function createEditor({ canvas, feedback, telemetry, withAction, template
 
   async function openFolder(id) {
     if (!active()) return;
-    session = null;
+    interrupt();
     const folder = id === null ? null : find(draft, { type: 'folder', id }).item;
     const add = ({ label, code }) => addFolder(draft, { id: uniqueId(draft, label, 'ordner'), label, code }, ctx());
     // Vor dem Dialog melden, dass kein Ordner mehr geht, nicht erst nach dem Ausfüllen
@@ -191,7 +202,7 @@ export function createEditor({ canvas, feedback, telemetry, withAction, template
   }
 
   async function openPanel() {
-    session = null;
+    interrupt();
     const missing = missingPanels();
     const id = missing.length > 1 ? await panelDialog(missing) : missing[0]?.id;
     if (id && active() && apply(addPanel(draft, id, ctx()))) focusTile(`panel:${id}`, true);
@@ -199,7 +210,7 @@ export function createEditor({ canvas, feedback, telemetry, withAction, template
 
   async function remove(ref) {
     if (!active()) return;
-    session = null;
+    interrupt();
     const { item } = find(draft, ref);
     let next = removeItem(draft, ref);
     let focus = neighbour(ref);
@@ -213,6 +224,25 @@ export function createEditor({ canvas, feedback, telemetry, withAction, template
     }
     if (apply(next)) focusTile(focus);
   }
+
+  // ---- Ziehen ----
+  const cancelDrag = attachDrag(canvas.el, {
+    canStart: () => active() && !isStacked() && !document.querySelector('dialog[open]'),
+    toCanvas: canvas.toCanvas,
+    topEdge: () => bar.getBoundingClientRect().bottom,
+    onPreview(ref, kind, grab, point) {
+      session = null;
+      const { folderId, ghost } = dropPlan(draft, ref, kind, grab, point, ctx());
+      canvas.showGhost(ghost, kind === 'move' ? folderId : null);
+    },
+    onDrop(ref, kind, grab, point) {
+      const { folderId, box } = dropPlan(draft, ref, kind, grab, point, ctx());
+      apply(ref.type === 'button' ? moveButton(draft, ref.id, folderId, box, ctx()) : setBox(draft, ref, box, ctx()));
+      // Erst danach: Die Vorschau hält die Fläche so hoch, dass die Seite beim Neuzeichnen nicht nach oben springt
+      canvas.showGhost(null);
+    },
+    onCancel: () => canvas.showGhost(null),
+  });
 
   // ---- Tastatur ----
   canvas.el.addEventListener('keydown', (e) => {

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   find, setBox, addButton, updateButton, moveButton, addFolder, updateFolder, addPanel, removeItem, dissolveFolder,
-  limitError, uniqueId, folderCode,
+  dropPlan, limitError, uniqueId, folderCode,
 } from '../dist/modules/controls/ui/items.js';
 import { LIMITS, overlaps, keyOf, visibleItems, isPlaced } from '../dist/modules/controls/ui/geometry.js';
 import { parseLayout } from '../dist/modules/controls/layout.js';
@@ -236,6 +236,70 @@ test('Ohne Positionen: kein Element bekommt x', () => {
   }
   assert.equal(addButton(layoutOf(), { id: 'n', label: 'N' }, null, phone).items[0].x, undefined);
 });
+
+/** Zeiger an (px, py), angefasst gx, gy neben der Ecke. */
+const plan = (layout, key, kind, [px, py], [gx, gy] = [10, 10], now = ctx) => dropPlan(layout, ref(key), kind, { x: gx, y: gy }, { x: px, y: py }, now);
+/** Ablegen wie in editor.js. */
+const drop = (layout, key, { folderId, box: to }, now = ctx) => (ref(key).type === 'button' ? moveButton(layout, ref(key).id, folderId, to, now) : setBox(layout, ref(key), to, now));
+
+test('dropPlan verschieben: Fläche, in den Ordner, über der Titelleiste', () => {
+  const layout = layoutOf(button('a', box(1000, 600)), folder('f', box(100, 100, 530, 350)));
+  assert.deepEqual(plan(layout, 'button:a', 'move', [63, 88]), { folderId: null, box: box(55, 80), ghost: box(55, 80) });
+  assert.deepEqual(plan(layout, 'button:a', 'move', [300, 200]), { folderId: 'f', box: box(175, 25), ghost: box(290, 190) });
+  assert.deepEqual(plan(layout, 'button:a', 'move', [300, 120]), { folderId: 'f', box: box(175, 0), ghost: box(290, 165) });
+  // Der Zeiger entscheidet, nicht die Kachel: gerade noch außerhalb
+  assert.equal(plan(layout, 'button:a', 'move', [99, 200]).folderId, null);
+  assert.equal(plan(layout, 'button:a', 'move', [630, 200]).folderId, null);
+});
+
+test('dropPlan verschieben: Ordner und Panels kommen nie in einen Ordner', () => {
+  const layout = layoutOf(folder('f', box(100, 100, 530, 350)), folder('g', box(700, 0, 360, 210)), panel('log', box(700, 300, 300, 210)));
+  for (const key of ['folder:g', 'panel:log']) {
+    const { folderId, box: to, ghost } = plan(layout, key, 'move', [300, 200]);
+    assert.deepEqual([folderId, to.x, to.y], [null, 290, 190], key);
+    assert.deepEqual(ghost, to);
+  }
+  assert.equal(plan(layout, 'folder:f', 'move', [300, 200]).folderId, null, 'auch nicht in sich selbst');
+});
+
+test('dropPlan verschieben: Knopf im Ordner, bleibt darin oder wird lose', () => {
+  const layout = layoutOf(folder('f', box(100, 100, 530, 350), inner('b', box(170, 0))), folder('g', box(700, 100, 360, 210)));
+  assert.deepEqual(plan(layout, 'button:b', 'move', [400, 300]), { folderId: 'f', box: box(275, 125), ghost: box(390, 290) });
+  assert.deepEqual(plan(layout, 'button:b', 'move', [400, 600]), { folderId: null, box: box(390, 590), ghost: box(390, 590) });
+  assert.deepEqual(plan(layout, 'button:b', 'move', [740, 190]), { folderId: 'g', box: box(15, 15), ghost: box(730, 180) });
+});
+
+test('dropPlan verschieben: an den Rändern', () => {
+  const layout = layoutOf(button('a', box(0, 0)), folder('f', box(1200, 200, 360, 210)));
+  assert.deepEqual(plan(layout, 'button:a', 'move', [-50, -80]).ghost, box(0, 0));
+  assert.deepEqual(plan(layout, 'button:a', 'move', [1700, 20]).ghost, box(1440, 10));
+  // Der Ordner wächst bis an den Rand der Fläche, weiter rechts geht es nicht
+  assert.deepEqual(plan(layout, 'button:a', 'move', [1550, 280]), { folderId: 'f', box: box(210, 5), ghost: box(1425, 270) });
+});
+
+test('dropPlan Größe: links oben bleibt stehen', () => {
+  const layout = layoutOf(
+    button('a', box(0, 0)), button('r', box(1400, 0)),
+    folder('f', box(1200, 200, 360, 310), inner('b', box(100, 0)), inner('c', box(0, 140, 80, 60))), panel('log', box(0, 700, 300, 210)),
+  );
+  assert.deepEqual(plan(layout, 'button:a', 'size', [203, 151], [0, 0]), { folderId: null, box: box(0, 0, 205, 150), ghost: box(0, 0, 205, 150) });
+  assert.deepEqual(plan(layout, 'button:a', 'size', [5, 5], [0, 0]).box, box(0, 0, 80, 60));
+  assert.deepEqual(plan(layout, 'button:a', 'size', [195, 140], [-5, -10]).box, box(0, 0, 200, 150), 'neben der Ecke angefasst');
+  assert.deepEqual(plan(layout, 'button:a', 'size', [5000, 5000], [0, 0]).box, box(0, 0, 800, 600));
+  assert.deepEqual(plan(layout, 'button:r', 'size', [1900, 130], [0, 0]).box, box(1400, 0, 200, 130), 'endet am Rand der Fläche');
+  assert.deepEqual(plan(layout, 'panel:log', 'size', [10, 10], [0, 0]).box, box(0, 700, 200, 120));
+  assert.deepEqual(plan(layout, 'folder:f', 'size', [0, 0], [0, 0]).box, box(1200, 200, 290, 280), 'endet beim Inhalt');
+  // Im Ordner bis dorthin, wohin er wachsen kann; der Zeiger darf ihn dabei verlassen
+  assert.deepEqual(plan(layout, 'button:b', 'size', [1900, 395], [0, 0]), { folderId: 'f', box: box(100, 0, 270, 130), ghost: box(1315, 265, 270, 130) });
+});
+
+test('dropPlan Größe: ein Ordner wächst höchstens auf 4000 px', () => {
+  const wide = { ...ctx, width: 6000 };
+  const layout = layoutOf(folder('f', box(0, 0, 3900, 210), inner('b', box(3500, 0))));
+  const next = drop(layout, 'button:b', plan(layout, 'button:b', 'size', [4800, 100], [0, 0], wide), wide);
+  assert.deepEqual([at(next, 'button:b')[2], at(next, 'folder:f')[2], limitError(next, wide)], [470, 4000, null]);
+});
+
 test('uniqueId und folderCode', () => {
   const l = layoutOf(folder('a', {}, inner('x')), button('lose'));
   assert.equal(uniqueId(l, 'Türen & Rampe', 'knopf'), 'tueren-rampe');
@@ -328,6 +392,41 @@ test('Zufallsfolgen: ohne Meldung nimmt der Server alles an und nichts überlapp
   }
   assert.deepEqual([...seen].sort(), [BOTTOM, RIGHT, FOLDER_SIZE, LOOSE, PER_FOLDER, FOLDERS].sort(), 'jede Grenze kam vor');
 });
+
+/** Platz auf der Fläche, auch für Knöpfe im Ordner. */
+function onArea(layout, key) {
+  const { item: { x, y, w, h }, folder: f } = find(layout, ref(key));
+  return f ? box(f.x + 15 + x, f.y + 65 + y, w, h) : box(x, y, w, h);
+}
+
+test('Zufälliges Ziehen: landet immer genau auf der Vorschau', () => {
+  let drops = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const r = random(seed);
+    const c = { width: r.pick([973, 1600, 4500]), telemetry: r.int(0, 1) === 1, stacked: false };
+    let layout = layoutOf();
+    for (let step = 0; step < 60; step++) {
+      const shown = visibleItems(layout, c.telemetry);
+      const dragged = shown.length > 3 && r.int(0, 2);
+      let next;
+      if (dragged) {
+        const key = r.pick(shown.flatMap((i) => [keyOf(i), ...(i.buttons ?? []).map((b) => `button:${b.id}`)]));
+        const point = [r.int(-50, c.width + 50), r.int(-50, 2500)];
+        const p = plan(layout, key, r.pick(['move', 'size']), point, [r.int(-20, 60) / 3, r.int(-20, 60) / 3], c);
+        next = freeze(drop(layout, key, p, c));
+        if (!limitError(next, c)) {
+          const where = `Startwert ${seed}, Schritt ${step}, ${key}`;
+          assert.deepEqual(onArea(next, key), p.ghost, where);
+          assert.equal(find(next, ref(key)).folder?.id ?? null, p.folderId, where);
+          drops++;
+        }
+      } else next = freeze(change(layout, r, c));
+      if (!limitError(next, c)) layout = next;
+    }
+  }
+  assert.ok(drops > 500, `${drops} abgelegt`);
+});
+
 test('Schnell genug für jede Zeigerbewegung bei vollem Layout', () => {
   const inside = (id) => Array.from({ length: LIMITS.perFolder }, (_, i) => inner(`${id}-${i}`, box((i % 6) * 90, Math.floor(i / 6) * 70, 80, 60)));
   const full = layoutOf(

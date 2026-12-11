@@ -54,8 +54,14 @@ function makeRoom(layout, item, folder, { telemetry }) {
   settleItems(visibleItems(layout, telemetry), [folder ?? item]);
 }
 
-/** Ein Ordner darf bis an den Rand der Fläche wachsen. */
-const rightOf = (folder, { width }) => (folder ? Math.max(folder.w, width - folder.x) - FOLDER_SIDES : width);
+/** Ein Ordner darf bis an den Rand der Fläche wachsen, höchstens auf sein Höchstmaß. */
+const rightOf = (folder, { width }) => (folder ? Math.max(folder.w, Math.min(LIMITS.folder.maxW, width - folder.x)) - FOLDER_SIDES : width);
+
+/** Eingerastet und in den Grenzen des Elements und seiner Umgebung. */
+function fitBox(type, item, folder, box, ctx) {
+  const min = type === 'folder' ? folderMin(item.buttons) : { w: 0, h: 0 };
+  return clampBox(type, box, { minW: min.w, minH: min.h, right: rightOf(folder, ctx) });
+}
 
 /** Entweder haben alle Elemente einen Platz oder keines, sonst lehnt der Server ab. */
 const givesPlaces = (layout, { stacked }) => isPlaced(layout) || (!stacked && !layout.items.length);
@@ -89,8 +95,7 @@ export function setBox(layout, ref, box, ctx) {
   const found = find(next, ref);
   if (!found || !isPlaced(next)) return next;
   const { item, folder } = found;
-  const min = ref.type === 'folder' ? folderMin(item.buttons) : { w: 0, h: 0 };
-  Object.assign(item, clampBox(ref.type, box, { minW: min.w, minH: min.h, right: rightOf(folder, ctx) }));
+  Object.assign(item, fitBox(ref.type, item, folder, box, ctx));
   makeRoom(next, item, folder, ctx);
   return next;
 }
@@ -123,6 +128,26 @@ export function moveButton(layout, id, folderId, box, ctx) {
   if (!found || !isTarget(layout, folderId)) return structuredClone(layout);
   if ((found.folder?.id ?? null) === folderId) return setBox(layout, ref, box, ctx);
   return insert(removeItem(layout, ref), buttonItem(found.item, folderId), folderId, box, ctx);
+}
+
+const folderAt = (layout, { x, y }) => layout.items.find((i) => i.type === 'folder' && x >= i.x && x < i.x + i.w && y >= i.y && y < i.y + i.h) ?? null;
+
+/**
+ * Wo ein gezogenes Element landet. kind 'move': grab ist der Abstand des Zeigers zur linken oberen Ecke, 'size': zur rechten unteren.
+ * box gilt im Ziel (für moveButton und setBox), ghost ist derselbe Platz auf der Fläche.
+ */
+export function dropPlan(layout, ref, kind, grab, point, ctx) {
+  const found = find(layout, ref);
+  const { x, y, w, h } = found.item;
+  const resize = kind === 'size';
+  const target = ref.type === 'button' ? folderAt(layout, point) : null;
+  const folder = resize ? found.folder : target;
+  const origin = folder ? { x: folder.x + FOLDER.left, y: folder.y + FOLDER.top } : { x: 0, y: 0 };
+  const corner = { x: point.x - grab.x - origin.x, y: point.y - grab.y - origin.y };
+  // Am rechten Rand endet die Größe, sonst schöbe fitBox das Element nach links
+  const wanted = resize ? { x, y, w: Math.min(corner.x, snapDown(rightOf(folder, ctx))) - x, h: corner.y - y } : { ...corner, w, h };
+  const box = fitBox(ref.type, found.item, folder, wanted, ctx);
+  return { folderId: folder?.id ?? null, box, ghost: { ...box, x: box.x + origin.x, y: box.y + origin.y } };
 }
 
 export function addFolder(layout, { id, label, code }, ctx) {
