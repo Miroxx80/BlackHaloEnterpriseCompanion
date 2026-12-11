@@ -332,7 +332,7 @@ folderDialog → { label, code, style }
 
 ## Aufgabe 5: Browserprüfung und Doku
 
-**Dateien:** `docs/ANLEITUNG.md`, `docs/ENTWICKLUNG.md`, `docs/PROJEKT-BRIEFING.md`. Das Prüfskript liegt außerhalb des Repos in `C:\Users\nikez\AppData\Local\Temp\claude\s\700157223256\scratchpad\a12`.
+**Dateien:** `docs/ANLEITUNG.md`, `docs/ENTWICKLUNG.md`, `docs/PROJEKT-BRIEFING.md`. Das Prüfskript liegt außerhalb des Repos (Ordner `a12`).
 
 **Vorlagen:** `…\scratchpad\a11\lib.mjs` (App starten, Seiten öffnen, `inspect`, `edit`, `done`, `set`, Edge über `playwright-core`) nach `a12` kopieren und dort `S` anpassen. `…\a9\pixel.mjs` zeigt den Pixelvergleich. `lib.mjs` nimmt über `BH_REPO` auch einen anderen Stand: Für „vorher“ den Commit `ec6548f` außerhalb des Repos entpacken und bauen. Treiber immer `mock`, nie echte Tasten.
 
