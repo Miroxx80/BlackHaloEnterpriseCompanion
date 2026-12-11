@@ -17,6 +17,7 @@ Im Dialog von Knopf und Ordner steht ein Abschnitt „Aussehen“:
 | Randfarbe | Standard, Palette, eigene Farbe |
 | Leuchten | aus, an (nach innen, in der Randfarbe) |
 | Hintergrund | Standard, Palette, eigene Farbe |
+| Farbe beim Aufladen | Standard (Orange), Palette, eigene Farbe; nur bei Knöpfen mit Haltezeit |
 
 - **Vorschau** im Dialog, bevor man übernimmt. „Aussehen zurücksetzen“ stellt alles auf Standard.
 - **„Für alle Knöpfe im Ordner übernehmen“** im Knopf-Dialog, nur bei Knöpfen in einem Ordner. Gilt einmalig beim Übernehmen, spätere Knöpfe sind nicht betroffen.
@@ -37,13 +38,15 @@ Vorgaben Projektleiter:
 
 - Gilt für Knöpfe mit Haltezeit. Antippen genügt wie bisher, das Tool hält die Taste.
 - Der Knopf füllt sich von unten nach oben. Es beginnt, wenn die Taste wirklich gedrückt wird, und ist nach genau der eingestellten Haltezeit voll. Danach kommt die gewohnte Rückmeldung.
+- Die Farbe der Füllung ist je Knopf einstellbar (Wunsch des Besitzers nach den ersten Bildern, 2026-12-11; den übrigen Stil hat er freigegeben). Ohne Einstellung ist sie Orange.
 - Wartet der Druck noch, weil vorher eine andere Taste läuft, füllt sich der Knopf erst, wenn er dran ist.
 - Scheitert der Druck oder bricht die Verbindung ab, verschwindet die Füllung, und ein Fehler wird wie bisher gemeldet. Es bleibt nie eine halbe Füllung stehen.
 
 Vorgaben Projektleiter:
 
 - Alle verbundenen Geräte zeigen das Aufladen.
-- Text und Symbol bleiben während des Füllens lesbar.
+- Text und Symbol bleiben während des Füllens lesbar, bei jeder Farbe.
+- Nur eine Aufladefarbe zu setzen ändert sonst nichts am Knopf, auch die Warnstreifen hervorgehobener Knöpfe bleiben. „Für alle Knöpfe im Ordner übernehmen“ überträgt sie mit.
 - An Haltezeiten, Warteschlange, Sperren und Tastenausgabe ändert sich nichts. Das Aufladen ist reine Anzeige.
 - Knöpfe ohne Haltezeit verhalten sich wie bisher.
 

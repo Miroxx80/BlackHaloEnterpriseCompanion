@@ -279,6 +279,19 @@ Reihenfolge der Regeln wie in der Tabelle, unten gewinnt. Spezifität jeweils wi
 **Abnahme:** Elemente ohne `style` unverändert. Ein Standardknopf in einem farbigen Ordner hat Standardfarben. Nichts ragt über die Kachel.
 **Commit:** `Controls: Aussehen und Aufladen auf der Seite`
 
+## Aufgabe 3b: Farbe beim Aufladen (Nachtrag, Wunsch des Besitzers)
+
+**Dateien:** `ui/style.js`, `ui/style.d.ts`, `layout.ts`, `ui/tiles.js`, `web/shell.css`, `test/controls-style.test.mjs`, `test/controls-layout.test.mjs`
+
+- Neues Feld `charge?: '#rrggbb'` in `Style`, letztes Feld der Normalform (`border, width, edge, glow, face, charge`). Geprüft wie `edge` und `face`.
+- Nur am Knopf erlaubt. Am Ordner ist es ein unbekanntes Feld. Es darf auch ohne Haltezeit gesetzt sein und bleibt dann ohne Wirkung, damit es beim Ändern der Haltezeit nicht verloren geht.
+- `lookOf`: setzt `--look-charge`. Ist nur `charge` gesetzt, gibt es keine Klasse `look`: Rand, Fläche und Warnstreifen bleiben wie ohne Aussehen.
+- Füllung und Oberkante nehmen die Farbe, ohne Angabe Orange wie freigegeben. Text und Symbol behalten mit jeder Farbe mindestens 4,5:1 bzw. 3:1.
+- Die Rückmeldung danach („gedrückt“) bleibt orange.
+- Dialog (Aufgabe 4): Farbzeile „Farbe beim Aufladen“, nur sichtbar, wenn eine Haltezeit eingetragen ist. Die Vorschau zeigt die Füllung etwa halb voll.
+
+**Commit:** `Controls: Farbe beim Aufladen je Knopf`
+
 ## Aufgabe 4: Abschnitt „Aussehen“ in den Dialogen
 
 **Dateien:** neu `ui/formParts.js` (`field`, `check`, `pressGroup` unverändert aus `dialogs.js`, sonst importierten sich die Dateien im Kreis), `ui/styleForm.js`; ändern `ui/dialogs.js`, `ui/editor.js`, `web/shell.css` (Dialogregeln)
