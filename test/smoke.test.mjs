@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startApp } from '../dist/core/app.js';
+import { startApp as startReal } from '../dist/core/app.js';
+import { BLOCKED_PORTS, startApp } from './helpers/startApp.mjs';
 import { tmpPaths } from './helpers/tmpApp.mjs';
 import { lanInterfaces } from '../dist/core/net.js';
 import { createSettingsStore } from '../dist/desktop/settings.js';
@@ -219,6 +221,55 @@ test('ungültige Config wird beim Start abgelehnt', async () => {
   await assert.rejects(startApp({ overrides: { ...LOCAL, role: 'server' } }), /role/);
 });
 
+test('Testhelfer startApp: gesperrter Port -> beendet und neu gestartet', async () => {
+  // Die Liste passt zu dem, was fetch hier wirklich sperrt (es wird keine Verbindung aufgebaut)
+  const dispatcher = { dispatch() { throw new Error('nicht gesperrt'); } };
+  for (const port of BLOCKED_PORTS) {
+    await assert.rejects(fetch(`http://127.0.0.1:${port}/`, { dispatcher }), (e) => e.cause?.message === 'bad port', String(port));
+  }
+
+  // Erster Start absichtlich auf einem gesperrten Port (dem ersten freien aus der Liste)
+  const ports = [];
+  let blocked;
+  const startOnce = async (options) => {
+    if (blocked) {
+      const app = await startReal(options);
+      ports.push(app.port);
+      return app;
+    }
+    for (const port of [6667, 6668, 6669, 6697, 10080]) {
+      blocked = await startReal({ ...options, overrides: { ...options.overrides, server: { host: '127.0.0.1', port } } }).catch((err) => {
+        if (err.code !== 'EADDRINUSE' && err.code !== 'EACCES') throw err;
+      });
+      if (blocked) break;
+    }
+    assert.ok(blocked, 'kein gesperrter Port frei');
+    ports.push(blocked.port);
+    return blocked;
+  };
+  let retries = 0;
+  const app = await startApp({ overrides: LOCAL, ...tmpPaths() }, { startOnce, onRetry: () => retries++ });
+  try {
+    assert.ok(BLOCKED_PORTS.has(ports[0]));
+    assert.equal(app.port, ports.at(-1));
+    assert.equal(retries, ports.length - 1);
+    assert.ok(retries >= 1);
+    assert.equal((await fetch(`http://127.0.0.1:${app.port}/api/modules`)).status, 200);
+    // Der erste Server ist wirklich zu: Der Port lässt sich wieder belegen
+    const srv = createServer();
+    await new Promise((resolve, reject) => srv.once('error', reject).listen(ports[0], '127.0.0.1', resolve));
+    await new Promise((resolve) => srv.close(resolve));
+  } finally {
+    await app.stop();
+  }
+
+  // Immer gesperrt: klare Meldung statt Endlosschleife, jede gestartete App wird beendet
+  let running = 0;
+  const always = async () => (running++, { port: 6667, stop: async () => void running-- });
+  await assert.rejects(startApp({}, { startOnce: always }), /gesperrter Port/);
+  assert.equal(running, 0);
+});
+
 test('Netzwerkadressen: ohne 169.254.x.x, virtuelle Adapter zuletzt', () => {
   const v4 = (address, internal = false) => ({ family: 'IPv4', address, internal });
   const result = lanInterfaces({
@@ -293,7 +344,8 @@ test('Updates: ohne Desktop-App "unsupported", mit Desktop-App an sie weitergele
     install: async () => ((state = { ...state, status: 'downloading', progress: 0 }), state),
     onChange: (fn) => (listeners.add(fn), () => listeners.delete(fn)),
   };
-  const app = await startApp({ ...opts(), services: { 'desktop.update': service } });
+  // Ein Neustart des Helfers zählt nicht mit
+  const app = await startApp({ ...opts(), services: { 'desktop.update': service } }, { onRetry: () => listeners.clear() });
   try {
     const base = `http://127.0.0.1:${app.port}/api/status/update`;
     const post = (action) => fetch(base, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action }) });

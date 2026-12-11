@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { startApp } from '../dist/core/app.js';
+import { startApp } from './helpers/startApp.mjs';
 import { clearlyDiffer, LiveScanVoter, PAIR_HOLD_MS, rockChanged, sameRockStrict, stablePair, sureAgree, UNCLEAR_REPLACE } from '../dist/modules/mining/liveScan.js';
 import { CpuWindow, DEFAULT_SCAN_PACING, DEFAULT_SCAN_SCHEDULE, ScanScheduler, scanPause, SharedCpu } from '../dist/modules/mining/livePacing.js';
 import { ChangeDetector } from '../dist/modules/mining/panelChange.js';

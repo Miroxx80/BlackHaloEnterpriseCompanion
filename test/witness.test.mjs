@@ -6,7 +6,7 @@ import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { startApp } from '../dist/core/app.js';
+import { startApp } from './helpers/startApp.mjs';
 import { confirmByWitnesses, fieldValue, sameRock } from '../dist/modules/mining/ocr/witness.js';
 import { allOthers, crossRock, evaluate, loadStones, pairs, rotations } from '../scripts/ocr-witness-eval.mjs';
 

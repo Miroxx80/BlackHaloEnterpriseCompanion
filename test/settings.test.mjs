@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startApp } from '../dist/core/app.js';
+import { startApp } from './helpers/startApp.mjs';
 
 const opts = (dataRoot, extra = {}) => ({
   overrides: { server: { host: '127.0.0.1', port: 0 }, ...extra },

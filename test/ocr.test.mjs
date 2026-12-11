@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
-import { startApp } from '../dist/core/app.js';
+import { startApp } from './helpers/startApp.mjs';
 import { loadScreen, crop, textColor, blockArtifacts } from '../dist/modules/mining/ocr/image.js';
 import { PROSPECTOR_1080 } from '../dist/modules/mining/ocr/layout.js';
 import { cleanNumber, impossibleLeadingZero, leadingZeroAsEight, matchOre, resolvePercents, zeroEightVariants, massScuPlausible } from '../dist/modules/mining/ocr/parse.js';

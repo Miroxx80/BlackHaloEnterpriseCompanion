@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { startApp } from '../dist/core/app.js';
+import { startApp } from './helpers/startApp.mjs';
 import { tmpPaths } from './helpers/tmpApp.mjs';
 import { parseCombo } from '../dist/modules/controls/input/keys.js';
 import { runCombo } from '../dist/modules/controls/input/sequence.js';
@@ -325,7 +325,7 @@ test('controls: Ziel ist fest StarCitizen.exe, ein anderes target.process aus lo
   console.warn = (...a) => warned.push(a.join(' '));
   let app;
   try {
-    app = await startApp({ overrides: { ...LOCAL, modules: { controls: { enabled: true, driver: 'mock' } } }, ...paths });
+    app = await startApp({ overrides: { ...LOCAL, modules: { controls: { enabled: true, driver: 'mock' } } }, ...paths }, { onRetry: () => (warned.length = 0) });
   } finally {
     console.warn = warn;
   }
@@ -345,7 +345,7 @@ test('controls: Ziel ist fest StarCitizen.exe, ein anderes target.process aus lo
     console.warn = (...a) => seen.push(a.join(' '));
     let other;
     try {
-      other = await startApp({ overrides: { ...LOCAL, modules: { controls: { enabled: true, driver: 'mock' } } }, ...p });
+      other = await startApp({ overrides: { ...LOCAL, modules: { controls: { enabled: true, driver: 'mock' } } }, ...p }, { onRetry: () => (seen.length = 0) });
     } finally {
       console.warn = warn;
     }

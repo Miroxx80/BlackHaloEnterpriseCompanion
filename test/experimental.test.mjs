@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createCoreSettings, SettingsError } from '../dist/core/settings.js';
 import { EXPERIMENTAL_FEATURES, isExperimentalFeature } from '../dist/core/experimental.js';
-import { startApp } from '../dist/core/app.js';
+import { startApp } from './helpers/startApp.mjs';
 
 const log = { debug() {}, info() {}, warn() {}, error() {} };
 let file;

@@ -5,7 +5,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as grpc from '@grpc/grpc-js';
-import { startApp } from '../dist/core/app.js';
+import { startApp } from './helpers/startApp.mjs';
 import { createGameClient } from '../dist/modules/controls/game/client.js';
 import { createGrpcSource } from '../dist/modules/controls/telemetry/grpc.js';
 import { isBlockedAction } from '../dist/modules/controls/input/blocklist.js';

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startApp } from '../dist/core/app.js';
+import { startApp } from './helpers/startApp.mjs';
 import { createTelemetryHub } from '../dist/modules/controls/telemetry/hub.js';
 import { parseTelemetryConfig } from '../dist/modules/controls/telemetry/config.js';
 import { parseFieldmap } from '../dist/modules/controls/telemetry/model.js';

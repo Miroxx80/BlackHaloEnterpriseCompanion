@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { startApp } from '../dist/core/app.js';
+import { startApp } from './helpers/startApp.mjs';
 import { startFakeGame, copyProto } from './helpers/fakeGame.mjs';
 import { isBlockedAction } from '../dist/modules/controls/input/blocklist.js';
 import { parseCombo } from '../dist/modules/controls/input/keys.js';

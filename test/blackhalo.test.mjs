@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
-import { startApp } from '../dist/core/app.js';
+import { startApp } from './helpers/startApp.mjs';
 import { BLACKHALO_MODEL, BLACKHALO_NAME, BlackHaloLoadError, blackHaloTensor, createBlackHaloReader, fitToInk, inkBounds, resizeCubic } from '../dist/modules/mining/ocr/blackhalo.js';
 import { buildLexicon, ctcLogLik, LEXICON_CHARS, readLexicon, signatureFormats } from '../dist/modules/mining/ocr/lexicon.js';
 import { createPaddleDetector, createPaddleReader } from '../dist/modules/mining/ocr/paddle.js';

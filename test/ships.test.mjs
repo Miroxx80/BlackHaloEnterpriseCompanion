@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startApp } from '../dist/core/app.js';
+import { startApp } from './helpers/startApp.mjs';
 import { loadShipIndex, parseShipIndex, resolveShip } from '../dist/modules/controls/telemetry/ships.js';
 import { startFakeGame, copyProto } from './helpers/fakeGame.mjs';
 import { gameFlight } from './helpers/mockFlight.mjs';

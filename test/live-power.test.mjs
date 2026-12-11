@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { startApp } from '../dist/core/app.js';
+import { startApp } from './helpers/startApp.mjs';
 import { ScanScheduler } from '../dist/modules/mining/livePacing.js';
 import { LiveScanVoter, PAIR_HOLD_MS } from '../dist/modules/mining/liveScan.js';
 import { fieldValue } from '../dist/modules/mining/ocr/witness.js';

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startApp } from '../dist/core/app.js';
+import { startApp } from './helpers/startApp.mjs';
 import { calculate, distanceTable } from '../dist/modules/mining/calc.js';
 import { kiloClass, knownSignatures, matchSignature, parseSignature, shortLabel, signatureTable, summarizeSignature } from '../dist/modules/mining/signature.js';
 import { OVERLAY_SURE_WEIGHT, overlayLabel } from '../dist/modules/mining/overlayText.js';
