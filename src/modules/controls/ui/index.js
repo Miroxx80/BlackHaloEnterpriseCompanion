@@ -94,7 +94,8 @@ export async function mount(root, api) {
   });
 
   // ---- Rückmeldung vom PC ----
-  const logSpec = (b) => (b?.action && driverName === 'game-action' ? b.action : b?.key);
+  const usesActions = () => driverName === 'game-action';
+  const logSpec = (b) => (b?.action && usesActions() ? b.action : b?.key);
   api.on('pressed', ({ id, label } = {}) => {
     const b = byId.get(id);
     charge.finish(id, () => blink(id, 'flash', FLASH_MS));
@@ -186,7 +187,7 @@ export async function mount(root, api) {
   function keyEl(b) {
     const editing = isEditing();
     const { key, stateEl } = keyButton(b, {
-      action: driverName === 'game-action',
+      action: usesActions(),
       editing,
       showState: telemetryOn,
       onclick: () => (editing ? editor.openButton(b.id, null) : press(b)),
@@ -355,6 +356,7 @@ export async function mount(root, api) {
       feedback,
       telemetry: () => telemetryOn,
       withAction: () => profile === 'ptu',
+      usesActions,
       templateKeys: () => templateKeys,
       onChange: render,
       onSave: save,

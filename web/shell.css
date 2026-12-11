@@ -675,14 +675,17 @@ body.offline .key { opacity: .55; }
 }
 .editing .tile.dragging { opacity: .5; cursor: grabbing; }
 .editing .tile.dragging-size { cursor: nwse-resize; }
-dialog.dlg { width: min(460px, 92vw); max-height: 92vh; padding: 0; border: 0; background: transparent; color: var(--text); overflow: auto; }
+dialog.dlg { width: min(460px, 92vw); max-height: 92vh; padding: 0; border: 0; background: transparent; color: var(--text); overflow: auto; scroll-padding-bottom: 84px; }
+/* Hier bricht die Fußzeile in zwei Zeilen um. Ohne den Abstand läge das Feld mit dem Fokus dahinter */
+@media (max-width: 480px) { dialog.dlg { scroll-padding-bottom: 136px; } }
 dialog.dlg::backdrop { background: rgba(5, 6, 8, .72); }
 .dlg-body { display: grid; gap: 14px; padding: 18px; }
 .dlg-text { margin: 0; }
 .dlg-two { display: flex; flex-wrap: wrap; gap: 8px; }
 .dlg-two > :first-child { flex: 1 1 140px; }
 .dlg-size { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; color: var(--text-faint); }
-.dlg-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 14px 18px; border-top: var(--bw) solid var(--line); }
+.dlg-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 14px 18px; border-top: var(--bw) solid var(--line);
+  position: sticky; bottom: 0; z-index: 2; background: var(--s1); } /* auch im langen Dialog immer erreichbar */
 .dlg-foot .del { margin-right: auto; color: var(--bad); }
 .dlg .seg { grid-template-columns: repeat(2, 1fr); }
 .dlg .seg-btn { --sw: var(--amber); min-height: 40px; }
@@ -690,6 +693,49 @@ dialog.dlg::backdrop { background: rgba(5, 6, 8, .72); }
 .icon-picks { display: flex; flex-wrap: wrap; gap: 6px; }
 .icon-pick { width: 40px; height: 40px; }
 .icon-pick[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
+/* Abschnitt „Aussehen“, siehe ui/styleForm.js */
+.look-form { min-width: 0; border-top: var(--bw) solid var(--line); margin: 0 -18px -18px; padding: 0 18px; }
+.look-form > summary { display: flex; align-items: center; gap: 10px; min-height: var(--tap); cursor: pointer; list-style: none; font-family: var(--font-head); font-stretch: 87.5%; font-weight: 700; font-size: 15px; letter-spacing: .1em; text-transform: uppercase; }
+.look-form > summary::-webkit-details-marker { display: none; }
+.look-form > summary::after { content: ""; width: 9px; height: 9px; margin: -5px 4px 0 0; border: solid var(--text-dim); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.look-form[open] > summary::after { margin-top: 5px; transform: rotate(225deg); }
+.look-form > summary:hover { color: var(--amber-hi); }
+.look-form > summary:focus-visible { outline-offset: -2px; }
+.look-form > summary small { margin-left: auto; font-family: var(--font-body); font-size: var(--fs-xs); font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--text-dim); }
+.look-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding-bottom: 18px; }
+.look-body > .btn { justify-self: start; }
+/* Vorschau auf dem Grund der Seite */
+.look-view { display: flex; justify-content: center; gap: 12px; margin: 0 -18px; padding: 12px 18px; background: var(--bg); border: solid var(--line); border-width: var(--bw) 0; }
+.look-sample { flex: 0 1 160px; min-width: 0; }
+.look-sample > .tile { height: 130px; }
+.look-sample > small { display: block; margin-top: 6px; font-size: var(--fs-xs); text-align: center; color: var(--text-dim); }
+.look-folder { width: 240px; height: 90px; --folder-head: 50px; }
+/* Füllung angehalten, halb voll */
+.look-sample .key.charging { --charge-ms: 1s; --charge-at: -.5s; }
+.look-sample .key.charging::before { animation-play-state: paused; }
+/* Ohne Verbindung zeichnet die Seite keine Füllung, also auch kein Beispiel dafür */
+body.offline .look-sample .key { opacity: 1; }
+body.offline .look-sample:nth-child(2) { display: none; }
+/* Bleibt beim Scrollen stehen, damit man jede Änderung sieht. Ist das Fenster niedrig, bliebe darunter kein Platz */
+@media (min-height: 600px) {
+  .look-view { position: sticky; top: 0; z-index: 1; }
+  .look-view ~ * { scroll-margin-top: 200px; }
+  .look-view ~ * :is(button, input) { scroll-margin-top: 200px; }
+}
+.look-hint { margin: 0; font-size: var(--fs-s); color: var(--text-dim); }
+.look-hint:empty { display: none; }
+.dlg .seg.look-seg-3 { grid-template-columns: repeat(3, 1fr); }
+.look-colors { display: flex; flex-wrap: wrap; gap: 6px; }
+.look-colors > .icon-pick[data-v=""] { width: auto; padding: 0 12px; font-size: var(--fs-s); color: var(--text); }
+.look-colors > .icon-pick > span { width: 100%; height: 100%; }
+.look-colors > .icon-pick[aria-pressed="true"] { border: 2px solid var(--amber); }
+.look-colors > .icon-pick[aria-pressed="true"]:not([data-v=""]) { padding: 3px; }
+.look-own { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding-right: 12px; border: var(--bw) solid var(--line-strong); background: var(--bg); font-size: var(--fs-s); cursor: pointer; }
+.look-own.on { border: 2px solid var(--amber); }
+.look-own > input { width: 44px; height: 100%; padding: 3px; border: 0; background: none; cursor: pointer; }
+.look-all { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+.look-all > input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--amber); }
+.look-all small { display: block; font-size: var(--fs-xs); color: var(--text-dim); }
 .input.rec, .input.rec::placeholder { border-color: var(--amber); box-shadow: 0 0 0 1px var(--amber); color: var(--amber); }
 .tm-status { display: flex; align-items: center; gap: 10px; margin: 0 0 16px; padding: 8px 14px; background: var(--s1); border: var(--bw) solid var(--line); font-family: var(--font-head); font-stretch: 87.5%; font-weight: 700; font-size: 14px; letter-spacing: .1em; text-transform: uppercase; color: var(--text-dim); overflow-wrap: anywhere; }
 .tm-status .led { background: var(--text-faint); box-shadow: none; }

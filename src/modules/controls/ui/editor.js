@@ -3,7 +3,7 @@ import { draftFor } from './arrange.js';
 import { attachDrag } from './drag.js';
 import { LIMITS, SIZES, TELEMETRY_PANELS, keyOf } from './geometry.js';
 import {
-  find, setBox, addButton, updateButton, moveButton, addFolder, updateFolder, addPanel, removeItem, dissolveFolder, dropPlan, limitError, sameLayout, uniqueId,
+  find, setBox, addButton, updateButton, moveButton, addFolder, updateFolder, addPanel, removeItem, dissolveFolder, styleFolderButtons, dropPlan, limitError, sameLayout, uniqueId,
 } from './items.js';
 import { arrowStep, startMove, moveStep } from './keyMove.js';
 import { EDIT_INFO } from './tiles.js';
@@ -19,7 +19,7 @@ const INFO = {
  * Bearbeiten der Fläche: Entwurf, Leiste, Dialogabläufe, Ziehen und Tastatur. Gespeichert und gezeichnet wird in index.js,
  * onChange() meldet jeden neuen Stand.
  */
-export function createEditor({ canvas, feedback, telemetry, withAction, templateKeys, onChange, onSave, onCancel, onReset, onResolve }) {
+export function createEditor({ canvas, feedback, telemetry, withAction, usesActions, templateKeys, onChange, onSave, onCancel, onReset, onResolve }) {
   let draft = null; // Entwurf, null: es wird nicht bearbeitet
   let loaded = null; // Stand, mit dem der Entwurf verglichen wird
   let session = null; // laufende Folge von Pfeiltasten, siehe keyMove.js
@@ -183,9 +183,12 @@ export function createEditor({ canvas, feedback, telemetry, withAction, template
     const ref = { type: 'button', id: item.id };
     const keys = templateKeys();
     const { w, h } = { ...SIZES.button, ...item };
-    const changed = (r) => (isNew
-      ? addButton(draft, { ...r.button, ...r.size }, r.folderId, ctx())
-      : updateButton(draft, r.button, r.folderId, r.size, ctx()));
+    const changed = (r) => {
+      const next = isNew
+        ? addButton(draft, { ...r.button, ...r.size }, r.folderId, ctx())
+        : updateButton(draft, r.button, r.folderId, r.size, ctx());
+      return r.styleAll ? styleFolderButtons(next, r.folderId, r.button.style) : next;
+    };
     const result = await buttonDialog({
       button: item,
       folders: draft.items.filter((i) => i.type === 'folder'),
@@ -193,6 +196,7 @@ export function createEditor({ canvas, feedback, telemetry, withAction, template
       size: isStacked() ? null : { w, h },
       templateKey: Object.hasOwn(keys, item.id) ? keys[item.id] : undefined,
       withAction: withAction(),
+      usesActions: usesActions(),
       isNew,
       problem: (r) => problem(changed(r)),
     });
@@ -205,7 +209,7 @@ export function createEditor({ canvas, feedback, telemetry, withAction, template
     if (!active()) return;
     interrupt();
     const folder = id === null ? null : find(draft, { type: 'folder', id }).item;
-    const add = ({ label, code }) => addFolder(draft, { id: uniqueId(draft, label, 'ordner'), label, code }, ctx());
+    const add = ({ label, code, style }) => addFolder(draft, { id: uniqueId(draft, label, 'ordner'), label, code, style }, ctx());
     // Vor dem Dialog melden, dass kein Ordner mehr geht, nicht erst nach dem Ausfüllen
     const full = !folder && problem(add({ label: 'Ordner', code: 'OR' }));
     if (full) return feedback.showAlert(full);
