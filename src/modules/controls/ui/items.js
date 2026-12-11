@@ -2,7 +2,7 @@
 // Ob das Ergebnis erlaubt ist, sagt erst limitError: Wegrücken und Wachsen können über die Grenzen führen.
 import {
   GAP, COLUMN_MIN, LIMITS, FOLDER, SIZES,
-  snapDown, clampBox, settle, freeSpot, bounds, folderMin, buttonSize, isPlaced, visibleItems,
+  snapDown, clampBox, settle, freeSpot, bounds, folderMin, buttonSize, keyOf, isPlaced, visibleItems,
 } from './geometry.js';
 
 const FOLDER_SIDES = FOLDER.left + FOLDER.right;
@@ -204,6 +204,22 @@ export function limitError(layout, { width, telemetry }) {
   if (bounds(items).h > LIMITS.area) return `Unten ist kein Platz mehr (höchstens ${LIMITS.area} px).`;
   if (bounds(visibleItems(layout, telemetry)).w > Math.min(width, LIMITS.area)) return 'Rechts ist dafür kein Platz.';
   return null;
+}
+
+const byKey = (a, b) => (a < b ? -1 : 1);
+/** Reihenfolge der Felder egal, leere zählen nicht. Ohne Symbol zeigt ein Knopf 'key', der Dialog trägt es ein. */
+const fieldsOf = (item) => Object.entries({ icon: 'key', ...item }).filter(([, v]) => v !== undefined).sort(([a], [b]) => byKey(a, b));
+
+/** Gleicher Inhalt? Mit Plätzen zählt die Reihenfolge der Elemente nicht, dann sieht man sie auch nicht. */
+export function sameLayout(a, b) {
+  const content = (layout) => {
+    const list = (items) => {
+      const ordered = isPlaced(layout) ? [...items].sort((p, q) => byKey(keyOf(p), keyOf(q))) : items;
+      return ordered.map((i) => fieldsOf(i.buttons ? { ...i, buttons: list(i.buttons) } : i));
+    };
+    return JSON.stringify(list(layout.items));
+  };
+  return content(a) === content(b);
 }
 
 /** Slug aus dem Namen; bei Belegung (Knopf- und Ordner-IDs) -2, -3 ... */

@@ -10,29 +10,33 @@ const ICONS = {
   gadget: 'Halterung',
 };
 
-let open = null;
-/** Offenen Dialog schließen (Ergebnis wie „Abbrechen“). */
-export const closeDialog = () => open?.close();
+const open = new Set();
+/** Offene Dialoge schließen (Ergebnis wie „Abbrechen“). */
+export const closeDialog = () => open.forEach((dlg) => dlg.close());
 
-/** build(finish) liefert { body, foot }; finish(wert) schließt mit Ergebnis, sonst (Esc, Abbrechen) kommt null. */
-function openDialog({ idx, title }, build) {
+/**
+ * build(finish) liefert { body, foot }; finish(wert) schließt mit Ergebnis, sonst (Esc, Abbrechen) kommt null.
+ * over: über einen offenen Dialog legen, statt ihn zu schließen.
+ */
+function openDialog({ idx, title, over = false }, build) {
   return new Promise((resolve) => {
     let result = null;
-    const dlg = el('dialog', { class: 'dlg', 'aria-labelledby': 'dlg-title' });
+    const titleId = over ? 'dlg-over-title' : 'dlg-title';
+    const dlg = el('dialog', { class: 'dlg', 'aria-labelledby': titleId });
     const finish = (v) => {
       result = v;
       dlg.close();
     };
     const { body, foot } = build(finish, dlg);
-    dlg.append(panel({ idx, title, id: 'dlg-title' }, el('div', { class: 'dlg-body' }, body), el('div', { class: 'dlg-foot' }, foot)));
+    dlg.append(panel({ idx, title, id: titleId }, el('div', { class: 'dlg-body' }, body), el('div', { class: 'dlg-foot' }, foot)));
     dlg.addEventListener('close', () => {
       dlg.remove();
-      if (open === dlg) open = null;
+      open.delete(dlg);
       resolve(result);
     });
-    closeDialog();
+    if (!over) closeDialog();
     document.body.append(dlg);
-    open = dlg;
+    open.add(dlg);
     dlg.showModal();
   });
 }
@@ -280,4 +284,22 @@ export async function confirmDialog(text, okLabel) {
     foot: [cancelBtn(finish), button(okLabel, { variant: 'primary', onclick: () => finish(true) })],
   }));
   return ok === true;
+}
+
+/**
+ * Vor dem Verlassen der Seite: true nur bei „Verwerfen“. Liegt über einem offenen Dialog, dessen Eingaben bleiben also erhalten.
+ * signal schließt die Frage, wenn sie sich erledigt hat.
+ */
+export async function leaveDialog(signal) {
+  const leave = await openDialog({ idx: '!', title: 'Änderungen verwerfen?', over: true }, (finish, dlg) => {
+    signal.addEventListener('abort', () => dlg.close(), { once: true });
+    return {
+      body: el('p', { class: 'dlg-text' }, 'Deine Änderungen am Layout sind noch nicht gespeichert. Beim Verwerfen gehen sie verloren.'),
+      foot: [
+        button('Weiter bearbeiten', { onclick: () => finish(false) }),
+        button('Verwerfen', { variant: 'primary', onclick: () => finish(true) }),
+      ],
+    };
+  });
+  return leave === true;
 }

@@ -2,6 +2,7 @@ import { el, chip, pageHead, button } from '/ui.js';
 import { applyMessage, buttonState } from './telemetryView.js';
 import { confirmDialog, closeDialog } from './dialogs.js';
 import { createPressLock } from './pressLock.js';
+import { createUnloadGuard } from './unloadGuard.js';
 import { createFeedback } from './feedback.js';
 import { createTelemetryPanels } from './telemetryPanels.js';
 import { createCanvas } from './canvas.js';
@@ -10,6 +11,7 @@ import { keyButton, keyMeta, tool } from './tiles.js';
 
 const FLASH_MS = 220;
 const FAILED_MS = 700;
+const NO_CONNECTION = 'Keine Verbindung zum PC. Deine Änderungen sind noch da, versuch es gleich noch einmal.';
 
 export async function mount(root, api) {
   const els = new Map(); // id -> Knopf
@@ -134,6 +136,14 @@ export async function mount(root, api) {
   }
 
   const pressLock = createPressLock({ isEditing });
+  const unloadGuard = createUnloadGuard();
+  api.beforeLeave((signal) => editor?.mayLeave(signal) ?? true);
+
+  /** Die Seite passt nicht mehr zum Server: ohne Nachfrage des Browsers neu laden, sonst bliebe sie so stehen. */
+  function reloadPage() {
+    unloadGuard.release();
+    location.reload();
+  }
 
   // ---- Layout: Ordner und Knöpfe ----
   /** Einziger Weg zu einem Tastendruck: nie beim Bearbeiten oder Speichern, bei offenem Dialog oder gesperrtem Zeiger. */
@@ -193,6 +203,7 @@ export async function mount(root, api) {
     editBtn.hidden = editing;
     emptyEl.hidden = editing || layout.items.some((i) => i.type !== 'panel');
     canvas.render(layout, editing, editing || now);
+    unloadGuard.set(editor.dirty());
   }
 
   // ---- Bearbeitungsmodus ----
@@ -225,8 +236,9 @@ export async function mount(root, api) {
     showConflict(null);
     setLayout(d);
     baseRev = d.rev;
-    if (reload) editor.load(original);
-    else render();
+    if (reload) return editor.load(original);
+    editor.rebase(original); // „Fertig“ ersetzt jetzt diesen Stand
+    render();
   }
 
   /** Layout ändern (request) und den Modus verlassen; währenddessen keine weiteren Änderungen. */
@@ -238,7 +250,7 @@ export async function mount(root, api) {
       stopEdit(await request());
     } catch (err) {
       if (err.status === 409 && err.body?.layout) showConflict(err.body);
-      else showError(err, failTitle);
+      else showError(err.network ? new Error(NO_CONNECTION) : err, failTitle);
     } finally {
       saving = canvas.el.inert = editor.bar.inert = false;
       if (isEditing() && document.activeElement === document.body) editor.bar.focus({ preventScroll: true });
@@ -271,7 +283,7 @@ export async function mount(root, api) {
     else if (d.rev !== baseRev) showConflict(d);
   }
   api.on('layout', (d) => {
-    if (loaded && !canvas) return location.reload(); // der Seitenaufbau war gescheitert
+    if (loaded && !canvas) return reloadPage(); // der Seitenaufbau war gescheitert
     received++;
     onRemoteLayout(d);
   });
@@ -284,7 +296,7 @@ export async function mount(root, api) {
       const data = await api.get('/api/controls/layout');
       // Tool mit anderem Profil neu gestartet: Der Entwurf gehört nicht dazu. Andere Einstellungen warten, bis er fertig ist.
       const otherSetup = data.driver !== driverName || data.telemetry !== telemetryKind;
-      if (loaded && (data.profile !== profile || (otherSetup && !isEditing()))) return location.reload();
+      if (loaded && (data.profile !== profile || (otherSetup && !isEditing()))) return reloadPage();
       reloadPending = loaded && otherSetup;
       if (seen === received) onRemoteLayout(data); // sonst kam inzwischen ein neuerer Stand
     } catch (err) {
@@ -337,6 +349,7 @@ export async function mount(root, api) {
 
   return () => {
     closeDialog();
+    unloadGuard.release();
     editor?.stop();
     canvas?.destroy();
     pressLock.destroy();

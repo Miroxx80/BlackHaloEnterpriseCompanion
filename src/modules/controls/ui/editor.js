@@ -3,11 +3,11 @@ import { draftFor } from './arrange.js';
 import { attachDrag } from './drag.js';
 import { LIMITS, SIZES, TELEMETRY_PANELS, keyOf } from './geometry.js';
 import {
-  find, setBox, addButton, updateButton, moveButton, addFolder, updateFolder, addPanel, removeItem, dissolveFolder, dropPlan, limitError, uniqueId,
+  find, setBox, addButton, updateButton, moveButton, addFolder, updateFolder, addPanel, removeItem, dissolveFolder, dropPlan, limitError, sameLayout, uniqueId,
 } from './items.js';
 import { arrowStep, startMove, moveStep } from './keyMove.js';
 import { EDIT_INFO } from './tiles.js';
-import { buttonDialog, folderDialog, deleteFolderDialog, panelDialog, closeDialog } from './dialogs.js';
+import { buttonDialog, folderDialog, deleteFolderDialog, panelDialog, leaveDialog, closeDialog } from './dialogs.js';
 
 const PANELS = [{ id: 'log', label: 'Rückmeldung' }, { id: 'instruments', label: 'Instrumente' }, { id: 'ship', label: 'Schiff' }];
 const INFO = {
@@ -21,6 +21,7 @@ const INFO = {
  */
 export function createEditor({ canvas, feedback, telemetry, withAction, templateKeys, onChange, onSave, onCancel, onReset, onResolve }) {
   let draft = null; // Entwurf, null: es wird nicht bearbeitet
+  let loaded = null; // Stand, mit dem der Entwurf verglichen wird
   let session = null; // laufende Folge von Pfeiltasten, siehe keyMove.js
   let drawing = false;
 
@@ -60,6 +61,7 @@ export function createEditor({ canvas, feedback, telemetry, withAction, template
 
   // ---- Entwurf ----
   const active = () => draft !== null;
+  const dirty = () => active() && !sameLayout(draft, loaded);
   const isStacked = () => canvas.view().mode === 'stack';
   const ctx = () => ({ width: isStacked() ? LIMITS.area : canvas.view().width, telemetry: telemetry(), stacked: isStacked() });
   const missingPanels = () => PANELS.filter(({ id }) => !find(draft, { type: 'panel', id }) && (telemetry() || !TELEMETRY_PANELS.includes(id)));
@@ -108,7 +110,13 @@ export function createEditor({ canvas, feedback, telemetry, withAction, template
     canvas.el.classList.add('editing');
     canvas.el.style.setProperty('--scale', view.scale);
     infoText.textContent = INFO[view.mode];
-    replace(draftFor(layout, view, telemetry()));
+    rebase(layout);
+    replace(loaded);
+  }
+
+  /** Entwurf ab jetzt mit diesem Layout vergleichen. */
+  function rebase(layout) {
+    loaded = draftFor(layout, canvas.view(), telemetry());
   }
 
   function start(layout) {
@@ -128,6 +136,13 @@ export function createEditor({ canvas, feedback, telemetry, withAction, template
     feedback.dock(null);
     canvas.el.classList.remove('editing');
     canvas.unfreeze();
+  }
+
+  /** Darf die Seite verlassen werden? Ist inzwischen gespeichert, schließt stop() die Frage, und es geht weiter. */
+  async function mayLeave(signal) {
+    if (!dirty()) return true;
+    interrupt();
+    return (await leaveDialog(signal)) || !dirty();
   }
 
   function setConflict(on) {
@@ -268,5 +283,5 @@ export function createEditor({ canvas, feedback, telemetry, withAction, template
     if (!drawing) session = null;
   });
 
-  return { bar, active, draft: () => draft, start, load, stop, setConflict, openButton, openFolder, remove };
+  return { bar, active, dirty, draft: () => draft, start, load, rebase, stop, mayLeave, setConflict, openButton, openFolder, remove };
 }

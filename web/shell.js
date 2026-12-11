@@ -42,7 +42,10 @@ async function request(method, path, body, rawType) {
   if (rawType) headers['content-type'] = rawType;
   else if (body !== undefined) headers['content-type'] = 'application/json';
   const payload = body === undefined ? undefined : rawType ? body : JSON.stringify(body);
-  const res = await fetch(path, { method, headers, body: payload });
+  const res = await fetch(path, { method, headers, body: payload }).catch((err) => {
+    // Keine Antwort vom Server. Der Text ist je Browser anders, Module erkennen es deshalb an network.
+    throw Object.assign(err, { network: true });
+  });
   if (res.status === 401) {
     throw Object.assign(
       new Error('Zugangsschlüssel fehlt oder ist falsch. Bitte am PC unter „Verbinden“ den QR-Code neu scannen.'),
@@ -181,7 +184,8 @@ function showUpdateBadge(u) {
 }
 
 // ---- API, das jedes Modul bekommt ----
-function createApi(moduleId, subs, meta) {
+function createApi(entry, meta) {
+  const { id: moduleId, subs } = entry;
   return {
     moduleId,
     /** Für den Seitenkopf: { index: '02', label: 'Mining', description: 'Mining Companion' } */
@@ -212,6 +216,13 @@ function createApi(moduleId, subs, meta) {
       socket.send(JSON.stringify({ type: `${moduleId}:${name}`, payload }));
       return true;
     },
+    /**
+     * fn(signal) wird gefragt, bevor ein Seitenwechsel die Ansicht abbaut. Ergebnis false (auch als Promise): hier bleiben.
+     * signal bricht ab, wenn sich die Frage erledigt hat (zurück auf dieser Seite, Modul abgeschaltet).
+     */
+    beforeLeave(fn) {
+      entry.beforeLeave = fn;
+    },
     /** fn bei jedem Aufbau der Verbindung (auch nach einem Abriss) aufrufen. */
     onConnect(fn) {
       connectFns.add(fn);
@@ -230,7 +241,7 @@ function createApi(moduleId, subs, meta) {
 // ---- Navigation ----
 const nav = document.getElementById('nav');
 const view = document.getElementById('view');
-let current = null; // { id, cleanup, subs }
+let current = null; // { id, cleanup, subs, beforeLeave }
 let navKey = '';
 let metaById = new Map();
 
@@ -260,7 +271,7 @@ async function show(id) {
   }
 
   const subs = [];
-  const entry = { id, cleanup: null, subs };
+  const entry = { id, cleanup: null, subs, beforeLeave: null };
   current = entry;
   // Eigener Container pro Modul: schreibt ein altes Modul verspätet hinein, landet das im Leeren
   const root = document.createElement('section');
@@ -270,7 +281,7 @@ async function show(id) {
   try {
     const m = await import(`/modules/${id}/index.js`);
     if (stale()) return;
-    const cleanup = await m.mount(root, createApi(id, subs, metaById.get(id)));
+    const cleanup = await m.mount(root, createApi(entry, metaById.get(id)));
     if (stale()) {
       // Zu spät fertig geworden: sofort wieder abbauen, ohne die neue Ansicht anzufassen
       subs.forEach((off) => off());
@@ -309,6 +320,7 @@ function buildNav(modules) {
     a.className = 'nav-item';
     a.dataset.id = m.id;
     a.href = `#${m.id}`;
+    if (m.id === current?.id) a.setAttribute('aria-current', 'page'); // bleibt gezeigt, show() läuft dann nicht
     const label = document.createElement('span');
     label.textContent = m.nav.label;
     const idx = document.createElement('span');
@@ -320,14 +332,59 @@ function buildNav(modules) {
   route();
 }
 
-function route() {
+const navIds = () => [...nav.querySelectorAll('a.nav-item')].map((a) => a.dataset.id);
+/** Modul zur Adresse, ohne passendes das erste. */
+function wantedId() {
   const wanted = location.hash.slice(1);
-  const ids = [...nav.querySelectorAll('a.nav-item')].map((a) => a.dataset.id);
-  const id = ids.includes(wanted) ? wanted : ids[0] || null;
+  const ids = navIds();
+  return ids.includes(wanted) ? wanted : ids[0] || null;
+}
+
+let asking = null; // AbortController, solange ein Modul vor dem Verlassen nachfragt
+
+async function route() {
+  const from = current;
+  // Nichts zu fragen: Die Adresse zeigt (wieder) hierher, oder das Modul ist abgeschaltet
+  const settled = () => from.id === wantedId() || !navIds().includes(from.id);
+  if (asking) {
+    if (settled()) asking.abort();
+    return; // gefragt wird nur einmal, danach gilt die dann aktuelle Adresse
+  }
+  if (from?.beforeLeave && !settled()) {
+    asking = new AbortController();
+    let leave = true; // auch bei einem Fehler im Modul: Die Navigation darf nie hängen bleiben
+    try { leave = await from.beforeLeave(asking.signal); } catch (err) { console.error(err); }
+    asking = null;
+    if (!leave && !settled()) {
+      if (pos !== shownPos) history.go(shownPos - pos);
+      return;
+    }
+  }
+  shownPos = pos;
+  const id = wantedId();
   if (!current || current.id !== id) show(id);
 }
 
-window.addEventListener('hashchange', route);
+// Jeder Eintrag im Verlauf trägt seine Nummer. Bleibt man auf der Seite, führt genau der Schritt zurück, der weggeführt
+// hat: Die Adresse stimmt wieder, und Zurück und Vorwärts behalten ihre Ziele.
+let pos = history.state?.bhPos; // aktueller Eintrag
+let justAdded = false; // er kam beim letzten hashchange neu dazu
+if (pos === undefined) numberEntry(0);
+let shownPos = pos; // Eintrag der gezeigten Ansicht
+
+function numberEntry(n) {
+  pos = n;
+  history.replaceState({ ...history.state, bhPos: n }, '');
+}
+
+window.addEventListener('hashchange', () => {
+  const known = history.state?.bhPos;
+  // Schnell hintereinander gewählt: Beim ersten Ereignis gilt schon die letzte Adresse, jedes weitere zählt einen Eintrag nach
+  justAdded = known === undefined || (justAdded && known === pos);
+  if (justAdded) numberEntry(pos + 1);
+  else pos = known;
+  route();
+});
 
 // Navigation schon vor dem WebSocket per REST aufbauen, damit die Seite schnell erscheint.
 get('/api/modules')

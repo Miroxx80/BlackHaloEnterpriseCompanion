@@ -38,7 +38,9 @@ Mit **Bearbeiten** (oben rechts auf der Controls-Seite) richtest du die Seite ei
 - **Fertig** speichert, **Abbrechen** verwirft alle Änderungen seit „Bearbeiten“.
 - **Auf Standard zurücksetzen** stellt nach einer Rückfrage die Vorlage wieder her, mit allen Plätzen (am Handy nur das Pfeil-Symbol). Das gilt sofort für alle Geräte; „Abbrechen“ holt das alte Layout nicht zurück.
 
-**Wichtig:** Wechselst du beim Bearbeiten auf eine andere Seite oder lädst neu, ohne auf „Fertig“ zu drücken, sind die Änderungen weg. Das Tool fragt nicht nach.
+**Ungespeicherte Änderungen:** Wechselst du beim Bearbeiten auf eine andere Seite, fragt das Tool „Änderungen verwerfen?“. Mit **Weiter bearbeiten** bleibt alles, wie es ist, mit **Verwerfen** sind die Änderungen weg. Beim Schließen des Programmfensters kommt dieselbe Frage. Beim Neuladen oder Schließen im Browser fragt der Browser selbst nach; manche Handy-Browser (z. B. Safari auf dem iPhone) tun das nicht. **Nicht** gefragt wird bei „Beenden“ im Tray-Menü, beim Installieren eines Updates und beim Herunterfahren von Windows.
+
+Meldet „Fertig“ „Keine Verbindung zum PC“, sind deine Änderungen noch da: Verbindung prüfen und noch einmal „Fertig“ drücken.
 
 **Verschieben und Größe ändern** (am PC oder Tablet, nicht am Handy):
 
@@ -93,7 +95,7 @@ Solange du die Vorlage nie bearbeitet hast, ordnet jeder Bildschirm sie selbst a
 
 ### Mehrere Geräte und Sicherungen
 
-Nach einem Verbindungsabriss holt sich jedes Gerät den aktuellen Stand neu. Ändert ein anderes Gerät das Layout, während du bearbeitest, erscheint „Layout wurde auf einem anderen Gerät geändert.“ mit der Wahl „Neu laden“ oder „Meine Änderungen behalten“. Wechselt jemand währenddessen das **Profil**, gehen ungespeicherte Änderungen verloren.
+Nach einem Verbindungsabriss holt sich jedes Gerät den aktuellen Stand neu. Ändert ein anderes Gerät das Layout, während du bearbeitest, erscheint „Layout wurde auf einem anderen Gerät geändert.“ mit der Wahl „Neu laden“ oder „Meine Änderungen behalten“. Wechselt jemand währenddessen das **Profil**, gehen ungespeicherte Änderungen ohne Nachfrage verloren.
 
 Gespeichert wird auf dem PC in `%APPDATA%\BlackHalo\data\controls\layout-live.json` bzw. `layout-ptu.json` (bei `npm start` unter `data\controls\`). Vor jedem Speichern und Zurücksetzen bleibt der vorige Stand als `.bak` daneben liegen. Ist die Layout-Datei beschädigt, gilt beim Start die Sicherung, ist auch die unbrauchbar, die Vorlage.
 
