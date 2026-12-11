@@ -1,9 +1,8 @@
 // Icon-Sammlung (24er Raster, 2px Strich, eckige Enden). Wird einmal als SVG-Sprite in die Seite gelegt,
 // danach überall per <svg class="ic"><use href="#i-name"/></svg> verwendet (siehe ui.js: icon()).
 //
-// Module wählen ihr Navigations-Icon im Manifest (nav.icon), Controls-Buttons per "icon" (Auswahl: BUTTON_ICONS).
-// Unbekannte Namen fallen auf "module" zurück. Der Server lädt diese Datei, um Icon-Namen von Buttons zu prüfen
-// (nur hasIcon, kein DOM): Nichts hier darf beim Laden auf document zugreifen.
+// Module wählen ihr Navigations-Icon im Manifest (nav.icon) und Controls-Buttons per "icon" in der Config.
+// Unbekannte Namen fallen auf "module" zurück.
 
 const ICONS = {
   // Navigation
@@ -17,7 +16,6 @@ const ICONS = {
   // Allgemein
   reset: '<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v5h-5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
-  minus: '<path d="M5 12h14"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
   wrench: '<path d="M14.5 3.5a5 5 0 0 0-5.3 6.6L3 16.3 7.7 21l6.2-6.2a5 5 0 0 0 6.6-5.3l-3 3-3.3-.7-.7-3.3z"/>',
   check: '<path d="M3 4h18v16H3z"/><path d="M7.5 12.5l3 3 6-7"/>',
@@ -30,17 +28,10 @@ const ICONS = {
   unplug: '<path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5"/><path d="M3 3l18 18"/>',
   up: '<path d="M6 15l6-6 6 6"/>',
   swap: '<path d="M3 8h16M15 4l4 4-4 4M21 16H5M9 12l-4 4 4 4"/>',
-  pen: '<path d="M15 4l5 5L9 20H4v-5z"/><path d="M12.5 6.5l5 5"/>',
-  width: '<path d="M3 4v16M21 4v16M7 12h10M10 9l-3 3 3 3M14 9l3 3-3 3"/>',
-  rotate: '<path d="M4 12a8 8 0 0 1 14-5.3"/><path d="M18 3v4h-4"/><path d="M20 12a8 8 0 0 1-14 5.3"/><path d="M6 21v-4h4"/>',
-  grip: '<path d="M9 5v.2M15 5v.2M9 12v.2M15 12v.2M9 19v.2M15 19v.2"/>',
   shield: '<path d="M12 2.5 20 6v6c0 4.5-3.4 8-8 9.5C7.4 20 4 16.5 4 12V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
   save: '<path d="M4 3h13l3 3v15H4z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/>',
   trash: '<path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15"/><path d="M10 10v7M14 10v7"/>',
   copy: '<path d="M8 8h13v13H8z"/><path d="M16 8V3H3v13h5"/>',
-  undo: '<path d="M9 4 4 9l5 5"/><path d="M4 9h10a5 5 0 0 1 0 10h-4"/>',
-  redo: '<path d="M15 4l5 5-5 5"/><path d="M20 9H10a5 5 0 0 0 0 10h4"/>',
-  shape: '<path d="M4 9l7-5 6 3v6l3 3v4H9v-6H4z"/>',
 
   // Controls (Spielfunktionen)
   key: '<path d="M3 6h18v12H3z"/><path d="M7 10h2M11 10h2M15 10h2M8 14h8"/>',
@@ -56,31 +47,7 @@ const ICONS = {
   door: '<path d="M5 3h11v18H5z"/><path d="M16 5h3v16"/><path d="M12 12v.5"/>',
   camera: '<path d="M3 7h13v10H3z"/><path d="M16 10.5 21 8v8l-5-2.5"/>',
   target: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4"/><path d="M7 12a5 5 0 1 0 10 0a5 5 0 1 0-10 0z"/>',
-  tower: '<path d="M9 21l2-11h2l2 11M7 21h10M12 10V7"/><path d="M7.5 5a6.5 6.5 0 0 1 9 0M9.8 7.3a3.2 3.2 0 0 1 4.4 0"/>',
-  landing: '<path d="M12 3v9M8 8l4 4 4-4"/><path d="M3 17h18M7 21h10"/>',
-  vtol: '<path d="M3 12h18"/><path d="M12 3v5M9 6l3-3 3 3M12 16v5M9 18l3 3 3-3"/>',
-  decouple: '<path d="M4 20 19 5M19 5h-6M19 5v6"/><path d="M4 10h8M9 7l3 3-3 3"/>',
-  map: '<path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/>',
-  flare: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"/>',
-  noise: '<path d="M12 11.9v.2"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/>',
-  gimbal: '<path d="M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0z"/><path d="M12 9v6M9 12h6M2 12h2M20 12h2M12 2v2M12 20v2"/>',
-  gun: '<path d="M3 8h13l5-2v6l-5-2H3z"/><path d="M6 10v8h4v-5"/>',
-  battery: '<path d="M3 7h15v10H3zM18 10h3v4h-3"/><path d="M7 10v4M11 10v4"/>',
-  radar: '<path d="M3 20a9 9 0 0 1 18 0M7 20a5 5 0 0 1 10 0"/><path d="M12 20 18 9"/>',
-  salvage: '<path d="M4 21h16"/><path d="M6 17l6-13 6 13"/><path d="M8.8 11h6.4"/>',
-  lock: '<path d="M5 11h14v10H5z"/><path d="M8 11V7a4 4 0 0 1 8 0v4M12 15v2"/>',
-  unlock: '<path d="M5 11h14v10H5z"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7M12 15v2"/>',
-  jettison: '<path d="M4 3h16v8H4z"/><path d="M12 14v7M8 17l4 4 4-4"/>',
-  flask: '<path d="M9 3h6M10 3v6l-5 10v2h14v-2L14 9V3"/><path d="M7.5 15h9"/>',
-  focus: '<path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5"/><path d="M9 12h6"/>',
 };
-
-/** Auswahl für Controls-Buttons (Symbol-Auswahl im Button-Dialog). Gültig ist jedes Icon aus ICONS. */
-export const BUTTON_ICONS = Object.freeze([
-  'key', 'gear', 'landing', 'tower', 'vtol', 'lights', 'power', 'bolt', 'battery', 'quantum', 'map', 'decouple', 'scan', 'radar',
-  'target', 'unlock', 'gimbal', 'gun', 'missile', 'flare', 'noise', 'shieldUp', 'shield', 'mine', 'flask', 'jettison', 'salvage',
-  'focus', 'lock', 'door', 'exit', 'camera', 'ship', 'wrench', 'reset', 'info',
-]);
 
 /** Legt das Sprite einmal in die Seite. */
 export function installIcons(doc = document) {

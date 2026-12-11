@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "groups": [
+    {
+      "id": "main",
+      "label": "Steuerung",
+      "code": "ST",
+      "buttons": [
+        {
+          "id": "landing-gear",
+          "label": "Fahrwerk",
+          "key": "n",
+          "action": "v_toggle_landing_system",
+          "icon": "gear",
+          "state": "vehicle.gear"
+        },
+        {
+          "id": "lights",
+          "label": "Lichter",
+          "key": "l",
+          "action": "v_lights",
+          "icon": "lights",
+          "state": "vehicle.lights"
+        },
+        {
+          "id": "scm-nav",
+          "label": "NAV/SCM",
+          "key": "b",
+          "hold": 500,
+          "action": "v_master_mode_cycle_long",
+          "icon": "quantum",
+          "state": "vehicle.masterMode"
+        },
+        {
+          "id": "scan",
+          "label": "Scan-Modus",
+          "key": "v",
+          "action": "v_toggle_scan_mode",
+          "icon": "scan"
+        }
+      ]
+    }
+  ]
+}

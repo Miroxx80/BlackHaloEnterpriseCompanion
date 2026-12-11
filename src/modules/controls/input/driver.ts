@@ -9,8 +9,11 @@ import type { Timing } from './sequence.js';
  */
 export interface InputDriver {
   readonly name: string;
-  /** Drückt eine Kombination. holdMs: so lange halten (sonst kurzer Tastendruck). */
-  press(combo: KeyCombo, holdMs?: number, action?: string): Promise<void>; // Tasten-Treiber ignorieren action
+  /**
+   * Drückt eine Kombination. holdMs: so lange halten (sonst kurzer Tastendruck).
+   * onDown: einmal, wenn das Halten beginnt. Nur für die Anzeige: wird nicht abgewartet, ein Fehler darin ändert nichts.
+   */
+  press(combo: KeyCombo, holdMs?: number, action?: string, onDown?: () => void): Promise<void>; // Tasten-Treiber ignorieren action
   /** Aktionsname -> verfügbar; null = noch unbekannt. Nur game-action. */
   availability?(): Record<string, boolean> | null;
   onAvailability?(fn: () => void): () => void;

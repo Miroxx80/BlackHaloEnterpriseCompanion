@@ -1,0 +1,335 @@
+// Dialoge des Bearbeitungsmodus. Alle bauen auf openDialog auf: <dialog class="dlg"> mit showModal(), beim Schließen entfernt.
+import { el, icon, panel, button, fmtDec } from '/ui.js';
+import { comboFromCodes, isModifierCode } from './keyCapture.js';
+import { LIMITS, GRID, snap } from './geometry.js';
+import { folderCode } from './items.js';
+import { field, check, pressGroup } from './formParts.js';
+import { styleForm } from './styleForm.js';
+import { keyButton, withGuard, folderNode, tile } from './tiles.js';
+
+const ICONS = {
+  key: 'Tastatur', gear: 'Fahrwerk', lights: 'Licht', power: 'Energie', bolt: 'Blitz', quantum: 'Quantum', scan: 'Scan', mine: 'Mining',
+  shieldUp: 'Schild', exit: 'Ausstieg', door: 'Tür', target: 'Ziel', up: 'Pfeil', swap: 'Wechsel', missile: 'Rakete', ship: 'Schiff',
+  gadget: 'Halterung',
+};
+
+const open = new Set();
+/** Offene Dialoge schließen (Ergebnis wie „Abbrechen“). */
+export const closeDialog = () => open.forEach((dlg) => dlg.close());
+
+/**
+ * build(finish) liefert { body, foot }; finish(wert) schließt mit Ergebnis, sonst (Esc, Abbrechen) kommt null.
+ * over: über einen offenen Dialog legen, statt ihn zu schließen.
+ */
+function openDialog({ idx, title, over = false }, build) {
+  return new Promise((resolve) => {
+    let result = null;
+    const titleId = over ? 'dlg-over-title' : 'dlg-title';
+    const dlg = el('dialog', { class: 'dlg', 'aria-labelledby': titleId });
+    const finish = (v) => {
+      result = v;
+      dlg.close();
+    };
+    const { body, foot } = build(finish, dlg);
+    dlg.append(panel({ idx, title, id: titleId }, el('div', { class: 'dlg-body' }, body), el('div', { class: 'dlg-foot' }, foot)));
+    dlg.addEventListener('close', () => {
+      dlg.remove();
+      open.delete(dlg);
+      resolve(result);
+    });
+    if (!over) closeDialog();
+    document.body.append(dlg);
+    open.add(dlg);
+    dlg.showModal();
+  });
+}
+
+const nameInput = (value) => el('input', { class: 'input', value, maxlength: 40, 'aria-label': 'Name' });
+const cancelBtn = (finish) => button('Abbrechen', { onclick: () => finish(null) });
+function deleteBtn(finish) {
+  const b = button('Löschen', { variant: 'ghost', iconName: 'trash', onclick: () => finish({ remove: true }) });
+  b.classList.add('del');
+  return b;
+}
+function relabel(btn, text) {
+  btn.setAttribute('aria-label', text);
+  btn.querySelector('.lbl').textContent = text;
+}
+
+const filled = (input) => check(input, input.value.trim() !== '');
+/** Format wie in layout.ts; ob die Aktion gesperrt ist, prüft der Server beim Speichern. */
+const ACTION = /^[a-z][a-z0-9_]{1,63}$/;
+
+/** Haltedauer in Sekunden. */
+const HOLD = { min: 0.1, max: 10 };
+
+/** Zahlenfeld für eine Seite, rastet beim Verlassen ein. */
+function sideInput(label, value, min, max) {
+  const input = el('input', {
+    class: 'input', type: 'number', inputmode: 'numeric', step: GRID, min, max, value, 'aria-label': `${label} in px`,
+    onchange: () => Number.isFinite(input.valueAsNumber) && (input.value = snap(input.valueAsNumber)),
+  });
+  return input;
+}
+
+/** In der Vorschau: kein Element darf so heißen, sonst gäbe es die Kennung auf der Seite doppelt. */
+const PREVIEW_ID = '_vorschau';
+
+/** Knopf, wie er auf der Seite aussieht, mit Haltezeit daneben noch einmal beim Aufladen. action wie bei keyButton. */
+function buttonPreview(b, action) {
+  const view = (caption, charging) => {
+    const { key } = keyButton(b, { action, editing: false, showState: false });
+    if (charging) key.classList.add('charging');
+    // „editing“ lässt die eigenen Farben auch ohne Verbindung stehen. Ohne eigenes Aussehen brächte es orange Streifen
+    const editing = key.classList.contains('look') ? ' editing' : '';
+    return el('div', { class: `look-sample${editing}` }, tile(null, { type: 'button' }, withGuard(b, key)), caption && el('small', {}, caption));
+  };
+  return b.hold ? [view('Normal'), view('Beim Aufladen', true)] : view();
+}
+
+/**
+ * Knopf ändern/anlegen. templateKey: Taste der Vorlage (null = keine), undefined wenn der Knopf nicht in der Vorlage steht.
+ * withAction: Feld „Spiel-Aktion“ zeigen (PTU); ohne bleibt ein vorhandener Wert erhalten. size: null blendet die Maße aus.
+ * usesActions: Der Treiber sendet Aktionen, die Vorschau zeigt dann wie die Seite den Aktionsnamen statt der Taste.
+ * problem(ergebnis) liefert eine Meldung, wenn das so nicht geht: Der Dialog bleibt dann offen.
+ * Ergebnis: null | { remove: true } | { button, folderId, size, styleAll }, styleAll: Aussehen für alle Knöpfe in folderId.
+ */
+export function buttonDialog({ button: b, folders, folderId, size, templateKey, withAction, usesActions, isNew, problem = () => null }) {
+  return openDialog({ idx: 'KN', title: isNew ? 'Knopf anlegen' : 'Knopf ändern' }, (finish, dlg) => {
+    const name = nameInput(b.label);
+
+    // Taste: frei tippbar oder aufnehmen
+    const keyInput = el('input', { class: 'input', value: b.key ?? '', placeholder: 'keine Taste', 'aria-label': 'Taste', autocapitalize: 'off', spellcheck: 'false' });
+    const keyHint = el('p', { class: 'opt-msg', role: 'status' });
+    const recBtn = button('Aufnehmen', { onclick: () => (held ? stopRec(prev) : startRec()) });
+    let held = null; // gehaltene Modifier während der Aufnahme
+    let prev = '';
+    function startRec() {
+      held = [];
+      prev = keyInput.value;
+      keyHint.textContent = '';
+      Object.assign(keyInput, { value: '', placeholder: 'Taste drücken …', readOnly: true });
+      keyInput.classList.add('rec');
+      relabel(recBtn, 'Abbrechen');
+      keyInput.focus();
+    }
+    function stopRec(combo) {
+      held = null;
+      if (combo === null) keyHint.textContent = 'Diese Taste kennt das Spiel nicht';
+      Object.assign(keyInput, { value: combo ?? prev, placeholder: 'keine Taste', readOnly: false });
+      keyInput.classList.remove('rec');
+      relabel(recBtn, 'Aufnehmen');
+      look.refresh();
+    }
+    function onKey(e) {
+      if (!held) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.type === 'keydown') {
+        if (e.repeat) return;
+        if (e.code === 'Escape') stopRec(prev);
+        else if (isModifierCode(e.code)) held.includes(e.code) || held.push(e.code);
+        else stopRec(comboFromCodes([...held, e.code]));
+      } else if (held.includes(e.code)) {
+        stopRec(comboFromCodes(held)); // nur Modifier gedrückt und wieder losgelassen
+      }
+    }
+    dlg.addEventListener('keydown', onKey, true);
+    dlg.addEventListener('keyup', onKey, true);
+    // Fokus weg (anderes Feld, anderes Fenster): Aufnahme beenden, die bisherige Taste bleibt
+    keyInput.addEventListener('blur', () => held && stopRec(prev));
+    // Der Klick auf „Abbrechen“ nimmt dem Feld den Fokus nicht, sonst startet er die Aufnahme neu
+    recBtn.addEventListener('mousedown', (e) => e.preventDefault());
+
+    // Spiel-Aktion (nur PTU)
+    const actionInput = el('input', { class: 'input', value: b.action ?? '', placeholder: 'keine Aktion', maxlength: 64, 'aria-label': 'Spiel-Aktion', autocapitalize: 'off', autocomplete: 'off', spellcheck: 'false' });
+    const actionHint = el('p', { class: 'opt-msg', role: 'status' });
+    const actionName = () => (withAction ? actionInput.value.trim() || undefined : b.action);
+    /** Leer ist erlaubt (keine Aktion). */
+    function actionOk() {
+      const value = actionInput.value.trim();
+      const ok = check(actionInput, !value || ACTION.test(value));
+      actionHint.textContent = ok ? '' : 'Nur Kleinbuchstaben, Ziffern und _ (2 bis 64 Zeichen, vorn ein Buchstabe), z. B. v_lights';
+      return ok;
+    }
+
+    // Auslösen: Tippen oder Halten
+    const holdInput = el('input', { class: 'input', type: 'number', step: 0.1, ...HOLD, value: (b.hold ?? 1000) / 1000, 'aria-label': 'Haltedauer in Sekunden' });
+    const holdWrap = el('label', { class: 'unit', 'data-unit': 's', hidden: !b.hold }, holdInput);
+    const holdHint = el('p', { class: 'opt-msg', role: 'status' });
+    /** Haltezeit in ms, undefined ohne oder bei leerem Feld. */
+    const holdMs = () => (mode === 'hold' && holdInput.valueAsNumber > 0 ? Math.round(holdInput.valueAsNumber * 1000) : undefined);
+    function holdOk() {
+      const sec = holdInput.valueAsNumber; // leer oder ungültig: NaN, passt nie
+      const ok = check(holdInput, sec >= HOLD.min && sec <= HOLD.max);
+      holdHint.textContent = ok ? '' : `Bitte eine Zahl eingeben: ${fmtDec(HOLD.min, 1)} bis ${HOLD.max} Sekunden`;
+      return ok;
+    }
+    let mode = b.hold ? 'hold' : 'tap';
+    const seg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Auslösen' },
+      pressGroup('seg-btn', [['tap', 'Tippen', 'Tippen'], ['hold', 'Halten', 'Halten']], mode, (v) => {
+        mode = v;
+        holdWrap.hidden = holdHint.hidden = v !== 'hold';
+        look.refresh();
+      }),
+    );
+
+    // Symbol
+    let iconName = b.icon ?? 'key';
+    const icons = el('div', { class: 'icon-picks', role: 'group', 'aria-label': 'Symbol' },
+      pressGroup('icon-pick', Object.entries(ICONS).map(([n, label]) => [n, icon(n, 's'), label]), iconName, (v) => {
+        iconName = v;
+        look.refresh();
+      }),
+    );
+
+    // Ordner und Größe
+    const folderSel = el('select', { class: 'select', 'aria-label': 'Ordner' },
+      [{ id: '', label: 'Kein Ordner' }, ...folders].map((f) => el('option', { value: f.id, selected: f.id === (folderId ?? '') }, f.label)),
+    );
+    const { minW, maxW, minH, maxH } = LIMITS.button;
+    const width = sideInput('Breite', size?.w, minW, maxW);
+    const height = sideInput('Höhe', size?.h, minH, maxH);
+    const sizeHint = el('p', { class: 'opt-msg', role: 'status' });
+    function sizeOk() {
+      const fits = (input) => {
+        const px = snap(input.valueAsNumber); // leer oder ungültig: NaN, passt nie
+        return check(input, px >= Number(input.min) && px <= Number(input.max));
+      };
+      const ok = [height, width].map(fits).every(Boolean); // sind beide falsch, bekommt das erste Feld den Fokus
+      sizeHint.textContent = ok ? '' : `Bitte Zahlen eingeben: Breite ${minW} bis ${maxW} px, Höhe ${minH} bis ${maxH} px`;
+      return ok;
+    }
+    // Aussehen
+    const allInput = el('input', { type: 'checkbox' });
+    const allRow = el('label', { class: 'look-all' }, allInput, el('span', {}, 'Für alle Knöpfe im Ordner übernehmen', el('small', {}, 'Ersetzt deren Aussehen, auch die Farbe beim Aufladen')));
+    const showAll = () => (allRow.hidden = !folderSel.value);
+    folderSel.addEventListener('change', showAll);
+    showAll();
+    const look = styleForm({
+      style: b.style,
+      preview: (style) => buttonPreview({ ...b, id: PREVIEW_ID, label: name.value.trim() || b.label, key: (held ? prev : keyInput.value).trim(), action: actionName(), hold: holdMs(), icon: iconName, style }, usesActions),
+      charges: () => holdMs() !== undefined,
+      hint: b.guarded && 'Dieser Knopf ist hervorgehoben. Ein eigenes Aussehen ersetzt die Warnstreifen.',
+      extra: allRow,
+    });
+    for (const input of [name, keyInput, actionInput, holdInput]) input.addEventListener('input', look.refresh);
+
+    const failed = el('p', { class: 'opt-msg', role: 'alert' });
+
+    const apply = () => {
+      if (held) stopRec(prev); // laufende Aufnahme: bisherige Taste behalten statt sie zu leeren
+      if (!filled(name) || (mode === 'hold' && !holdOk())) return;
+      if (withAction && !actionOk()) return;
+      if (size && !sizeOk()) return;
+      const { id, state, guarded, note } = b;
+      const key = keyInput.value.trim() || undefined;
+      const result = {
+        button: { id, label: name.value.trim(), key, hold: holdMs(), icon: iconName, guarded, note, action: actionName(), state, style: look.value() },
+        folderId: folderSel.value || null,
+        size: size && { w: snap(width.valueAsNumber), h: snap(height.valueAsNumber) },
+        styleAll: allInput.checked && folderSel.value !== '',
+      };
+      failed.textContent = problem(result) ?? '';
+      if (failed.textContent) failed.scrollIntoView({ block: 'nearest' });
+      else finish(result);
+    };
+    return {
+      body: [
+        field('Name', null, name),
+        field('Taste', templateKey !== undefined ? el('small', {}, `Standard: ${templateKey ?? 'keine'}`) : null, el('div', { class: 'dlg-two' }, keyInput, recBtn), keyHint),
+        withAction ? field('Spiel-Aktion', el('small', {}, 'Optional, nötig für Treiber „game-action“'), actionInput, actionHint) : null,
+        field('Auslösen', el('small', {}, 'Halten: 0,1–10 s'), seg, holdWrap, holdHint),
+        field('Symbol', null, icons),
+        field('Ordner', null, folderSel),
+        size ? field('Größe', el('small', {}, `Breite × Höhe in ${GRID}er-Schritten`), el('div', { class: 'dlg-size' },
+          el('div', { class: 'unit', 'data-unit': 'px' }, width), el('span', { 'aria-hidden': 'true' }, '×'), el('div', { class: 'unit', 'data-unit': 'px' }, height),
+        ), sizeHint) : null,
+        look.el,
+        failed,
+      ],
+      foot: [isNew ? null : deleteBtn(finish), cancelBtn(finish), button('Übernehmen', { variant: 'primary', iconName: 'check', onclick: apply })],
+    };
+  });
+}
+
+/** Ordner ändern/anlegen. Ergebnis: null | { remove: true } | { label, code, style }. */
+export function folderDialog({ folder, isNew }) {
+  return openDialog({ idx: 'OR', title: isNew ? 'Ordner anlegen' : 'Ordner ändern' }, (finish) => {
+    let codeTouched = !isNew;
+    const name = nameInput(folder.label);
+    const code = el('input', { class: 'input', value: folder.code ?? folderCode(folder.label), maxlength: 3, 'aria-label': 'Kürzel', autocapitalize: 'characters' });
+    name.addEventListener('input', () => codeTouched || (code.value = folderCode(name.value)));
+    code.addEventListener('input', () => {
+      codeTouched = true;
+      code.value = code.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    });
+    const codeHint = el('p', { class: 'opt-msg', role: 'status' });
+    const codeOk = () => {
+      const ok = check(code, code.value.length >= 2);
+      codeHint.textContent = ok ? '' : 'Das Kürzel braucht 2 oder 3 Zeichen';
+      return ok;
+    };
+    const look = styleForm({
+      style: folder.style,
+      preview: (style) => el('div', { class: 'look-folder' },
+        folderNode({ id: PREVIEW_ID, label: name.value.trim() || folder.label, code: code.value, buttons: [], style }, { open: true, tools: [] }, [])),
+    });
+    for (const input of [name, code]) input.addEventListener('input', look.refresh); // nach den Kürzel-Regeln oben
+    const apply = () => {
+      if (filled(name) && codeOk()) finish({ label: name.value.trim(), code: code.value, style: look.value() });
+    };
+    return {
+      body: [field('Name', null, name), field('Kürzel', el('small', {}, '2–3 Zeichen, A–Z und 0–9'), code, codeHint), look.el],
+      foot: [isNew ? null : deleteBtn(finish), cancelBtn(finish), button('Übernehmen', { variant: 'primary', iconName: 'check', onclick: apply })],
+    };
+  });
+}
+
+/** Ordner mit Knöpfen löschen. Ergebnis: null | 'keep' (Knöpfe werden lose) | 'all'. */
+export function deleteFolderDialog({ label, count }) {
+  const one = count === 1;
+  return openDialog({ idx: 'OR', title: 'Ordner löschen' }, (finish) => ({
+    body: el('p', { class: 'dlg-text' }, `Ordner „${label}“ mit ${one ? 'einem Knopf' : `${count} Knöpfen`} löschen? ${one ? 'Behältst du ihn, bleibt er' : 'Behältst du sie, bleiben sie'} ohne Ordner liegen.`),
+    foot: [
+      cancelBtn(finish),
+      button(`Mit ${one ? 'Knopf' : 'Knöpfen'} löschen`, { onclick: () => finish('all') }),
+      button(`${one ? 'Knopf' : 'Knöpfe'} behalten`, { variant: 'primary', onclick: () => finish('keep') }),
+    ],
+  }));
+}
+
+/** Fehlendes Panel auswählen. Ergebnis: id oder null. */
+export function panelDialog(options) {
+  return openDialog({ idx: 'PA', title: 'Panel hinzufügen' }, (finish) => ({
+    body: options.map(({ id, label }) => button(label, { iconName: 'plus', onclick: () => finish(id) })),
+    foot: cancelBtn(finish),
+  }));
+}
+
+/** Sicherheitsabfrage: true nur bei Klick auf okLabel. */
+export async function confirmDialog(text, okLabel) {
+  const ok = await openDialog({ idx: '!', title: 'Bitte bestätigen' }, (finish) => ({
+    body: el('p', { class: 'dlg-text' }, text),
+    foot: [cancelBtn(finish), button(okLabel, { variant: 'primary', onclick: () => finish(true) })],
+  }));
+  return ok === true;
+}
+
+/**
+ * Vor dem Verlassen der Seite: true nur bei „Verwerfen“. Liegt über einem offenen Dialog, dessen Eingaben bleiben also erhalten.
+ * signal schließt die Frage, wenn sie sich erledigt hat.
+ */
+export async function leaveDialog(signal) {
+  const leave = await openDialog({ idx: '!', title: 'Änderungen verwerfen?', over: true }, (finish, dlg) => {
+    signal.addEventListener('abort', () => dlg.close(), { once: true });
+    return {
+      body: el('p', { class: 'dlg-text' }, 'Deine Änderungen am Layout sind noch nicht gespeichert. Beim Verwerfen gehen sie verloren.'),
+      foot: [
+        button('Weiter bearbeiten', { onclick: () => finish(false) }),
+        button('Verwerfen', { variant: 'primary', onclick: () => finish(true) }),
+      ],
+    };
+  });
+  return leave === true;
+}

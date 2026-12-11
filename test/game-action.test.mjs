@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startApp } from '../dist/core/app.js';
+import { startApp } from './helpers/startApp.mjs';
 import { BLOCKED_ACTIONS, isBlockedAction } from '../dist/modules/controls/input/blocklist.js';
 import { ActionError, createGameActionDriver } from '../dist/modules/controls/input/gameActionDriver.js';
 import { parseCombo } from '../dist/modules/controls/input/keys.js';
@@ -34,7 +34,7 @@ async function withApp(o, fn) {
 }
 const url = (app, p) => `http://127.0.0.1:${app.port}/api/controls${p}`;
 const post = (app, p) => fetch(url(app, p), { method: 'POST' });
-const buttons = async (app) => (await fetch(url(app, '/buttons'))).json();
+const buttons = async (app) => (await fetch(url(app, '/layout'))).json();
 const status = async (app) => (await (await fetch(`http://127.0.0.1:${app.port}/api/modules`)).json()).modules.find((m) => m.id === 'controls');
 
 function listen(app) {
@@ -61,7 +61,7 @@ test('gesperrte Aktion in der Config -> Modul fällt aus (auch mit Treiber mock)
   await withApp(opts(dataRoot2, { driver: 'mock', telemetry: { source: 'off' }, buttons: [{ id: 'x', label: 'X', key: 'b', action: 'v lights' }] }), async (app) => {
     const c = await status(app);
     assert.equal(c.state, 'failed');
-    assert.match(c.error, /action muss ein Aktionsname sein/);
+    assert.match(c.error, /Button #1 \("x"\).*Spiel-Aktion muss ein Aktionsname sein/);
   });
 });
 
@@ -89,14 +89,14 @@ test('game-action gegen lokales Testspiel: Befehl, hold nur mit hold, Verfügbar
       assert.equal(game.triggers[1].hold_ms, 500);
       const nix = await post(app, '/press/nix');
       assert.equal(nix.status, 409);
-      assert.match((await nix.json()).error, /keine Spielaktion hinterlegt/);
+      assert.match((await nix.json()).error, /keine Spiel-Aktion hinterlegt/);
       const b = await until(async () => {
         const r = await buttons(app);
-        return r.buttons.find((x) => x.id === 'gear').available === true ? r : null;
+        return r.available.gear === true ? r : null;
       });
       assert.equal(b.driver, 'game-action');
-      assert.equal(b.buttons.find((x) => x.id === 'ping').available, false);
-      assert.equal(b.buttons.find((x) => x.id === 'gear').action, 'v_toggle_landing_system');
+      assert.equal(b.available.ping, false);
+      assert.equal(b.layout.items.flatMap((i) => i.buttons ?? []).find((x) => x.id === 'gear').action, 'v_toggle_landing_system');
     });
   } finally { await game.close(); }
 });
@@ -135,6 +135,42 @@ test('OK liefert WS controls:pressed', async () => {
       await ws.ready;
       assert.equal((await post(app, '/press/gear')).status, 200);
       await until(() => ws.msgs.some((m) => m.type === 'controls:pressed'));
+      ws.close();
+    });
+  } finally { await game.close(); }
+});
+
+test('Aufladen: Beginn beim Absenden, Abbruch bei Fehler, ohne Aktion nichts', async () => {
+  let answer = 'OK';
+  const game = await startFakeGame({ trigger: () => ({ status: `TRIGGER_GAME_ACTION_STATUS_${answer}` }) });
+  const dataRoot = root();
+  copyProto(dataRoot);
+  const cfg = gameControls(game.port);
+  cfg.buttons.push({ id: 'leer', label: 'Leer', key: 'l', hold: 500 });
+  try {
+    await withApp(opts(dataRoot, cfg), async (app) => {
+      const ws = listen(app);
+      await ws.ready;
+      const seen = () => ws.msgs.filter((m) => ['controls:charge', 'controls:pressed'].includes(m.type))
+        .map((m) => (m.type === 'controls:charge' ? m.payload : `pressed ${m.payload.id}`));
+
+      assert.equal((await post(app, '/press/ping')).status, 200);
+      await until(() => seen().length >= 2);
+      const expected = [{ id: 'ping', ms: 500 }, 'pressed ping'];
+      assert.deepEqual(seen(), expected);
+
+      answer = 'FAILED';
+      assert.equal((await post(app, '/press/ping')).status, 409);
+      await until(() => seen().length >= 4);
+      expected.push({ id: 'ping', ms: 500 }, { id: 'ping', ms: 0 });
+      assert.deepEqual(seen(), expected);
+
+      // Ohne Aktion wird nichts gesendet. Das folgende pressed zeigt, dass alles davor angekommen ist
+      answer = 'OK';
+      assert.equal((await post(app, '/press/leer')).status, 409);
+      assert.equal((await post(app, '/press/gear')).status, 200);
+      await until(() => seen().includes('pressed gear'));
+      assert.deepEqual(seen(), [...expected, 'pressed gear']);
       ws.close();
     });
   } finally { await game.close(); }
@@ -179,6 +215,20 @@ test('Treiber direkt: gesperrte Aktion wird nie gesendet', async () => {
   const d = createGameActionDriver({ log: silentLog, transport: { list: async () => [], trigger: async (n) => (sent.push(n), { status: 'OK' }), close() {} } });
   await assert.rejects(d.press(parseCombo('y'), undefined, 'v_eject'), (e) => e instanceof ActionError && /gesperrt/.test(e.message));
   assert.deepEqual(sent, []);
+  await d.stop();
+});
+
+test('Treiber direkt: Beginn wird vor dem Absenden gemeldet, ein Fehler dabei hält den Befehl nicht auf', async () => {
+  const log = [];
+  const d = createGameActionDriver({ log: silentLog, transport: { list: async () => [], trigger: async (n, ms) => (log.push(`${n} ${ms}`), { status: 'OK' }) } });
+  const onDown = () => {
+    log.push('begonnen');
+    throw new Error('Anzeige kaputt');
+  };
+  await d.press(parseCombo('y'), 500, 'v_lights', onDown);
+  assert.deepEqual(log, ['begonnen', 'v_lights 500']);
+  for (const action of [undefined, 'v_eject']) await assert.rejects(d.press(parseCombo('y'), 500, action, onDown), ActionError);
+  assert.deepEqual(log, ['begonnen', 'v_lights 500']);
   await d.stop();
 });
 

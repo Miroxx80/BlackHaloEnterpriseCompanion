@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startApp } from '../dist/core/app.js';
+import { startApp } from './helpers/startApp.mjs';
 
 const HUD = readFileSync(new URL('./fixtures/hud/prospector-helix1-50pct.webp', import.meta.url));
 // Das Dev-Modul ist standardmäßig aus (Schalter in den Einstellungen); hier eingeschaltet, außer extra.dev sagt etwas anderes

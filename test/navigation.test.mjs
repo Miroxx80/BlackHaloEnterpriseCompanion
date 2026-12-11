@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { startApp } from '../dist/core/app.js';
+import { startApp } from './helpers/startApp.mjs';
 import { tmpPaths } from './helpers/tmpApp.mjs';
 import { distance, haloRoute, obstructions, suggestDestinations } from '../dist/modules/navigation/route.js';
 

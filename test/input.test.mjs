@@ -3,11 +3,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
-import { startApp } from '../dist/core/app.js';
+import { fileURLToPath } from 'node:url';
+import { startApp } from './helpers/startApp.mjs';
 import { tmpPaths } from './helpers/tmpApp.mjs';
 import { parseCombo } from '../dist/modules/controls/input/keys.js';
 import { runCombo } from '../dist/modules/controls/input/sequence.js';
 import { ensureForeground, TargetError } from '../dist/modules/controls/input/foreground.js';
+import controls from '../dist/modules/controls/index.js';
 
 const LOCAL = { server: { host: '127.0.0.1', port: 0 } };
 const noSleep = async () => {};
@@ -51,6 +53,40 @@ test('Kombination: Reihenfolge, Halten, Loslassen auch bei Fehler', async () => 
   };
   await assert.rejects(runCombo(parseCombo('alt+n'), undefined, failing, { tapMs: 50, comboGapMs: 0 }), /kaputt/);
   assert.deepEqual(log2, ['down lalt', 'up lalt']);
+});
+
+test('Kombination: Beginn des Haltens wird gemeldet, der Ablauf der Tasten bleibt gleich', async () => {
+  const combo = parseCombo('lctrl+lshift+f1');
+  const timing = { tapMs: 50, comboGapMs: 10 };
+  const run = async (onDown, failAt) => {
+    const log = [];
+    const io = {
+      down: (k) => {
+        if (k.name === failAt) throw new Error('kaputt');
+        log.push(`down ${k.name}`);
+      },
+      up: (k) => log.push(`up ${k.name}`),
+      sleep: async (ms) => log.push(`sleep ${ms}`),
+    };
+    const error = await runCombo(combo, 300, io, timing, onDown && (() => onDown(log))).then(() => null, (e) => e.message);
+    return { log, error };
+  };
+  const before = ['down lctrl', 'sleep 10', 'down lshift', 'sleep 10', 'down f1'];
+  const after = ['sleep 300', 'up f1', 'sleep 10', 'up lshift', 'sleep 10', 'up lctrl', 'sleep 10'];
+  const report = (log) => log.push('begonnen');
+
+  assert.deepEqual(await run(undefined), { log: [...before, ...after], error: null });
+  assert.deepEqual(await run(report), { log: [...before, 'begonnen', ...after], error: null });
+
+  // Zweite Taste scheitert: Es wurde nie gehalten, also keine Meldung
+  assert.deepEqual(await run(report, 'lshift'), { log: ['down lctrl', 'sleep 10', 'up lctrl', 'sleep 10'], error: 'kaputt' });
+
+  // Der Rückruf wirft: Die Taste wird trotzdem genauso lange gehalten und losgelassen
+  const thrown = await run((log) => {
+    report(log);
+    throw new Error('Anzeige kaputt');
+  });
+  assert.deepEqual(thrown, { log: [...before, 'begonnen', ...after], error: null });
 });
 
 /** Nachgebaute Fenster-Welt: Fenster-ID -> Prozessname. */
@@ -133,9 +169,9 @@ test('controls: Warteschlange, Halten, Überlastschutz', async () => {
   const base = `http://127.0.0.1:${app.port}`;
   const press = (id) => fetch(`${base}/api/controls/press/${id}`, { method: 'POST' }).then((r) => r.status);
   try {
-    const list = await (await fetch(`${base}/api/controls/buttons`)).json();
+    const list = await (await fetch(`${base}/api/controls/layout`)).json();
     assert.equal(list.driver, 'mock');
-    assert.deepEqual(list.buttons.map((b) => [b.keys, b.hold]), [['lalt+n', undefined], ['f', 150]]);
+    assert.deepEqual(list.layout.items.flatMap((i) => i.buttons ?? []).map((b) => [b.key, b.hold]), [['lalt+n', undefined], ['f', 150]]);
 
     // Gehaltener Druck dauert so lange wie angegeben
     const t0 = Date.now();
@@ -150,6 +186,109 @@ test('controls: Warteschlange, Halten, Überlastschutz', async () => {
   } finally {
     await app.stop();
   }
+});
+
+const HOLD_BUTTONS = [
+  { id: 'kurz', label: 'Kurz', key: 'alt+n' },
+  { id: 'lang', label: 'Lang', key: 'f', hold: 150 },
+];
+
+test('controls: Aufladen wird nur bei Knöpfen mit Haltezeit an alle gemeldet, vor pressed', async () => {
+  const app = await startApp({
+    ...tmpPaths(),
+    overrides: { ...LOCAL, modules: { controls: { enabled: true, driver: 'mock', telemetry: { source: 'off' }, buttons: HOLD_BUTTONS } } },
+  });
+  const press = (id) => fetch(`http://127.0.0.1:${app.port}/api/controls/press/${id}`, { method: 'POST' }).then((r) => r.status);
+  const msgs = [];
+  const ws = new WebSocket(`ws://127.0.0.1:${app.port}/ws`);
+  ws.onmessage = (e) => {
+    const { type, payload } = JSON.parse(e.data);
+    if (type === 'controls:charge') msgs.push(['charge', payload]);
+    if (type === 'controls:pressed') msgs.push(['pressed', payload.id]);
+  };
+  /** Wartet auf so viele Nachrichten pressed und leert die Liste. Früher Gesendetes ist dann auch da. */
+  const take = async (count) => {
+    const end = Date.now() + 10000;
+    while (msgs.filter(([type]) => type === 'pressed').length < count) {
+      assert.ok(Date.now() < end, `pressed fehlt: ${JSON.stringify(msgs)}`);
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    return msgs.splice(0);
+  };
+  try {
+    await new Promise((resolve, reject) => {
+      ws.onopen = resolve;
+      ws.onerror = reject;
+    });
+    assert.equal(await press('kurz'), 200);
+    assert.deepEqual(await take(1), [['pressed', 'kurz']]);
+
+    const once = [['charge', { id: 'lang', ms: 150 }], ['pressed', 'lang']];
+    assert.equal(await press('lang'), 200);
+    assert.deepEqual(await take(1), once);
+
+    assert.deepEqual(await Promise.all([press('lang'), press('lang')]), [200, 200]);
+    assert.deepEqual(await take(2), [...once, ...once]);
+  } finally {
+    ws.close();
+    await app.stop();
+  }
+});
+
+/** controls ohne Server: Nachrichten und Zeiten direkt beim Senden, unabhängig vom Netz und von der Last des Rechners. */
+async function withModule(broadcast, fn) {
+  const routes = {};
+  const errors = [];
+  const keep = (path, ...args) => { routes[path] = args.at(-1); };
+  await controls.setup({
+    config: { driver: 'mock', telemetry: { source: 'off' }, buttons: HOLD_BUTTONS },
+    dataDir: tmpPaths().dataRoot,
+    dir: fileURLToPath(new URL('../dist/modules/controls', import.meta.url)),
+    log: { debug() {}, info() {}, warn() {}, error: (...a) => errors.push(a.join(' ')) },
+    services: { get: () => undefined, provide() {} },
+    http: { get() {}, put() {}, delete() {}, post: keep },
+    ws: { on() {}, broadcast, clientCount: () => 0 },
+  });
+  const press = async (id) => {
+    let status = 200;
+    const reply = { code: (n) => { status = n; return reply; }, send: (b) => b };
+    await routes['/press/:id']({ params: { id } }, reply);
+    return status;
+  };
+  try {
+    await fn(press, errors);
+  } finally {
+    await controls.stop();
+  }
+}
+
+test('controls: Aufladen beginnt mit der Haltezeit, abgelehnte Drücke melden nichts', async () => {
+  const sent = [];
+  await withModule((type, payload) => sent.push({ type, ms: payload.ms, at: performance.now() }), async (press) => {
+    assert.equal(await press('lang'), 200);
+    assert.deepEqual(sent.map((m) => [m.type, m.ms]), [['charge', 150], ['pressed', undefined]]);
+    const gap = sent[1].at - sent[0].at;
+    assert.ok(gap >= 140, `nur ${gap} ms gehalten`);
+
+    sent.length = 0;
+    const results = await Promise.all(Array.from({ length: 8 }, () => press('lang')));
+    assert.deepEqual(results.sort(), [200, 200, 200, 200, 200, 429, 429, 429]);
+    assert.deepEqual(sent.map((m) => [m.type, m.ms]), Array.from({ length: 5 }, () => [['charge', 150], ['pressed', undefined]]).flat());
+  });
+});
+
+test('controls: Scheitert das Senden der Anzeige, wird trotzdem gleich lange gehalten', async () => {
+  const sent = [];
+  await withModule((type) => {
+    sent.push({ type, at: performance.now() });
+    if (type === 'charge') throw new Error('Leitung weg');
+  }, async (press, errors) => {
+    assert.deepEqual(await Promise.all([press('lang'), press('lang')]), [200, 200]);
+    assert.deepEqual(sent.map((m) => m.type), ['charge', 'pressed', 'charge', 'pressed']);
+    for (const i of [0, 2]) assert.ok(sent[i + 1].at - sent[i].at >= 140, 'zu kurz gehalten');
+    assert.equal(errors.length, 2);
+    assert.match(errors[0], /lang.*Leitung weg/);
+  });
 });
 
 test('controls: Tippfehler in der Config -> Modul fällt aus, Meldung nennt den Button', async () => {
@@ -186,12 +325,12 @@ test('controls: Ziel ist fest StarCitizen.exe, ein anderes target.process aus lo
   console.warn = (...a) => warned.push(a.join(' '));
   let app;
   try {
-    app = await startApp({ overrides: { ...LOCAL, modules: { controls: { enabled: true, driver: 'mock' } } }, ...paths });
+    app = await startApp({ overrides: { ...LOCAL, modules: { controls: { enabled: true, driver: 'mock' } } }, ...paths }, { onRetry: () => (warned.length = 0) });
   } finally {
     console.warn = warn;
   }
   try {
-    const b = await (await fetch(`http://127.0.0.1:${app.port}/api/controls/buttons`)).json();
+    const b = await (await fetch(`http://127.0.0.1:${app.port}/api/controls/layout`)).json();
     assert.equal(b.target, 'StarCitizen.exe');
     const hits = warned.filter((m) => /\[controls\].*target\.process.*"notepad\.exe".*ignoriert.*StarCitizen\.exe/.test(m));
     assert.equal(hits.length, 1, warned.join('\n'));
@@ -206,7 +345,7 @@ test('controls: Ziel ist fest StarCitizen.exe, ein anderes target.process aus lo
     console.warn = (...a) => seen.push(a.join(' '));
     let other;
     try {
-      other = await startApp({ overrides: { ...LOCAL, modules: { controls: { enabled: true, driver: 'mock' } } }, ...p });
+      other = await startApp({ overrides: { ...LOCAL, modules: { controls: { enabled: true, driver: 'mock' } } }, ...p }, { onRetry: () => (seen.length = 0) });
     } finally {
       console.warn = warn;
     }

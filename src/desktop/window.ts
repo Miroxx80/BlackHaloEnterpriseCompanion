@@ -1,4 +1,4 @@
-import { BrowserWindow, screen, shell, type Rectangle } from 'electron';
+import { BrowserWindow, dialog, screen, shell, type Rectangle } from 'electron';
 import type { LogFile } from './log.js';
 import type { SettingsStore, WindowBounds } from './settings.js';
 
@@ -43,6 +43,11 @@ export class MainWindow {
   private pendingHash: string | null = null;
   /** true, sobald die echte Oberfläche geladen ist. Danach verbindet sich die Shell selbst neu. */
   private showingShell = false;
+  /** Die App selbst schließt oder lädt das Fenster gerade: Ungespeicherte Änderungen halten das nicht auf. */
+  private unasked = false;
+  /** Schließen läuft (sonst war es ein Neuladen), siehe confirmDiscard. */
+  private closing = false;
+  private confirming = false;
 
   constructor(private readonly opts: Options) {}
 
@@ -79,8 +84,42 @@ export class MainWindow {
     win.focus();
   }
 
+  /** Beim Beenden der App: ohne Rückfrage. */
   close() {
+    this.unasked = true;
     this.win?.close();
+  }
+
+  /**
+   * Die Seite hat ungespeicherte Änderungen und hält Schließen oder Neuladen an. Electron fragt dann nicht selbst, das
+   * Fenster bliebe einfach offen. Gefragt wird ohne zu warten (kein showMessageBoxSync), damit Tray und Beenden weiterlaufen.
+   */
+  private async confirmDiscard(win: BrowserWindow) {
+    const closing = this.closing;
+    this.closing = false;
+    if (this.confirming) return;
+    this.confirming = true;
+    try {
+      if (win.isMinimized()) win.restore(); // sonst wäre die Frage nicht zu sehen
+      const { response } = await dialog.showMessageBox(win, {
+        type: 'warning',
+        title: 'Black Halo',
+        message: 'Ungespeicherte Änderungen verwerfen?',
+        detail: 'Deine Änderungen sind noch nicht gespeichert. Beim Verwerfen gehen sie verloren.',
+        buttons: ['Weiter bearbeiten', 'Verwerfen'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      });
+      if (response !== 1 || win.isDestroyed()) return;
+      this.unasked = true;
+      if (closing) win.close();
+      else win.webContents.reload();
+    } catch (err) {
+      this.opts.log.line('WARN', `Rückfrage beim Schließen fehlgeschlagen: ${(err as Error).message}`);
+    } finally {
+      this.confirming = false;
+    }
   }
 
   private create() {
@@ -106,12 +145,16 @@ export class MainWindow {
       },
     });
     this.win = win;
+    this.unasked = this.closing = false;
     if (saved?.maximized && bounds === saved) win.maximize();
 
     win.once('ready-to-show', () => win.show());
     win.on('resize', () => this.scheduleSave());
     win.on('move', () => this.scheduleSave());
-    win.on('close', () => this.saveBounds());
+    win.on('close', () => {
+      this.closing = true; // kommt vor der Nachfrage der Seite
+      this.saveBounds();
+    });
     win.on('closed', () => {
       if (this.saveTimer) clearTimeout(this.saveTimer);
       this.win = null;
@@ -119,6 +162,11 @@ export class MainWindow {
     });
 
     const wc = win.webContents;
+    wc.on('will-prevent-unload', (e) => {
+      if (this.unasked) e.preventDefault(); // heißt hier: trotzdem schließen oder laden
+      else void this.confirmDiscard(win);
+    });
+    wc.on('did-navigate', () => (this.unasked = false)); // neue Seite, neue Änderungen
     // Nur die eigene Oberfläche im Fenster. Links nach außen gehen in den normalen Browser.
     wc.setWindowOpenHandler(({ url }) => {
       if (/^https?:\/\//.test(url)) void shell.openExternal(url);
@@ -150,6 +198,7 @@ export class MainWindow {
     this.pendingHash = null;
     const url = this.url;
     this.showingShell = false;
+    this.unasked = true;
     try {
       await win.loadURL(url ? url + hash : this.status);
       if (url && this.win === win) this.showingShell = true;

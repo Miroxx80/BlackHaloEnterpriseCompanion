@@ -1,7 +1,8 @@
 // Ende-zu-Ende-Test der Desktop-App (Electron). Braucht Playwright und eine Anzeige
-// (unter Linux z. B. "xvfb-run -a npm run test:desktop"). Ohne Playwright wird er übersprungen.
+// (unter Linux z. B. "xvfb-run -a npm run test:desktop"). Ohne Playwright laufen nur die Tests, die es nicht brauchen.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
@@ -288,5 +289,40 @@ test('Desktop-App: Overlay-Wachhund (Herzschlag, Seitenfehler im Log ohne Schlü
     throw err;
   } finally {
     await app.close().catch(() => {});
+  }
+});
+
+const noDisplay = process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY;
+
+test('Desktop-App: Schließen, Neuladen, Profilwechsel und Beenden mit ungespeicherten Änderungen', { skip: noDisplay && 'keine Anzeige', timeout: 120_000 }, async () => {
+  const userDir = mkdtempSync(join(tmpdir(), 'bh-unsaved-'));
+  mkdirSync(join(userDir, 'config'));
+  writeFileSync(join(userDir, 'config', 'local.json'), JSON.stringify({ server: { host: '127.0.0.1' }, modules: { controls: { enabled: true, driver: 'mock', telemetry: { source: 'off' } } } }));
+  const args = ['test/helpers/unsavedDriver.mjs'];
+  if (process.getuid?.() === 0) args.push('--no-sandbox');
+  const child = spawn(createRequire(import.meta.url)('electron'), args, { env: { ...process.env, BH_USER_DIR: userDir, BH_PORT: String(await freePort()) }, stdio: 'ignore' });
+  try {
+    const code = await new Promise((resolve, reject) => {
+      child.once('exit', resolve);
+      child.once('error', reject);
+    });
+    const endedAt = Date.now();
+    const { error, beenden, ...seen } = JSON.parse(readFileSync(join(userDir, 'ergebnis.json'), 'utf8'));
+    assert.equal(error, undefined);
+    const once = ['Weiter bearbeiten']; // einmal gefragt, Esc und X der Frage heißen weiter bearbeiten
+    assert.deepEqual(seen, {
+      'schließen ohne Änderung': { asked: [] },
+      'schließen, weiter bearbeiten': { asked: once, open: true, name: 'Entwurf', editing: true },
+      'neu laden, weiter bearbeiten': { asked: once, name: 'Entwurf', editing: true },
+      'neu laden, verwerfen': { asked: once, editing: false, kept: false },
+      'schließen, verwerfen': { asked: once },
+      'nach dem Verwerfen wird wieder gefragt': { asked: once, open: true, name: 'Entwurf 3' },
+      Profilwechsel: { asked: [], editing: false, profile: 'ptu' },
+    });
+    assert.deepEqual(beenden.asked, once);
+    assert.equal(code, 0);
+    assert.ok(endedAt - beenden.quitAt < 8000, 'Beenden wartet nicht auf die offene Frage');
+  } finally {
+    if (child.exitCode === null) child.kill();
   }
 });

@@ -12,163 +12,156 @@ Einstellungen, Zugangsschlüssel und Loadouts liegen unter `%APPDATA%\BlackHalo`
 
 Controls ist im Standard **aus** (nicht im Menü, das Tool sendet keine Tasten). Einschalten unter **Einstellungen**, Abschnitt **Allgemein** (gilt für LIVE und PTU gleich); ein Eintrag in der lokalen Config (`"modules": { "controls": { "enabled": … } }`) überstimmt den Schalter. Tasten gehen immer nur an **StarCitizen.exe**; das Ziel ist fest und nicht einstellbar.
 
-Buttons legt man am einfachsten direkt auf der Controls-Seite an, ändert und löscht sie dort (siehe [Buttons anlegen, ändern, löschen](#buttons-anlegen-ändern-löschen-je-profil)), auch vom Handy aus. Die Liste `buttons` unter `modules.controls` in der Config ist nur noch die **Vorgabe**: Sie gilt, bis auf der Seite zum ersten Mal ein Button angelegt, geändert, gelöscht oder eine Vorlage geladen wird. Ab dann gilt je Profil die Datei `buttons-live.json` bzw. `buttons-ptu.json` im Datenordner, und eine Änderung der Config-Liste wirkt nicht mehr. In der lokalen Config (`%APPDATA%\BlackHalo\config\local.json`) ersetzt `buttons` die Standardliste komplett:
+In der mitgelieferten Vorlage liegen die Knöpfe in **Ordnern**. Solange du nichts änderst, gilt die Vorlage des Profils:
 
-```json
-{
-  "modules": {
-    "controls": {
-      "buttons": [
-        { "id": "landing-gear", "label": "Fahrwerk", "key": "n" },
-        { "id": "eject", "label": "Aussteigen", "key": "y", "hold": 1500 },
-        { "id": "power", "label": "Energie", "key": "ralt+u" }
-      ]
-    }
-  }
-}
-```
+| Profil | Ordner | Knöpfe |
+|---|---|---|
+| LIVE | Start und Landung | Flugbereit `ralt+r`, Fahrwerk `n`, VTOL `k`, Landeanfrage `lalt+n`, Auto-Landung `n` (0,5 s halten) |
+| LIVE | Flug | SCM / NAV `b` (0,5 s halten), Entkoppelt `c`, Tempomat `lalt+c` |
+| LIVE | Schiff | Lichter `l`, Türen & Rampe `ralt+o`, Halterungen `ralt+k`, Scan-Modus `v`, Scan-Ping `tab`, Mining / Salvage `m`, Sitz verlassen `y` (1 s halten) |
+| LIVE | Energie | Schiff an/aus `u`, Triebwerke `i` |
+| LIVE | Abwehr | Täuschkörper `h` |
+| PTU | Steuerung | Fahrwerk `n`, Lichter `l`, NAV/SCM `b` (0,5 s halten), Scan-Modus `v`, jeweils mit Spiel-Aktion |
 
-- **`key`:** eine Taste oder Kombination mit `+`, höchstens 4 Tasten. Namen wie in Star Citizens Keybinds (US-Layout): `a`–`z`, `0`–`9`, `f1`–`f24`, `lalt`/`ralt`, `lctrl`/`rctrl`, `lshift`/`rshift`, `space`, `enter`, `tab`, `escape`, `up`/`down`/`left`/`right`, `np_0`–`np_9`, `np_add` usw. (vollständige Liste in `src/modules/controls/input/keys.ts`). Kurzformen: `alt`, `ctrl`/`strg`, `shift`, `esc`. Gesperrt sind Kombinationen, die Windows selbst verarbeitet statt Star Citizen: Alt+Tab, Alt+Esc, Alt+F4, Alt+Leertaste, Strg+Esc, Strg+Umschalt+Esc und Strg+Alt+Entf (auch mit rechter Alt-/Strg-Taste). Solche Buttons lehnt die Seite ab, in der Config oder einer Datei fallen sie mit Warnung im Log weg.
-- **US-Layout heißt:** Es zählt die Position der Taste, nicht die Beschriftung. Auf einer deutschen Tastatur ist `z` die Taste mit dem „Y“ und umgekehrt. Genau so erwartet es das Spiel.
-- **`hold`:** Taste so viele Millisekunden halten (für Aktionen, die im Spiel „halten“ verlangen). Ohne `hold` gibt es einen kurzen Druck (50 ms).
-- **Ziel:** Tasten gehen nur an `StarCitizen.exe`, fest eingebaut. Ein früher möglicher Eintrag `target.process` (z. B. `notepad.exe` zum Testen) wird ignoriert, das Log meldet das beim Start einmal als Warnung.
-- **`action`:** Aktionsname des Spiels (z. B. `v_lights`) für den Treiber `game-action`. Ein Knopf kann `key` und `action` zugleich haben. Der Name besteht aus Kleinbuchstaben, Ziffern und `_`.
-- **`state`:** Zeigt am Knopf einen Telemetrie-Wert an (nur Anzeige, löst nie etwas aus). Erlaubt sind die Felder aus `BUTTON_STATE_FIELDS` (`src/modules/controls/telemetry/model.ts`).
-- **`driver`:** `game-action` (Standard unter PTU: Befehle gehen über die Schnittstelle des Spiels, keine Tasten), `keys`/`auto` (unter Windows echte Tasten, sonst `mock`), `windows` oder `mock` (nur protokollieren). Es gibt **kein Ausweichen**: Ist das Spiel mit `game-action` nicht erreichbar, kommt eine Meldung, es werden nie ersatzweise Tasten gesendet. Ein Knopf ohne `action` lässt sich mit `game-action` nicht drücken.
-- **Gesperrte Aktionen:** `v_eject`, `v_emergency_exit`, `v_self_destruct` und jeder Name, der `eject`, `self_destruct` oder `emergency_exit` enthält, lassen sich nicht eintragen. Steht so eine Aktion in der Config, startet das Modul nicht; im Button-Dialog lehnt der Server sie ab. Die Sperre ist fest im Programm und gilt für jeden Treiber.
+Im Spiel bestätigt sind bisher `v`, `tab` und `b` halten; die übrigen Tasten bitte im Spiel prüfen. „Türen & Rampe“ hat im Spiel keine Standardtaste (Hinweis „Im Spiel belegen“): Belege im Spiel `ralt+o` oder trage hier deine eigene Taste ein.
+
+### Knöpfe, Ordner und Panels bearbeiten
+
+Auf der Seite liegen drei Arten von Elementen:
+
+- **Knöpfe** lösen etwas im Spiel aus. Sie liegen in einem Ordner oder lose auf der Seite.
+- **Ordner** sind Rahmen mit Titel, nur zum Sortieren. Klickst du auf den Titel, klappt der Ordner zu oder wieder auf. Das merkt sich jedes Gerät für sich; beim Bearbeiten sind alle Ordner offen.
+- **Panels** zeigen etwas an: **Rückmeldung** (die letzten Eingaben) und, nur unter PTU mit Telemetrie, **Instrumente** und **Schiff**.
+
+Mit **Bearbeiten** (oben rechts auf der Controls-Seite) richtest du die Seite ein. Solange das läuft oder ein Dialog offen ist, geht **nichts** ans Spiel. Auch ein Finger, der beim Beenden noch auf dem Bildschirm liegt, löst nichts aus; nach dem Loslassen bleiben die Knöpfe noch gut eine halbe Sekunde gesperrt. Oben erscheint eine Leiste:
+
+- **Fertig** speichert, **Abbrechen** verwirft alle Änderungen seit „Bearbeiten“.
+- **Auf Standard zurücksetzen** stellt nach einer Rückfrage die Vorlage wieder her, mit allen Plätzen (am Handy nur das Pfeil-Symbol). Das gilt sofort für alle Geräte; „Abbrechen“ holt das alte Layout nicht zurück.
+
+**Ungespeicherte Änderungen:** Wechselst du beim Bearbeiten auf eine andere Seite, fragt das Tool „Änderungen verwerfen?“. Mit **Weiter bearbeiten** bleibt alles, wie es ist, mit **Verwerfen** sind die Änderungen weg. Beim Schließen des Programmfensters kommt dieselbe Frage. Beim Neuladen oder Schließen im Browser fragt der Browser selbst nach; manche Handy-Browser (z. B. Safari auf dem iPhone) tun das nicht. **Nicht** gefragt wird bei „Beenden“ im Tray-Menü, beim Installieren eines Updates und beim Herunterfahren von Windows.
+
+Meldet „Fertig“ „Keine Verbindung zum PC“, sind deine Änderungen noch da: Verbindung prüfen und noch einmal „Fertig“ drücken.
+
+**Verschieben und Größe ändern** (am PC oder Tablet, nicht am Handy):
+
+- **Mit der Maus:** Knopf irgendwo anfassen und ziehen, Ordner und Panels an der Titelleiste. Die Ecke rechts unten ändert die Größe.
+- **Mit Finger oder Stift:** nur am Griff ziehen, dem kleinen Streifenmuster oben auf dem Knopf bzw. auf dem Titel. Sonst scrollt die Seite. Die Größe änderst du auch hier an der Ecke rechts unten.
+- Ein gestrichelter Rahmen zeigt, wo das Element landet. Alles rastet in kleinen Schritten von 5 Pixeln ein. Am Bildschirmrand scrollt die Seite mit, `Esc` bricht das Ziehen ab.
+- **In einen Ordner und heraus:** Knopf auf den Ordner ziehen bzw. daneben ablegen. Ein Ordner nimmt beim Verschieben seine Knöpfe mit und wird größer, wenn sie mehr Platz brauchen. Ordner und Panels passen nicht in einen Ordner.
+- **Es liegt nie etwas übereinander:** Ist der Platz belegt, rückt das andere Element nach unten. Lücken bleiben, wie du sie lässt.
+- **Mit der Tastatur:** Element mit `Tab` auswählen (nach dem Ziehen ist es schon ausgewählt). Die Pfeiltasten verschieben es, mit `Strg` ändern sie die Größe, zusammen mit `Umschalt` in großen Schritten (50 statt 5 Pixel). `Esc` macht die letzte Folge von Pfeiltasten rückgängig.
+
+**Knopf ändern:** Knopf anklicken oder antippen (oder Schraubenschlüssel). Im Dialog:
+
+- **Name:** höchstens 40 Zeichen.
+- **Taste:** eintippen oder **Aufnehmen** und die Taste bzw. Kombination auf der Tastatur drücken. `Esc` bricht die Aufnahme ab, ein Klick daneben auch; die bisherige Taste bleibt dann. Daneben steht die Taste der Vorlage („Standard: …“). Ohne Taste zeigt der Knopf „Taste fehlt“ und sendet keine Taste.
+- **Spiel-Aktion:** nur unter PTU. Aktionsname des Spiels, z. B. `v_lights`, nötig für den Treiber `game-action` (siehe unten).
+- **Auslösen:** **Tippen** (kurzer Druck) oder **Halten** (0,1 bis 10 Sekunden), für Aktionen, die im Spiel langes Drücken verlangen. Auch bei „Halten“ genügt Antippen: Das Tool hält die Taste für dich, und der Knopf füllt sich dabei von unten nach oben, auf allen verbundenen Geräten. Voll ist er, wenn die eingestellte Zeit um ist. Läuft vorher noch eine andere Taste, füllt er sich erst, wenn er dran ist. Tippst du währenddessen noch einmal, hält das Tool die Taste danach ein weiteres Mal. Klappt der Druck nicht, verschwindet die Füllung, und eine Meldung nennt den Grund.
+- **Symbol:** das Bild auf dem Knopf.
+- **Ordner:** in welchem Ordner der Knopf liegt, oder „Kein Ordner“.
+- **Größe:** Breite und Höhe als Zahl (nicht am Handy).
+- **Aussehen:** Rand, Farben und Leuchten, ganz unten zum Aufklappen (siehe unten).
+
+**Übernehmen** schließt den Dialog, gespeichert wird erst mit „Fertig“.
+
+**Kleine Knöpfe** haben beim Bearbeiten keinen Platz für Schraubenschlüssel und Papierkorb. Tippe oder klicke den Knopf dann einfach an: Im Dialog kannst du ihn ändern und mit „Löschen“ entfernen. Das betrifft Knöpfe unter 130 Pixel Breite oder 90 Pixel Höhe, auf Geräten mit Touchscreen schon unter 160 Pixel Breite. Auch in der normalen Ansicht zeigen sehr kleine Knöpfe weniger: Zusatzzeilen und Symbol fallen weg, Name und Taste bleiben.
+
+**Anlegen:** In der Leiste stehen **+ Knopf** (lose), **+ Ordner** und **+ Panel**. Das Neue kommt auf den ersten freien Platz. Das Plus in der Titelleiste eines Ordners legt einen Knopf in diesem Ordner an. „+ Panel“ holt ein gelöschtes Panel zurück; jedes gibt es nur einmal, sind alle da, ist der Knopf ausgegraut.
+
+**Ordner ändern:** Der Schraubenschlüssel in der Titelleiste ändert **Name**, **Kürzel** (2 bis 3 Zeichen) und **Aussehen**.
+
+**Aussehen von Knopf und Ordner:** Im Dialog unten auf „Aussehen“ klicken oder tippen. Eine Vorschau zeigt jede Änderung sofort.
+
+| Feld | Auswahl |
+|---|---|
+| Rand | Durchgezogen, Gestrichelt, Gestreift (schräge Streifen) |
+| Stärke | Dünn, Mittel, Dick |
+| Randfarbe | Standard, 12 fertige Farben oder eine eigene |
+| Leuchten | Aus, An (nach innen, in der Randfarbe) |
+| Hintergrund | Standard, 12 fertige Farben oder eine eigene |
+| Farbe beim Aufladen | Standard (Orange), 12 fertige Farben oder eine eigene; nur bei Knöpfen, die auf „Halten“ stehen |
+
+- **Lesbarkeit:** Auf eigenem Hintergrund wird die Schrift von selbst weiß oder schwarz. Größe und Platz ändern sich durch das Aussehen nicht.
+- **Für alle Knöpfe im Ordner übernehmen:** Das Häkchen gibt es, wenn der Knopf in einem Ordner liegt. Damit bekommen beim „Übernehmen“ alle Knöpfe im gewählten Ordner das Aussehen dieses Knopfs, auch die Farbe beim Aufladen. Was sie vorher hatten, wird ersetzt. Das gilt einmalig, spätere Knöpfe sind nicht betroffen.
+- **Ordner:** Das Aussehen gilt nur für den Ordner selbst, nicht für die Knöpfe darin.
+- **Aussehen zurücksetzen** stellt alle Felder wieder auf Standard.
+- **Hervorgehobene Knöpfe** (in der Vorlage „Flugbereit“, größer und mit orangen Warnstreifen): Ein eigenes Aussehen ersetzt die Warnstreifen, nach dem Zurücksetzen sind sie wieder da. Die Farbe beim Aufladen allein ändert daran nichts.
+- **Immer gleich** bleiben wichtige Anzeigen: gedrückt ist orange, ein Fehler rot. Ein Knopf, der nicht verfügbar ist oder keine Verbindung hat, verliert so lange seine eigenen Farben.
+
+Auch das Aussehen wird erst mit „Fertig“ gespeichert. Es gilt für alle Geräte, für LIVE und PTU getrennt.
+
+**Löschen:** Papierkorb am Element. Liegen in einem Ordner noch Knöpfe, fragt das Tool nach: **Knöpfe behalten** lässt sie lose an ihrem Platz, **Mit Knöpfen löschen** entfernt alles.
+
+**Grenzen:**
+
+| Element | Höchstens | Größe in Pixel |
+|---|---|---|
+| Knopf | 24 je Ordner, 48 ohne Ordner | 80 × 60 bis 800 × 600 |
+| Ordner | 12 | 200 × 140 bis 4000 × 4000, mindestens so groß wie der Inhalt |
+| Panel | jedes einmal | 200 × 120 bis 4000 × 2000 |
+
+Geht etwas nicht, sagt eine Meldung, warum.
+
+### Großer Bildschirm, kleiner Bildschirm, Handy
+
+Das Layout gilt **je Profil** (LIVE und PTU getrennt) für **alle Geräte** und wirkt nach „Fertig“ sofort, ohne Neustart. Jedes Gerät zeigt es passend zu seinem Platz:
+
+- **Genug Platz:** genau so, wie du es eingerichtet hast.
+- **Etwas zu schmal** (z. B. Laptop statt großem Monitor): alles gleichmäßig verkleinert. Bearbeiten geht auch so.
+- **Viel zu schmal** (z. B. Handy): alles untereinander, von oben nach unten und von links nach rechts, kleine Knöpfe zu zweit nebeneinander.
+
+Solange du die Vorlage nie bearbeitet hast, ordnet jeder Bildschirm sie selbst an. Beim ersten „Bearbeiten“ am großen Bildschirm übernimmt das Tool genau die Plätze, die du gerade siehst.
+
+**Am Handy** kannst du Elemente ändern, anlegen und löschen und einen Knopf im Dialog in einen anderen Ordner legen. Verschieben und Größe ändern geht dort nicht; die Plätze vom großen Bildschirm bleiben erhalten. Neues kommt ans Ende.
+
+### Mehrere Geräte und Sicherungen
+
+Nach einem Verbindungsabriss holt sich jedes Gerät den aktuellen Stand neu. Ändert ein anderes Gerät das Layout, während du bearbeitest, erscheint „Layout wurde auf einem anderen Gerät geändert.“ mit der Wahl „Neu laden“ oder „Meine Änderungen behalten“. Wechselt jemand währenddessen das **Profil**, gehen ungespeicherte Änderungen ohne Nachfrage verloren.
+
+Gespeichert wird auf dem PC in `%APPDATA%\BlackHalo\data\controls\layout-live.json` bzw. `layout-ptu.json` (bei `npm start` unter `data\controls\`). Vor jedem Speichern und Zurücksetzen bleibt der vorige Stand als `.bak` daneben liegen. Ist die Layout-Datei beschädigt, gilt beim Start die Sicherung, ist auch die unbrauchbar, die Vorlage.
+
+**Layouts aus einer Testversion mit Gruppen** übernimmt das Tool von selbst: Aus jeder Gruppe wird ein Ordner. Vor dem ersten Speichern oder Zurücksetzen legt es die alte Datei einmalig als `.v1` daneben (z. B. `layout-live.json.v1`) und überschreibt sie nie. Zurück zum alten Stand: Tool beenden, `layout-live.json` löschen und eine Kopie der `.v1`-Datei so nennen. Meldet eine noch offene Seite „Diese Seite ist veraltet“, lade sie neu.
+
+**Nach dem Update von 0.3.10 oder älter:** Eigene Buttons und Anordnungen von früher werden nicht übernommen, bitte neu anlegen. Die alten Dateien im selben Ordner (`buttons-live.json`, `buttons-ptu.json`, `layouts\`, `shapes.json`) benutzt das Tool nicht mehr; es ändert und löscht sie nicht.
+
+### Tasten, Treiber und Sperren
+
+- **Tastennamen:** eine Taste oder Kombination mit `+`, höchstens 4 Tasten. Namen wie in Star Citizens Keybinds (US-Layout): `a`–`z`, `0`–`9`, `f1`–`f24`, `lalt`/`ralt`, `lctrl`/`rctrl`, `lshift`/`rshift`, `space`, `enter`, `tab`, `escape`, `up`/`down`/`left`/`right`, `np_0`–`np_9`, `np_add` usw. (vollständige Liste in `src/modules/controls/input/keys.ts`). Kurzformen: `alt`, `ctrl`/`strg`, `shift`, `esc`.
+- **US-Layout heißt:** Es zählt die Position der Taste, nicht die Beschriftung. Auf einer deutschen Tastatur ist `z` die Taste mit dem „Y“ und umgekehrt. Genau so erwartet es das Spiel, und so trägt es auch „Aufnehmen“ ein.
+- **Gesperrte Kombinationen:** Alt+Tab, Alt+Esc, Alt+F4, Alt+Leertaste, Strg+Esc, Strg+Umschalt+Esc und Strg+Alt+Entf (auch mit rechter Alt-/Strg-Taste). Windows verarbeitet sie selbst statt Star Citizen. „Fertig“ meldet den Grund und speichert nicht.
+- **Treiber:** Unter LIVE sendet das Tool Tasten (`keys`). Unter PTU ist `game-action` der Standard: Befehle gehen über die Schnittstelle des Spiels, keine Tasten. Umschalten unter „Einstellungen“ im Kasten PTU. Es gibt **kein Ausweichen**: Ist das Spiel mit `game-action` nicht erreichbar, kommt eine Meldung, es werden nie ersatzweise Tasten gesendet. Ein Knopf ohne Spiel-Aktion lässt sich mit `game-action` nicht auslösen.
+- **Gesperrte Aktionen:** `v_eject`, `v_emergency_exit`, `v_self_destruct` und jeder Name, der `eject`, `self_destruct` oder `emergency_exit` enthält. Die Sperre ist fest im Programm und gilt für jeden Treiber; „Fertig“ meldet sie und speichert nicht.
 - **„nicht verfügbar“ am Knopf:** Das Spiel bietet die Aktion nicht an (Spielversion geändert oder Name falsch).
-- Feintuning, nur falls nötig: `tapMs` (Dauer eines kurzen Drucks), `comboGapMs` (Pause zwischen den Tasten einer Kombination), `focusSettleMs` (Wartezeit nach dem Wechsel ins Spiel).
 
-**So kommt der Tastendruck an:** Vor jedem Druck prüft das Tool, ob das Zielprogramm im Vordergrund ist, und holt es notfalls nach vorn (auch aus der Minimierung). Gelingt das nicht oder läuft es nicht, wird **nichts** gesendet, und die Oberfläche zeigt eine Meldung. Tasten landen nie in einem anderen Fenster. Mehrere Drücke laufen strikt nacheinander. Mehr als 5 wartende werden abgelehnt.
+**So kommt der Tastendruck an:** Vor jedem Druck prüft das Tool, ob Star Citizen im Vordergrund ist, und holt es notfalls nach vorn (auch aus der Minimierung). Gelingt das nicht oder läuft es nicht, wird **nichts** gesendet, und die Oberfläche zeigt eine Meldung. Tasten landen nie in einem anderen Fenster. Mehrere Drücke laufen strikt nacheinander. Mehr als 5 wartende werden abgelehnt.
 
 **Wichtig:** Läuft Star Citizen bzw. der RSI Launcher **als Administrator**, lässt Windows Tastendrücke von normalen Programmen nicht durch (ohne Fehlermeldung). Dann das Spiel normal starten, nicht als Administrator.
 
 Ein Knopfdruck ist genau eine Tastenaktion bzw. ein Befehl, wie bei einem Stream Deck. Keine Automatik, keine Wiederholungen, keine Verbindung zwischen Texterkennung und Tastendrücken. Das Tool liest keinen Spielspeicher, schleust nichts ins Spiel ein und ändert keine Spieldateien. Tasten gehen über die normale Windows-Schnittstelle (`SendInput`).
 
-### Buttons anlegen, ändern, löschen (je Profil)
+### Für Entwickler: lokale Config
 
-Buttons gelten je Profil (LIVE/PTU) für **alle Geräte** gleich: Ein Button, den man am Handy anlegt, erscheint auch am PC und am Tablet (an einem freien Platz). Wo er liegt und wie groß er ist, bleibt je Gerät (siehe unten). Alles geht nur im Bearbeiten-Modus (**Anordnen**); dabei wird **nie** etwas ans Spiel gesendet, auch nicht beim Erfassen einer Taste.
+Unter `modules.controls` in `%APPDATA%\BlackHalo\config\local.json`, wirkt nach einem Neustart:
 
-- **Neu:** **Element hinzufügen** → **Button**. Im Dialog:
-  - **Beschriftung:** 1 bis 40 Zeichen, reiner Text (keine Steuer- oder unsichtbaren Zeichen, auch keine, die wie Leerraum aussehen). Emoji gehen, auch zusammengesetzte wie 👨‍👩‍👧. Lange Beschriftungen kürzt der Button auf zwei bis drei Zeilen („…“), damit „Halten · 1,5 s“ darunter sichtbar bleibt.
-  - **Taste:** Namen eintippen (z. B. `n`, `lalt+n`, `f1`, `np_1`; Kurzformen wie `alt+n` oder `Strg+Entf` werden umgerechnet) oder **Taste drücken** antippen und die Taste bzw. Kombination auf der Tastatur drücken (am Handy mit Bluetooth-Tastatur). Unter dem Feld steht, was gesendet wird, z. B. „Gesendet wird `lalt+z` (gedrückt: Alt + Y)“: Es zählt die Position der Taste wie im Spiel (US-Layout), deshalb ist die deutsche „Y“-Taste `z`. **Esc** bricht die Erfassung ab (der Dialog bleibt offen); Tab, Alt und Entf lassen sich erfassen. Nicht sendbare Tasten (z. B. Windows-Taste) meldet das Feld. Ein Modifikator allein (z. B. nur `lalt`) geht auch: drücken und loslassen.
-  - **Halten (ms):** optional, 10 bis 10000; leer = kurzer Druck. Nötig für Aktionen, die im Spiel „lang drücken“ verlangen (z. B. Autolandung, NAV/SCM-Wechsel: 500 ms).
-  - **Zustand anzeigen:** optional, nur Anzeige aus der Telemetrie (z. B. Fahrwerk ausgefahren).
-  - **Spiel-Aktion:** optional, nur für den Treiber `game-action` (PTU), z. B. `v_lights`.
-  - **Symbol**, **Form** und, mit eingeschalteten experimentellen Funktionen, **Gestaltung** (Farben, Rand; siehe unten und [Button-Gestaltung](#button-gestaltung-experimentell)).
-- **Ändern:** Button anwählen, im Werkzeug darunter den **Stift**, oder Doppelklick, oder mit der Tastatur Enter bzw. F2. Änderungen gelten sofort für alle Geräte.
-- **Löschen:** Button anwählen und im Werkzeug den **Papierkorb** (oder Entf bzw. Rücktaste). Zwei Wege:
-  - **Nur auf diesem Gerät ausblenden:** Der Button verschwindet nur hier (z. B. am Handy, wenn der Platz knapp ist); andere Geräte behalten ihn. Gespeichert mit **Fertig**, **Abbrechen** holt ihn zurück. Wieder zeigen: **Element hinzufügen** → **Ausgeblendete Elemente** → **Einblenden**.
-  - **Überall löschen …:** löscht den Button im Profil für alle Geräte, nach einer Rückfrage. Das gilt sofort; **Abbrechen** holt ihn nicht zurück.
-- **Formen:** **Eckig** (Standard, abgeschrägte Ecke), **Schräg** (Parallelogramm), **Rund** (Kreis bei quadratischer Größe, sonst Pille) und **Abgerundet**. Geklickt wird nur innerhalb der sichtbaren Form; außerhalb (z. B. in den Ecken eines runden Buttons) passiert nichts. Platz und Überlappung rechnet die Anordnung weiter mit dem Rechteck um die Form, deshalb können sich zwei Buttons auch mit Formen nie überlagern. Einen Kreis bekommt man, indem man den Button quadratisch zieht (z. B. 12×12 Zellen = 144×144 px). Eigene Formen mit Aussparungen und Bögen: siehe [Eigene Button-Formen (experimentell)](#eigene-button-formen-experimentell).
-- **Höchstens 64 Buttons** je Profil.
+- **`buttons`:** ersetzt die Vorlage beider Profile durch einen einzigen Ordner „Knöpfe“ (höchstens 24 Knöpfe). Ein auf der Seite gespeichertes Layout geht vor. Ein Fehler in der Liste verhindert den Start von Controls, der Grund steht im Log.
 
-**Vorlagen** (**Vorlage laden …** in der Werkzeugzeile): fertige Sätze mit der **Standardbelegung** von Star Citizen (Tastatur):
+  ```json
+  {
+    "modules": {
+      "controls": {
+        "buttons": [
+          { "id": "landing-gear", "label": "Fahrwerk", "key": "n" },
+          { "id": "exit-seat", "label": "Sitz verlassen", "key": "y", "hold": 1000 }
+        ]
+      }
+    }
+  }
+  ```
 
-| Vorlage | Buttons |
-|---|---|
-| Flug & Landung | Fahrwerk `n`, Landeerlaubnis `lalt+n`, Autolandung `n` (500 ms halten), VTOL `k`, Lichter `l`, Flugbereit `ralt+r`, Energie an/aus `u`, Entkoppelt `c`, NAV/SCM `b` (500 ms halten), Sternenkarte `f2` |
-| Kampf | Gimbal-Modus `g`, Zielart wechseln `ralt+g`, Täuschkörper `h`, Störsender `j`, Raketen +1 `g` (im Raketenmodus), Raketen zurück `lalt+g`, Ziel lösen `lalt+t`, Schilde an/aus `o`, Waffen an/aus `p`, Energie Waffen + `f5`, Energie Schilde + `f7`, Energie zurück `f8` |
-| Mining | Mining-Modus `m`, Scan-Modus `v`, Radar-Ping `tab`, Modul 1–3 `lalt+1`–`lalt+3`, Fracht abwerfen `lalt+j`, Lichter `l` |
-| Salvage & Fracht | Salvage-Modus `m`, Scan-Modus `v`, Gimbal-Modus `g`, Gimbal zurück `lalt+g`, Alle Köpfe `lalt+s`, Kopf links/rechts `lalt+a`/`lalt+d`, Strahl links/rechts `ralt+a`/`ralt+d`, Zerbrechen `ralt+w`, Zersetzen `ralt+s`, Halterungen `ralt+k` |
-
-- **Hinzufügen** ergänzt nur, was fehlt: Ein Button mit derselben Spiel-Aktion (oder derselben Taste, wenn einer keine Aktion hat) wird übersprungen.
-- **Ersetzen …** löscht nach einer Rückfrage alle Buttons des Profils (auf allen Geräten) und legt die der Vorlage an.
-- Neue Buttons bekommen freie Plätze ohne Überlappung, zusammen als geschlossener Block in Reihen (nicht einzeln in Lücken verteilt). Nach **Ersetzen** liegen sie wie bei der automatischen Anordnung oben links, wenn dort Platz ist, sonst als Block darunter bzw. daneben. Die Anordnung wird wie immer mit **Fertig** gespeichert; andere Geräte legen neue Buttons genauso ab.
-- Quelle der Belegung: die Standard-Belegungsdatei des Spiels (`defaultProfile.xml`) aus Star Citizen 4.10.2, gegengeprüft mit 4.7; Details in `src/modules/controls/data/presets.json`. **Nicht** in den Vorlagen, weil standardmäßig auf der Maus oder nicht eindeutig: Quantum-Sprung (linke Maustaste lang), Mining-Laser und Laserart (Maus), Raketen abfeuern (Maus), Andocken (`ralt+n` ist zugleich „Ladezone anfragen“), Ziele durchschalten (gleiche Taste für Weiter und Zurücksetzen), Türen (standardmäßig ohne Taste). Wer die Belegung im Spiel geändert hat, passt die Tasten danach im Button-Dialog an.
-
-### Controls-Seite frei anordnen (je Gerät)
-
-Auf der Seite „Controls“ ist die ganze Fläche unter dem Seitenkopf frei belegbar, ähnlich wie in einem CAD-Programm, am PC, am Tablet und am Handy. Jeder Button, die **Rückmeldung** und unter PTU mit Telemetrie die **Instrumente** (Statuszeile und Anzeigen) und das **Schiff** sind eigene Rechtecke, die sich frei verschieben und in der Größe ändern lassen. Dazu kommen **Überschriften** und **Trennlinien** zum Gliedern, experimentell auch **Gruppenrahmen** (siehe [Gruppenrahmen](#gruppenrahmen-experimentell)). Der Inhalt passt sich an die Größe an; ist ein Rechteck zu klein, scrollt sein Inhalt.
-
-Die Anordnung ändert nur Lage und Aussehen. Welche Taste oder Aktion ein Button auslöst, steht in der Button-Liste des Profils (siehe oben, gilt für alle Geräte); ausgeblendete Buttons gehören zur Anordnung des Geräts.
-
-**Anordnen** (oben rechts) startet den Bearbeiten-Modus. Ein feines Raster (12 px, jede zweite Linie etwas kräftiger) wird sichtbar, alles rastet darauf ein. Beim Ziehen bleibt ein Element an seiner Zelle, bis man es ein paar Pixel weiter bewegt; so springt es bei einem ruhenden Finger nicht hin und her. Im Bearbeiten-Modus wird **nie** etwas gesendet, auch nicht per Klick, Antippen oder Enter. **Fertig** speichert, **Abbrechen** verwirft alles seit dem Start des Bearbeitens.
-
-- **Verschieben mit der Maus:** Element irgendwo anfassen und ziehen. **Größe:** am rechten Rand, am unteren Rand oder an der Ecke unten rechts ziehen.
-- **Verschieben per Touch (Handy, Tablet):** am Griff oben links (⠿) ziehen oder das Element etwa eine halbe Sekunde gedrückt halten, bis es orange umrandet ist, und dann ziehen. Einfach wischen scrollt die Seite wie gewohnt, auch im Bearbeiten-Modus. **Größe per Touch:** Element antippen (es wird orange umrandet), dann erscheinen am rechten Rand, am unteren Rand und an der Ecke große Griffe, die etwas über den Rand ragen. Sie erscheinen nur am gewählten Element, damit sie keine Nachbarn verdecken. Am Handy und Tablet bleibt beim Ziehen alles innerhalb der Bildschirmbreite.
-- **Tastatur:** Element mit Tab wählen, Pfeiltasten verschieben (die Seite scrollt mit), mit Umschalt ändern sie die Größe. Entf löscht (bei Buttons mit der Frage „ausblenden oder überall löschen“), Enter oder F2 bearbeitet einen Button, den Text einer Überschrift bzw. Titel und Stil eines Gruppenrahmens, R dreht eine Linie. An einem Gruppenrahmen verschieben die Pfeiltasten den Rahmen samt Inhalt.
-- **Am Rand automatisch scrollen:** Zieht man ein Element an den oberen, unteren, linken oder rechten Rand des Fensters, scrollt es mit, je näher am Rand, desto schneller; beim Loslassen hört es auf. Nach rechts und unten wächst die Fläche dabei mit. Ein Element, das schon nahe am Rand liegt, nur anzufassen, scrollt noch nicht: Erst wenn man es ein Stück auf den Rand zu bewegt.
-- Elemente dürfen sich nie überlappen (auch Überschriften und Linien nicht) und nicht links oder oben aus der Fläche ragen: Die Vorschau wird dann rot, beim Loslassen springt das Element zurück. So können nie zwei Buttons gleichzeitig getroffen werden.
-- Grenzen (eine Zelle = 12 px): Buttons mindestens 8×6 Zellen (96×72 px), Panels mindestens 16×12, Überschriften 6×2 bis 160×8, alles höchstens 160×120 Zellen; Gruppenrahmen 12×10 bis 160×200.
-- **Ab 0.3.10 (feineres Raster):** Gespeicherte Anordnungen werden beim ersten Laden auf das 12-px-Raster umgerechnet, ohne dass sich etwas verschiebt; die alte Datei bleibt beim ersten Speichern als Kopie (`…json.v1`) liegen, damit man zu 0.3.9 zurückkehren kann (dazu im Ordner `layouts` die Datei `…-live.json.v1` bzw. `…-ptu.json.v1` in `….json` umbenennen; Änderungen seit 0.3.10 fehlen dann). Ein Browser-Tab, der noch mit einer älteren Version offen ist, kann nicht mehr speichern („veraltet“): Seite neu laden.
-
-Werkzeuge in der Zeile unter dem Kopf (am Handy seitlich wischen):
-
-- **Element hinzufügen:** „Button“ (siehe oben), „Überschrift“ (Text eingeben, z. B. „Start & Landung“, höchstens 60 Zeichen), „Trennlinie“, „Gruppenrahmen“ (nur mit eingeschalteten experimentellen Funktionen, siehe [Gruppenrahmen](#gruppenrahmen-experimentell)) oder „Ausgeblendete Elemente“ (auf diesem Gerät ausgeblendete Buttons und Panels wieder einblenden). Das neue Element erscheint an einer freien Stelle im sichtbaren Bereich. Wählt man ein Element an, erscheint seine Werkzeugleiste: an einer Überschrift **Text ändern** (auch Doppelklick), an der Linie **Drehen** (waagerecht/senkrecht), an einem Button **Bearbeiten**, dazu jeweils **Löschen**. Die Leiste liegt nie auf einem anderen Element: bei großen Elementen innen oben rechts, sonst daneben auf freier Fläche (unten, oben, rechts oder links), und wenn ringsum alles belegt ist (z. B. ein kleiner Button in der Aussparung einer eigenen Form) kompakt mit kleinen Knöpfen innen. Ein Tippen auf die Leiste trifft so nie das Element darunter. Panels (Rückmeldung, Instrumente, Schiff) haben keine Leiste, verschwinden aber mit **Alles löschen**. Eine Linie ändert ihre Länge am Griff an ihrem Ende. Höchstens 100 Überschriften und Linien.
-- **Vorlage laden …:** Buttons mit der Standardbelegung des Spiels (siehe oben).
-- **An Breite anpassen:** streckt oder staucht alle Elemente waagerecht auf die Breite dieses Fensters (Höhen bleiben, Abstände zwischen Buttons auch); was danach überlappen würde, rutscht mit Abstand nach unten. Ist das Fenster viel schmaler (z. B. eine PC-Anordnung auf dem Handy), wird stattdessen neu angeordnet: in der bisherigen Reihenfolge, zwei Buttons je Reihe, Überschriften und Linien über die ganze Breite, Panels in ihrer normalen Größe darunter. Praktisch nach einem Wechsel der Fenstergröße oder nach dem Übernehmen von einem anderen Gerät. Ohne diesen Knopf bleiben gespeicherte Positionen beim Ändern der Fenstergröße, wie sie sind; ist die Anordnung breiter als das Fenster, lässt sich die Fläche seitlich scrollen (die Seite selbst bleibt so breit wie das Fenster), und **Fertig** fragt vor dem Speichern nach.
-- **Von Gerät übernehmen …:** listet die gespeicherten Anordnungen der anderen Geräte (Name, Zeitpunkt, Anzahl der Elemente) und kopiert die gewählte hierher. Buttons, die es hier nicht gibt, fallen weg; neue bekommen einen freien Platz. Dort lässt sich auch die **gespeicherte Anordnung eines anderen Geräts löschen** (zweimal tippen: „Löschen“, „Wirklich löschen?“), z. B. von einem alten Handy.
-- **Zurücksetzen:** nach einer Rückfrage wieder die automatische Anordnung für dieses Gerät (Überschriften, Linien und Gruppenrahmen werden entfernt, ausgeblendete Buttons und Panels wieder gezeigt). Sie richtet sich danach wieder nach der Fensterbreite.
-- **Alles löschen:** leert nach einer Rückfrage die Arbeitsfläche dieses Geräts, um neu anzufangen. Buttons und Panels werden hier nur ausgeblendet (die Buttons selbst, ihre Tasten und eigene Formen bleiben erhalten, andere Geräte behalten ihre Anordnung), Überschriften, Trennlinien und Gruppenrahmen werden gelöscht. Zurückholen einzeln über **Element hinzufügen** → **Ausgeblendete Elemente**. Wie alles hier erst mit **Fertig** gespeichert; **Abbrechen** holt alles zurück. Die leere Fläche bleibt auch nach dem Neuladen leer; ein später (z. B. an einem anderen Gerät) neu angelegter Button erscheint darauf allein.
-- **Gerät:** Name dieses Geräts, mit dem Stift änderbar (höchstens 40 Zeichen). Vorgeschlagen wird z. B. „PC (Desktop-App)“, „Android-Handy“, „iPad“. Der Name erscheint in der Liste „Von Gerät übernehmen“.
-
-Alles aus dieser Liste wird erst mit **Fertig** gespeichert. Ausnahme: Anlegen, Ändern und „Überall löschen“ von Buttons sowie Vorlagen gelten sofort für das ganze Profil (nur ihre Plätze auf diesem Gerät kommen mit **Fertig**).
-
-**Automatische Anordnung:** Ohne eigene Anordnung verteilt die Seite die Elemente nach der Fensterbreite: Buttons oben in Reihen (am Handy zwei nebeneinander), darunter Instrumente und Schiff (nebeneinander, wenn Platz ist), die Rückmeldung rechts daneben oder darunter.
-
-**Je Gerät:** Die Anordnung gilt nur für das Gerät, auf dem sie eingerichtet wurde (PC-Fenster, Tablet, Handy, zweiter Bildschirm), und je Profil (LIVE/PTU). Jedes Gerät hat eine zufällige Kennung: Die Desktop-App merkt sie sich in ihren Einstellungen (`%APPDATA%\BlackHalo\desktop.json`, `deviceId`), deshalb findet das PC-Fenster seine Anordnung auch nach einem Wechsel des Server-Ports wieder. Handy und Browser behalten die Kennung im Browser-Speicher.
-
-- Im Browser geht die Kennung verloren, wenn die Website-Daten gelöscht werden, privat gesurft wird oder die Adresse wechselt (anderer Name, andere IP oder anderer Port, z. B. `http://192.168.…:3000` statt `:3001`). Das Gerät beginnt dann mit der automatischen Anordnung; die alte Anordnung liegt aber noch auf dem PC: **Anordnen**, **Von Gerät übernehmen …**, alten Eintrag wählen, **Fertig**. Danach kann der alte Eintrag gelöscht werden. Erlaubt der Browser gar keinen Speicher, sagt der Bearbeiten-Modus das in einem Hinweis.
-
-**Bleibt über Updates erhalten:** Gespeichert wird auf dem PC im Datenordner, nicht im Programmordner: `%APPDATA%\BlackHalo\data\controls\layouts\<Kennung>-live.json` bzw. `-ptu.json` (bei `npm start` unter `data\controls\layouts\`), je Gerät und Profil eine Datei mit Name, Zeitpunkt, Positionen, Überschriften, Linien, Gruppenrahmen und ausgeblendeten Buttons und Panels. Die Buttons selbst liegen je Profil in `%APPDATA%\BlackHalo\data\controls\buttons-live.json` bzw. `buttons-ptu.json` (ebenfalls mit `.bak`). Der vorherige Stand bleibt jeweils als `.bak` daneben liegen; ist die Datei beschädigt, gilt die Sicherung, sonst die automatische Anordnung. Kommen neue Buttons hinzu (auf einem anderen Gerät angelegt), rücken sie auf den ersten freien Platz; Einträge zu gelöschten Buttons werden ignoriert. Gespeichert werden höchstens 200 Dateien; ist die Grenze erreicht, kann nur ein neues Gerät nicht mehr speichern (alte Geräte unter „Von Gerät übernehmen …“ löschen). Button-IDs in der Config sind frei wählbar, auch `log` oder `ship`: Die festen Elemente heißen in der Datei `@log`, `@telemetry` und `@ship`.
-
-### Gruppenrahmen (experimentell)
-
-Ein Gruppenrahmen ist ein Rahmen mit Titel (z. B. „Start und Landung“) um zusammengehörige Buttons, Panels, Überschriften und Linien. Er liegt im Hintergrund und löst selbst nie eine Taste aus. Vor allem am Handy praktisch: Im normalen Modus klappt ein Tippen auf die Titelleiste den Rahmen ein, dann bleibt nur die Titelleiste stehen.
-
-- **Anlegen:** nur mit **Einstellungen → Allgemein → Experimentelle Funktionen** an. **Anordnen** → **Element hinzufügen** → **Gruppenrahmen**, Titel (höchstens 40 Zeichen) und **Rahmenstil** wählen: **Durchgezogen**, **Gestrichelt** oder **Warnstreifen** (orange-schwarz). Der neue Rahmen kommt auf eine leere Stelle im sichtbaren Bereich, höchstens 20 je Gerät und Profil.
-- **Inhalt:** Ein Element gehört zum Rahmen, wenn es ganz darin unter der Titelleiste liegt. Hinein- und herausziehen wie gewohnt. Halb hinein, auf die Titelleiste oder über den Rand geht nicht (Vorschau rot, Meldung „… ganz in einem Rahmen oder ganz außerhalb, nie halb darin“). Mit den Pfeiltasten springt ein Element am Rahmenrand deshalb in einem Schritt ganz hinein bzw. ganz hinaus (wenn dort frei ist). Rahmen überlappen sich nie und liegen nie ineinander.
-- **Verschieben:** am Griff oben links oder an der Titelleiste ziehen (am Handy: Griff, oder Titelleiste lange drücken) bzw. Pfeiltasten. Der ganze Inhalt wandert mit. Das Ziel muss frei sein: Ein Rahmen schluckt beim Verschieben nie fremde Elemente.
-- **Größe:** an Rand oder Ecke ziehen bzw. Umschalt + Pfeiltasten. Kleiner geht nur, solange kein Inhalt abgeschnitten wird („Größe nicht übernommen: Inhalt des Rahmens würde abgeschnitten …“). Zieht man ihn größer, sodass ein Element ganz darin liegt, gehört es danach dazu; mit Umschalt + Pfeiltasten wächst er dafür in einem Schritt, bis ein angeschnittenes Element ganz darin liegt. Am Handy liegen die großen Größen-Griffe des gewählten Rahmens außen nur dort, wo nichts anderes liegt, sonst innen am Rand. Beim Anordnen ist der Titel gekürzt, solange die Werkzeuge zu sehen sind; der volle Titel steht im Tooltip.
-- **Titel und Stil ändern:** Stift in der Titelleiste, Doppelklick oder Enter/F2. **Löschen:** Papierkorb oder Entf; nur der Rahmen verschwindet, der Inhalt bleibt liegen („Abbrechen“ holt ihn zurück).
-- **Einklappen** (nur im normalen Modus, auf allen Geräten): Titelleiste antippen bzw. anklicken (der Pfeil zeigt den Zustand). Der Inhalt ist dann verborgen, nicht antippbar und nicht per Tab erreichbar. Was darunter liegt, rückt nur nach oben, wenn dabei garantiert nichts überlappt, also wenn neben dem Rahmen in diesen Zeilen nichts anderes liegt; sonst bleibt der Platz frei. Eingeklappt ist nur eine Ansicht dieses Browsers (je Profil im Browser-Speicher, übersteht Neuladen); die gespeicherte Anordnung ändert sich nicht, andere Geräte sehen den Rahmen offen. Beim **Anordnen** ist immer alles ausgeklappt.
-- **Schalter aus:** Vorhandene Rahmen bleiben sichtbar und lassen sich weiter einklappen, verschieben, in der Größe ändern und löschen (auch mit **Alles löschen**). Neue Rahmen anlegen und Titel oder Stil ändern geht nicht; der Server lehnt das ebenfalls ab. Schaltet jemand den Schalter aus, während hier angeordnet wird, verschwinden noch nicht gespeicherte neue Rahmen (ihr Inhalt bleibt), Titel und Stil gehen auf den gespeicherten Stand zurück, und ein offener Rahmen-Dialog schließt sich mit einem Hinweis. **Fertig** wird danach nicht wegen der Rahmen abgelehnt. Beim **Übernehmen** von einem anderen Gerät werden dessen Rahmen dann weggelassen.
-- **Ältere Version (0.3.8):** zeigt die Rahmen nicht, der Inhalt bleibt an seinem Platz. Speichert man dort, sind die Rahmen weg.
-
-### Eigene Button-Formen (experimentell)
-
-Nur mit **Einstellungen → Allgemein → Experimentelle Funktionen** an. Damit lassen sich eigene Umrisse zeichnen, z. B. ein Button mit schrägem Dach, rundem Rand rechts und einer Aussparung unten links, in die ein kleinerer Button passt. Die Formen liegen in einer **Bibliothek für LIVE und PTU** (höchstens 50) und gelten auf allen Geräten.
-
-**Wo:** im Bearbeiten-Modus (**Anordnen**) unter **Element hinzufügen** → **Formen verwalten …**, und im Button-Dialog unter **Form** → **Eigene Form …**. Ohne den Schalter sind beide Einträge weg.
-
-**Formen verwalten:** Liste mit Vorschau, Name, Größe und wie viele Buttons die Form benutzen. **Neue Form …**, **Bearbeiten**, **Duplizieren** (Name „… (Kopie)“), **Umbenennen** und **Löschen**. Eine Form, die noch ein Button benutzt, lässt sich nicht löschen; die Liste nennt dann diese Buttons (erst dort eine andere Form wählen).
-
-**Der Editor** (am Handy ganzer Bildschirm, sonst ein großes Fenster):
-
-- **Rahmen** Breite × Höhe in Zellen (2 bis 32; eine Zelle ist bei einem Button in Rahmengröße 24 px), mit Raster: kräftige Linien für ganze Zellen, schwache für halbe. Punkte rasten auf **½ Zelle** ein (12 px, wie das Raster der Arbeitsfläche), Punkte und Bögen bleiben immer im Rahmen. **Einpassen** legt den Rahmen eng um die Form; gespeichert wird ohnehin der engste Rahmen. Ein Wert, der nicht geht (keine ganze Zahl, außerhalb 2 bis 32 oder kleiner als die Form), wird nicht übernommen; ein Hinweis unter der Zeichenfläche sagt, warum.
-- **Eckpunkte** (große Quadrate) mit Maus oder Finger ziehen. Liegen Griffe dicht beieinander (am Handy liegen zwei halbe Schritte enger als ein Fingerabdruck), nimmt der Editor den Griff, der dem Finger bzw. Mauszeiger **am nächsten** liegt; im Zweifel den Eckpunkt. Mit der Tastatur: Punkt mit Tab wählen, **Pfeiltasten** verschieben ihn um ½ Zelle, **Umschalt+Pfeiltasten** um eine ganze Zelle, **Entf** (oder Rücktaste) löscht ihn (mindestens 3 Punkte bleiben, höchstens 32).
-- **Zoom:** **+** und **−** in der Werkzeugzeile (am Desktop auch Strg+Mausrad) vergrößern die Zeichenfläche in Stufen ×1, ×1,5, ×2 und ×3, der Knopf daneben passt sie wieder ein. Vergrößert lässt sich die Ansicht mit dem Finger auf einer freien Stelle verschieben (mit der Maus: auf einer freien Stelle ziehen). Am Handy steht darunter „Für feine Punkte vergrößern (+)“: Bei großen Rahmen (z. B. 32 × 32) liegen halbe Schritte nur wenige Pixel auseinander. Der Zoom ändert nur die Ansicht, nicht die Form.
-- **Kanten:** Der kleine Griff in der Mitte einer Kante fügt beim Ziehen einen neuen Punkt ein (eine Kante von ½ Zelle lässt sich nicht mehr teilen: „Kante zu kurz zum Teilen“; sie trägt höchstens einen kleinen Halbkreis). **Linie / Bogen** in der Werkzeugzeile (oder Doppelklick bzw. zweimal Antippen auf den Griff) macht aus der gewählten Kante einen Bogen; dessen Griff liegt dann am Scheitel und ändert beim Ziehen die Wölbung (nach außen oder innen, höchstens ein Halbkreis). Bei gewähltem Bogen ändern die Pfeiltasten die Wölbung. Ein Bogen reicht höchstens bis an den Rahmen: Liegt die Kante am Rahmen, wird der Rahmen beim Umschalten auf Bogen passend größer; für mehr Wölbung den Rahmen vergrößern (der Editor sagt Bescheid, wenn der Rahmen begrenzt). **Esc** während des Ziehens bricht den Zug ab.
-- **Rückgängig / Wiederholen:** Knöpfe in der Werkzeugzeile oder **Strg+Z**, **Strg+Y** bzw. **Strg+Umschalt+Z**.
-- **Vorlage:** Rechteck, Schräg, Rund, Abgerundet, jeweils so groß wie der Rahmen. Ersetzt den Entwurf, Rückgängig holt ihn zurück.
-- **Beschriftung** (wo Symbol, Taste und Text stehen): **Automatisch** (größtes Rechteck aus ganzen 24-px-Blöcken in der Form, darin wie bei normalen Buttons; bei ungerader Größe wie bei der nächstkleineren geraden, mitgestreckt, damit Symbol und Text beim Ziehen nicht hin und her springen), **Eigenes** (ein Beschriftungsfeld verschieben und in der Größe ändern, nur innerhalb der Form) oder **Frei** (ab Controls 0.8.0, siehe unten).
-- **Frei:** Symbol, Text und Taste sind drei eigene Kästchen auf der Zeichenfläche (Symbol orange, Text hell, Taste grau). Beim Umschalten starten sie dort, wo die automatische Anordnung sie hinstellt. **Ziehen** verschiebt ein Kästchen, der kleine Griff **rechts unten** am gewählten Kästchen ändert die Größe; alles rastet auf **¼ Zelle** ein. Mit der Tastatur: Kästchen mit **Tab** wählen, **Pfeiltasten** verschieben um ¼ Zelle, **Umschalt+Pfeiltasten** ändern Breite bzw. Höhe (links oben bleibt). Die Kästchen werden mit dem Button mitgestreckt, die Lage passt also bei jeder Buttongröße. In der Gruppe **Freie Platzierung** daneben: **Kästchen** wählen, **Symbolgröße** und **Textgröße** (Auto passt sich dem Kästchen an, S/M/L sind feste Größen), **Textausrichtung** (Links, Mitte, Rechts), **Zeilen** (1 oder 2) und **Taste anzeigen** (aus: keine Taste auf dem Button, sie bleibt aber für Screenreader genannt; wieder an: an der letzten Stelle). **Gelbe Hinweise** (Speichern bleibt möglich): zwei Kästchen überdecken sich, ein Kästchen ragt aus der Form (der Teil außerhalb wird abgeschnitten) oder eine feste Textgröße ist höher als ihr Kästchen (auch: passt nur ohne die Zeile „Halten · 1,5 s“ bzw. den Zustand darunter). Der Text wird dann nicht angeschnitten, sondern kleiner dargestellt. **Rot** (Speichern gesperrt): ein Kästchen liegt außerhalb des Rahmens, den die Form am Ende hat (z. B. nach dem Vergrößern des Rahmens neben dem Umriss). Wird der Rahmen kleiner oder eingepasst, rücken die Kästchen hinein, ein Hinweis sagt das. Text steht nie über sein Kästchen hinaus: Was nicht passt, wird mit „…“ gekürzt. Halten („Halten · 1,5 s“) und Zustände stehen klein unter dem Text im Textkästchen. Vorlagen behalten die Kästchen.
-- **Vorschau** (unter der Zeichenfläche) zeigt den Button so wie auf der Fläche: beim Bearbeiten mit Beschriftung, Symbol, Taste und Größe des ersten Buttons im laufenden Profil, der die Form benutzt, bei „Neue Form …“ aus dem Button-Dialog mit dessen Angaben, sonst mit „Landeerlaubnis“. **Rot** sind die 12-px-Zellen, die ein Button mit dieser Form in Rahmengröße auf der Arbeitsfläche belegt: Dort darf kein anderes Element liegen; in den freien Zellen (z. B. der Aussparung) schon. Jede Zelle, die die Form anschneidet, zählt ganz; eine schräge Kante gibt deshalb keine Zelle frei, eine Stufe von ½ Zelle schon. **Ältere Version:** Formen mit halben Punkten kennt erst 0.3.10. Wer auf 0.3.9 zurückgeht, verliert diese Formen beim nächsten Speichern einer Form (die übrigen bleiben).
-- Ist die Form ungültig (z. B. Kanten kreuzen sich, zu schmal) oder fehlt der Name, steht der Grund unter der Zeichenfläche und **Speichern** ist gesperrt. Ist der Name schon vergeben, sagt das der Editor nach **Speichern** und bleibt offen.
-- **Abbrechen**, das X oder **Esc** schließen; mit ungespeicherten Änderungen kommt vorher „Ungespeicherte Änderungen verwerfen?“. **Speichern** und **Abbrechen** stehen immer sichtbar unten im Fenster.
-
-**Benutzen:** Button bearbeiten → **Form** → **Eigene Form …** → Form wählen (oder **Neue Form …**, die danach gleich gewählt ist) → **Speichern**. Der Button ist so groß wie vorher; die Form wird auf seine Größe gestreckt. Größe ändern geht wie immer am Rand; die belegten Zellen werden dabei neu berechnet, und wo sie auf ein anderes Element träfen, kommt „Geht nicht“. Einen anderen Button zieht man einfach in die Aussparung; neue Buttons nutzen freie Aussparungen auch beim automatischen Platzieren. Beim gewählten Button mit eigener Form zeigt eine rote Linie, welche Zellen er belegt. Geklickt wird nur innerhalb der Form: Ein Tipp in die Aussparung trifft den Button, der dort liegt, nie beide.
-
-**Änderungen an einer benutzten Form** gelten sofort für alle Buttons damit, auf allen Geräten. Würde die geänderte Form in einer gespeicherten Anordnung (irgendeines Geräts) ein anderes Element überdecken, fragt der Editor „Form überdeckt andere Elemente“; **Betroffene Elemente neu platzieren** schiebt nur diese Elemente an einen freien Platz, die Buttons mit der Form bleiben liegen. Ist auf der Fläche für ein betroffenes Element kein freier Platz mehr (nur bei sehr voll gepackten Anordnungen), sagt die Meldung, welches Element auf welchem Gerät es ist; dann erst in der Anordnung Platz schaffen (ausblenden, verkleinern) oder eine kleinere Form wählen. Das gilt genauso für eine neue Form im Button-Dialog.
-
-**Schalter aus:** Die Einträge verschwinden sofort, ohne neu zu laden. Buttons mit eigener Form behalten sie und werden weiter so gezeigt und bedient; im Button-Dialog bleibt die aktuelle eigene Form wählbar, eine andere aber nicht. Ist der Editor beim Ausschalten offen, schließt er sich mit einem Hinweis, **ungespeicherte Änderungen gehen dabei verloren**.
-
-Solange der Editor oder ein Dialog offen ist, wird nie etwas ans Spiel gesendet, und Tasten im Editor gehen nicht an die Arbeitsfläche. Gespeichert wird in `%APPDATA%\BlackHalo\data\controls\shapes.json` (mit `.bak`).
-
-### Button-Gestaltung (experimentell)
-
-Nur mit **Einstellungen → Allgemein → Experimentelle Funktionen** an (ab 0.3.10). Im Button-Dialog steht dann unter **Form** der aufklappbare Abschnitt **Gestaltung**: Fläche, Rand, Symbol und Text lassen sich einfärben, dazu Randstärke, Randstil und Leuchten. Ohne Einstellung sieht der Button aus wie immer.
-
-- **Vorschau** oben zeigt den Button in seiner Form und Größe, mit den aktuellen Angaben. Darunter **Normal | Gedrückt | Fokus | Nicht verfügbar**: So sieht man, dass jeder Zustand erkennbar bleibt. Die Vorschau ist nur ein Bild, sie sendet nie etwas.
-- **Farben** (je Zeile Fläche, Rand, Symbol, Text): **Standard**, eines der 12 Palettenfelder (vier dunkle Farben für die Fläche, acht helle für Rand, Symbol und Text; Name beim Darüberfahren bzw. für Screenreader) oder **Eigene** mit Farbwähler oder Eingabe `#rrggbb` (z. B. `#4fb3ff`; ohne Eingabe gilt die Farbe, die der Farbwähler zeigt). Ist nur die Fläche gesetzt, wählt die App Text und, wenn nötig, Symbol automatisch hell oder dunkel, damit alles lesbar bleibt.
-- **Rand:** Stärke **Standard** (1 px wie ohne Gestaltung), **Kein**, **Dünn 1 px**, **Mittel 2 px**, **Dick 4 px**; Stil **Durchgezogen**, **Gestrichelt**, **Gepunktet**; **Leuchten** in Randfarbe. Der Rand und das Leuchten liegen immer innen im Button, er wird dadurch nicht größer und belegt keine weiteren Zellen. Das gilt für jede Form, auch Schräg, Rund und eigene Formen.
-- **Gelbe Hinweise** erscheinen, wenn Text oder Symbol schlecht lesbar sind, der Rand kaum zu sehen ist, der Button ohne Rand im Hintergrund verschwindet oder die Fläche dem Orange von „gedrückt“ ähnelt. Speichern geht trotzdem. Mit Palettenflächen gibt es keine Hinweise.
-- **Gestaltung zurücksetzen** stellt alles auf Standard.
-
-Beim Drücken wird jeder Button wie gewohnt orange (mit dunklem Rand), beim Fokus mit der Tastatur bekommt er einen hellen Doppelring, „nicht verfügbar“ zeigt zusätzlich eine Schraffur. Hinweise wie „Halten · 1,5 s“ oder der Zustand aus der Telemetrie stehen auf einer eigenen Fläche auf einem dunklen Schild, damit sie lesbar bleiben.
-
-**Schalter aus:** Gestaltete Buttons bleiben so sichtbar und bedienbar. Im Button-Dialog steht dann nur „Eigene Gestaltung aktiv“; ändern oder entfernen geht erst wieder mit dem Schalter. **Ältere Version (bis 0.3.9):** zeigt die Gestaltung nicht und entfernt sie beim nächsten Speichern eines Buttons.
+  `hold` ist die Haltedauer in Millisekunden (10 bis 10000), `action` die Spiel-Aktion. `state` zeigt am Knopf einen Telemetrie-Wert (nur Anzeige, löst nie etwas aus); erlaubt sind die Felder aus `BUTTON_STATE_FIELDS` (`src/modules/controls/telemetry/model.ts`).
+- **`driver`:** überstimmt die Einstellung. `game-action`, `keys`/`auto` (unter Windows echte Tasten, sonst `mock`), `windows` oder `mock` (nur protokollieren).
+- **`tapMs`** (Dauer eines kurzen Drucks, Standard 50), **`comboGapMs`** (Pause zwischen den Tasten einer Kombination), **`focusSettleMs`** (Wartezeit nach dem Wechsel ins Spiel): Feintuning, nur falls nötig.
+- Ein früher möglicher Eintrag `target.process` wird ignoriert, das Log meldet das beim Start als Warnung.
 
 ## Mining Companion
 
@@ -279,7 +272,7 @@ Unter „Einstellungen“ wählst du das Profil: **LIVE** (Spieldaten 4.10) oder
 
 Unter **Allgemein** stehen Optionen, die für beide Profile gleich gelten: ein Schalter **An/Aus je Modul** (Controls, Mining, Sprunghilfen, Verbinden, Status, Dev). Ein ausgeschaltetes Modul wird gar nicht geladen und steht nicht im Menü. Standard: alle an, außer **Controls** (sendet Tasten ans Spiel, erst bewusst einschalten) und **Dev** (siehe Abschnitt Menü „Dev“). Die Einstellungen selbst lassen sich nicht abschalten, sonst käme man nicht mehr an die Schalter (auch `modules.settings.enabled` in `local.json` wird ignoriert). „Verbinden“ aus: neue Geräte lassen sich nicht koppeln, gekoppelte bleiben verbunden. „Status“ aus: kein Hinweis auf neue Versionen. Steht `modules.<id>.enabled` für ein Modul in `local.json`, ist sein Schalter hier gesperrt („festgelegt in local.json“). Nur `true` oder `false` zählen; ein anderer Wert (z. B. `"false"` in Anführungszeichen, `0`, `null`) wird mit Warnung im Log ignoriert, dann gilt der Schalter hier.
 
-**Experimentelle Funktionen** (unter Allgemein, unter den Modul-Schaltern, Standard **aus**): schaltet neue Funktionen frei, die noch getestet werden. So können mehr Leute sie ausprobieren, ohne dass es dafür eine eigene Version braucht. Welche Funktionen der Schalter gerade freischaltet, steht direkt darunter („Aktuell: …“); zurzeit der **Formen-Editor für Controls-Buttons**, **Gruppenrahmen für die Controls-Seite** und die **Button-Gestaltung (Farben und Ränder)**. Experimentelle Funktionen können sich von Version zu Version ändern oder wieder verschwinden; was man damit anlegt, ist nicht garantiert. Der Schalter gilt für alle Profile und wirkt **sofort auf allen verbundenen Geräten**, ohne Neustart. Mit `"experimental": { "enabled": true }` (oder `false`) in `local.json` ist er festgelegt und hier gesperrt („festgelegt in local.json“); ein anderer Wert als `true`/`false` wird mit Warnung im Log ignoriert.
+**Experimentelle Funktionen** (unter Allgemein, unter den Modul-Schaltern, Standard **aus**): schaltet neue Funktionen frei, die noch getestet werden. So können mehr Leute sie ausprobieren, ohne dass es dafür eine eigene Version braucht. Welche Funktionen der Schalter gerade freischaltet, steht direkt darunter. **Zurzeit ist die Liste leer**, der Schalter bewirkt also nichts. Experimentelle Funktionen können sich von Version zu Version ändern oder wieder verschwinden; was man damit anlegt, ist nicht garantiert. Der Schalter gilt für alle Profile und wirkt **sofort auf allen verbundenen Geräten**, ohne Neustart. Mit `"experimental": { "enabled": true }` (oder `false`) in `local.json` ist er festgelegt und hier gesperrt („festgelegt in local.json“); ein anderer Wert als `true`/`false` wird mit Warnung im Log ignoriert.
 
 Bis 0.3.7 stand der Controls-Schalter je Profil (Standard LIVE aus, PTU an). Beim ersten Start von 0.3.8 übernimmt das Tool den Wert, der im damals aktiven Profil galt, als allgemeinen Schalter; den Dev-Schalter übernimmt es unverändert.
 

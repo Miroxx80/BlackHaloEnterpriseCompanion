@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createCoreSettings, SettingsError } from '../dist/core/settings.js';
 import { EXPERIMENTAL_FEATURES, isExperimentalFeature } from '../dist/core/experimental.js';
-import { startApp } from '../dist/core/app.js';
+import { startApp } from './helpers/startApp.mjs';
 
 const log = { debug() {}, info() {}, warn() {}, error() {} };
 let file;
@@ -14,20 +14,35 @@ beforeEach(() => {
   file = join(mkdtempSync(join(tmpdir(), 'bh-exp-')), 'core', 'settings.json');
 });
 const make = (extra = {}) => createCoreSettings({ role: 'companion', file, localSwitches: {}, log, ...extra });
-const FEATURE_IDS = ['controls.shapeEditor', 'controls.groups', 'controls.buttonStyle'];
 
-test('Registry: IDs eindeutig (Formen-Editor, Gruppenrahmen, Button-Gestaltung), mit Name und Beschreibung', () => {
-  assert.deepEqual(EXPERIMENTAL_FEATURES.map((f) => f.id), FEATURE_IDS);
-  for (const f of EXPERIMENTAL_FEATURES) {
+// Ausgeliefert wird derzeit keine experimentelle Funktion. Damit die Infrastruktur trotzdem mit Einträgen geprüft wird,
+// trägt der Test zwei eigene ein (die Liste ist nur für TypeScript readonly; Einstellungen und Server lesen dieselbe).
+const SHIPPED = [...EXPERIMENTAL_FEATURES];
+const FEATURE_IDS = ['test.first', 'test.second'];
+EXPERIMENTAL_FEATURES.push(...FEATURE_IDS.map((id) => ({ id, label: `Name ${id}`, description: `Beschreibung ${id}` })));
+
+test('Registry: ausgelieferte Liste ist leer, nur eingetragene IDs sind bekannt', () => {
+  assert.deepEqual(SHIPPED, []);
+  // gilt für jeden künftigen Eintrag
+  for (const f of SHIPPED) {
     assert.match(f.id, /^[a-z]+\.[A-Za-z]+$/);
     assert.ok(f.label.length > 0 && f.description.length > 0);
   }
-  assert.equal(new Set(EXPERIMENTAL_FEATURES.map((f) => f.id)).size, EXPERIMENTAL_FEATURES.length);
-  assert.equal(isExperimentalFeature('controls.shapeEditor'), true);
-  assert.equal(isExperimentalFeature('controls.groups'), true);
-  assert.equal(isExperimentalFeature('controls.buttonStyle'), true);
-  assert.match(EXPERIMENTAL_FEATURES.find((f) => f.id === 'controls.groups').description, /Warnstreifen.*einklappen/);
-  assert.equal(isExperimentalFeature('controls.gibtsnicht'), false);
+  assert.equal(new Set(SHIPPED.map((f) => f.id)).size, SHIPPED.length);
+  for (const id of FEATURE_IDS) assert.equal(isExperimentalFeature(id), true);
+  for (const id of ['controls.shapeEditor', 'controls.groups', 'test.gibtsnicht', '']) assert.equal(isExperimentalFeature(id), false, id);
+});
+
+test('Leere Liste: Schalter bleibt bedienbar, keine Funktion frei', () => {
+  const added = EXPERIMENTAL_FEATURES.splice(0);
+  try {
+    const { service, experimental } = make();
+    service.updateGeneral({ experimental: { enabled: true } });
+    assert.deepEqual(service.profiles().general.experimental, { enabled: true, enabledSource: 'settings', features: [] });
+    for (const id of FEATURE_IDS) assert.equal(experimental.isOn(id), false);
+  } finally {
+    EXPERIMENTAL_FEATURES.push(...added);
+  }
 });
 
 test('Standard: aus, Funktionen gelistet, nichts geschrieben', () => {
@@ -35,11 +50,9 @@ test('Standard: aus, Funktionen gelistet, nichts geschrieben', () => {
   const view = service.profiles().general.experimental;
   assert.equal(view.enabled, false);
   assert.equal(view.enabledSource, 'settings');
-  assert.deepEqual(view.features.map((f) => f.id), FEATURE_IDS);
+  assert.deepEqual(view.features, EXPERIMENTAL_FEATURES);
   assert.equal(experimental.enabled(), false);
-  assert.equal(experimental.isOn('controls.shapeEditor'), false);
-  assert.equal(experimental.isOn('controls.groups'), false);
-  assert.equal(experimental.isOn('controls.buttonStyle'), false);
+  for (const id of FEATURE_IDS) assert.equal(experimental.isOn(id), false);
   assert.equal(existsSync(file), false);
 });
 
@@ -52,8 +65,7 @@ test('Einschalten: gespeichert, kein Neustart, Listener nur bei Änderung, Modul
   await new Promise((r) => setTimeout(r, 10));
   restarts = 0;
   assert.deepEqual(service.updateGeneral({ experimental: { enabled: true } }), { restart: false });
-  assert.equal(experimental.isOn('controls.shapeEditor'), true);
-  assert.equal(experimental.isOn('controls.groups'), true);
+  for (const id of FEATURE_IDS) assert.equal(experimental.isOn(id), true);
   assert.equal(experimental.isOn('gibtsnicht'), false, 'unbekannte ID nie frei');
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).general, { modules: { dev: { enabled: true } }, experimental: { enabled: true } });
   // gleicher Wert: kein weiterer Aufruf; andere Änderungen behalten den Schalter
@@ -89,7 +101,7 @@ test('ungültige Patches mit deutscher Meldung abgelehnt, nichts gespeichert', (
     [{ experimental: { enabled: null } }, /true oder false/],
     [{ experimental: true }, /experimental muss ein Objekt sein/],
     [{ experimental: [] }, /experimental muss ein Objekt sein/],
-    [{ experimental: { features: ['controls.shapeEditor'] } }, /Unbekannte Einstellung in experimental: features/],
+    [{ experimental: { features: ['test.first'] } }, /Unbekannte Einstellung in experimental: features/],
     [{ experimental: { enabled: true }, foo: 1 }, /Unbekannte Einstellung in Allgemein: foo/],
     [{ experimental: { enabled: true }, modules: { dev: { enabled: 'ja' } } }, /true oder false/],
   ];
@@ -104,7 +116,7 @@ test('local.json legt fest: gesperrt, gespeicherter Wert wirkt nicht, kein Liste
   const seen = [];
   experimental.onChange((v) => seen.push(v.enabled));
   assert.deepEqual({ ...service.profiles().general.experimental, features: undefined }, { enabled: true, enabledSource: 'local', features: undefined });
-  assert.equal(experimental.isOn('controls.shapeEditor'), true);
+  assert.equal(experimental.isOn('test.first'), true);
   service.updateGeneral({ experimental: { enabled: false } });
   assert.equal(experimental.enabled(), true);
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).general.experimental.enabled, false, 'gespeichert, gilt ohne local.json');

@@ -1,7 +1,6 @@
 import { el, panel } from '/ui.js';
 import { shipPanel, shipFields } from './telemetryView.js';
 
-/** Schiffsansicht: Bild in der Mitte, Zustandsfelder darum, Knopfleiste darunter (wird von außen angehängt). */
 function makeImage(view) {
   // Eigene Umrisse nutzen currentColor: als Maske zeichnen, damit die Farbe aus CSS kommt (img würde schwarz)
   if (view.image.includes('/outlines/')) {
@@ -12,15 +11,13 @@ function makeImage(view) {
   return el('img', { class: 'ship-img', src: view.image, alt: view.title });
 }
 
+/** Schiffsansicht: Bild in der Mitte, Zustandsfelder darum. */
 export function createShipView() {
   const stage = el('div', { class: 'ship-stage' });
   const left = el('div', { class: 'ship-fields ship-left' });
   const right = el('div', { class: 'ship-fields ship-right' });
-  const keysSlot = el('div', { class: 'ship-keys' });
-  const body = el('div', { class: 'panel-body ship-body' }, el('div', { class: 'ship-main' }, left, stage, right), keysSlot);
+  const body = el('div', { class: 'panel-body ship-body' }, el('div', { class: 'ship-main' }, left, stage, right));
   const root = panel({ idx: 'SH', title: 'Schiff', id: 'h-controls-ship' }, body);
-  root.classList.add('ship-panel');
-  root.hidden = true;
   let shownImage = null;
 
   function field(f, stale) {
@@ -28,14 +25,7 @@ export function createShipView() {
   }
 
   function update(snapshot) {
-    const view = shipPanel(snapshot);
-    if (!view) {
-      root.hidden = true;
-      stage.replaceChildren();
-      shownImage = null;
-      return;
-    }
-    root.hidden = false;
+    const view = shipPanel(snapshot) ?? { mode: 'hint', text: 'Telemetrie aus' };
     if (view.mode === 'hint') {
       shownImage = null;
       stage.className = 'ship-stage is-hint';
@@ -58,5 +48,5 @@ export function createShipView() {
     right.replaceChildren(...fields.slice(3).map((f) => field(f, view.stale)));
   }
 
-  return { el: root, keysSlot, update };
+  return { el: root, update };
 }

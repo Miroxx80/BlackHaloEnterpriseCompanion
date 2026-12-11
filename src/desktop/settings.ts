@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
@@ -18,29 +17,9 @@ interface DesktopSettings {
   ocrHotkey: string;
   /** Overlay-Fenster über dem Spiel (Deutung der Radar-Signaturen). Ein/aus auch vom Handy aus. */
   overlay: boolean;
-  /**
-   * Feste Geräte-Kennung des Desktop-Fensters für die Controls-Anordnung. Einmal erzeugt und hier behalten:
-   * Der Browser-Speicher des Fensters hängt am Server-Port und wäre nach einem Portwechsel leer.
-   */
-  deviceId: string;
 }
 
-const DEFAULTS: Omit<DesktopSettings, 'deviceId'> = { alwaysOnTop: false, ocrHotkey: 'Alt+Shift+S', overlay: false };
-
-/** UUID wie crypto.randomUUID(), kleingeschrieben (wie isDeviceId in src/modules/controls/canvas.ts). */
-const DEVICE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-/**
- * Adresse der Oberfläche im Desktop-Fenster: Zugangsschlüssel und feste Geräte-Kennung als Parameter. Die Shell
- * übernimmt beide in den Browser-Speicher und entfernt sie aus der Adresszeile (web/shell.js).
- */
-export function shellUrl(port: number, token: string, deviceId: string): string {
-  const q = new URLSearchParams();
-  if (token) q.set('token', token);
-  if (DEVICE_RE.test(deviceId)) q.set('device', deviceId);
-  const s = q.toString();
-  return `http://127.0.0.1:${port}/${s ? `?${s}` : ''}`;
-}
+const DEFAULTS: DesktopSettings = { alwaysOnTop: false, ocrHotkey: 'Alt+Shift+S', overlay: false };
 
 function isBounds(v: unknown): v is WindowBounds {
   const b = v as WindowBounds;
@@ -52,7 +31,7 @@ function isBounds(v: unknown): v is WindowBounds {
 }
 
 export function createSettingsStore(file: string) {
-  let data: DesktopSettings = { ...DEFAULTS, deviceId: '' };
+  let data: DesktopSettings = { ...DEFAULTS };
   if (existsSync(file)) {
     try {
       const raw = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
@@ -61,7 +40,6 @@ export function createSettingsStore(file: string) {
         ocrHotkey: typeof raw.ocrHotkey === 'string' ? raw.ocrHotkey : DEFAULTS.ocrHotkey,
         overlay: raw.overlay === true,
         window: isBounds(raw.window) ? raw.window : undefined,
-        deviceId: typeof raw.deviceId === 'string' && DEVICE_RE.test(raw.deviceId) ? raw.deviceId : '',
       };
     } catch {
       // Kaputte Datei: mit Standardwerten weitermachen, sie wird beim nächsten Speichern ersetzt
@@ -78,15 +56,10 @@ export function createSettingsStore(file: string) {
       // Einstellungen sind Komfort; Fehler beim Speichern dürfen nichts stoppen
     }
   }
-  // Fehlt die Kennung (erster Start, alte oder kaputte Datei): einmal erzeugen und gleich speichern
-  if (!data.deviceId) {
-    data.deviceId = randomUUID();
-    save();
-  }
 
   return {
     get: () => data,
-    update(patch: Partial<Omit<DesktopSettings, 'deviceId'>>) {
+    update(patch: Partial<DesktopSettings>) {
       data = { ...data, ...patch };
       save();
     },

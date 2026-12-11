@@ -1,11 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startApp } from '../dist/core/app.js';
+import { startApp as startReal } from '../dist/core/app.js';
+import { BLOCKED_PORTS, startApp } from './helpers/startApp.mjs';
 import { tmpPaths } from './helpers/tmpApp.mjs';
 import { lanInterfaces } from '../dist/core/net.js';
+import { createSettingsStore } from '../dist/desktop/settings.js';
 import { ensureToken } from '../dist/desktop/token.js';
 
 // Controls und Dev sind im Standard aus (enabled: false); hier eingeschaltet, um die Module mitzuprüfen
@@ -47,8 +50,8 @@ test('echte Module: REST, UI-Dateien und WebSocket', async () => {
     const states = Object.fromEntries(mods.modules.map((m) => [m.id, m.state]));
     assert.deepEqual(states, { controls: 'running', dev: 'running', mining: 'running', navigation: 'running', pairing: 'running', settings: 'running', status: 'running' });
 
-    const buttons = await (await fetch(`${base}/api/controls/buttons`)).json();
-    assert.equal(buttons.buttons.length, 4);
+    const { layout } = await (await fetch(`${base}/api/controls/layout`)).json();
+    assert.deepEqual(layout.items.filter((i) => i.type === 'folder').map((f) => f.id), ['start', 'flight', 'ship', 'power', 'defense']);
 
     assert.equal((await fetch(`${base}/api/status`)).status, 200);
     assert.equal((await fetch(`${base}/`)).status, 200);
@@ -95,7 +98,7 @@ test('Standard: Controls aus (keine Tastendrücke, keine Oberfläche), Dev aus, 
     assert.ok(mods.modules.filter((m) => m.id !== 'controls' && m.id !== 'dev').every((m) => m.state === 'running'));
     assert.equal((await fetch(`${base}/api/dev`)).status, 404);
     assert.equal((await fetch(`${base}/modules/dev/index.js`)).status, 404);
-    assert.equal((await fetch(`${base}/api/controls/buttons`)).status, 404);
+    assert.equal((await fetch(`${base}/api/controls/layout`)).status, 404);
     assert.equal((await fetch(`${base}/api/controls/press/landing-gear`, { method: 'POST' })).status, 404);
     assert.equal((await fetch(`${base}/modules/controls/index.js`)).status, 404);
   } finally {
@@ -109,7 +112,7 @@ test('Rolle hub lädt Companion-Module nicht', async () => {
     const mods = await (await fetch(`http://127.0.0.1:${app.port}/api/modules`)).json();
     const states = Object.fromEntries(mods.modules.map((m) => [m.id, m.state]));
     assert.deepEqual(states, { controls: 'skipped', dev: 'running', mining: 'skipped', navigation: 'skipped', pairing: 'skipped', settings: 'skipped', status: 'running' });
-    assert.equal((await fetch(`http://127.0.0.1:${app.port}/api/controls/buttons`)).status, 404);
+    assert.equal((await fetch(`http://127.0.0.1:${app.port}/api/controls/layout`)).status, 404);
   } finally {
     await app.stop();
   }
@@ -123,7 +126,7 @@ test('Token-Schutz für /api und /ws', async () => {
     assert.equal((await fetch(`${base}/api/modules`, { headers: { 'x-bh-token': 'falsch' } })).status, 401);
     assert.equal((await fetch(`${base}/api/modules`, { headers: { 'x-bh-token': 'geheim' } })).status, 200);
     // Kodierte oder umgeschriebene Pfade dürfen den Schutz nicht umgehen
-    for (const p of ['/%61pi/modules', '/%61pi/controls/buttons', '//api/modules', '/./api/modules', '/API/modules']) {
+    for (const p of ['/%61pi/modules', '/%61pi/controls/layout', '//api/modules', '/./api/modules', '/API/modules']) {
       assert.notEqual((await fetch(`${base}${p}`)).status, 200, p);
     }
     assert.equal((await fetch(`${base}/%61pi/controls/press/landing-gear`, { method: 'POST' })).status, 401);
@@ -218,6 +221,55 @@ test('ungültige Config wird beim Start abgelehnt', async () => {
   await assert.rejects(startApp({ overrides: { ...LOCAL, role: 'server' } }), /role/);
 });
 
+test('Testhelfer startApp: gesperrter Port -> beendet und neu gestartet', async () => {
+  // Die Liste passt zu dem, was fetch hier wirklich sperrt (es wird keine Verbindung aufgebaut)
+  const dispatcher = { dispatch() { throw new Error('nicht gesperrt'); } };
+  for (const port of BLOCKED_PORTS) {
+    await assert.rejects(fetch(`http://127.0.0.1:${port}/`, { dispatcher }), (e) => e.cause?.message === 'bad port', String(port));
+  }
+
+  // Erster Start absichtlich auf einem gesperrten Port (dem ersten freien aus der Liste)
+  const ports = [];
+  let blocked;
+  const startOnce = async (options) => {
+    if (blocked) {
+      const app = await startReal(options);
+      ports.push(app.port);
+      return app;
+    }
+    for (const port of [6667, 6668, 6669, 6697, 10080]) {
+      blocked = await startReal({ ...options, overrides: { ...options.overrides, server: { host: '127.0.0.1', port } } }).catch((err) => {
+        if (err.code !== 'EADDRINUSE' && err.code !== 'EACCES') throw err;
+      });
+      if (blocked) break;
+    }
+    assert.ok(blocked, 'kein gesperrter Port frei');
+    ports.push(blocked.port);
+    return blocked;
+  };
+  let retries = 0;
+  const app = await startApp({ overrides: LOCAL, ...tmpPaths() }, { startOnce, onRetry: () => retries++ });
+  try {
+    assert.ok(BLOCKED_PORTS.has(ports[0]));
+    assert.equal(app.port, ports.at(-1));
+    assert.equal(retries, ports.length - 1);
+    assert.ok(retries >= 1);
+    assert.equal((await fetch(`http://127.0.0.1:${app.port}/api/modules`)).status, 200);
+    // Der erste Server ist wirklich zu: Der Port lässt sich wieder belegen
+    const srv = createServer();
+    await new Promise((resolve, reject) => srv.once('error', reject).listen(ports[0], '127.0.0.1', resolve));
+    await new Promise((resolve) => srv.close(resolve));
+  } finally {
+    await app.stop();
+  }
+
+  // Immer gesperrt: klare Meldung statt Endlosschleife, jede gestartete App wird beendet
+  let running = 0;
+  const always = async () => (running++, { port: 6667, stop: async () => void running-- });
+  await assert.rejects(startApp({}, { startOnce: always }), /gesperrter Port/);
+  assert.equal(running, 0);
+});
+
 test('Netzwerkadressen: ohne 169.254.x.x, virtuelle Adapter zuletzt', () => {
   const v4 = (address, internal = false) => ({ family: 'IPv4', address, internal });
   const result = lanInterfaces({
@@ -263,6 +315,17 @@ test('Desktop: Zugangsschlüssel erzeugen, behalten, ungültigen ersetzen, kaput
   assert.equal(ensureToken(file, quiet), 'skipped');
 });
 
+test('Desktop: desktop.json übersteht den Neustart; eine Geräte-Kennung aus älteren Versionen stört nicht und fällt weg', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'bh-desktop-')), 'desktop.json');
+  writeFileSync(file, JSON.stringify({ overlay: true, deviceId: '0b6f3c1e-8a2d-4f5b-9c7e-1d2e3f4a5b6c' }));
+  const first = createSettingsStore(file);
+  assert.equal(first.get().overlay, true);
+  first.update({ alwaysOnTop: true });
+  const again = createSettingsStore(file).get();
+  assert.deepEqual([again.overlay, again.alwaysOnTop], [true, true]);
+  assert.equal('deviceId' in JSON.parse(readFileSync(file, 'utf8')), false);
+});
+
 test('Updates: ohne Desktop-App "unsupported", mit Desktop-App an sie weitergeleitet', async () => {
   const opts = () => ({ overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' } } }, ...tmpPaths('bh-upd-') });
   const plain = await startApp(opts());
@@ -281,7 +344,8 @@ test('Updates: ohne Desktop-App "unsupported", mit Desktop-App an sie weitergele
     install: async () => ((state = { ...state, status: 'downloading', progress: 0 }), state),
     onChange: (fn) => (listeners.add(fn), () => listeners.delete(fn)),
   };
-  const app = await startApp({ ...opts(), services: { 'desktop.update': service } });
+  // Ein Neustart des Helfers zählt nicht mit
+  const app = await startApp({ ...opts(), services: { 'desktop.update': service } }, { onRetry: () => listeners.clear() });
   try {
     const base = `http://127.0.0.1:${app.port}/api/status/update`;
     const post = (action) => fetch(base, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action }) });

@@ -16,7 +16,7 @@ const TRIGGER_MESSAGES: Record<'UNKNOWN_ACTION' | 'MAP_INACTIVE' | 'RATE_LIMITED
   MAP_INACTIVE: 'Gerade nicht möglich: Die Steuerung dafür ist im Spiel nicht aktiv (z. B. nicht im Pilotensitz).',
   RATE_LIMITED: 'Zu schnell hintereinander: Das Spiel hat den Befehl verworfen. Kurz warten.',
   FAILED: 'Das Spiel konnte die Aktion nicht ausführen.',
-  HOLD_NOT_ALLOWED: 'Diese Aktion kann man nicht halten: „hold“ am Knopf entfernen.',
+  HOLD_NOT_ALLOWED: 'Diese Aktion kann man nicht halten: am Knopf „Auslösen“ auf „Tippen“ stellen.',
   FILTERED: 'Das Spiel lässt diese Aktion von außen nicht zu.',
 };
 
@@ -86,9 +86,14 @@ export function createGameActionDriver(opts: { log: Logger; transport: ActionTra
 
   return {
     name: 'game-action',
-    async press(_combo, holdMs, action) {
-      if (!action) throw new ActionError('Für diesen Knopf ist keine Spielaktion hinterlegt (Feld „action“).', 409);
+    async press(_combo, holdMs, action, onDown) {
+      if (!action) throw new ActionError('Für diesen Knopf ist keine Spiel-Aktion hinterlegt (im Bearbeitungsmodus eintragen).', 409);
       if (isBlockedAction(action)) throw new ActionError(`Aktion „${action}“ ist gesperrt.`, 409);
+      try {
+        onDown?.(); // genauer geht es nicht: Das Spiel meldet den Beginn nicht
+      } catch (err) {
+        log.error('Meldung über den Beginn des Haltens fehlgeschlagen:', err); // nur Anzeige, der Befehl geht trotzdem raus
+      }
       let res;
       try {
         res = await transport.trigger(action, holdMs);
