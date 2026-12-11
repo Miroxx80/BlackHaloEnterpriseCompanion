@@ -19,14 +19,26 @@ export const DEFAULT_TIMING: Timing = { tapMs: 50, comboGapMs: 20 };
  * Drückt eine Kombination: Tasten der Reihe nach runter, halten, rückwärts loslassen.
  * Was gedrückt wurde, wird in jedem Fall wieder losgelassen, auch bei einem Fehler mittendrin.
  * Sonst bliebe im Spiel z. B. Alt "hängen".
+ * onDown: wenn alle Tasten unten sind, direkt vor dem Halten. Nur für die Anzeige.
  */
-export async function runCombo(combo: KeyCombo, holdMs: number | undefined, io: KeyIo, timing: Timing): Promise<void> {
+export async function runCombo(
+  combo: KeyCombo,
+  holdMs: number | undefined,
+  io: KeyIo,
+  timing: Timing,
+  onDown?: () => void,
+): Promise<void> {
   const pressed: Key[] = [];
   try {
     for (const [i, key] of combo.keys.entries()) {
       if (i > 0) await io.sleep(timing.comboGapMs);
       io.down(key);
       pressed.push(key);
+    }
+    try {
+      onDown?.();
+    } catch {
+      // Die Taste ist unten: Ein Fehler der Anzeige darf das Halten nicht verkürzen. Ins Log schreibt ihn der Rückruf selbst.
     }
     await io.sleep(holdMs ?? timing.tapMs);
   } finally {

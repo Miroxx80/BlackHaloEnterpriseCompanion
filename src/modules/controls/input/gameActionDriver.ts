@@ -86,9 +86,14 @@ export function createGameActionDriver(opts: { log: Logger; transport: ActionTra
 
   return {
     name: 'game-action',
-    async press(_combo, holdMs, action) {
+    async press(_combo, holdMs, action, onDown) {
       if (!action) throw new ActionError('Für diesen Knopf ist keine Spiel-Aktion hinterlegt (im Bearbeitungsmodus eintragen).', 409);
       if (isBlockedAction(action)) throw new ActionError(`Aktion „${action}“ ist gesperrt.`, 409);
+      try {
+        onDown?.(); // genauer geht es nicht: Das Spiel meldet den Beginn nicht
+      } catch (err) {
+        log.error('Meldung über den Beginn des Haltens fehlgeschlagen:', err); // nur Anzeige, der Befehl geht trotzdem raus
+      }
       let res;
       try {
         res = await transport.trigger(action, holdMs);

@@ -16,13 +16,14 @@ export const createWindowsDriver: DriverFactory = async (log, options) => {
 
   return {
     name: 'windows',
-    async press(combo, holdMs) {
+    async press(combo, holdMs, _action, onDown) {
       await ensureForeground(api, options.target, options.foreground);
       await runCombo(
         combo,
         holdMs,
         { down: (k) => win.sendKey(k, false), up: (k) => win.sendKey(k, true), sleep },
         options.timing,
+        onDown,
       );
     },
   };

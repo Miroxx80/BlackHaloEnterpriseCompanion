@@ -7,7 +7,6 @@ import { createGrpcActionTransport } from './input/actionTransport.js';
 import { ActionError, createGameActionDriver } from './input/gameActionDriver.js';
 import type { DriverFactory, DriverOptions, InputDriver } from './input/driver.js';
 import { DEFAULT_FOREGROUND, TargetError } from './input/foreground.js';
-import type { KeyCombo } from './input/keys.js';
 import { createMockDriver } from './input/mockDriver.js';
 import { DEFAULT_TIMING } from './input/sequence.js';
 import { createWindowsDriver } from './input/windowsDriver.js';
@@ -139,13 +138,38 @@ const mod: BhModule = {
       createGameActionDriver({ log: ctx.log, transport: createGrpcActionTransport(client!) }),
     );
 
+    /** Anzeige „Aufladen“ auf allen Geräten: ms > 0 = Taste ist jetzt unten, 0 = abgebrochen. Wirft nie, die Taste ist dabei unten. */
+    function sendCharge(id: string, ms: number): void {
+      try {
+        ctx.ws.broadcast('charge', { id, ms });
+      } catch (err) {
+        ctx.log.error(`Aufladen von "${id}" nicht gemeldet:`, err);
+      }
+    }
+
+    /** Löst den Knopf beim Treiber aus und meldet bei einer Haltezeit den Beginn, nach einem Fehler auch den Abbruch. */
+    async function drive({ id, combo, hold, action }: LayoutButton): Promise<void> {
+      // ohne Taste nur bei game-action, das die Taste nicht nutzt
+      if (!hold) return driver.press(combo!, hold, action);
+      let begun = false;
+      try {
+        await driver.press(combo!, hold, action, () => {
+          begun = true;
+          sendCharge(id, hold);
+        });
+      } catch (err) {
+        if (begun) sendCharge(id, 0);
+        throw err;
+      }
+    }
+
     // Warteschlange: Drücke laufen strikt nacheinander, sonst vermischen sich z. B. Alt und N zweier Buttons
     let chain: Promise<unknown> = Promise.resolve();
     let pending = 0;
-    function enqueue(combo: KeyCombo, holdMs?: number, action?: string): Promise<void> {
+    function enqueue(button: LayoutButton): Promise<void> {
       if (pending >= MAX_QUEUE) return Promise.reject(new BusyError('Zu viele Eingaben auf einmal'));
       pending++;
-      const run = chain.then(() => driver.press(combo, holdMs, action));
+      const run = chain.then(() => drive(button));
       chain = run.catch(() => {}).finally(() => pending--);
       return run;
     }
@@ -156,8 +180,7 @@ const mod: BhModule = {
         return { status: 409, message: 'Für diesen Knopf ist keine Taste hinterlegt. Im Bearbeitungsmodus eine Taste festlegen.' };
       }
       try {
-        // ohne Taste nur bei game-action, das die Taste nicht nutzt
-        await enqueue(button.combo!, button.hold, button.action);
+        await enqueue(button);
       } catch (err) {
         if (err instanceof ActionError) return { status: err.status, message: err.message };
         if (err instanceof TargetError) return { status: 409, message: err.message };

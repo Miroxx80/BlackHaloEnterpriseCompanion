@@ -140,6 +140,42 @@ test('OK liefert WS controls:pressed', async () => {
   } finally { await game.close(); }
 });
 
+test('Aufladen: Beginn beim Absenden, Abbruch bei Fehler, ohne Aktion nichts', async () => {
+  let answer = 'OK';
+  const game = await startFakeGame({ trigger: () => ({ status: `TRIGGER_GAME_ACTION_STATUS_${answer}` }) });
+  const dataRoot = root();
+  copyProto(dataRoot);
+  const cfg = gameControls(game.port);
+  cfg.buttons.push({ id: 'leer', label: 'Leer', key: 'l', hold: 500 });
+  try {
+    await withApp(opts(dataRoot, cfg), async (app) => {
+      const ws = listen(app);
+      await ws.ready;
+      const seen = () => ws.msgs.filter((m) => ['controls:charge', 'controls:pressed'].includes(m.type))
+        .map((m) => (m.type === 'controls:charge' ? m.payload : `pressed ${m.payload.id}`));
+
+      assert.equal((await post(app, '/press/ping')).status, 200);
+      await until(() => seen().length >= 2);
+      const expected = [{ id: 'ping', ms: 500 }, 'pressed ping'];
+      assert.deepEqual(seen(), expected);
+
+      answer = 'FAILED';
+      assert.equal((await post(app, '/press/ping')).status, 409);
+      await until(() => seen().length >= 4);
+      expected.push({ id: 'ping', ms: 500 }, { id: 'ping', ms: 0 });
+      assert.deepEqual(seen(), expected);
+
+      // Ohne Aktion wird nichts gesendet. Das folgende pressed zeigt, dass alles davor angekommen ist
+      answer = 'OK';
+      assert.equal((await post(app, '/press/leer')).status, 409);
+      assert.equal((await post(app, '/press/gear')).status, 200);
+      await until(() => seen().includes('pressed gear'));
+      assert.deepEqual(seen(), [...expected, 'pressed gear']);
+      ws.close();
+    });
+  } finally { await game.close(); }
+});
+
 test('kein Ausweichen auf Tasten: Spiel aus -> 409, kein pressed', async () => {
   const dead = await startFakeGame();
   const port = dead.port;
@@ -179,6 +215,20 @@ test('Treiber direkt: gesperrte Aktion wird nie gesendet', async () => {
   const d = createGameActionDriver({ log: silentLog, transport: { list: async () => [], trigger: async (n) => (sent.push(n), { status: 'OK' }), close() {} } });
   await assert.rejects(d.press(parseCombo('y'), undefined, 'v_eject'), (e) => e instanceof ActionError && /gesperrt/.test(e.message));
   assert.deepEqual(sent, []);
+  await d.stop();
+});
+
+test('Treiber direkt: Beginn wird vor dem Absenden gemeldet, ein Fehler dabei hält den Befehl nicht auf', async () => {
+  const log = [];
+  const d = createGameActionDriver({ log: silentLog, transport: { list: async () => [], trigger: async (n, ms) => (log.push(`${n} ${ms}`), { status: 'OK' }) } });
+  const onDown = () => {
+    log.push('begonnen');
+    throw new Error('Anzeige kaputt');
+  };
+  await d.press(parseCombo('y'), 500, 'v_lights', onDown);
+  assert.deepEqual(log, ['begonnen', 'v_lights 500']);
+  for (const action of [undefined, 'v_eject']) await assert.rejects(d.press(parseCombo('y'), 500, action, onDown), ActionError);
+  assert.deepEqual(log, ['begonnen', 'v_lights 500']);
   await d.stop();
 });
 
