@@ -52,7 +52,11 @@
   - Sicherheit: Markierungen nur zeichnen, wenn die OCR das Scan-Panel an der erwarteten Stelle findet (sonst z. B. Freecam oder Menü). Overlay von Bildschirmaufnahmen ausnehmen, damit die OCR es nicht mitliest.
   - Offen: Vermessung des Energie-Bogens aus Screenshots in Originalauflösung (20 %, 50 %, 100 % Leistung) und Platz der Infobox (Screenshot mit eingebauten Modulen).
 
-## Stand (2026-12-11, Version 0.3.12, Controls: Aussehen und Aufladen, noch nicht veröffentlicht)
+## Stand (2026-12-11, Version 0.3.13, Controls: mehrere Layouts)
+- Mehrere benannte Layouts je Profil, jedes Gerät wählt seines selbst. Dazu „Eigenes Layout für diesen Bildschirm“ und unter LIVE die Vorlagen Kampf, Mining und Salvage. „Standard“ bleibt in `layout-<profil>.json`, eigene Layouts liegen in `presets-<profil>/`.
+- Geprüft mit automatischen Tests und im Browser (Edge, Finger simuliert). Auf echten Geräten und im Spiel noch nicht geprüft, ebenso die Tasten der drei Vorlagen.
+
+## Stand (2026-12-11, Version 0.3.12, Controls: Aussehen und Aufladen, veröffentlicht)
 - Gleicher Branch wie das Controls-Raster: Abschnitt „Aussehen“ im Dialog von Knopf und Ordner mit Vorschau und Zurücksetzen, Aufladen bei Knöpfen mit Haltezeit auf allen verbundenen Geräten (siehe Entscheidungen). Das Layout bleibt Version 2, neu ist nur das optionale Feld `style`; vorhandene Layouts bleiben gültig.
 - Aus der Button-Gestaltung von 0.3.10 kommen Palette, Farbprüfung und Kontrast. Formen, eigene Symbol- und Schriftfarben und der Schalter `controls.buttonStyle` bleiben entfernt.
 - Automatische Tests gibt es für Prüfung, Speichern, Meldung des Beginns und Ablauf der Füllung. Zeichnen und Dialoge haben keine, sie sind im Browser geprüft (Edge, 1920, 1280 und 390 px, LIVE und PTU mit Testspiel). Ohne eigenes Aussehen ist die Seite pixelgleich zu vorher.
@@ -75,7 +79,7 @@
 - Bekannte Grenzen: Mit einem echten Touch-Gerät noch nicht geprüft (Finger nur im Browser simuliert, Stift gar nicht), ebenso fehlt der Test im Spiel. Am Handy lassen sich Plätze und Größen nicht ändern. Seitenwechsel, Neuladen und Schließen fragen bei ungespeicherten Änderungen nach; ein Profilwechsel und „Beenden“ im Tray verwerfen sie ohne Nachfrage. Kleine Knöpfe haben beim Bearbeiten keine Symbole, Ändern und Löschen gehen dort über den Dialog.
 
 ## Stand (2026-12-09)
-- Controls neu (Version 0.3.12, Controls 0.10.0, Branch `feature/controls-live-layout`, noch nicht veröffentlicht): Ein Layout je Profil für alle Geräte, Gruppen mit Knöpfen, Vorlagen für LIVE und PTU. Bearbeitet wird direkt auf der Controls-Seite (Knöpfe und Gruppen ändern, ziehen, anlegen, löschen, auf Standard zurücksetzen). Gespeichert in `data/controls/layout-<profil>.json` mit `.bak`, ohne Neustart, Abgleich zwischen Geräten über eine Revision.
+- Controls neu (Version 0.3.12, Controls 0.10.0, Branch `feature/controls-live-layout`, veröffentlicht): Ein Layout je Profil für alle Geräte, Gruppen mit Knöpfen, Vorlagen für LIVE und PTU. Bearbeitet wird direkt auf der Controls-Seite (Knöpfe und Gruppen ändern, ziehen, anlegen, löschen, auf Standard zurücksetzen). Gespeichert in `data/controls/layout-<profil>.json` mit `.bak`, ohne Neustart, Abgleich zwischen Geräten über eine Revision.
 - **Damit ist das Controls-System aus 0.3.6 bis 0.3.10 abgelöst und entfernt:** freie Anordnung je Gerät, Gerätenamen, Überschriften und Trennlinien, Gruppenrahmen, Button-Formen und Formen-Editor, Button-Gestaltung (`controls.buttonStyle`), 12-px-Raster, ladbare Vorlagen. Was darunter zu diesen Funktionen steht, ist Historie. Alte Dateien (`buttons-<profil>.json`, `layouts/`, `shapes.json`) bleiben unverändert liegen, werden aber nicht gelesen; eigene Buttons werden nicht übernommen (Entscheidung des Besitzers).
 - Geblieben sind: Controls als allgemeiner Schalter (Standard aus, beide Profile), Ziel fest `StarCitizen.exe`, gesperrte System-Kombinationen und Aktionen, kein Senden beim Bearbeiten. Der Schalter „Experimentelle Funktionen“ bleibt, die Liste ist zurzeit leer.
 - Vorlagen angepasst: LIVE mit „Halterungen“ (`ralt+k`), Scan-Modus (`v`) und Scan-Ping (`tab`); PTU mit „NAV/SCM“ (`b` halten) statt Quantum-Modus. Im Spiel bestätigt sind weiter nur `v`, `Tab` und `b` halten (siehe 2026-12-08).
