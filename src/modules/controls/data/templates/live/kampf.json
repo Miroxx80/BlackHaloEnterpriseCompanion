@@ -1,0 +1,122 @@
+{
+  "version": 2,
+  "name": "Kampf",
+  "items": [
+    {
+      "type": "button",
+      "id": "next-hostile",
+      "label": "Nächster Feind",
+      "key": "5",
+      "icon": "target"
+    },
+    {
+      "type": "button",
+      "id": "next-attacker",
+      "label": "Nächster Angreifer",
+      "key": "4",
+      "icon": "edge"
+    },
+    {
+      "type": "button",
+      "id": "target-in-view",
+      "label": "Ziel im Blick",
+      "key": "t",
+      "icon": "scan"
+    },
+    {
+      "type": "button",
+      "id": "decoy",
+      "label": "Täuschkörper",
+      "key": "h",
+      "icon": "shieldUp"
+    },
+    {
+      "type": "button",
+      "id": "noise",
+      "label": "Störkörper",
+      "key": "j",
+      "icon": "shield"
+    },
+    {
+      "type": "button",
+      "id": "missile-mode",
+      "label": "Raketenmodus",
+      "key": "ralt+m",
+      "icon": "missile",
+      "note": "Im Spiel belegen"
+    },
+    {
+      "type": "button",
+      "id": "gimbal",
+      "label": "Gimbal",
+      "key": "g",
+      "icon": "controls",
+      "note": "Im Raketenmodus: Raketen +1"
+    },
+    {
+      "type": "button",
+      "id": "pin-target",
+      "label": "Ziel anpinnen",
+      "key": "lalt+1",
+      "icon": "plus",
+      "note": "Pin 1, nochmal: lösen"
+    },
+    {
+      "type": "button",
+      "id": "lock-pin",
+      "label": "Pin 1 erfassen",
+      "key": "1",
+      "icon": "target"
+    },
+    {
+      "type": "button",
+      "id": "unlock-target",
+      "label": "Ziel lösen",
+      "key": "lalt+t",
+      "icon": "x"
+    },
+    {
+      "type": "button",
+      "id": "power-weapons",
+      "label": "Energie Waffen +",
+      "key": "f5",
+      "icon": "bolt"
+    },
+    {
+      "type": "button",
+      "id": "power-engines",
+      "label": "Energie Triebwerke +",
+      "key": "f6",
+      "icon": "up"
+    },
+    {
+      "type": "button",
+      "id": "power-shields",
+      "label": "Energie Schilde +",
+      "key": "f7",
+      "icon": "shield"
+    },
+    {
+      "type": "button",
+      "id": "power-reset",
+      "label": "Energie zurücksetzen",
+      "key": "f8",
+      "icon": "reset"
+    },
+    {
+      "type": "button",
+      "id": "decoupled",
+      "label": "Entkoppelt",
+      "key": "c",
+      "icon": "swap"
+    },
+    {
+      "type": "button",
+      "id": "scm-nav",
+      "label": "SCM / NAV",
+      "key": "b",
+      "icon": "quantum",
+      "hold": 500
+    }
+  ]
+}

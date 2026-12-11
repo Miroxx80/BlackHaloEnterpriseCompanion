@@ -6,6 +6,10 @@ import {
 
 /** Höchstmaße der Knöpfe beim automatischen Anordnen: Erst wenn etwas über die Grenzen ragt, gilt die nächste Stufe. */
 const BUTTON_CAPS = [{ w: Infinity, h: Infinity }, SIZES.button, { w: 160, h: 100 }];
+/** Unter AUTO_MIN liegen Knöpfe im Raster: cell ist ihre Mindestbreite, bigH die Höhe hervorgehobener über die ganze Reihe (wie untereinander). Auch hier folgt die nächste Stufe nur, wenn der Platz nicht reicht. */
+const NARROW_CAPS = [{ cell: 150, h: SIZES.button.h, bigH: 180 }, { cell: 150, h: 100 }, { cell: 90, h: LIMITS.button.minH }];
+/** Mindestbreite einer Spalte unter AUTO_MIN: zwei Knöpfe samt Ordnerrand. */
+const NARROW_COLUMN = 325;
 
 const isTelemetry = (item) => item.type === 'panel' && TELEMETRY_PANELS.includes(item.id);
 
@@ -30,12 +34,29 @@ export function settleLayout(layout, telemetry, first = []) {
   return { ...layout, items: items.map((i) => settled.get(keyOf(i)) ?? i) };
 }
 
+/** Anzahl gleich breiter Spalten mit mindestens min px und ihre Breite. */
+function columns(width, min, atLeast = 1) {
+  const count = Math.max(atLeast, Math.floor((width + GAP) / (min + GAP)));
+  return { count, w: snapDown((width - (count - 1) * GAP) / count) };
+}
+
+/** Größe im Raster: Hervorgehobene und breite Knöpfe nehmen zwei Plätze je Reihe, bei mehr als zwei Spalten auch zwei Reihen. */
+function cellSize(button, width, { cell, h, bigH }) {
+  const { count, w } = columns(width, cell, 2);
+  if (!bigH || !(button.guarded || buttonSize(button).w >= WIDE_FROM)) return { w, h };
+  return { w: 2 * w + GAP, h: count > 2 ? 2 * h + GAP : bigH };
+}
+
+function cappedSize(button, width, cap) {
+  const { w, h } = buttonSize(button);
+  return { w: Math.min(w, cap.w, width), h: Math.min(h, cap.h) };
+}
+
 /** Knöpfe der Reihe nach auf den jeweils ersten freien Platz. */
 function flow(buttons, width, cap) {
   const placed = [];
   for (const button of buttons) {
-    const { w, h } = buttonSize(button);
-    const size = { w: Math.min(w, cap.w), h: Math.min(h, cap.h) };
+    const size = (cap.cell ? cellSize : cappedSize)(button, width, cap);
     placed.push({ ...button, ...freeSpot(placed, size, width), ...size });
   }
   return placed;
@@ -49,8 +70,7 @@ function placeAll(layout, width, telemetry, cap) {
   const putPanels = () => panels.forEach((p) => put(p, { x: 0, y: below(), w: Math.min(width, LIMITS.panel.maxW), h: SIZES[p.id].h }));
 
   if (telemetry) putPanels();
-  const count = Math.max(1, Math.floor((width + GAP) / (COLUMN_MIN + GAP)));
-  const w = snapDown((width - (count - 1) * GAP) / count);
+  const { count, w } = columns(width, cap.cell ? NARROW_COLUMN : COLUMN_MIN);
   const ends = Array(count).fill(below());
   const putInColumn = (item, h) => {
     const column = ends.indexOf(Math.min(...ends));
@@ -80,11 +100,18 @@ const withinLimits = ({ items }) => bounds(items).h <= LIMITS.area
 export function autoLayout(layout, width, telemetry) {
   const area = Math.min(snapDown(width), LIMITS.area);
   let out;
-  for (const cap of BUTTON_CAPS) {
+  for (const cap of area < AUTO_MIN ? NARROW_CAPS : BUTTON_CAPS) {
     out = placeAll(layout, area, telemetry, cap);
     if (withinLimits(out)) break;
   }
   return out;
+}
+
+/** Neu angeordnet für eine feste Breite, z. B. ein Handy. Vorhandene Plätze bestimmen nur noch die Reihenfolge. Unter LIMITS.folder.minW geht es nicht. */
+export function fitLayout(layout, width, telemetry) {
+  const sorted = (item) => (item.buttons ? { ...item, buttons: [...item.buttons].sort(byPosition) } : item);
+  const items = isPlaced(layout) ? [...layout.items].sort(byPosition).map(sorted) : layout.items;
+  return autoLayout({ ...layout, items }, Math.max(width, LIMITS.folder.minW), telemetry);
 }
 
 const place = (layout, width, telemetry) => (isPlaced(layout) ? settleLayout(layout, telemetry) : autoLayout(layout, width, telemetry));

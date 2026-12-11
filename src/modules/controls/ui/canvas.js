@@ -1,6 +1,7 @@
 import { el } from '/ui.js';
 import { arrange } from './arrange.js';
 import { FOLDER, byPosition, keyOf } from './geometry.js';
+import { STANDARD } from './presets.js';
 import { tile, sizer, folderNode, setPanelTools } from './tiles.js';
 
 const CORNER = 60; // in dieser Ecke eines Ordners liegt sein Griff für die Größe
@@ -8,9 +9,9 @@ const CLICK_MS = 100; // so lange kann der Klick nach dem Loslassen eines Finger
 
 /**
  * Die Fläche der Controls-Seite. Wo etwas liegt, bestimmt arrange.js; hier entsteht nur das DOM.
- * buttonNode(b, folderId) liefert den Inhalt einer Knopf-Kachel, folderTools(f) und panelTools(p) die Werkzeuge im Kopf beim Bearbeiten.
+ * preset() ist die ID des gezeigten Layouts, buttonNode(b, folderId) liefert den Inhalt einer Knopf-Kachel, folderTools(f) und panelTools(p) die Werkzeuge im Kopf beim Bearbeiten.
  */
-export function createCanvas({ profile, telemetry, panels, buttonNode, folderTools, panelTools }) {
+export function createCanvas({ profile, preset, telemetry, panels, buttonNode, folderTools, panelTools }) {
   const probe = el('div'); // misst die Breite: Die Höhe der Fläche ändert sich beim Zeichnen und würde den ResizeObserver erneut auslösen
   const ghost = el('div', { class: 'canvas-ghost', hidden: true });
   const area = el('div', { class: 'canvas-area' });
@@ -27,13 +28,18 @@ export function createCanvas({ profile, telemetry, panels, buttonNode, folderToo
   let shownHeight = 0;
   let height = 0; // wächst beim Ziehen mit der Vorschau über shownHeight hinaus
 
-  // ---- Eingeklappte Ordner, nur für dieses Gerät ----
-  const storeKey = `bh-controls-closed-${profile}`;
-  const closed = new Set(readClosed());
+  // ---- Eingeklappte Ordner, nur für dieses Gerät und je Layout ----
+  const closedBy = new Map(); // ID des Layouts -> IDs der eingeklappten Ordner
+  const storeKey = () => `bh-controls-closed-${profile}${preset() === STANDARD ? '' : `-${preset()}`}`;
+
+  function closedFolders() {
+    if (!closedBy.has(preset())) closedBy.set(preset(), new Set(readClosed()));
+    return closedBy.get(preset());
+  }
 
   function readClosed() {
     try {
-      const ids = JSON.parse(localStorage.getItem(storeKey));
+      const ids = JSON.parse(localStorage.getItem(storeKey()));
       return Array.isArray(ids) ? ids : [];
     } catch {
       return []; // Speicher nicht verfügbar oder Inhalt unbrauchbar: alles offen
@@ -41,10 +47,11 @@ export function createCanvas({ profile, telemetry, panels, buttonNode, folderToo
   }
 
   function toggleFolder(id) {
+    const closed = closedFolders();
     if (!closed.delete(id)) closed.add(id);
     const known = layout.items.filter((i) => i.type === 'folder').map((f) => f.id);
     try {
-      localStorage.setItem(storeKey, JSON.stringify(known.filter((f) => closed.has(f))));
+      localStorage.setItem(storeKey(), JSON.stringify(known.filter((f) => closed.has(f))));
     } catch { /* Speicher nicht verfügbar: gilt bis zum Neuladen */ }
     redraw();
   }
@@ -122,7 +129,7 @@ export function createCanvas({ profile, telemetry, panels, buttonNode, folderToo
       setPanelTools(node, editing ? panelTools(item) : [], movable() ? keyOf(item) : null);
       return tile(keyOf(item), { type: 'panel', box, wide }, node, movable() && sizer());
     }
-    const open = editing || !closed.has(item.id);
+    const open = editing || !closedFolders().has(item.id);
     const node = folderNode(item, {
       open,
       onToggle: editing ? null : () => toggleFolder(item.id),
@@ -190,6 +197,8 @@ export function createCanvas({ profile, telemetry, panels, buttonNode, folderToo
       else flush();
     },
     view: () => view,
+    /** Breite, die jetzt zur Verfügung steht, auch wenn die Ansicht eingefroren ist. */
+    width: availableWidth,
     /** Art, Maßstab und Breite festhalten, z. B. beim Bearbeiten. */
     freeze: () => (frozen = view),
     unfreeze() {

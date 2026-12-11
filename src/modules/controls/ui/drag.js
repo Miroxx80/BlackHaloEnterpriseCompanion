@@ -27,10 +27,10 @@ function pull(at, from, low, high) {
 
 /**
  * ref wie in items.js, kind 'move' | 'size', grab: Abstand des Zeigers zur linken oberen bzw. rechten unteren Ecke,
- * point: Zeiger auf der Fläche. topEdge() liefert die Unterkante dessen, was oben über der Fläche klebt.
+ * point: Zeiger auf der Fläche. topEdge() und bottomEdge() begrenzen, was zwischen Leisten oben und unten von der Fläche zu sehen ist.
  * Liefert cancel() zum Abbrechen von laufendem Ziehen und stop() für das Ende des Bearbeitens.
  */
-export function attachDrag(el, { canStart, toCanvas, topEdge, onPreview, onDrop, onCancel }) {
+export function attachDrag(el, { canStart, toCanvas, topEdge, bottomEdge, onPreview, onDrop, onCancel }) {
   let s = null; // Geste vom Aufsetzen bis zum Loslassen; state: 'down' | 'drag' | 'cancelled'
 
   function onDown(e) {
@@ -99,7 +99,7 @@ export function attachDrag(el, { canStart, toCanvas, topEdge, onPreview, onDrop,
     s.time = now;
     // Reste aufheben: Weniger als ein Pixel bewegt nichts
     s.scrollX += step * pull(s.x, s.fromX, Math.max(0, left), Math.min(window.innerWidth, right));
-    s.scrollY += step * pull(s.y, s.fromY, Math.max(0, topEdge()), window.innerHeight);
+    s.scrollY += step * pull(s.y, s.fromY, Math.max(0, topEdge()), bottomEdge());
     const [dx, dy] = [Math.trunc(s.scrollX), Math.trunc(s.scrollY)];
     s.scrollX -= dx;
     s.scrollY -= dy;

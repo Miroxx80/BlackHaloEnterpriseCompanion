@@ -461,6 +461,9 @@ body.offline .key { opacity: .55; }
 /* Halb durchsichtig auf einem farbigen Ordner wäre Gelb zu schwach. Beim Bearbeiten behält ein Knopf seine Schriftfarbe */
 :where(.folder.look-face .key:not(.editing .key.look-face)) .key-meta.na { color: var(--text); }
 
+/* Controls: Auswahl des Layouts im Seitenkopf */
+.layout-select { width: auto; max-width: 240px; }
+
 /* Controls: Fläche. Plätze und Größen setzt canvas.js, die --folder-Maße kommen aus geometry.js */
 .canvas-area { position: relative; transform-origin: 0 0; }
 .canvas-area.is-fixed .tile { position: absolute; }
@@ -585,6 +588,11 @@ body.offline .key { opacity: .55; }
 .editbar .btn:disabled { opacity: .45; cursor: not-allowed; }
 .editbar-add .ic { color: var(--amber); }
 .editbar-end { margin-left: auto; }
+.editbar > .editbar-own { height: auto; min-height: 40px; white-space: normal; }
+/* Ohne Maus und Tastatur nur noch für die Sprachausgabe */
+@media (hover: none) and (pointer: coarse) {
+  .editbar-keys { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+}
 /* Unter der Leiste statt schwebend: Die Knöpfe der Leiste bleiben frei */
 .editbar > .ctl-alert { position: absolute; top: calc(100% + 8px); left: 0; right: 0; }
 
@@ -640,7 +648,7 @@ body.offline .key { opacity: .55; }
 /* Ziehen, siehe drag.js. --grab: kleinstes Ziel, auf der verkleinerten Fläche entsprechend größer */
 .editing { --grab: calc(24px / var(--scale)); }
 @media (any-pointer: coarse) {
-  .editing { --grab: calc(32px / var(--scale)); }
+  .editing { --grab: calc(40px / var(--scale)); }
 }
 .editing .is-fixed :is(.tile-button, .panel-head) { cursor: grab; }
 .editing .is-fixed .key { cursor: inherit; }
@@ -668,8 +676,14 @@ body.offline .key { opacity: .55; }
   .tile-button > .sizer { width: min(var(--grab), 45cqw); height: min(var(--grab), 60cqh); }
 }
 @media (any-pointer: coarse) {
-  @container (max-width: 159.9px) or (max-height: 89.9px) {
+  /* Nur ein Streifen oben: Über dem Rest des Knopfs scrollt die Seite */
+  @container (max-width: 159.9px) {
+    .key > .grip { right: 0; height: min(var(--grab), 45cqh); background-position-x: 8px; }
+  }
+  @container (max-height: 89.9px) {
     .key > .grip { right: min(var(--grab), 45cqw); height: 100%; background-position-x: 8px; }
+  }
+  @container (max-width: 159.9px) or (max-height: 89.9px) {
     .tile-button > .sizer { width: min(var(--grab), 45cqw); height: min(var(--grab), 60cqh); }
   }
 }
@@ -683,6 +697,14 @@ dialog.dlg::backdrop { background: rgba(5, 6, 8, .72); }
 .dlg-text { margin: 0; }
 .dlg-two { display: flex; flex-wrap: wrap; gap: 8px; }
 .dlg-two > :first-child { flex: 1 1 140px; }
+/* Dialog „Layouts“ */
+.layout-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.layout-list > li { display: flex; gap: 4px; }
+.layout-list .k-tool { height: auto; min-height: 44px; }
+.layout-pick { flex: 1; min-width: 0; min-height: 44px; padding: 6px 12px; border: var(--bw) solid var(--line-strong); background: var(--bg); color: var(--text); font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.layout-pick:hover { border-color: var(--text-faint); }
+.layout-pick[aria-current] { border-color: var(--amber); }
+.layout-pick > small { display: block; font-size: var(--fs-xs); color: var(--amber); }
 .dlg-size { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; color: var(--text-faint); }
 .dlg-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 14px 18px; border-top: var(--bw) solid var(--line);
   position: sticky; bottom: 0; z-index: 2; background: var(--s1); } /* auch im langen Dialog immer erreichbar */
@@ -911,6 +933,8 @@ body.offline .look-sample:nth-child(2) { display: none; }
   .editbar-end > .btn-ghost .lbl { display: none; }
   .ctl-alert { top: calc(61px + env(safe-area-inset-top)); left: max(16px, env(safe-area-inset-left)); right: max(16px, env(safe-area-inset-right)); }
   .editbar .btn { padding: 0 10px; font-size: 13px; }
+  .editbar > .editbar-own { width: 100%; }
+  .layout-select { max-width: none; }
   .editing :is(button, .panel-head) { scroll-margin: calc(var(--bar) + 69px) 0 calc(var(--tabbar-h) + 16px); }
   .key { min-height: 124px; padding: 14px 12px 16px; }
   .key-label { font-size: 17px; }
@@ -919,6 +943,16 @@ body.offline .look-sample:nth-child(2) { display: none; }
   .tm-status { font-size: 13px; padding: 8px 12px; }
 
   .qr { width: 180px; height: 180px; }
+}
+
+/* Handy quer: Die Leiste lässt der Fläche den Platz */
+@media (max-height: 500px) and (min-width: 521px) {
+  .editbar { gap: 6px 8px; margin-bottom: 10px; padding: 6px 10px 6px 22px; }
+  .editbar > p { flex-basis: 100%; font-size: 13px; line-height: 1.35; }
+  .editbar:has(> .editbar-own:not([hidden])) > p { flex-basis: 200px; }
+  .editbar .btn { padding: 0 12px; font-size: 13px; }
+  .editbar-end > .btn-ghost { width: 40px; border-color: var(--line-strong); }
+  .editbar-end > .btn-ghost .lbl { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

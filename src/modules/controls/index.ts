@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { FastifyReply } from 'fastify';
 import { isObject } from '../../core/json.js';
 import { CONTROLS_TELEMETRY_SERVICE, CORE_SETTINGS_SERVICE, type BhModule, type ControlsTelemetryService, type CoreSettingsService, type Logger } from '../../core/types.js';
 import { createGameClient, type GameClient } from './game/client.js';
@@ -11,7 +12,8 @@ import { createMockDriver } from './input/mockDriver.js';
 import { DEFAULT_TIMING } from './input/sequence.js';
 import { createWindowsDriver } from './input/windowsDriver.js';
 import { allButtons, LayoutError, layoutToJson, num, type LayoutButton } from './layout.js';
-import { createLayoutStore, LayoutConflictError, loadTemplate } from './layoutStore.js';
+import { LayoutConflictError, loadTemplate } from './layoutStore.js';
+import { createPresetStore, loadTemplates, PresetError, STANDARD } from './presetStore.js';
 import { parseTelemetryConfig } from './telemetry/config.js';
 import { createGrpcSource } from './telemetry/grpc.js';
 import { createTelemetryHub } from './telemetry/hub.js';
@@ -119,12 +121,14 @@ const mod: BhModule = {
   async setup(ctx) {
     // Erst alles prüfen, dann den Treiber laden: Tippfehler in der Config fallen sofort auf
     const profile = ctx.services.get<CoreSettingsService>(CORE_SETTINGS_SERVICE)?.get().profile ?? 'live';
-    const store = createLayoutStore({
-      file: join(ctx.dataDir, `layout-${profile}.json`),
+    const presets = createPresetStore({
+      dataDir: ctx.dataDir,
+      profile,
       template: loadTemplate(ctx.dir, profile, ctx.config.buttons),
       log: ctx.log,
     });
-    const templateKeys = Object.fromEntries(allButtons(store.template).map((b) => [b.id, b.combo?.spec ?? null]));
+    const templateKeys = Object.fromEntries(allButtons(presets.standard.template).map((b) => [b.id, b.combo?.spec ?? null]));
+    const templates = loadTemplates(ctx.dir, profile, ctx.log);
     const options = parseOptions(ctx.config, ctx.log);
     const telemetry = parseTelemetryConfig(ctx.config.telemetry);
 
@@ -139,26 +143,26 @@ const mod: BhModule = {
     );
 
     /** Anzeige „Aufladen“ auf allen Geräten: ms > 0 = Taste ist jetzt unten, 0 = abgebrochen. Wirft nie, die Taste ist dabei unten. */
-    function sendCharge(id: string, ms: number): void {
+    function sendCharge(preset: string, id: string, ms: number): void {
       try {
-        ctx.ws.broadcast('charge', { id, ms });
+        ctx.ws.broadcast('charge', { preset, id, ms });
       } catch (err) {
         ctx.log.error(`Aufladen von "${id}" nicht gemeldet:`, err);
       }
     }
 
     /** Löst den Knopf beim Treiber aus und meldet bei einer Haltezeit den Beginn, nach einem Fehler auch den Abbruch. */
-    async function drive({ id, combo, hold, action }: LayoutButton): Promise<void> {
+    async function drive(preset: string, { id, combo, hold, action }: LayoutButton): Promise<void> {
       // ohne Taste nur bei game-action, das die Taste nicht nutzt
       if (!hold) return driver.press(combo!, hold, action);
       let begun = false;
       try {
         await driver.press(combo!, hold, action, () => {
           begun = true;
-          sendCharge(id, hold);
+          sendCharge(preset, id, hold);
         });
       } catch (err) {
-        if (begun) sendCharge(id, 0);
+        if (begun) sendCharge(preset, id, 0);
         throw err;
       }
     }
@@ -166,29 +170,29 @@ const mod: BhModule = {
     // Warteschlange: Drücke laufen strikt nacheinander, sonst vermischen sich z. B. Alt und N zweier Buttons
     let chain: Promise<unknown> = Promise.resolve();
     let pending = 0;
-    function enqueue(button: LayoutButton): Promise<void> {
+    function enqueue(preset: string, button: LayoutButton): Promise<void> {
       if (pending >= MAX_QUEUE) return Promise.reject(new BusyError('Zu viele Eingaben auf einmal'));
       pending++;
-      const run = chain.then(() => drive(button));
+      const run = chain.then(() => drive(preset, button));
       chain = run.catch(() => {}).finally(() => pending--);
       return run;
     }
 
     /** Führt einen Button aus. Gibt eine Fehlermeldung für den Nutzer zurück oder null bei Erfolg. */
-    async function press(button: LayoutButton): Promise<{ status: number; message: string } | null> {
+    async function press(preset: string, button: LayoutButton): Promise<{ status: number; message: string } | null> {
       if (!button.combo && driver.name !== 'game-action') {
         return { status: 409, message: 'Für diesen Knopf ist keine Taste hinterlegt. Im Bearbeitungsmodus eine Taste festlegen.' };
       }
       try {
-        await enqueue(button);
+        await enqueue(preset, button);
       } catch (err) {
         if (err instanceof ActionError) return { status: err.status, message: err.message };
         if (err instanceof TargetError) return { status: 409, message: err.message };
         if (err instanceof BusyError) return { status: 429, message: err.message };
-        ctx.log.error(`Button "${button.id}" fehlgeschlagen:`, err);
+        ctx.log.error(`Button "${button.id}" (Layout ${preset}) fehlgeschlagen:`, err);
         return { status: 500, message: `Tastendruck fehlgeschlagen: ${(err as Error).message}` };
       }
-      ctx.ws.broadcast('pressed', { id: button.id, label: button.label });
+      ctx.ws.broadcast('pressed', { preset, id: button.id, label: button.label });
       return null;
     }
 
@@ -217,67 +221,131 @@ const mod: BhModule = {
       if (!avail || !action) return null;
       return avail[action] === true;
     }
-    const availableMap = () => Object.fromEntries(allButtons(store.get()).map((b) => [b.id, availableOf(b.action)]));
-    const view = () => ({ rev: store.rev(), layout: layoutToJson(store.get()), available: availableMap() });
-    const publish = () => {
-      const v = view();
+    type Store = typeof presets.standard;
+    const availableMap = (store: Store) => Object.fromEntries(allButtons(store.get()).map((b) => [b.id, availableOf(b.action)]));
+    const view = (preset: string, store: Store) => ({ preset, rev: store.rev(), layout: layoutToJson(store.get()), available: availableMap(store) });
+    const publish = (preset: string, store: Store) => {
+      const v = view(preset, store);
       ctx.ws.broadcast('layout', v);
       return v;
     };
-    const find = (id: string) => allButtons(store.get()).find((b) => b.id === id);
-    const offAvailability = driver.onAvailability?.(() => ctx.ws.broadcast('availability', availableMap()));
+    const publishList = () => {
+      const v = { presets: presets.list() };
+      ctx.ws.broadcast('layouts', v);
+      return v;
+    };
+    /** Ohne Angabe gilt Standard (alte Tabs). Ein unbekanntes Layout ergibt nichts, nie ersatzweise Standard: Dort kann dieselbe ID eine andere Taste haben. */
+    function find(id: unknown, preset: unknown = STANDARD): { preset: string; button: LayoutButton } | { error: string } {
+      const store = presets.get(preset);
+      if (!store) return { error: 'Unbekanntes Layout' };
+      const button = allButtons(store.get()).find((b) => b.id === id);
+      return button ? { preset: preset as string, button } : { error: 'Unbekannter Button' };
+    }
+    const offAvailability = driver.onAvailability?.(() => {
+      for (const [preset, store] of presets.all()) ctx.ws.broadcast('availability', { preset, available: availableMap(store) });
+    });
 
     ctx.http.get('/telemetry', async () => ({ kind: 'full', ...hub.snapshot() }));
 
-    ctx.http.get('/layout', async () => ({
+    const full = (preset: string, store: Store) => ({
       driver: driver.name,
       target: options.target.process,
       testMode: driver.name === 'mock',
       telemetry: telemetry.source,
       profile,
       templateKeys,
-      ...view(),
-    }));
+      presets: presets.list(),
+      ...view(preset, store),
+    });
+    type PresetQuery = { Querystring: { preset?: unknown } };
+    ctx.http.get<PresetQuery>('/layout', async (req) => {
+      const store = presets.get(req.query.preset);
+      return store ? full(req.query.preset as string, store) : full(STANDARD, presets.standard);
+    });
 
     const layoutBody = { bodyLimit: 128 * 1024, errorHandler: bodyErrorHandler('Layout', '128 KB', ctx.log) };
-    ctx.http.put<{ Body: unknown }>('/layout', layoutBody, async (req, reply) => {
+    ctx.http.put<{ Body: unknown } & PresetQuery>('/layout', layoutBody, async (req, reply) => {
+      const { preset = STANDARD } = req.query;
+      const store = presets.get(preset);
+      if (!store) return reply.code(404).send({ error: 'Unbekanntes Layout' });
       const { layout, rev } = (req.body ?? {}) as { layout?: unknown; rev?: unknown };
       try {
         store.save(layout, rev);
-        return publish();
+        return publish(preset as string, store);
       } catch (err) {
         if (err instanceof LayoutError) return reply.code(400).send({ error: err.message });
-        if (err instanceof LayoutConflictError) return reply.code(409).send({ error: err.message, ...view() });
+        if (err instanceof LayoutConflictError) return reply.code(409).send({ error: err.message, ...view(preset as string, store) });
         ctx.log.error('Layout nicht gespeichert:', err);
         return reply.code(500).send({ error: `Layout nicht gespeichert: ${(err as Error).message}` });
       }
     });
 
-    ctx.http.delete('/layout', async (_req, reply) => {
+    ctx.http.delete<PresetQuery>('/layout', async (req, reply) => {
+      const { preset = STANDARD } = req.query;
+      if (!presets.get(preset)) return reply.code(404).send({ error: 'Unbekanntes Layout' });
+      if (preset !== STANDARD) return reply.code(400).send({ error: 'Nur „Standard“ lässt sich zurücksetzen' });
       try {
-        store.reset();
-        return publish();
+        presets.standard.reset();
+        return publish(STANDARD, presets.standard);
       } catch (err) {
         ctx.log.error('Layout nicht zurückgesetzt:', err);
         return reply.code(500).send({ error: `Layout nicht zurückgesetzt: ${(err as Error).message}` });
       }
     });
 
-    ctx.http.post<{ Params: { id: string } }>('/press/:id', async (req, reply) => {
+    ctx.http.get('/layouts/templates', async () => ({ templates }));
+
+    const presetFailed = (reply: FastifyReply, err: unknown, what: string) => {
+      if (err instanceof LayoutError) return reply.code(400).send({ error: err.message });
+      if (err instanceof PresetError) return reply.code(err.status).send({ error: err.message });
+      ctx.log.error(`Layout nicht ${what}:`, err);
+      return reply.code(500).send({ error: `Layout nicht ${what}: ${(err as Error).message}` });
+    };
+
+    ctx.http.post<{ Body: unknown }>('/layouts', layoutBody, async (req, reply) => {
+      const { name, layout } = (req.body ?? {}) as { name?: unknown; layout?: unknown };
+      try {
+        const id = presets.create(name, layout);
+        publishList();
+        return full(id, presets.get(id)!);
+      } catch (err) {
+        return presetFailed(reply, err, 'angelegt');
+      }
+    });
+
+    ctx.http.patch<{ Params: { id: string }; Body: unknown }>('/layouts/:id', layoutBody, async (req, reply) => {
+      try {
+        presets.rename(req.params.id, ((req.body ?? {}) as { name?: unknown }).name);
+        return publishList();
+      } catch (err) {
+        return presetFailed(reply, err, 'umbenannt');
+      }
+    });
+
+    ctx.http.delete<{ Params: { id: string } }>('/layouts/:id', async (req, reply) => {
+      try {
+        presets.remove(req.params.id);
+        return publishList();
+      } catch (err) {
+        return presetFailed(reply, err, 'gelöscht');
+      }
+    });
+
+    ctx.http.post<{ Params: { id: string } } & PresetQuery>('/press/:id', async (req, reply) => {
       // Taste und Aktion nur aus dem Layout des Servers, nie vom Client
-      const button = find(req.params.id);
-      if (!button) return reply.code(404).send({ error: 'Unbekannter Button' });
-      const failed = await press(button);
+      const found = find(req.params.id, req.query.preset);
+      if ('error' in found) return reply.code(404).send(found);
+      const failed = await press(found.preset, found.button);
       if (failed) return reply.code(failed.status).send({ error: failed.message });
       return { ok: true };
     });
 
     ctx.ws.on('press', async (payload, client) => {
-      const id = (payload as { id?: unknown } | null)?.id;
-      const button = typeof id === 'string' ? find(id) : undefined;
-      if (!button) return client.send('error', { message: 'Unbekannter Button' });
-      const failed = await press(button);
-      if (failed) client.send('error', { id: button.id, message: failed.message });
+      const { id, preset = STANDARD } = (payload ?? {}) as { id?: unknown; preset?: unknown };
+      const found = find(id, preset);
+      if ('error' in found) return client.send('error', { preset, message: found.error });
+      const failed = await press(found.preset, found.button);
+      if (failed) client.send('error', { preset, id: found.button.id, message: failed.message });
     });
 
     running = {
@@ -290,7 +358,7 @@ const mod: BhModule = {
     };
     hub.start();
 
-    ctx.log.info(`${allButtons(store.get()).length} Knöpfe, ${store.get().items.filter((i) => i.type === 'folder').length} Ordner (Layout ${profile}), Treiber: ${driver.name}, Telemetrie: ${telemetry.source}`);
+    ctx.log.info(`${allButtons(presets.standard.get()).length} Knöpfe, ${presets.standard.get().items.filter((i) => i.type === 'folder').length} Ordner (Layout ${profile}), ${presets.all().length - 1} eigene Layouts, Treiber: ${driver.name}, Telemetrie: ${telemetry.source}`);
   },
 
   async stop() {

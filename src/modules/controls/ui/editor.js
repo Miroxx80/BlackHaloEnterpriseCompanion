@@ -11,15 +11,17 @@ import { buttonDialog, folderDialog, deleteFolderDialog, panelDialog, leaveDialo
 
 const PANELS = [{ id: 'log', label: 'Rückmeldung' }, { id: 'instruments', label: 'Instrumente' }, { id: 'ship', label: 'Schiff' }];
 const INFO = {
-  fixed: 'Ziehen verschiebt (Finger: am Griff), die Ecke rechts unten ändert die Größe, Anklicken öffnet. Tastatur: Pfeile verschieben, mit Strg ändern sie die Größe, mit Umschalt in großen Schritten.',
-  stack: 'Antippen zum Ändern. Plätze und Größen änderst du am breiten Bildschirm.',
+  fixed: 'Ziehen verschiebt (Finger: am Griff), die Ecke rechts unten ändert die Größe, Anklicken öffnet.',
+  stack: 'Antippen zum Ändern. Zum Verschieben braucht dieser Bildschirm ein eigenes Layout.',
+  empty: 'Lege zuerst einen Knopf oder Ordner an.',
 };
+const KEYS_INFO = ' Tastatur: Pfeile verschieben, mit Strg ändern sie die Größe, mit Umschalt in großen Schritten.';
 
 /**
  * Bearbeiten der Fläche: Entwurf, Leiste, Dialogabläufe, Ziehen und Tastatur. Gespeichert und gezeichnet wird in index.js,
- * onChange() meldet jeden neuen Stand.
+ * onChange() meldet jeden neuen Stand. onOwnLayout() legt aus dem Entwurf ein Layout für diesen Bildschirm an, canReset(): gibt es „Auf Standard zurücksetzen“?
  */
-export function createEditor({ canvas, feedback, telemetry, withAction, usesActions, templateKeys, onChange, onSave, onCancel, onReset, onResolve }) {
+export function createEditor({ canvas, feedback, telemetry, withAction, usesActions, templateKeys, canReset, onChange, onSave, onCancel, onReset, onResolve, onOwnLayout }) {
   let draft = null; // Entwurf, null: es wird nicht bearbeitet
   let loaded = null; // Stand, mit dem der Entwurf verglichen wird
   let session = null; // laufende Folge von Pfeiltasten, siehe keyMove.js
@@ -27,7 +29,8 @@ export function createEditor({ canvas, feedback, telemetry, withAction, usesActi
 
   // ---- Leiste ----
   const infoText = el('span');
-  const info = el('p', { id: EDIT_INFO }, el('b', {}, 'Bearbeitungsmodus.'), ' ', infoText);
+  const keysText = el('span', { class: 'editbar-keys' }, KEYS_INFO);
+  const info = el('p', { id: EDIT_INFO }, el('b', {}, 'Bearbeitungsmodus.'), ' ', infoText, keysText);
   const conflictEls = [
     el('p', { role: 'alert' }, el('b', {}, 'Layout wurde auf einem anderen Gerät geändert.'), ' Neu laden verwirft deinen Entwurf.'),
     button('Neu laden', { iconName: 'reset', onclick: () => onResolve(true) }),
@@ -35,16 +38,20 @@ export function createEditor({ canvas, feedback, telemetry, withAction, usesActi
   ];
   const addBtn = addTool('Knopf', () => openButton(null, null));
   const panelBtn = addTool('Panel', openPanel);
+  const ownBtn = button('Eigenes Layout für diesen Bildschirm', { variant: 'primary', iconName: 'plus', onclick: onOwnLayout });
+  ownBtn.classList.add('editbar-own');
+  const resetBtn = button('Auf Standard zurücksetzen', { variant: 'ghost', iconName: 'reset', onclick: onReset });
   const bar = el(
     'div',
     { class: 'editbar', role: 'group', 'aria-label': 'Bearbeiten', hidden: true, tabindex: -1 },
     info,
     conflictEls,
+    ownBtn,
     el('div', { class: 'editbar-add' }, addBtn, addTool('Ordner', () => openFolder(null)), panelBtn),
     el(
       'div',
       { class: 'editbar-end' },
-      button('Auf Standard zurücksetzen', { variant: 'ghost', iconName: 'reset', onclick: onReset }),
+      resetBtn,
       button('Abbrechen', { onclick: onCancel }),
       button('Fertig', { variant: 'primary', iconName: 'check', onclick: onSave }),
     ),
@@ -76,6 +83,8 @@ export function createEditor({ canvas, feedback, telemetry, withAction, usesActi
     cancelDrag(); // das gezogene Element wird neu gezeichnet
     draft = next;
     panelBtn.disabled = !missingPanels().length;
+    ownBtn.hidden = !isStacked() || !draft.items.length;
+    infoText.textContent = INFO[isStacked() && ownBtn.hidden ? 'empty' : canvas.view().mode];
     drawing = true; // Neuzeichnen nimmt dem Element kurz den Fokus, das beendet keine Tastenfolge
     onChange();
     drawing = false;
@@ -109,7 +118,8 @@ export function createEditor({ canvas, feedback, telemetry, withAction, usesActi
     const view = canvas.freeze();
     canvas.el.classList.add('editing');
     canvas.el.style.setProperty('--scale', view.scale);
-    infoText.textContent = INFO[view.mode];
+    keysText.hidden = view.mode === 'stack';
+    resetBtn.hidden = !canReset();
     rebase(layout);
     replace(loaded);
   }
@@ -250,6 +260,11 @@ export function createEditor({ canvas, feedback, telemetry, withAction, usesActi
     canStart: () => active() && !isStacked() && !document.querySelector('dialog[open]'),
     toCanvas: canvas.toCanvas,
     topEdge: () => bar.getBoundingClientRect().bottom,
+    // Am Handy liegt die Navigation unten über der Seite, sonst steht sie links
+    bottomEdge() {
+      const top = document.querySelector('.rail')?.getBoundingClientRect().top;
+      return top > 0 ? top : window.innerHeight;
+    },
     onPreview(ref, kind, grab, point) {
       session = null;
       const { folderId, ghost } = dropPlan(draft, ref, kind, grab, point, ctx());

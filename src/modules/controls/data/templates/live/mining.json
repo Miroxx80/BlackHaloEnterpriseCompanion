@@ -1,0 +1,98 @@
+{
+  "version": 2,
+  "name": "Mining",
+  "items": [
+    {
+      "type": "button",
+      "id": "mining-mode",
+      "label": "Mining-Modus",
+      "key": "m",
+      "icon": "mine"
+    },
+    {
+      "type": "button",
+      "id": "module-1",
+      "label": "Modul 1",
+      "key": "lalt+1",
+      "icon": "gadget"
+    },
+    {
+      "type": "button",
+      "id": "module-2",
+      "label": "Modul 2",
+      "key": "lalt+2",
+      "icon": "gadget"
+    },
+    {
+      "type": "button",
+      "id": "module-3",
+      "label": "Modul 3",
+      "key": "lalt+3",
+      "icon": "gadget"
+    },
+    {
+      "type": "button",
+      "id": "laser-level",
+      "label": "Laser stark / schwach",
+      "key": "lalt+4",
+      "icon": "bolt"
+    },
+    {
+      "type": "button",
+      "id": "scan-mode",
+      "label": "Scan-Modus",
+      "key": "v",
+      "icon": "scan"
+    },
+    {
+      "type": "button",
+      "id": "scan-ping",
+      "label": "Scan-Ping",
+      "key": "tab",
+      "icon": "target"
+    },
+    {
+      "type": "button",
+      "id": "scm-nav",
+      "label": "SCM / NAV",
+      "key": "b",
+      "icon": "quantum",
+      "hold": 500
+    },
+    {
+      "type": "button",
+      "id": "decoupled",
+      "label": "Entkoppelt",
+      "key": "c",
+      "icon": "swap"
+    },
+    {
+      "type": "button",
+      "id": "cruise",
+      "label": "Tempomat",
+      "key": "lalt+c",
+      "icon": "up"
+    },
+    {
+      "type": "button",
+      "id": "lights",
+      "label": "Lichter",
+      "key": "l",
+      "icon": "lights"
+    },
+    {
+      "type": "button",
+      "id": "landing-gear",
+      "label": "Fahrwerk",
+      "key": "n",
+      "icon": "gear"
+    },
+    {
+      "type": "button",
+      "id": "landing-request",
+      "label": "Landeanfrage",
+      "key": "lalt+n",
+      "icon": "target"
+    }
+  ]
+}

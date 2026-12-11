@@ -71,7 +71,7 @@ export function num(raw: unknown, name: string, min: number, max: number, fallba
 const BAD_CHARS = /(?!\u200d)[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\u115f\u1160\u2800\u3164\uffa0]/u;
 const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u;
 
-function text(raw: unknown, name: string, max: number): string {
+export function text(raw: unknown, name: string, max: number): string {
   if (typeof raw !== 'string' || raw.length < 1 || raw.length > max) throw new Error(`${name} muss ein Text mit 1 bis ${max} Zeichen sein`);
   if (BAD_CHARS.test(raw) || !VISIBLE.test(raw)) throw new Error(`${name} braucht sichtbaren Text ohne Steuerzeichen oder unsichtbare Zeichen`);
   return raw;
