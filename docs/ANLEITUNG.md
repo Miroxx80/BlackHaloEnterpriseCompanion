@@ -56,10 +56,11 @@ Meldet „Fertig“ „Keine Verbindung zum PC“, sind deine Änderungen noch d
 - **Name:** höchstens 40 Zeichen.
 - **Taste:** eintippen oder **Aufnehmen** und die Taste bzw. Kombination auf der Tastatur drücken. `Esc` bricht die Aufnahme ab, ein Klick daneben auch; die bisherige Taste bleibt dann. Daneben steht die Taste der Vorlage („Standard: …“). Ohne Taste zeigt der Knopf „Taste fehlt“ und sendet keine Taste.
 - **Spiel-Aktion:** nur unter PTU. Aktionsname des Spiels, z. B. `v_lights`, nötig für den Treiber `game-action` (siehe unten).
-- **Auslösen:** **Tippen** (kurzer Druck) oder **Halten** (0,1 bis 10 Sekunden), für Aktionen, die im Spiel langes Drücken verlangen.
+- **Auslösen:** **Tippen** (kurzer Druck) oder **Halten** (0,1 bis 10 Sekunden), für Aktionen, die im Spiel langes Drücken verlangen. Auch bei „Halten“ genügt Antippen: Das Tool hält die Taste für dich, und der Knopf füllt sich dabei von unten nach oben, auf allen verbundenen Geräten. Voll ist er, wenn die eingestellte Zeit um ist. Läuft vorher noch eine andere Taste, füllt er sich erst, wenn er dran ist. Tippst du währenddessen noch einmal, hält das Tool die Taste danach ein weiteres Mal. Klappt der Druck nicht, verschwindet die Füllung, und eine Meldung nennt den Grund.
 - **Symbol:** das Bild auf dem Knopf.
 - **Ordner:** in welchem Ordner der Knopf liegt, oder „Kein Ordner“.
 - **Größe:** Breite und Höhe als Zahl (nicht am Handy).
+- **Aussehen:** Rand, Farben und Leuchten, ganz unten zum Aufklappen (siehe unten).
 
 **Übernehmen** schließt den Dialog, gespeichert wird erst mit „Fertig“.
 
@@ -67,7 +68,27 @@ Meldet „Fertig“ „Keine Verbindung zum PC“, sind deine Änderungen noch d
 
 **Anlegen:** In der Leiste stehen **+ Knopf** (lose), **+ Ordner** und **+ Panel**. Das Neue kommt auf den ersten freien Platz. Das Plus in der Titelleiste eines Ordners legt einen Knopf in diesem Ordner an. „+ Panel“ holt ein gelöschtes Panel zurück; jedes gibt es nur einmal, sind alle da, ist der Knopf ausgegraut.
 
-**Ordner ändern:** Der Schraubenschlüssel in der Titelleiste ändert **Name** und **Kürzel** (2 bis 3 Zeichen).
+**Ordner ändern:** Der Schraubenschlüssel in der Titelleiste ändert **Name**, **Kürzel** (2 bis 3 Zeichen) und **Aussehen**.
+
+**Aussehen von Knopf und Ordner:** Im Dialog unten auf „Aussehen“ klicken oder tippen. Eine Vorschau zeigt jede Änderung sofort.
+
+| Feld | Auswahl |
+|---|---|
+| Rand | Durchgezogen, Gestrichelt, Gestreift (schräge Streifen) |
+| Stärke | Dünn, Mittel, Dick |
+| Randfarbe | Standard, 12 fertige Farben oder eine eigene |
+| Leuchten | Aus, An (nach innen, in der Randfarbe) |
+| Hintergrund | Standard, 12 fertige Farben oder eine eigene |
+| Farbe beim Aufladen | Standard (Orange), 12 fertige Farben oder eine eigene; nur bei Knöpfen, die auf „Halten“ stehen |
+
+- **Lesbarkeit:** Auf eigenem Hintergrund wird die Schrift von selbst weiß oder schwarz. Größe und Platz ändern sich durch das Aussehen nicht.
+- **Für alle Knöpfe im Ordner übernehmen:** Das Häkchen gibt es, wenn der Knopf in einem Ordner liegt. Damit bekommen beim „Übernehmen“ alle Knöpfe im gewählten Ordner das Aussehen dieses Knopfs, auch die Farbe beim Aufladen. Was sie vorher hatten, wird ersetzt. Das gilt einmalig, spätere Knöpfe sind nicht betroffen.
+- **Ordner:** Das Aussehen gilt nur für den Ordner selbst, nicht für die Knöpfe darin.
+- **Aussehen zurücksetzen** stellt alle Felder wieder auf Standard.
+- **Hervorgehobene Knöpfe** (in der Vorlage „Flugbereit“, größer und mit orangen Warnstreifen): Ein eigenes Aussehen ersetzt die Warnstreifen, nach dem Zurücksetzen sind sie wieder da. Die Farbe beim Aufladen allein ändert daran nichts.
+- **Immer gleich** bleiben wichtige Anzeigen: gedrückt ist orange, ein Fehler rot. Ein Knopf, der nicht verfügbar ist oder keine Verbindung hat, verliert so lange seine eigenen Farben.
+
+Auch das Aussehen wird erst mit „Fertig“ gespeichert. Es gilt für alle Geräte, für LIVE und PTU getrennt.
 
 **Löschen:** Papierkorb am Element. Liegen in einem Ordner noch Knöpfe, fragt das Tool nach: **Knöpfe behalten** lässt sie lose an ihrem Platz, **Mit Knöpfen löschen** entfernt alles.
 

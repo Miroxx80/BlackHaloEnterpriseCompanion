@@ -183,7 +183,7 @@ Alle Pfade unter `/api/<modul>` (Token wie oben), WebSocket-Nachrichten `<modul>
 |---|---|---|
 | Kern | `GET /api/modules` (`role`, `version`, `profile`, `experimental`, `modules`) | `core:hello` (beim Verbinden, gleicher Inhalt), `core:experimental`, `core:error` |
 | `settings` | `GET /`, `PATCH /profiles/:id` (`languagePack`, `modules.controls.driver`/`telemetry`), `PATCH /general` (`modules`, `experimental`), `POST /active { profile }`; Antwort jeweils mit `restart` | `settings:changed` |
-| `controls` | `GET`/`PUT`/`DELETE /layout` (mit `rev`, 409 bei veraltetem Stand), `POST /press/:id`, `GET /telemetry` | an alle: `layout { rev, layout, available }`, `pressed { id, label }`, `availability` (je Button: Aktion im Spiel verfügbar, `null` = unbekannt), `telemetry`; vom Gerät: `press { id }` (Fehler als `controls:error` nur an dieses Gerät) |
+| `controls` | `GET`/`PUT`/`DELETE /layout` (mit `rev`, 409 bei veraltetem Stand), `POST /press/:id`, `GET /telemetry` | an alle: `layout { rev, layout, available }`, `pressed { id, label }`, `charge { id, ms }` (Haltezeit beginnt, `ms: 0` = abgebrochen), `availability` (je Button: Aktion im Spiel verfügbar, `null` = unbekannt), `telemetry`; vom Gerät: `press { id }` (Fehler als `controls:error` nur an dieses Gerät) |
 | `mining` | `GET /data`, `GET /signature?value=…&location=…`, `GET`/`PUT /loadouts` (mit `revision`, 409 bei veraltetem Stand), `GET`/`POST /scan` (`{ ops, origin, base }`), `POST /calc`, `POST /ocr[?apply=1]` (Bild als Body), `POST /ocr/capture`, `GET /ocr`, `POST /ocr/engine`, `GET`/`POST /signature/live` (`{ on?, location? }`), `GET`/`POST /scan/live`, `POST /scan/live/mode` (`{ mode }`), `GET`/`POST /overlay` (`{ visible }`) | an alle: `scan`, `loadouts`, `ocr-engine`, `ocr-samples`, `ocr-witness`, `signatures`, `scan-live`, `overlay`; vom Gerät: `scan-watch { on }` |
 | `navigation` | `GET /data`, `GET /halo?from=…&to=…`, `GET /suggest?from=…&band=…&limit=…` | – |
 | `pairing` | `GET /` (Adressen mit QR-Code) | – |
@@ -243,24 +243,28 @@ Tests: `test/experimental.test.mjs`.
 
 ## Controls: Layout und Knöpfe
 
-Standard aus, für alle Profile gleich (Schalter unter Einstellungen → Allgemein, `general.modules.controls.enabled`; Treiber und Telemetrie je Profil, Standardwerte in `src/core/settings.ts`, `DEFAULT_SETTINGS`). Reihenfolge: `config/default.json`, dann Einstellungen, dann `local.json`. Ausgeschaltete Module zeigt die Shell nicht. Das Ziel der Tasten ist fest `StarCitizen.exe` (`TARGET_PROCESS` in `src/modules/controls/index.ts`); ein anderes `target.process` aus der Config wird mit einer Warnung im Log ignoriert. Bedienung: [Anleitung, Tasten anpassen](ANLEITUNG.md#tasten-anpassen). Entwurf und Entscheidungen: [Raster vom 2026-12-10](superpowers/specs/2026-12-10-controls-raster-design.md), Grundlage (Bearbeiten auf der Seite, ein Layout je Profil): [Design vom 2026-12-07](superpowers/specs/2026-12-07-controls-live-layout-design.md).
+Standard aus, für alle Profile gleich (Schalter unter Einstellungen → Allgemein, `general.modules.controls.enabled`; Treiber und Telemetrie je Profil, Standardwerte in `src/core/settings.ts`, `DEFAULT_SETTINGS`). Reihenfolge: `config/default.json`, dann Einstellungen, dann `local.json`. Ausgeschaltete Module zeigt die Shell nicht. Das Ziel der Tasten ist fest `StarCitizen.exe` (`TARGET_PROCESS` in `src/modules/controls/index.ts`); ein anderes `target.process` aus der Config wird mit einer Warnung im Log ignoriert. Bedienung: [Anleitung, Tasten anpassen](ANLEITUNG.md#tasten-anpassen). Entwurf und Entscheidungen: [Raster vom 2026-12-10](superpowers/specs/2026-12-10-controls-raster-design.md), [Aussehen und Aufladen vom 2026-12-11](superpowers/specs/2026-12-11-controls-aussehen-aufladen-design.md), Grundlage (Bearbeiten auf der Seite, ein Layout je Profil): [Design vom 2026-12-07](superpowers/specs/2026-12-07-controls-live-layout-design.md).
 
 ### Aufbau des Moduls (`src/modules/controls`)
 
 - `telemetry/`: lesen. `config.ts` (Config prüfen), `model.ts` (Normfelder, Fieldmap-Auswertung, Diff), `source.ts` (Schnittstelle einer Quelle, Status-Automat), `grpc.ts` (Quelle `grpc`; `off` = keine Quelle), `hub.ts` (Zustand, Status, WS `controls:telemetry`), `throttle.ts`, `ships.ts` (Schiff -> Bild).
 - `game/`: Verbindung zum Spiel. `client.ts` (gRPC-Client), `schema.ts` (sucht `<dataDir>/proto/**/*.proto`), `loopback.ts` (nur lokale Adressen), `backoff.ts`.
-- `input/`: drücken. Treiber `mock`, `windows`, `game-action` (`gameActionDriver.ts`, `actionTransport.ts`), `blocklist.ts` (feste Sperrliste der Aktionen), `sequence.ts`, `keys.ts` (Tastennamen, gesperrte System-Kombinationen).
+- `input/`: drücken. Treiber `mock`, `windows`, `game-action` (`gameActionDriver.ts`, `actionTransport.ts`), `blocklist.ts` (feste Sperrliste der Aktionen), `sequence.ts`, `keys.ts` (Tastennamen, gesperrte System-Kombinationen). `press(combo, holdMs, action, onDown)`: `onDown` meldet den Beginn des Haltens, nur für die Anzeige. `windows` und `mock` rufen es auf, wenn alle Tasten unten sind, direkt vor der Haltezeit (`runCombo`), `game-action` direkt vor dem Absenden, weil das Spiel den Beginn nicht meldet. Es wird nicht abgewartet, und ein Fehler darin ändert am Druck nichts.
 - `layout.ts`: Layout-Modell (Version 2), die einzige Prüfung (`parseLayout`) und die Umwandlung von Version 1 (`readLayout`). `layoutStore.ts`: Speicher je Profil mit Revision und Sicherungen.
 - `ui/` (* = ohne DOM, in Node testbar):
 
   | Datei | Aufgabe |
   |---|---|
-  | `index.js` | Seite: Laden, Senden (`press()`), Speichern, Konflikt |
+  | `index.js` | Seite: Laden, Senden (`press()`), Rückmeldung und Aufladen am Knopf, Speichern, Konflikt |
   | `canvas.js` | Fläche zeichnen, Maßstab, Ordner einklappen (`localStorage`, `bh-controls-closed-<profil>`), Vorschau beim Ziehen |
-  | `tiles.js` | DOM für Knopf, Ordner, Panel-Werkzeuge und Griffe |
+  | `tiles.js` | DOM für Knopf, Ordner, Panel-Werkzeuge und Griffe, Aussehen anwenden (`applyLook`) |
   | `editor.js` | Bearbeiten: Entwurf, Leiste, Dialogabläufe, Fokus, Tastatur |
   | `drag.js` | Zeiger zum Verschieben und Größe ändern |
   | `dialogs.js` | Dialoge für Knopf, Ordner, Ordner löschen, Panel, Rückfrage |
+  | `styleForm.js` | Abschnitt „Aussehen“ in den Dialogen von Knopf und Ordner |
+  | `formParts.js` | Bausteine für Formulare, gemeinsam für `dialogs.js` und `styleForm.js` |
+  | `style.js` * (Typen: `style.d.ts`) | Aussehen: Prüfung, Palette, Schriftfarbe, Farben der Füllung, CSS-Klassen und -Variablen. Auch der Server nutzt sie, deshalb ohne Importe |
+  | `charge.js` * | Aufladen: laufende Füllung je Knopf und ihr Ende |
   | `geometry.js` * | Raster, Grenzen, Größen, Rechnen mit Rechtecken |
   | `arrange.js` * | was wo gezeigt wird: feste Plätze, automatisch, untereinander |
   | `items.js` * | Layout-Änderungen (neues Layout statt Änderung am alten), Ablageort beim Ziehen, Grenzen |
@@ -290,9 +294,18 @@ Regel: `input/**` importiert nichts aus `telemetry/**` und umgekehrt (Regeltest)
 
 - **Elemente** (`items`): `button` (loser Knopf), `folder` (Ordner mit `id`, `label`, `code`, `buttons`; Knöpfe darin ohne `type`) und `panel` (`id` ist `log`, `instruments` oder `ship`, jedes höchstens einmal).
 - **Platz und Größe:** `x`, `y`, `w`, `h` in px, Vielfache von 5. Beim Ordner das Außenmaß auf der Fläche, beim Knopf im Ordner ab der linken oberen Ecke des Inhalts (15 px von links, 65 px von oben, `FOLDER` in `geometry.js`). Entweder haben alle Elemente alle vier Werte, auch die Knöpfe in Ordnern, oder keines: Dann ordnet jedes Gerät selbst an.
-- **Knopf:** Pflicht sind `id` und `label`. Optional `key`, `hold` (ms, 10–10000), `icon` (Name aus `web/icons.js`), `guarded` (größer, mit Warnrahmen, ohne Rückfrage), `note` (Hinweis am Knopf), `action` (Aktionsname für `game-action`), `state` (Feld aus `BUTTON_STATE_FIELDS`, nur Anzeige). `guarded`, `note` und `state` haben kein Feld im Dialog, bleiben beim Bearbeiten aber erhalten; ebenso `action` unter LIVE, wo „Spiel-Aktion“ nicht erscheint.
+- **Knopf:** Pflicht sind `id` und `label`. Optional `key`, `hold` (ms, 10–10000), `icon` (Name aus `web/icons.js`), `guarded` (größer, mit Warnrahmen, ohne Rückfrage), `note` (Hinweis am Knopf), `action` (Aktionsname für `game-action`), `state` (Feld aus `BUTTON_STATE_FIELDS`, nur Anzeige), `style` (Aussehen). `guarded`, `note` und `state` haben kein Feld im Dialog, bleiben beim Bearbeiten aber erhalten; ebenso `action` unter LIVE, wo „Spiel-Aktion“ nicht erscheint.
+- **Aussehen** (`style`, an Knopf und Ordner, alle Felder optional):
+
+  ```json
+  { "border": "striped", "width": "medium", "edge": "#4fb3ff", "glow": true, "face": "#1b2a41", "charge": "#4cc96f" }
+  ```
+
+  - `border`: `solid` (Standard), `dashed`, `striped`. `width`: `thin` (Standard), `medium`, `thick`; die Pixel je Randart stehen in `THICKNESS`. `edge`: Randfarbe. `glow`: Leuchten nach innen. `face`: Hintergrund. `charge`: Farbe beim Aufladen, nur am Knopf; ohne `hold` bleibt sie gespeichert und wirkungslos.
+  - **Prüfung:** `parseStyle`, am Ordner `parseFolderStyle` (lehnt `charge` ab). Unbekannte Felder, andere Werte und Farben außer `#rrggbb` ergeben beim Speichern 400. Am Panel fällt `style` wie jedes fremde Feld weg.
+  - **Normalform:** Reihenfolge wie im Beispiel, Farben klein geschrieben, ohne Standardwerte; bleibt nichts übrig, fehlt `style` ganz. Server (`layout.ts`) und Dialog (`styleForm.js`) erzeugen sie mit derselben Datei `ui/style.js`. `sameLayout` und der Abgleich mit dem Server vergleichen JSON-Text und verlassen sich darauf.
 - **Prüfung** (`parseLayout`, deutsche Meldungen mit Stelle): gilt gleich für Vorlage, Config-Liste, Datei und Speichern. Höchstens 12 Ordner mit je 24 Knöpfen und 48 lose Knöpfe. IDs eindeutig, für alle Knöpfe gemeinsam (gedrückt wird nur über die ID); ein Ordner darf so heißen wie ein Knopf, deshalb Verweise in der Oberfläche immer mit Typ (`folder:start`). Größen: Knopf 80×60 bis 800×600, Ordner 200×140 bis 4000×4000 und nie kleiner als der Inhalt, Panel 200×120 bis 4000×2000, alles innerhalb von 0 bis 10000 px. Die Grenzen stehen in `layout.ts` und `ui/geometry.js`, ein Test vergleicht sie. Überlappung lehnt der Server nicht ab, die Oberfläche löst sie auf. Tasten über `parseCombo` (gespeichert normalisiert, z. B. `alt+N` → `lalt+n`; sperrt System-Kombinationen), Aktionen gegen `blocklist.ts`.
-- **Version 1** (`{ "version": 1, "groups": [ … ] }`, so noch die Vorlagen und die Config-Liste): `readLayout` wandelt beim Lesen um. Gruppen werden Ordner ohne Platz, die drei Panels kommen dazu, `x`/`y`/`w`/`h` aus Version 1 zählen nicht. Lesen schreibt nichts. `PUT` nimmt nur Version 2; Version 1 (alter Tab) ergibt 400 „Diese Seite ist veraltet. …“.
+- **Version 1** (`{ "version": 1, "groups": [ … ] }`, so noch die Vorlagen und die Config-Liste): `readLayout` wandelt beim Lesen um. Gruppen werden Ordner ohne Platz, die drei Panels kommen dazu, `x`/`y`/`w`/`h` und `style` aus Version 1 zählen nicht, also auch nicht in der Config-Liste. Lesen schreibt nichts. `PUT` nimmt nur Version 2; Version 1 (alter Tab) ergibt 400 „Diese Seite ist veraltet. …“.
 - **Vorlage** (`loadTemplate`): `data/layouts/<profil>.json`. Steht `modules.controls.buttons` in `local.json`, ersetzt die Liste sie als ein Ordner `main`; ein Fehler darin lässt das Modul beim Start scheitern.
 - **Datei** `<dataDir>/layout-<profil>.json`, atomar geschrieben (`.tmp`, umbenennen). Vor `save` und `reset` sichert der Speicher den vorigen Stand als `.bak`, aber nur, wenn er lesbar und gültig ist; ein unlesbarer kommt nach `.kaputt`. Davor legt er das letzte Layout in Version 1 (aus der Datei, sonst aus der `.bak`) einmalig als `.v1` ab; eine vorhandene `.v1` bleibt. Beim Start: ohne Datei die Vorlage (auch wenn eine `.bak` da ist, so nach dem Zurücksetzen), bei kaputter Datei (Warnung im Log) die `.bak`, ist auch die unbrauchbar, die Vorlage.
 - **Revision** (`rev`): zufällig, neu bei jedem Start und jeder Änderung. Speichern gegen eine alte `rev` ergibt 409, es geht nichts still verloren.
@@ -305,7 +318,8 @@ Regel: `input/**` importiert nichts aus `telemetry/**` und umgekehrt (Regeltest)
 - `DELETE /layout`: zurück zur Vorlage, Antwort wie `PUT`.
 - `POST /press/:id` und WS `controls:press { id }`: nehmen nur die ID; Taste, Halten und Aktion kommen aus dem Layout des Servers. Ohne Taste 409 (außer bei `game-action`, dort zählt `action`).
 - `GET /telemetry`: aktueller Telemetrie-Stand.
-- WS an alle: `controls:layout` (`{ rev, layout, available }`) nach `PUT` und `DELETE`, `controls:availability`, `controls:pressed`, `controls:telemetry`.
+- WS an alle: `controls:layout` (`{ rev, layout, available }`) nach `PUT` und `DELETE`, `controls:availability`, `controls:pressed`, `controls:charge`, `controls:telemetry`.
+- `controls:charge { id, ms }`, nur bei Knöpfen mit `hold`: `ms` = Haltezeit, sobald der Treiber `onDown` aufruft, also erst, wenn der Druck in der Warteschlange dran ist. Scheitert er danach, folgt `ms: 0`, sonst `controls:pressed`. Der Abbruch geht an alle, `controls:error` nur an das auslösende Gerät. Der Server merkt sich nichts: Ein später verbundenes Gerät sieht nur das Ende.
 
 **Oberfläche** (`ui/`):
 
@@ -317,9 +331,20 @@ Regel: `input/**` importiert nichts aus `telemetry/**` und umgekehrt (Regeltest)
 - **Ohne Verbindung:** Scheitert eine Anfrage, ohne dass der Server geantwortet hat, trägt der Fehler aus `api.get`, `api.put` usw. `network: true` (der Text ist je Browser anders). Speichern und Zurücksetzen zeigen dann „Keine Verbindung zum PC. …“.
 - **Überlappung** (`settle`): Das geänderte Element behält seinen Platz, was darunter liegt, rückt mit 10 px Abstand nach unten, auch in Kette. Pfeiltasten rechnen immer vom Stand bei Beginn der Tastenfolge (`keyMove.js`), damit unterwegs nichts weggeschoben bleibt. Ohne Telemetrie bleiben die Plätze ihrer Panels gespeichert; nach dem Einschalten weichen diese Panels den übrigen Elementen.
 - **Neuzeichnen:** In der normalen Ansicht wartet `canvas.js` bis zum Ende eines laufenden Klicks, sonst ginge der Druck verloren. Hat sich die Belegung inzwischen geändert, meldet `press()` das, statt zu senden.
+- **Aufladen** (`charge.js`): reine Anzeige. Die Füllung läuft als CSS-Animation über die Haltezeit; nach dem Neuzeichnen oder Aufklappen eines Ordners geht sie an der richtigen Stelle weiter. Kommt `pressed` früher (`game-action`), läuft sie erst zu Ende, dann blinkt der Knopf. Kommt gar nichts, verschwindet sie 3 s nach dem Vollwerden (`OVERDUE_MS`). Beim Start des Bearbeitens, bei jedem Verbindungsaufbau und beim Verlassen der Seite ist sie weg, beim Bearbeiten beginnt keine. Ohne Verbindung blendet das CSS sie aus. Bei `prefers-reduced-motion` steht statt der Bewegung eine gleichmäßige Tönung.
+- **Aussehen zeichnen:** `lookOf` liefert Klassen (`look`, `look-dashed`, `look-striped`, `look-glow`, `look-face`) und Variablen (`--look-…`), gezeichnet wird in `web/shell.css`. Ohne `style` gibt es beides nicht. Ist nur `charge` gesetzt, fehlt die Klasse `look`: Rand, Fläche und Warnstreifen bleiben Standard. Die Schrift auf `face` ist weiß oder schwarz (`inkOn`, immer mindestens 4,5:1), die Farben der Füllung hellt `chargeColors` so weit auf oder ab, dass die Schrift lesbar bleibt. Auf kleinen Knöpfen begrenzt `--t-max` die Randstärke. `.folder-body` setzt die Variablen des Ordners zurück, sonst erbten sie seine Knöpfe.
+- **Zustände vor eigenem Aussehen** (Knopf), später schlägt früher:
+  1. Hover: eigene Farben bleiben.
+  2. Nicht verfügbar oder keine Verbindung: Standardfarben, nur das Randmuster bleibt.
+  3. Tastaturfokus: durchgezogener Ring in `--focus`, bei `face` innen ein dunkler Ring.
+  4. Gedrückt (`:active`, `.flash`): Fläche orange, Rand hell.
+  5. Aufladen (`.charging`): dunkle Fläche mit Füllung, Schrift hell.
+  6. Fehler (`.failed`): rot.
+
+  Beim Bearbeiten gelten 2 und 3 an Knöpfen mit `look` nicht, ihr Aussehen bleibt ganz sichtbar; die orangen Streifen bekommen dann nur Knöpfe ohne `look`. Die Reihenfolge hängt an der Reihenfolge der Regeln bei gleicher Spezifität. Zusätzliche Bedingungen deshalb in `:where(…)` schreiben: Ein normales `:not(.look)` würde „gedrückt“ überstimmen.
 - Bei jedem Verbindungsaufbau (`api.onConnect`) lädt die Seite das Layout neu, sonst könnte ein Gerät eine alte Taste anzeigen. Läuft inzwischen ein anderes Profil, lädt sich die Seite ganz neu und verwirft den Entwurf ohne Nachfrage; ein anderer Treiber oder eine andere Telemetrie-Quelle wartet, bis das Bearbeiten beendet ist.
 
-Tests: `test/controls-layout.test.mjs` (Prüfung, Umwandlung, Speicher, API), `controls-geometry` (`geometry.js`), `controls-arrange` (`arrange.js`), `controls-items` (`items.js`), `controls-layout-ui` (`keyMove.js`, `keyCapture.js`), `controls-lock` (`pressLock.js`), `controls-unsaved` (Ungespeichertes: Vergleich und `unloadGuard.js`), `controls-view` (`telemetryView.js`), `controls-telemetry` und `controls-fixwave` (Telemetrie, Treiber, Sperrliste). Zeichnen, Ziehen und Dialoge haben keinen automatischen Test im Repo, sie wurden im Browser geprüft.
+Tests: `test/controls-layout.test.mjs` (Prüfung, Umwandlung, Speicher, API), `controls-geometry` (`geometry.js`), `controls-arrange` (`arrange.js`), `controls-items` (`items.js`), `controls-layout-ui` (`keyMove.js`, `keyCapture.js`), `controls-lock` (`pressLock.js`), `controls-unsaved` (Ungespeichertes: Vergleich und `unloadGuard.js`), `controls-style` (`style.js`), `controls-charge` (`charge.js`), `input` und `game-action` (Tastenfolge, Treiber, WS `charge`), `controls-windows-driver` (Treiber `windows` mit einer Attrappe statt `win32.ts`, sendet nie echte Tasten; braucht `registerHooks` aus `node:module`, sonst übersprungen), `controls-view` (`telemetryView.js`), `controls-telemetry` und `controls-fixwave` (Telemetrie, Treiber, Sperrliste). Zeichnen, Ziehen und Dialoge haben keinen automatischen Test im Repo, sie wurden im Browser geprüft.
 
 ### Fieldmap aktualisieren
 
@@ -335,6 +360,7 @@ Tests: `test/controls-layout.test.mjs` (Prüfung, Umwandlung, Speicher, API), `c
 - Testflug `test/helpers/mockFlight.mjs`: `mockFrame(t)` erzeugt Rohframes eines 60-s-Flugs wie die gRPC-Quelle (zu Fuß, Start, Quantum-Sprung, Landung) für Fieldmap-Tests, `gameFlight(i)` Frames für das Testspiel (nur Felder der Test-Proto).
 - Testspiel `test/helpers/fakeGame.mjs` (`startFakeGame`, `copyProto`): lokaler gRPC-Server nur auf Loopback, mit eigener Test-Proto unter `test/fixtures/telemetry/proto/`. Keine Community-Dateien im Repo. Frames, Verzögerung, Aktionsliste und Antwort auf `TriggerGameAction` sind einstellbar.
 - `test/helpers/tmpApp.mjs` (`tmpPaths()`): eigener `dataRoot` und eigene `localConfigPath` je Test. Jeder `startApp`-Test muss das nutzen, sonst landen Daten im echten Nutzerordner.
+- `test/helpers/startApp.mjs` (`startApp`): Tests importieren `startApp` von hier, nicht aus `dist`. Vergibt Windows bei `port: 0` einen Port, den `fetch` sperrt („bad port“), startet der Helfer die App neu. `onRetry` leert dabei, was der Test schon mitgeschnitten hat.
 - Jede neue Testdatei einzeln ins `test`-Skript in `package.json` eintragen.
 
 ### Quellen der Recherche
