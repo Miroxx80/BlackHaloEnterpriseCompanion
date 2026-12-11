@@ -28,15 +28,14 @@ function pull(at, from, low, high) {
 /**
  * ref wie in items.js, kind 'move' | 'size', grab: Abstand des Zeigers zur linken oberen bzw. rechten unteren Ecke,
  * point: Zeiger auf der Fläche. topEdge() liefert die Unterkante dessen, was oben über der Fläche klebt.
- * Liefert eine Funktion, die laufendes Ziehen abbricht.
+ * Liefert cancel() zum Abbrechen von laufendem Ziehen und stop() für das Ende des Bearbeitens.
  */
 export function attachDrag(el, { canStart, toCanvas, topEdge, onPreview, onDrop, onCancel }) {
   let s = null; // Geste vom Aufsetzen bis zum Loslassen; state: 'down' | 'drag' | 'cancelled'
 
   function onDown(e) {
     if (!e.isPrimary) return;
-    cancel();
-    end();
+    stop();
     if (e.button !== 0 || !canStart()) return;
     const tile = e.target.closest('.tile');
     const kind = e.target.closest('.sizer') ? 'size' : 'move';
@@ -48,25 +47,28 @@ export function attachDrag(el, { canStart, toCanvas, topEdge, onPreview, onDrop,
     const corner = kind === 'size' ? toCanvas(rect.right, rect.bottom) : toCanvas(rect.left, rect.top);
     const point = toCanvas(e.clientX, e.clientY);
     s = {
-      state: 'down', pointerId: e.pointerId, tile, kind, ref: { type, id }, grab: { x: point.x - corner.x, y: point.y - corner.y },
+      state: 'down', pointerId: e.pointerId, pointerType: e.pointerType, tile, kind, ref: { type, id }, grab: { x: point.x - corner.x, y: point.y - corner.y },
       fromX: e.clientX, fromY: e.clientY, x: e.clientX, y: e.clientY, scrollX: 0, scrollY: 0, off: new AbortController(),
     };
-    const events = { pointermove: onMove, pointerup: onUp, pointercancel: onUp, lostpointercapture: onLost, keydown: onKey, blur: onBlur, scroll: preview };
+    const events = { pointerdown: onNext, pointermove: onMove, pointerup: onUp, pointercancel: onUp, lostpointercapture: onLost, keydown: onKey, blur: onBlur, scroll: preview };
     for (const [name, fn] of Object.entries(events)) window.addEventListener(name, fn, { capture: true, signal: s.off.signal });
     window.addEventListener('touchmove', onTouchMove, { capture: true, passive: false, signal: s.off.signal });
   }
 
+  /** Neuer Druck derselben Art, egal wo: Das Loslassen ging verloren, der neue Klick zählt. Weitere Finger sind nicht primär. */
+  function onNext(e) {
+    if (e.isPrimary && e.pointerType === s.pointerType) stop();
+  }
+
   function onMove(e) {
-    if (e.pointerId !== s.pointerId || s.state === 'cancelled') return;
-    if (!e.buttons) { // Loslassen ging verloren
-      cancel();
-      return end();
-    }
+    if (e.pointerId !== s.pointerId) return;
+    if (!e.buttons) return stop(); // Loslassen ging verloren
+    if (s.state === 'cancelled') return;
     s.x = e.clientX;
     s.y = e.clientY;
     if (s.state === 'down') {
       if (Math.hypot(s.x - s.fromX, s.y - s.fromY) < START_PX) return;
-      if (!canStart()) return end();
+      if (!canStart() || !s.tile.isConnected) return end(); // nicht verbunden: inzwischen neu gezeichnet
       start();
     }
     preview();
@@ -110,10 +112,7 @@ export function attachDrag(el, { canStart, toCanvas, topEdge, onPreview, onDrop,
   function onUp(e) {
     if (e.pointerId !== s.pointerId) return;
     if (s.state !== 'down') swallowClick();
-    if (s.state !== 'drag' || e.type !== 'pointerup' || !canStart()) {
-      cancel();
-      return end();
-    }
+    if (s.state !== 'drag' || e.type !== 'pointerup' || !canStart()) return stop();
     const { ref, kind, grab } = s;
     release();
     end();
@@ -155,6 +154,12 @@ export function attachDrag(el, { canStart, toCanvas, topEdge, onPreview, onDrop,
     s = null;
   }
 
+  /** Abbrechen, ohne auf das Loslassen zu warten. */
+  function stop() {
+    cancel();
+    end();
+  }
+
   el.addEventListener('pointerdown', onDown);
-  return cancel;
+  return { cancel, stop };
 }

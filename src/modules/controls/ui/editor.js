@@ -122,6 +122,7 @@ export function createEditor({ canvas, feedback, telemetry, withAction, template
   function stop() {
     closeDialog();
     interrupt();
+    stopDrag(); // das Loslassen kommt vielleicht nie an und schluckte später einen fremden Klick
     draft = null;
     bar.hidden = true;
     feedback.dock(null);
@@ -226,7 +227,7 @@ export function createEditor({ canvas, feedback, telemetry, withAction, template
   }
 
   // ---- Ziehen ----
-  const cancelDrag = attachDrag(canvas.el, {
+  const { cancel: cancelDrag, stop: stopDrag } = attachDrag(canvas.el, {
     canStart: () => active() && !isStacked() && !document.querySelector('dialog[open]'),
     toCanvas: canvas.toCanvas,
     topEdge: () => bar.getBoundingClientRect().bottom,
