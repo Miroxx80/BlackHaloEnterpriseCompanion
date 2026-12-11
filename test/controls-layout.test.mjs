@@ -220,7 +220,7 @@ test('Grenzen: Server und Oberfläche rechnen gleich', () => {
 const STYLE = { border: 'striped', width: 'medium', edge: '#4fb3ff', glow: true, face: '#1b2a41' };
 
 test('Aussehen: loser Knopf, Knopf im Ordner und Ordner überstehen den Rundweg; ohne Angabe fehlt das Feld', () => {
-  const l = V2(loose('a', { style: STYLE }), folder('g', [{ id: 'b', label: 'B', style: { glow: true } }], { style: { face: '#1b2a41' } }));
+  const l = V2(loose('a', { style: STYLE }), folder('g', [{ id: 'b', label: 'B', style: { glow: true, charge: '#2fc4b2' } }, { id: 'c', label: 'C', hold: 500, style: { charge: '#ffffff' } }], { style: { face: '#1b2a41' } }));
   assert.deepEqual(layoutToJson(parseLayout(l)), l);
   assert.equal(JSON.stringify(parseLayout(V2(loose('a', { style: { face: '#1B2A41', border: 'dashed' } }))).items[0].style), '{"border":"dashed","face":"#1b2a41"}');
   for (const extra of [{}, { style: {} }, { style: { border: 'solid', width: 'thin', glow: false } }]) {
@@ -232,6 +232,8 @@ test('Aussehen: loser Knopf, Knopf im Ordner und Ordner überstehen den Rundweg;
 test('Aussehen: Fehler mit Ort, am Panel übergangen', () => {
   for (const [raw, re] of [
     [L([{ id: 'x', label: 'X', style: { edge: 'rot' } }]), /^Button #1 \("x"\) in Ordner "g", „X“: style\.edge muss eine Farbe wie #4fb3ff sein$/],
+    [L([], { style: { charge: '#4fb3ff' } }), /^Ordner #1 \("g"\), „G“: style: unbekanntes Feld „charge“ \(gibt es nur am Knopf\)$/],
+    [V2(loose('x', { style: { charge: 'rot' } })), /^Button #1 \("x"\), „B“: style\.charge muss eine Farbe wie #4fb3ff sein$/],
     [V2(loose('x', { style: { foo: 1 } })), /^Button #1 \("x"\), „B“: style: unbekanntes Feld „foo“$/],
     [L([], { style: { width: 2 } }), /^Ordner #1 \("g"\), „G“: style\.width muss thin, medium oder thick sein$/],
     [L([], { style: null }), /^Ordner #1 \("g"\), „G“: style muss ein Objekt sein$/],
@@ -585,7 +587,7 @@ test('REST layout: ungültige Positionen -> 400, gültige werden gespeichert und
 test('REST layout: Aussehen wird gespeichert und überlebt den Neustart, ungültiges -> 400 ohne Datei', async () => {
   const dataRoot = mkdtempSync(join(tmpdir(), 'bh-lay-'));
   const path = join(dataRoot, 'controls', 'layout-live.json');
-  const good = V2(loose('a', { style: STYLE }), folder('g', [{ id: 'b', label: 'B', style: { glow: true } }], { style: { face: '#1b2a41' } }));
+  const good = V2(loose('a', { style: STYLE }), folder('g', [{ id: 'b', label: 'B', style: { glow: true, charge: '#2fc4b2' } }, { id: 'c', label: 'C', hold: 500, style: { charge: '#ffffff' } }], { style: { face: '#1b2a41' } }));
   await withApp({}, async (app) => {
     const { rev } = await getLayout(app);
     const bad = await put(app, { layout: V2(loose('a', { style: { foo: 1 } })), rev });

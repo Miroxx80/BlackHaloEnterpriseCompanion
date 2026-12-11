@@ -25,7 +25,7 @@ export const PALETTE = [
   { name: 'Rot', hex: '#e5484d' },
 ];
 
-const FIELDS = ['border', 'width', 'edge', 'glow', 'face'];
+const FIELDS = ['border', 'width', 'edge', 'glow', 'face', 'charge'];
 const HEX = /^#[0-9a-f]{6}$/i;
 
 function choice(raw, name, allowed) {
@@ -56,15 +56,24 @@ export function parseStyle(raw) {
     edge: color(raw.edge, 'edge'),
     glow: raw.glow || undefined,
     face: color(raw.face, 'face'),
+    charge: color(raw.charge, 'charge'),
   };
   const set = Object.entries(style).filter(([, v]) => v !== undefined);
   return set.length ? Object.fromEntries(set) : undefined;
 }
 
+/** Aussehen eines Ordners: wie parseStyle, aber ohne die Farbe beim Aufladen, Ordner laden nicht auf. */
+export function parseFolderStyle(raw) {
+  if (Object.hasOwn(Object(raw), 'charge')) throw new Error('style: unbekanntes Feld „charge“ (gibt es nur am Knopf)');
+  return parseStyle(raw);
+}
+
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+
 /** Relative Leuchtdichte nach WCAG. */
 function luminance(hex) {
-  const [r, g, b] = [1, 3, 5]
-    .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+  const [r, g, b] = rgb(hex)
+    .map((c) => c / 255)
     .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
@@ -75,10 +84,47 @@ export function inkOn(hex) {
   return 1.05 / (l + 0.05) >= (l + 0.05) / 0.05 ? '#ffffff' : '#000000';
 }
 
+const DARK = '#0a0b0d'; // --bg-deep in web/shell.css, dort mischt sich auch das Orange ohne eigene Farbe damit
+
+/** Farbe auf dem Weg von dunkel (0) über hex (1) bis weiß (2). */
+function shade(hex, at) {
+  const [from, to, share] = at <= 1 ? [DARK, hex, at] : [hex, '#ffffff', at - 1];
+  const b = rgb(to);
+  return `#${rgb(from).map((v, i) => Math.round(v + (b[i] - v) * share).toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** Ab at so weit aufhellen oder abdunkeln, bis die Leuchtdichte zwischen min und max liegt. */
+function within(hex, at, min, max) {
+  const light = (step) => luminance(shade(hex, step / 100));
+  let step = at * 100;
+  while (step > 0 && light(step) > max) step--;
+  while (step < 200 && light(step) < min) step++;
+  return shade(hex, step / 100);
+}
+
+/**
+ * Farben der Füllung beim Aufladen: line Oberkante, top direkt darunter, fill Rest, still gleichmäßige Tönung ohne Bewegung.
+ * Die Grenzen halten die helle Schrift und das Symbol auf jeder Farbe lesbar und die Füllung auf der dunklen Fläche sichtbar.
+ */
+export const chargeColors = (hex) => ({
+  line: within(hex, 1, 0.3, 1),
+  top: within(hex, 0.55, 0.07, 0.125),
+  fill: within(hex, 0.4, 0.045, 0.072),
+  still: within(hex, 0.2, 0.022, 0.04),
+});
+
+function chargeVars(hex) {
+  const { line, top, fill, still } = chargeColors(hex);
+  return { '--look-charge': line, '--look-charge-top': top, '--look-charge-fill': fill, '--look-charge-still': still };
+}
+
 /** CSS-Klassen und Variablen zu einem Aussehen in Normalform, ohne Aussehen leer. */
 export function lookOf(style) {
   if (!style) return { classes: [], vars: {} };
-  const { border = 'solid', width = 'thin', edge, glow, face } = style;
+  const { charge, ...look } = style;
+  const charged = charge ? chargeVars(charge) : {};
+  if (!Object.keys(look).length) return { classes: [], vars: charged }; // Rand, Fläche und Warnstreifen bleiben Standard
+  const { border = 'solid', width = 'thin', edge, glow, face } = look;
   const classes = ['look'];
   if (border !== 'solid') classes.push(`look-${border}`);
   if (glow) classes.push('look-glow');
@@ -86,5 +132,5 @@ export function lookOf(style) {
   const vars = { '--look-t': `${THICKNESS[border][width]}px` };
   if (edge) vars['--look-edge'] = edge;
   if (face) Object.assign(vars, { '--look-face': face, '--look-ink': inkOn(face) });
-  return { classes, vars };
+  return { classes, vars: { ...vars, ...charged } };
 }

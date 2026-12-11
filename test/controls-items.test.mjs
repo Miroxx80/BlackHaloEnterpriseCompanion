@@ -240,7 +240,7 @@ test('Ordner: Aussehen anlegen, setzen und entfernen', () => {
   assert.deepEqual(updateFolder(styled, { ...names, style: undefined }), l);
 });
 test('styleFolderButtons: alle Knöpfe eines Ordners, sonst nichts', () => {
-  const style = { border: 'striped' };
+  const style = { border: 'striped', charge: '#4fb3ff' };
   const old = { edge: '#e5484d' };
   const l = layoutOf(
     folder('f', { ...box(0, 0, 360, 210), style: old }, { ...inner('b', box(0, 0)), style: old }, inner('c', box(170, 0))),

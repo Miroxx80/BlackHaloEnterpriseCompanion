@@ -1,7 +1,7 @@
 // Aussehen von Knöpfen und Ordnern: strenge Prüfung, Normalform, Schriftfarbe, Klassen und Variablen.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BORDERS, WIDTHS, THICKNESS, PALETTE, parseStyle, inkOn, lookOf } from '../dist/modules/controls/ui/style.js';
+import { BORDERS, WIDTHS, THICKNESS, PALETTE, parseStyle, parseFolderStyle, inkOn, chargeColors, lookOf } from '../dist/modules/controls/ui/style.js';
 
 /** WCAG-Kontrast, hier unabhängig von style.js gerechnet. */
 function contrast(a, b) {
@@ -15,9 +15,9 @@ function contrast(a, b) {
 }
 
 test('parseStyle: feste Reihenfolge, Farben klein geschrieben, Eingabe unverändert', () => {
-  const raw = Object.freeze({ face: '#1B2A41', glow: true, edge: '#4FB3FF', width: 'medium', border: 'striped' });
+  const raw = Object.freeze({ charge: '#2FC4B2', face: '#1B2A41', glow: true, edge: '#4FB3FF', width: 'medium', border: 'striped' });
   const style = parseStyle(raw);
-  assert.equal(JSON.stringify(style), '{"border":"striped","width":"medium","edge":"#4fb3ff","glow":true,"face":"#1b2a41"}');
+  assert.equal(JSON.stringify(style), '{"border":"striped","width":"medium","edge":"#4fb3ff","glow":true,"face":"#1b2a41","charge":"#2fc4b2"}');
   assert.equal(JSON.stringify(parseStyle(style)), JSON.stringify(style), 'Normalform bleibt');
 });
 
@@ -51,7 +51,20 @@ test('parseStyle: alles andere abgelehnt, mit Grund', () => {
     [{ face: ' #ffffff' }, color('face')],
     [{ face: '#12345g' }, color('face')],
     [{ face: null }, color('face')],
+    [{ charge: '#fff' }, color('charge')],
+    [{ charge: 'orange' }, color('charge')],
+    [{ charge: null }, color('charge')],
   ]) assert.throws(() => parseStyle(raw), { message }, JSON.stringify(raw));
+});
+
+test('parseFolderStyle: wie am Knopf, nur ohne Farbe beim Aufladen', () => {
+  assert.equal(JSON.stringify(parseFolderStyle({ face: '#1B2A41', border: 'dashed' })), '{"border":"dashed","face":"#1b2a41"}');
+  for (const raw of [undefined, {}, { width: 'thin' }]) assert.equal(parseFolderStyle(raw), undefined);
+  assert.throws(() => parseFolderStyle(null), { message: 'style muss ein Objekt sein' });
+  assert.throws(() => parseFolderStyle({ foo: 1 }), { message: 'style: unbekanntes Feld „foo“' });
+  for (const charge of ['#4fb3ff', undefined]) {
+    assert.throws(() => parseFolderStyle({ charge }), { message: 'style: unbekanntes Feld „charge“ (gibt es nur am Knopf)' });
+  }
 });
 
 test('inkOn: weiß oder schwarz, immer mindestens 4,5:1', () => {
@@ -76,6 +89,36 @@ test('lookOf: Klassen und Variablen nur für das, was gesetzt ist', () => {
     vars: { '--look-t': '2px', '--look-edge': '#4fb3ff' },
   });
   assert.deepEqual(lookOf({ glow: true }), { classes: ['look', 'look-glow'], vars: { '--look-t': '1px' } });
+});
+
+test('lookOf: nur die Farbe beim Aufladen ändert sonst nichts', () => {
+  const { classes, vars } = lookOf({ charge: '#4fb3ff' });
+  assert.deepEqual(classes, [], 'keine Klasse look');
+  assert.deepEqual(Object.keys(vars), ['--look-charge', '--look-charge-top', '--look-charge-fill', '--look-charge-still']);
+  assert.equal(vars['--look-charge'], '#4fb3ff');
+  const { classes: both, vars: all } = lookOf({ edge: '#e5484d', charge: '#4fb3ff' });
+  assert.deepEqual(both, ['look']);
+  assert.deepEqual(all, { '--look-t': '1px', '--look-edge': '#e5484d', ...vars });
+});
+
+test('chargeColors: bei jeder Farbe lesbar und vom Grund zu unterscheiden', () => {
+  // Werte aus web/shell.css: --text, --amber-hi (Symbol), --s1 (Fläche über der Füllung)
+  const [text, symbol, ground] = ['#ece9e2', '#ffa94d', '#171a1d'];
+  const steps = [0, 51, 102, 153, 204, 255].map((v) => v.toString(16).padStart(2, '0'));
+  const cube = steps.flatMap((r) => steps.flatMap((g) => steps.map((b) => `#${r}${g}${b}`)));
+  for (const hex of [...cube, '#010101', '#0a0b0d', '#767676', '#ff8f1f', ...PALETTE.map((p) => p.hex)]) {
+    const { line, top, fill, still } = chargeColors(hex);
+    for (const c of [line, top, fill, still]) assert.match(c, /^#[0-9a-f]{6}$/, hex);
+    for (const [name, c] of Object.entries({ top, fill, still })) {
+      assert.ok(contrast(text, c) >= 4.5, `${hex} Text auf ${name}: ${contrast(text, c)}`);
+      assert.ok(contrast(symbol, c) >= 3, `${hex} Symbol auf ${name}: ${contrast(symbol, c)}`);
+    }
+    assert.ok(contrast(fill, ground) >= 1.5, `${hex} Füllung zum Grund: ${contrast(fill, ground)}`);
+    assert.ok(contrast(still, ground) >= 1.15, `${hex} Tönung zum Grund: ${contrast(still, ground)}`);
+    assert.ok(contrast(line, ground) >= 4.5, `${hex} Oberkante zum Grund: ${contrast(line, ground)}`);
+    assert.ok(contrast(line, top) >= 1.8, `${hex} Oberkante zur Füllung: ${contrast(line, top)}`);
+  }
+  for (const hex of ['#ffffff', '#f5d547', '#4fb3ff', '#ff8f1f']) assert.equal(chargeColors(hex).line, hex, 'helle Farben bleiben, wie sie sind');
 });
 
 test('lookOf: Stärke je Randart', () => {

@@ -1,7 +1,7 @@
 import { isBlockedAction } from './input/blocklist.js';
 import { parseCombo, type KeyCombo } from './input/keys.js';
 import { BUTTON_STATE_FIELDS } from './telemetry/model.js';
-import { parseStyle, type Style } from './ui/style.js';
+import { parseFolderStyle, parseStyle, type Style } from './ui/style.js';
 
 export class LayoutError extends Error {}
 
@@ -37,7 +37,7 @@ export interface LayoutButton extends Partial<Box> {
 type PanelId = 'log' | 'instruments' | 'ship';
 type ButtonItem = { type: 'button' } & LayoutButton;
 /** Platz und Größe sind das Außenmaß auf der Fläche. */
-type FolderItem = { type: 'folder'; id: string; label: string; code: string; style?: Style; buttons: LayoutButton[] } & Partial<Box>;
+type FolderItem = { type: 'folder'; id: string; label: string; code: string; style?: Omit<Style, 'charge'>; buttons: LayoutButton[] } & Partial<Box>;
 type PanelItem = { type: 'panel'; id: PanelId } & Partial<Box>;
 type LayoutItem = ButtonItem | FolderItem | PanelItem;
 
@@ -167,7 +167,7 @@ function parseFolder(raw: unknown, buttonIds: Set<string>): FolderItem {
     id: fid,
     label: text(label, 'label', 40),
     code,
-    style: parseStyle(style),
+    style: parseFolderStyle(style),
     buttons: buttons.map((b, i) => entry(b, i + 1, kind)),
     ...parseBox(raw, 'folder'),
   };

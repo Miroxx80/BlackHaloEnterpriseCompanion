@@ -7,7 +7,8 @@ import { createFeedback } from './feedback.js';
 import { createTelemetryPanels } from './telemetryPanels.js';
 import { createCanvas } from './canvas.js';
 import { createEditor } from './editor.js';
-import { keyButton, keyMeta, tool } from './tiles.js';
+import { keyButton, keyMeta, tool, withGuard } from './tiles.js';
+import { createCharge } from './charge.js';
 
 const FLASH_MS = 220;
 const FAILED_MS = 700;
@@ -74,11 +75,29 @@ export async function mount(root, api) {
     blinkTimers.set(k, later(() => b.classList.remove(cls), ms));
   }
 
+  // ---- Aufladen: Füllung, solange der PC eine Taste hält ----
+  /** Füllung am Knopf beginnen oder nach dem Neuzeichnen an der richtigen Stelle fortsetzen. */
+  function showCharge(id) {
+    const key = els.get(id);
+    const fill = charge.progress(id);
+    if (!key || !fill) return; // Ordner eingeklappt: keyEl holt es beim Aufklappen nach
+    key.classList.remove('charging');
+    key.style.setProperty('--charge-ms', `${fill.ms}ms`);
+    key.style.setProperty('--charge-at', `${-Math.round(fill.elapsed)}ms`);
+    void key.offsetWidth; // Animation neu starten, wenn dieselbe Taste gleich noch einmal gehalten wird
+    key.classList.add('charging');
+  }
+  const charge = createCharge({ show: showCharge, hide: (id) => els.get(id)?.classList.remove('charging') });
+  api.on('charge', ({ id, ms } = {}) => {
+    if (!(ms > 0)) charge.stop(id);
+    else if (!isEditing()) charge.start(id, ms);
+  });
+
   // ---- Rückmeldung vom PC ----
   const logSpec = (b) => (b?.action && driverName === 'game-action' ? b.action : b?.key);
   api.on('pressed', ({ id, label } = {}) => {
     const b = byId.get(id);
-    blink(id, 'flash', FLASH_MS);
+    charge.finish(id, () => blink(id, 'flash', FLASH_MS));
     log(b?.label ?? label ?? id ?? 'Unbekannt', logSpec(b), true);
   });
   api.on('error', ({ id, message } = {}) => {
@@ -177,12 +196,13 @@ export async function mount(root, api) {
     else stateEls.delete(b.id);
     showAvailability(b.id);
     showState(b.id);
+    showCharge(b.id); // beim Bearbeiten läuft keine, siehe startEdit
     const node = editing
       ? el('div', { class: 'k-edit' }, key, el('span', { class: 'k-tools' },
         tool('wrench', `${b.label} ändern`, () => editor.openButton(b.id, null)),
         tool('trash', `${b.label} löschen`, () => editor.remove({ type: 'button', id: b.id }))))
       : key;
-    return b.guarded ? el('div', { class: 'key-guard' }, node) : node;
+    return withGuard(b, node);
   }
 
   const folderTools = ({ id, label }) => [
@@ -215,6 +235,7 @@ export async function mount(root, api) {
   function startEdit() {
     baseRev = rev;
     conflict = null;
+    charge.clear();
     editor.start(original);
   }
 
@@ -303,7 +324,10 @@ export async function mount(root, api) {
       if (loaded) showError(err, 'Layout nicht neu geladen');
     }
   }
-  api.onConnect(sync);
+  api.onConnect(() => {
+    charge.clear(); // Abbruch oder Ende können verpasst sein
+    sync();
+  });
 
   try {
     const data = await api.get('/api/controls/layout');
@@ -353,6 +377,7 @@ export async function mount(root, api) {
     editor?.stop();
     canvas?.destroy();
     pressLock.destroy();
+    charge.clear();
     feedback.destroy();
     for (const t of timers) clearTimeout(t);
     timers.clear();

@@ -1,4 +1,5 @@
 import { el, icon, fmtDec } from '/ui.js';
+import { lookOf } from './style.js';
 
 /** Hinweis in der Bearbeitungsleiste, beschreibt auch jedes Element, das die Pfeiltasten verschieben. */
 export const EDIT_INFO = 'ctl-edit-info';
@@ -8,6 +9,17 @@ export const keyMeta = (b) => (b.hold ? `Halten · ${fmtDec(b.hold / 1000, 1)} s
 
 /** Hier ziehen Finger und Stift, siehe drag.js. */
 const grip = () => el('span', { class: 'grip', 'aria-hidden': 'true' });
+
+/** Eigenes Aussehen auf Knopf oder Ordner legen: Klassen und Variablen, gezeichnet wird in shell.css. Ohne style unverändert. */
+export function applyLook(node, style) {
+  const { classes, vars } = lookOf(style);
+  node.classList.add(...classes);
+  for (const [name, value] of Object.entries(vars)) node.style.setProperty(name, value); // el() setzt keine Variablen
+  return node;
+}
+
+/** Warnstreifen um einen hervorgehobenen Knopf. Ein eigenes Aussehen ersetzt sie, hervorgehoben bleiben Platz und Schriftgröße. */
+export const withGuard = (b, node) => (b.guarded ? el('div', { class: `key-guard${lookOf(b.style).classes.length ? ' look' : ''}` }, node) : node);
 
 /** Knopf zeichnen. action: Aktionsnamen statt Taste zeigen, falls vorhanden. showState: Platz für den Telemetrie-Zustand. */
 export function keyButton(b, { action: useAction, editing, showState, onclick }) {
@@ -30,7 +42,7 @@ export function keyButton(b, { action: useAction, editing, showState, onclick })
     el('span', { class: 'key-label' }, el('span', { class: 'key-name' }, b.label), stateEl),
     el('span', { class: `key-meta${b.hold ? ' hold' : ''}` }, keyMeta(b)),
   );
-  return { key, stateEl };
+  return { key: applyLook(key, b.style), stateEl };
 }
 
 const px = (box) => box && { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` };
@@ -81,12 +93,13 @@ export function folderNode(f, { open, onToggle, tools, moveKey }, buttons) {
   );
   const head = el('div', { class: 'panel-head' }, el('h2', { id: headId }, toggle ?? title), tools.length ? el('span', { class: 'g-tools' }, tools) : null);
   setMovable(head, moveKey);
-  return el(
+  const node = el(
     'section',
     { class: 'panel folder', 'aria-labelledby': headId },
     head,
     open ? el('div', { class: 'folder-body' }, buttons) : null,
   );
+  return applyLook(node, f.style);
 }
 
 /** Werkzeuge im Kopf eines Panels austauschen. Der Knoten selbst bleibt, weil Log und Telemetrie hineinschreiben. */

@@ -363,25 +363,56 @@ body.offline .live i { background: var(--text-faint); animation: none; }
 /* Nur hier die ganze Breite. Fester Platz für die Bildlaufleiste, sonst springt der Maßstab, wenn sie kommt und geht */
 body[data-view="controls"] :is(.view, .banner) { max-width: none; }
 html:has(body[data-view="controls"]) { scrollbar-gutter: stable; }
-.key-guard { grid-column: span 2; grid-row: span 2; padding: 10px; background: var(--hazard); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 22px), calc(100% - 22px) 100%, 0 100%); }
-.key-guard .key { width: 100%; height: 100%; min-height: 0; --face: var(--bg-deep); --edge: var(--amber); }
+.key-guard { grid-column: span 2; grid-row: span 2; }
+/* Ein eigenes Aussehen ersetzt die Warnstreifen. :where hält das Gewicht der Regel, sonst schlüge sie „gedrückt“ */
+.key-guard:where(:not(.look)) { padding: 10px; background: var(--hazard); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 22px), calc(100% - 22px) 100%, 0 100%); }
+.key-guard .key { width: 100%; height: 100%; min-height: 0; }
+.key-guard:where(:not(.look)) .key { --face: var(--bg-deep); --edge: var(--amber); }
 .key-guard .key-label { font-size: 26px; }
 .key-guard .ic-l { width: 36px; height: 36px; }
+/* --look-…: eigenes Aussehen aus ui/style.js. --t: Dicke des Rands, --ring: Muster unter der Fläche, also im Rand zu sehen,
+   --cut: Schräge der Fläche, --dash: Striche zeigen, --halo und --halo-corner: Leuchten nach innen, an den Seiten und an der Schräge */
 .key {
-  --edge: var(--line-strong); --face: var(--s1); --fg: var(--text); --cap: var(--text-dim);
+  --edge: var(--look-edge, var(--line-strong)); --face: var(--look-face, var(--s1)); --fg: var(--look-ink, var(--text)); --cap: var(--look-ink, var(--text-dim));
+  --t: min(var(--look-t, 1px), var(--t-max, 8px)); --cut: calc(18px - .4 * var(--t)); --ring: var(--edge); --dash: none; --halo: none; --halo-corner: none;
   position: relative; isolation: isolate;
   display: grid; grid-template-rows: auto 1fr auto; gap: 10px;
   min-height: 128px; padding: 14px 14px 16px;
-  border: 0; background: var(--edge); color: var(--fg); text-align: left; cursor: pointer;
+  border: 0; background: var(--ring); color: var(--fg); text-align: left; cursor: pointer;
   touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none;
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%);
   transition: background .1s;
 }
-.key::before { content: ""; position: absolute; inset: 1px; z-index: -1; background: var(--face); transition: background .1s;
-  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 17.6px), calc(100% - 17.6px) 100%, 0 100%); }
-.key:hover { --edge: var(--text-faint); --face: var(--s2); }
-.key:focus-visible { outline: none; --edge: var(--focus); }
-.key:focus-visible::before { inset: 3px; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 16.8px), calc(100% - 16.8px) 100%, 0 100%); }
+.key::before { content: ""; position: absolute; inset: var(--t); z-index: -1; background: var(--halo-corner), var(--face); box-shadow: var(--halo); transition: background .1s;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%); }
+/* Striche, mit denen von Ordnern gemeinsam: Jede Seite beginnt und endet mit einem halben Strich, die Zahl geht immer auf */
+.look-dashed {
+  --dash-half: calc(3px + 1.25 * var(--t)); --dash-step: calc(8px + 4 * var(--t));
+  --dash-x: linear-gradient(90deg, var(--edge) var(--dash-half), transparent 0 calc(100% - var(--dash-half)), var(--edge) 0);
+  --dash-y: linear-gradient(var(--edge) var(--dash-half), transparent 0 calc(100% - var(--dash-half)), var(--edge) 0);
+}
+/* Die Schräge läuft in Richtung der Streifen: ganz in der Randfarbe, sonst wäre sie mal hell, mal dunkel */
+.key.look-striped { --ring: linear-gradient(-45deg, var(--edge) max(18px, 13px + 1.15 * var(--t)), transparent 0), repeating-linear-gradient(-45deg, var(--edge) 0 6px, var(--bg) 6px 12px); }
+.key.look-dashed { --ring: var(--face); --dash: block; }
+/* Der durchsichtige Rand spart die Schräge aus: Sie ist ein ganzer Strich und verbindet die halben daneben */
+.key.look-dashed::after { content: ""; display: var(--dash); position: absolute; inset: 0; z-index: -2; border: solid transparent; border-width: 0 18px 18px 0;
+  background:
+    linear-gradient(var(--edge), var(--edge)) 100% 100% / 18px 18px no-repeat border-box,
+    var(--dash-x) 0 0 / var(--dash-step) var(--t) round no-repeat border-box,
+    var(--dash-x) 0 calc(100% + 18px) / var(--dash-step) var(--t) round no-repeat padding-box border-box,
+    var(--dash-y) 0 0 / var(--t) var(--dash-step) no-repeat round border-box,
+    var(--dash-y) calc(100% + 18px) 0 / var(--t) var(--dash-step) no-repeat round padding-box border-box; }
+.key.look-glow { --glow: color-mix(in srgb, var(--edge) 70%, transparent); --halo: inset 0 0 calc(min(22px, 22cqmin) - var(--t)) var(--glow);
+  --halo-corner: linear-gradient(315deg, color-mix(in srgb, var(--edge) 24%, transparent) calc(.7 * var(--cut)), transparent calc(.7 * var(--cut) + 12px));
+  text-shadow: 0 0 4px var(--face), 0 0 4px var(--face); } /* hält die Schrift auch dort lesbar, wo das Leuchten sie berührt */
+.key.look-dashed:where(.look-glow) { --ring: color-mix(in srgb, var(--edge) 35%, var(--face)); }
+.key:hover { --edge: var(--look-edge, var(--text-faint)); --face: var(--look-face, var(--s2)); }
+/* Nicht verfügbar oder keine Verbindung: Standardfarben, nur das Muster bleibt */
+.key.look:where([aria-disabled="true"], body.offline *):where(:not(.editing *)) { --edge: var(--line-strong); --face: var(--s1); --fg: var(--text); --cap: var(--text-dim); --halo: none; --halo-corner: none; }
+.key:focus-visible { outline: none; }
+.key:focus-visible:where(:not(.editing .look)) { --edge: var(--focus); --t: 3px; --ring: var(--edge); --dash: none; --halo: none; --halo-corner: none; }
+/* Dunkler Ring innen, damit der Fokus sich von jeder Farbe abhebt */
+.key.look-face:focus-visible:where(:not(.editing *)) { --halo: inset 0 0 0 2px var(--bg-deep); --halo-corner: linear-gradient(315deg, var(--bg-deep) calc(.707 * var(--cut) + 2px), transparent 0); }
 .key-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .key .ic-l { color: var(--amber); stroke-width: 2; }
 .keycap.missing { color: var(--warn); }
@@ -389,10 +420,30 @@ html:has(body[data-view="controls"]) { scrollbar-gutter: stable; }
 .key-label { align-self: end; font-family: var(--font-head); font-stretch: 87.5%; font-weight: 800; font-size: 18px; line-height: 1.1; letter-spacing: .06em; text-transform: uppercase; }
 .key-meta { font-size: var(--fs-xs); color: var(--text-faint); font-family: var(--font-head); letter-spacing: .14em; text-transform: uppercase; font-weight: 600; min-height: 16px; }
 .key-meta.hold { color: var(--warn); }
+.key.look-glow:where(:not(.look-face)) :is(.key-meta:where(:not(.hold, .na)), .key-state:where(.tone-unknown)) { color: var(--text-dim); } /* grau ginge im Leuchten unter */
+.key.look-face:where(.editing *, :not([aria-disabled="true"], body.offline *)) :is(.ic-l, .key-meta, .key-state) { color: var(--fg); }
+.key.look-face:where(.editing *, :not([aria-disabled="true"], body.offline *)) .keycap { color: var(--cap); }
 .key:active, .key.flash { --edge: var(--amber); --face: var(--amber); --fg: var(--on-amber); --cap: var(--on-amber); }
+/* Heller Rand, sonst wäre der Druck auf einer orangen Fläche oder in einem orangen Ordner nicht zu sehen */
+.key:is(:active, .flash):where(.look, .folder.look-face .key:not(.editing *)):where(:not(.charging)) { --edge: var(--text); --t: 3px; --ring: var(--edge); --dash: none; --halo: none; --halo-corner: none; }
 .key:active .ic-l, .key.flash .ic-l { color: var(--on-amber); }
 .key:active .key-meta, .key.flash .key-meta { color: var(--on-amber); opacity: .75; }
-.key.failed { --edge: var(--bad); --face: color-mix(in srgb, var(--bad) 18%, var(--s1)); }
+/* Aufladen: Solange der PC die Taste hält, füllt sich die Fläche von unten. Ohne Verbindung ist die Füllung sofort weg */
+.key.charging:where(body:not(.offline) *) { --face: var(--s1); --fg: var(--text); --cap: var(--text); --halo: none; --halo-corner: none;
+  --fill: linear-gradient(var(--look-charge, var(--amber)) 3px, var(--look-charge-top, color-mix(in srgb, var(--amber) 55%, var(--bg-deep))) 3px, var(--look-charge-fill, color-mix(in srgb, var(--amber) 40%, var(--bg-deep))) 40px); }
+.key.charging:where(body:not(.offline) *):where(:not(:focus-visible)) { --edge: var(--look-edge, var(--look-charge, var(--amber))); }
+.key.charging:where(body:not(.offline) *)::before { background: var(--face) var(--fill) 0 100% / 100% 0% no-repeat; transition: none; animation: charge var(--charge-ms) linear var(--charge-at) both; }
+@keyframes charge { to { background-size: 100% 100%; } }
+/* Ohne Bewegung: solange gehalten wird, eine gleichmäßige schwache Tönung */
+@media (prefers-reduced-motion: reduce) {
+  .key.charging:where(body:not(.offline) *) {
+    --still: var(--look-charge-still, color-mix(in srgb, var(--amber) 20%, var(--bg-deep))); --fill: linear-gradient(var(--still), var(--still)); }
+  .key.charging:where(body:not(.offline) *)::before { background-size: 100% 100%; }
+}
+.key.charging:where(body:not(.offline) *) .ic-l { color: var(--amber-hi); }
+.key.charging:where(body:not(.offline) *) :is(.keycap, .key-meta, .key-state) { color: var(--text); opacity: 1; }
+.key.failed { --edge: var(--bad); --face: color-mix(in srgb, var(--bad) 18%, var(--s1)); --fill: none; }
+.key.failed:where(.look) { --fg: var(--text); --cap: var(--text-dim); --ring: var(--edge); --dash: none; --halo: none; --halo-corner: none; }
 .key.failed .ic-l { color: var(--bad); }
 .key.failed .key-meta { color: var(--bad); }
 .key.failed { animation: shake .3s; }
@@ -404,9 +455,11 @@ body.offline .key { opacity: .55; }
 .key-state.tone-off { color: var(--text-dim); }
 .key-state.tone-moving { color: var(--warn); }
 .key-state.tone-unknown { color: var(--text-faint); font-weight: 400; letter-spacing: .04em; text-transform: none; }
-.key:active .key-state, .key.flash .key-state { color: var(--on-amber); }
+.key:is(:active, .flash):where(:not(.charging)) .key-state { color: var(--on-amber); }
 .key[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
 .key-meta.na { color: var(--warn); }
+/* Halb durchsichtig auf einem farbigen Ordner wäre Gelb zu schwach. Beim Bearbeiten behält ein Knopf seine Schriftfarbe */
+:where(.folder.look-face .key:not(.editing .key.look-face)) .key-meta.na { color: var(--text); }
 
 /* Controls: Fläche. Plätze und Größen setzt canvas.js, die --folder-Maße kommen aus geometry.js */
 .canvas-area { position: relative; transform-origin: 0 0; }
@@ -432,7 +485,33 @@ body.offline .key { opacity: .55; }
 .folder-toggle[aria-expanded="false"] .ic { transform: rotate(180deg); }
 .is-fixed .folder-body { position: absolute; left: var(--folder-left); top: var(--folder-top); }
 .is-stack .folder-body { padding: 12px; }
+/* Über einem farbigen Ordner hebt erst der dunkle Saum die Vorschau ab */
+.canvas-area:has(.folder.look-face) > .canvas-ghost { box-shadow: 0 0 0 2px var(--bg-deep), inset 0 0 0 2px var(--bg-deep); }
+/* Eigenes Aussehen: Der Rand liegt über dem Grund, aber unter dem Inhalt */
+.folder.look { --edge: var(--look-edge, var(--line)); --t: var(--look-t); isolation: isolate; background: var(--look-face, var(--s1)); box-shadow: none; }
+.folder.look::before { display: none; }
+.folder.look::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; border: var(--t) solid var(--edge); }
+.folder.look-dashed::after { border: 0;
+  background:
+    var(--dash-x) 0 0 / var(--dash-step) var(--t) round no-repeat,
+    var(--dash-x) 0 100% / var(--dash-step) var(--t) round no-repeat,
+    var(--dash-y) 0 0 / var(--t) var(--dash-step) no-repeat round,
+    var(--dash-y) 100% 0 / var(--t) var(--dash-step) no-repeat round; }
+.folder.look-striped::after { border: 0; padding: var(--t); background: repeating-linear-gradient(-45deg, var(--edge) 0 6px, var(--bg) 6px 12px);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+.folder.look-glow { --glow: color-mix(in srgb, var(--edge) 55%, transparent); box-shadow: inset 0 0 32px var(--t) var(--glow); }
+.folder.look-glow > .panel-head { text-shadow: 0 0 4px var(--look-face, var(--s1)), 0 0 4px var(--look-face, var(--s1)); }
+.folder.look-dashed:where(.look-glow) { box-shadow: inset 0 0 36px 2px var(--glow); }
+.folder.look .folder-toggle:hover { background: color-mix(in srgb, var(--look-ink, var(--text)) 8%, transparent); }
+.folder.look .folder-toggle:focus-visible { outline-offset: calc(-3px - var(--t)); }
+.folder.look-face > .panel-head { color: var(--look-ink); border-color: color-mix(in srgb, var(--look-ink) 30%, transparent); }
+.folder.look-face > .panel-head :is(.idx, .folder-count, .folder-toggle .ic) { color: inherit; }
+.folder.look-face .folder-toggle:focus-visible { outline-color: var(--look-ink); }
+/* Das Aussehen gilt nur dem Ordner, nicht den Knöpfen darin */
+.folder-body { --look-edge: initial; --look-face: initial; --look-ink: initial; --look-t: initial; }
 .is-target > .folder { box-shadow: inset 0 0 0 2px var(--amber); }
+.is-target > .folder.look::after { display: none; }
+.is-target > .folder.look-face { box-shadow: inset 0 0 0 3px var(--amber), inset 0 0 0 6px var(--bg-deep); }
 
 /* Panels: Kopf fest, Inhalt scrollt */
 .tile-panel { container-type: inline-size; }
@@ -467,8 +546,8 @@ body.offline .key { opacity: .55; }
   .tile .key:has(.key-state) .key-name { -webkit-line-clamp: 1; }
 }
 @container (max-height: 179.9px) {
-  .tile .key-guard { padding: 6px; }
-  .tile .key-guard .key { padding: 8px 12px; }
+  .tile .key-guard:where(:not(.look)) { padding: 6px; }
+  .tile .key-guard:where(:not(.look)) .key { padding: 8px 12px; }
 }
 @container (max-height: 149.9px) {
   .tile .key:has(.key-state):has(.key-meta:not(:empty)) .key-name { -webkit-line-clamp: 1; }
@@ -478,11 +557,11 @@ body.offline .key { opacity: .55; }
   .tile .key:has(.key-state) .key-meta { display: none; }
 }
 @container (max-height: 109.9px) or (max-width: 119.9px) {
-  .tile .key { padding: 10px 12px; }
+  .tile .key { --t-max: 6px; padding: 10px 12px; }
   .tile .key-state, .tile .key-meta { display: none; }
 }
 @container (max-height: 109.9px) {
-  .tile .key-guard { padding: 4px; }
+  .tile .key-guard:where(:not(.look)) { padding: 4px; }
   .tile .key .key-name { -webkit-line-clamp: 1; }
 }
 @container (max-height: 89.9px) or (max-width: 109.9px) {
@@ -490,8 +569,8 @@ body.offline .key { opacity: .55; }
   .tile .key-name { font-size: 16px; }
 }
 @container (max-height: 89.9px) {
-  .tile .key { padding: 7px 10px; gap: 2px; }
-  .tile .key-guard .key { padding: 5px 8px; }
+  .tile .key { --t-max: 4px; padding: 7px 10px; gap: 2px; }
+  .tile .key-guard:where(:not(.look)) .key { padding: 5px 8px; }
   .tile .keycap { height: 20px; min-height: 0; padding: 0 6px; border-bottom-width: 2px; font-size: 11px; line-height: 17px; }
   .tile .keycap-action, .tile .keycap.missing { font-size: 10px; -webkit-line-clamp: 1; }
 }
@@ -520,6 +599,7 @@ body.offline .key { opacity: .55; }
 .editing .tile-folder { container-type: inline-size; }
 /* Ausgewählt für die Pfeiltasten, auch per Maus */
 .editing .tile-button:has(.key:focus) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.editing .folder.look-face .tile-button:has(.key:focus) { box-shadow: 0 0 0 2px var(--bg-deep), 0 0 0 6px var(--bg-deep); }
 .editing .panel-head[tabindex]:focus { outline: none; }
 .editing .tile:has(> .panel > .panel-head:focus) > .panel { box-shadow: 0 0 0 2px var(--focus); }
 /* Schmaler Ordner: lieber der Name als das Kürzel */
@@ -530,7 +610,7 @@ body.offline .key { opacity: .55; }
 }
 .editing .is-new { animation: is-new 1.2s var(--ease); }
 @keyframes is-new { 0%, 60% { box-shadow: 0 0 0 4px var(--amber); } }
-.editing .key { --edge: color-mix(in srgb, var(--amber) 45%, var(--line-strong)); background: repeating-linear-gradient(45deg, var(--edge) 0 6px, var(--bg) 6px 10px); }
+.editing .key:where(:not(.look)) { --edge: color-mix(in srgb, var(--amber) 45%, var(--line-strong)); background: repeating-linear-gradient(45deg, var(--edge) 0 6px, var(--bg) 6px 10px); }
 /* Die Werkzeuge liegen auf dem Platz der Taste. Ist der Knopf dafür zu klein, führt das Anklicken zum Ändern und Löschen */
 .k-edit { position: relative; height: 100%; }
 @container (min-width: 130px) and (min-height: 90px) {
@@ -567,13 +647,18 @@ body.offline .key { opacity: .55; }
 .editing .is-fixed .panel-head { user-select: none; }
 .editing .is-fixed .panel-head h2 { position: relative; align-self: stretch; align-items: center; }
 /* Griff für Finger und Stift: im Kopf der ganze Titel, im Knopf alles links neben den Werkzeugen. Gezeichnet wird nur der Streifen */
-.grip { position: absolute; inset: 0; touch-action: none; background: repeating-linear-gradient(90deg, var(--text-faint) 0 3px, transparent 3px 6px) center 5px / 28px 6px no-repeat; opacity: .7; }
+.grip { position: absolute; inset: 0; touch-action: none; background: repeating-linear-gradient(90deg, var(--text-faint) 0 3px, var(--grip-gap, transparent) 3px 6px) center 5px / 28px 6px no-repeat; opacity: .7; }
 .key > .grip { right: 96px; bottom: auto; height: max(40px, var(--grab)); }
 .is-stack .grip { display: none; }
+/* Mit dunklen Lücken ist der Streifen auf jeder eigenen Farbe zu sehen */
+.look > .grip, .look > .panel-head .grip { --grip-gap: var(--bg-deep); opacity: 1; }
 /* Griff für die Größe, unter den Werkzeugen */
 .sizer { position: absolute; right: 0; bottom: 0; z-index: 1; width: var(--grab); height: var(--grab); cursor: nwse-resize; touch-action: none; }
-.sizer::after { content: ""; position: absolute; right: 3px; bottom: 3px; width: 11px; height: 11px; border: solid var(--amber); border-width: 0 2px 2px 0; }
+.sizer::after { content: ""; position: absolute; right: 3px; bottom: 3px; width: 11px; height: 11px; border: solid var(--sizer, var(--amber)); border-width: 0 2px 2px 0; }
 .tile-button > .sizer { height: min(var(--grab), 100cqh - 54px); }
+/* Am Knopf liegt der Winkel neben der Schräge, also auf der Farbe des Ordners; am Ordner auf dessen Rand, deshalb mit dunklem Grund */
+.folder.look-face { --sizer: var(--look-ink); }
+.tile-folder:has(> .look) > .sizer::after { background: var(--bg-deep); box-shadow: 0 0 0 3px var(--bg-deep); }
 /* Innen reicht ein Knopf bis in die Ecke: nur der Rand des Ordners und ein Streifen davor */
 .sizer.slim { right: -10px; bottom: -10px; width: calc(var(--grab) + 10px); height: calc(var(--grab) + 10px); clip-path: polygon(100% 0, 100% 100%, 0 100%, 0 calc(100% - 25px), calc(100% - 25px) calc(100% - 25px), calc(100% - 25px) 0); }
 .sizer.slim::after { right: 13px; bottom: 13px; }
