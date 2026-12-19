@@ -211,7 +211,7 @@ Das Deck kommt zu deinen Layouts dazu, die übrigen bleiben, wie sie sind. Es z�
 #### Was die Kacheln zeigen
 
 - **Schalter** (Tastenkappe mit Leuchte, z. B. GEAR): grün = an bzw. ausgefahren, graue Leuchte = aus. Gelb pulsierend heißt: fährt gerade aus oder ein, oder wartet nach deinem Druck höchstens 3 s auf die Antwort des Spiels. So lange sendet ein weiterer Druck nichts.
-- **Anzeigen und Warnlampen** senden in der Vorlage nichts. „—“ heißt: kein Wert, nie 0.
+- **Anzeigen und Warnlampen** senden in der Vorlage nichts. Ausnahme ist **G METER** auf der Seite IFCS: Ein Druck setzt den Höchstwert zurück. „—“ heißt: kein Wert, nie 0.
 - **MASTR** wechselt zwischen SCM und NAV (mit dem Treiber „Spielaktion“ nur, solange die Telemetrie den Modus meldet, sonst ist die Kachel gesperrt), **OPER** schaltet den Betriebsmodus weiter, **QDRIVE** zeigt und schaltet den Quantum-Antrieb.
 - **Kachel mit dem Zeichen** (rechts unten): zeigt den Spielzustand. Antippen wechselt zu den Bildern pro Sekunde von Spiel und Server und sendet nichts. „DEBUG OFF“ heißt, dass das Spiel diese Zahl nicht liefert.
 
@@ -255,7 +255,7 @@ Ist deine Spielfigur gestorben, färbt sich das Deck rot, bis zum Respawn, höch
 
 #### Persönliche Werte
 
-**Kontostand** (UEC), **CrimeStat** und **Auftrag** (MISSION) überträgt der PC nur, solange mindestens ein Gerät eine Deck-Seite mit einer dieser Kacheln zeigt: in der Vorlage SELF, in der großen Ansicht auch SCAN. Dann gehen aber alle drei Werte an **alle verbundenen Geräte**, auch an die, die gerade etwas anderes zeigen. Das endet, sobald kein Gerät sie mehr zeigt, z. B. nach einem Seitenwechsel oder wenn der Bildschirm ausgeht. Willst du das nie, leere diese Kacheln auf SELF und SCAN, in der großen und in der kompakten Ansicht. Im Log stehen die Werte nicht.
+**Kontostand** (UEC), **CrimeStat** und **Auftrag** (MISSION) überträgt der PC nur, solange mindestens ein Gerät eine Deck-Seite mit einer dieser Kacheln zeigt: in der Vorlage SELF, in der großen Ansicht auch SCAN. Dann gehen aber alle drei Werte an **alle verbundenen Geräte**, auch an die, die gerade etwas anderes zeigen. Das endet, sobald kein Gerät sie mehr zeigt, z. B. nach einem Seitenwechsel oder wenn der Bildschirm ausgeht. Verschwindet ein Gerät ohne Abmeldung aus dem WLAN, kann es etwas dauern, bis der PC das merkt. Willst du das nie, leere diese Kacheln auf SELF und SCAN, in der großen und in der kompakten Ansicht. Im Log stehen die Werte nicht.
 
 Die übrigen Werte, auch Gesundheit und Umgebung, gehen an alle verbundenen Geräte, sobald die Telemetrie läuft.
 

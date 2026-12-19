@@ -433,7 +433,7 @@ Zweite Art von Layout neben der freien Fläche. Bedienung: [Anleitung, Deck](ANL
 
 **Body-Klassen:** `deck-open` (ein Deck wird gezeigt, die Seite füllt das Fenster), `deck-full` (Vollbild ohne Navigation), `deck-bar` (Handy quer: Kopfzeile eingeblendet). Beim Verlassen der Seite entfernt `index.js` alle drei.
 
-Tests: `controls-deck-foundation` (Farben, Schrift, Symbole, Lizenztexte), `controls-deck-layout` (Prüfung, Speicher, REST), `controls-deck-template` (Vorlage), `controls-deck-hold`, `controls-deck-personal`, `controls-deck-shape`, `controls-deck-tiles`, `controls-deck-instruments`, `controls-deck-view`, `telemetry-deck` (Felder gegen die mitgelieferte Proto). Helfer: `test/helpers/deckApp.mjs`, `test/controls-deck-svg.mjs`. `canvas.js` und `editor.js` haben keinen automatischen Test.
+Tests: `controls-deck-foundation` (Farben, Schrift, Symbole, Lizenztexte), `controls-deck-layout` (Prüfung, Speicher, REST), `controls-deck-template` (Vorlage), `controls-deck-hold`, `controls-deck-personal`, `controls-deck-shape`, `controls-deck-tiles`, `controls-deck-instruments`, `controls-deck-view`, `telemetry-deck` (Felder gegen die mitgelieferte Proto). Helfer: `test/helpers/deckApp.mjs`, `test/controls-deck-svg.mjs`. `controls-deck-canvas` und `controls-page` (Bedienung). Nur `editor.js` hat keinen eigenen automatischen Test.
 
 ### Fieldmap aktualisieren
 
