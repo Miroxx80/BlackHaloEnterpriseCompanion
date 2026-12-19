@@ -1,0 +1,75 @@
+/* =====================================================================
+   BLACK HALO · Deck (Controls)
+   Farben, Schrift, Kachelform und Bewegung der Deck-Kacheln. Die Kacheln selbst zeichnet src/modules/controls/ui/deck.
+   Adaptiert aus sc-stardeck-plugin, inoffiziell: siehe THIRD-PARTY-NOTICES.md.
+   ===================================================================== */
+
+/* Unveränderte Originaldatei (SIL Open Font License, siehe fonts/OFL-SairaCondensed.txt): nicht kürzen und nicht umwandeln. */
+@font-face { font-family: "Saira Condensed"; font-weight: 600; font-style: normal; font-display: swap; src: url("/fonts/SairaCondensed-SemiBold.ttf") format("truetype"); }
+
+:root {
+  /* Dieselben Werte stehen in deck/tokens.js (Test controls-deck-foundation). Farbe immer an beiden Stellen ändern. */
+  --deck-label: #8fb3d9; --deck-value: #eaf4ff; --deck-accent: #3d9df2; --deck-mode: #9b7cf2; --deck-danger: #ff4136; --deck-caution: #d9a441;
+  --deck-active: #ffd01c; --deck-ready: #4cd96a; --deck-charge: #2fc4a8; --deck-gold: #eec65a; --deck-lock: #f0a020; --deck-ground: #0e1522;
+  --deck-face: #0a1220; --deck-track: #16263a; --deck-plate: #111c2d; --deck-well: #05080f; --deck-cap-top: #3a4a5e; --deck-cap-bottom: #141d2a;
+  --deck-cap-shadow: #070b12; --deck-absent: #4f6378; --deck-absent-text: #7f93a8; --deck-action: #ecf0f6; --deck-action-locked: #8d99a8;
+  --deck-nav-sub: #16324f; --deck-lamp-off: #8c9baa; --deck-lamp-off-text: #74829a; --deck-lamp-nominal: #00d4aa; --deck-lamp-nominal-text: #00eeb8;
+  --deck-lamp-minor: #e0a526; --deck-lamp-minor-text: #ffd27a; --deck-lamp-minor-lit: #ffe0a0; --deck-lamp-major: #da3633;
+  --deck-lamp-major-text: #ffb3b0; --deck-lamp-major-lit: #ffd9d7; --deck-trail-shield: #5555ff; --deck-trail-health: #5d0000; --deck-health: #aa0000;
+  --deck-health-track: #550000; --deck-black: #000000; --deck-white: #ffffff; --deck-crime-clean: #3dd87a; --deck-crime-low: #f2d33a;
+  --deck-crime-mid: #ff8f2e; --deck-crime-high: #ff4533; --deck-veil-band: #121822; --deck-veil-line: #3a4452; --deck-veil-text: #a3aeb9;
+  --deck-dead-tint: #b93740; --deck-dead-shade: #3a0508; --deck-dead-rim: #9c1a20; --deck-inop: #4a0c10; --deck-inop-text: #ffd6d2;
+  --deck-passphrase: #1c1404; --deck-passphrase-text: #ffe2b0;
+
+  /* Grund der Aktions-Kacheln je Kategorie */
+  --deck-tint-power: #0e1a2a; --deck-tint-movement: #0c2224; --deck-tint-general: #1a1e26; --deck-tint-docking: #14162e; --deck-tint-quantum: #082434;
+  --deck-tint-radar: #0e2018; --deck-tint-target-hailing: #20142a; --deck-tint-weapons: #2a1414; --deck-tint-mining: #281c0c;
+  --deck-tint-salvage: #1e200e; --deck-tint-scanning: #0c1e2c; --deck-tint-lights: #261e0e; --deck-tint-lights-controller: #261e0e;
+  --deck-tint-seat-general: #281a10; --deck-tint-player: #101828; --deck-tint-player-emotes: #241420; --deck-tint-player-choice: #101e24;
+  --deck-tint-optical-tracking: #18162c; --deck-tint-vehicle-general: #161e1e;
+
+  --deck-font: "Saira Condensed", "Barlow Condensed", "Arial Narrow", sans-serif;
+  --deck-radius: 16.6%;
+}
+
+/* ---------- Kachel ---------- */
+.dk-tile {
+  position: relative; display: block; width: 100%; aspect-ratio: 1; min-width: 44px; padding: 0; border: 0; border-radius: var(--deck-radius); overflow: hidden;
+  background: var(--deck-well); cursor: pointer; touch-action: manipulation; user-select: none; -webkit-tap-highlight-color: transparent;
+}
+.dk-tile[aria-disabled="true"] { cursor: not-allowed; }
+/* Druck: blaue Fläche im Rahmen. .is-flash nach dem Druck, .is-held solange gehalten wird */
+.dk-tile::after { content: ""; position: absolute; inset: 5.5%; border-radius: 15.6%; background: var(--deck-accent); opacity: 0; pointer-events: none; }
+.dk-tile:active:not([aria-disabled="true"])::after { opacity: .25; }
+.dk-tile.is-flash::after { animation: dk-flash .6s steps(8) both; }
+.dk-tile.is-held::after { background: none; border: 4px solid var(--deck-lock); opacity: 1; }
+
+.dk-face { display: block; width: 100%; height: 100%; pointer-events: none; }
+.dk-face text { font-family: var(--deck-font); font-weight: 600; }
+
+/* ---------- Schleier ---------- */
+.dk-veil { filter: saturate(.12) brightness(.55); }
+.dk-veil *, .dk-still * { animation: none !important; }
+
+/* ---------- Bewegung: kein Blinken schneller als 2 Hz (WCAG 2.3.1) ---------- */
+@keyframes dk-flash { from { opacity: .6; } to { opacity: 0; } }
+@keyframes dk-spin { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -100; } }
+@keyframes dk-pulse { 50% { opacity: .3; } }
+@keyframes dk-blink { 0%, 55% { opacity: 1; } 56%, 100% { opacity: 0; } }
+@keyframes dk-sweep { to { transform: translateX(112px); } }
+@keyframes dk-pull { 0% { r: 33px; opacity: 0; } 40% { opacity: .8; } 100% { r: 20px; opacity: 0; } }
+.dk-spin { animation: dk-spin 1.2s steps(16) infinite; }
+.dk-reverse { animation-direction: reverse; }
+.dk-pulse { animation: dk-pulse 1.2s ease-in-out infinite; }
+.dk-slow { animation: dk-pulse 2.1s ease-in-out infinite; }
+.dk-critical { animation: dk-pulse .9s ease-in-out infinite; }
+.dk-blink { animation: dk-blink 1s linear infinite; }
+.dk-fast { animation-duration: .5s; }
+.dk-sweep { animation: dk-sweep 2s linear infinite; }
+.dk-pull { animation: dk-pull 2.1s linear infinite; }
+
+/* Alles steht still. Der Zustand bleibt an Farbe und Text ablesbar, der Druck zeigt sich kurz ohne Bewegung. */
+@media (prefers-reduced-motion: reduce) {
+  .dk-face * { animation: none !important; }
+  .dk-tile.is-flash::after { animation: dk-flash .2s step-end both; }
+}

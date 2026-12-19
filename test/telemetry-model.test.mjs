@@ -212,3 +212,21 @@ test('parseFieldmap: availability und invert', () => {
   assert.equal(m['vehicle.ifcs.esp'].invert, undefined);
   assert.equal(warns.length, 2);
 });
+
+test('parseFieldmap: gauge, allTrue und contract werden geprüft, actor.dead ist nie einstellbar', () => {
+  const warns = [];
+  const m = parseFieldmap({ fields: {
+    'actor.health': { type: 'gauge', paths: ['a.h'], scale: 'ratio' },
+    'actor.bodyTemp': { type: 'gauge', paths: ['a.t'] },
+    'actor.oxygen': { type: 'gauge', paths: ['a.o'], scale: 'prozent' },
+    'actor.heartRate': { type: 'number', paths: ['a.r'], scale: 'ratio' },
+    'vehicle.powerAll': { type: 'allTrue', paths: ['a.p'] },
+    'actor.contract': { type: 'string', paths: ['a.c'] },
+    'vehicle.quantumDestination': { type: 'contract', paths: ['a.c'] },
+    'actor.dead': { type: 'bool', paths: ['a.d'] },
+  } }, (w) => warns.push(w));
+  assert.deepEqual(Object.keys(m).sort(), ['actor.bodyTemp', 'actor.health']);
+  assert.equal(warns.length, 6);
+  const s = normalize({ a: { h: { current: 150, max: 100 }, t: { current: 36.5, max: 100 } } }, m);
+  assert.deepEqual(s, { 'actor.health': 1, 'actor.bodyTemp': 36.5, 'actor.dead': false });
+});

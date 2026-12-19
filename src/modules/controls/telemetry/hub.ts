@@ -1,6 +1,6 @@
 // Telemetrie-Hub: verbindet Quelle, Status, Normalisierung und Drossel. Sendet nur, wenn Clients da sind.
 import type { Logger, ShipInfo, TelemetryMessage, TelemetrySnapshot, TelemetrySourceKind } from '../../../core/types.js';
-import { DEFAULT_THRESHOLDS, diff, normalize, type FieldMap, type ShipState } from './model.js';
+import { createContractMemory, DEFAULT_THRESHOLDS, diff, normalize, PERSONAL_FIELDS, type FieldMap, type ShipState } from './model.js';
 import { createStatusTracker, type TelemetrySource } from './source.js';
 import { createThrottle } from './throttle.js';
 
@@ -24,6 +24,11 @@ export function createTelemetryHub(opts: {
   resolveShip?: (s: ShipState) => ShipInfo | null;
   send(msg: TelemetryMessage): void;
   clientCount(): number;
+  /**
+   * Zeigt gerade ein Client persönliche Werte (PERSONAL_FIELDS: Kontostand, CrimeStat, Auftrag)? Ohne diese Angabe nie:
+   * Dann stehen sie weder im Stand noch in Nachrichten.
+   */
+  wantsPersonal?(): boolean;
   log: Logger;
   now?: () => number;
 }): TelemetryHub {
@@ -32,6 +37,7 @@ export function createTelemetryHub(opts: {
   const off = kind === 'off' || source === null;
   const tracker = createStatusTracker();
   const throttle = createThrottle({ fullEveryMs: FULL_EVERY_MS, thresholds: DEFAULT_THRESHOLDS });
+  const contract = createContractMemory();
   const listeners = new Set<(s: TelemetrySnapshot) => void>();
   let state: ShipState = {};
   let ship: ShipInfo | null = null;
@@ -105,7 +111,7 @@ export function createTelemetryHub(opts: {
   /** Nach jedem Statuswechsel: bei searching/error Stand leeren (idle/stale behalten ihn), dann sofort voller Stand. */
   function statusChanged(): void {
     const { status } = tracker.current();
-    if (status === 'searching' || status === 'error') setState({});
+    if (status === 'searching' || status === 'error') { contract.clear(); setState({}); }
     throttle.reset();
     flush();
   }
@@ -113,7 +119,10 @@ export function createTelemetryHub(opts: {
   function onFrame(raw: unknown): void {
     if (stopped) return;
     const t = now();
-    const next = normalize(raw, fieldmap);
+    const next = normalize(raw, fieldmap, { personal: true });
+    // Auch merken, wenn gerade niemand den Auftrag zeigt: Das Spiel schickt die Details nicht noch einmal
+    contract.apply(next);
+    if (opts.wantsPersonal?.() !== true) for (const field of PERSONAL_FIELDS) delete next[field];
     // Bildnummer nur für die Erkennung "eingefroren"; nicht in den Stand (sonst wäre jedes Bild eine Änderung)
     const sequence = next['frame.sequence'];
     delete next['frame.sequence'];

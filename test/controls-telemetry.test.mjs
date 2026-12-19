@@ -281,3 +281,27 @@ test('PTU-Standard ohne Nutzer-Schema -> mitgelieferte Proto: Controls läuft, s
     assert.equal(snap.source, 'grpc');
   });
 });
+
+test('Persönliche Werte: die App sendet sie nicht (keine Anzeige offen) und schreibt sie in keine Logzeile', async (t) => {
+  const lines = [];
+  for (const m of ['log', 'warn', 'error']) t.mock.method(console, m, (...a) => lines.push(a.map(String).join(' ')));
+  process.env.BH_DEBUG = '1';
+  t.after(() => { delete process.env.BH_DEBUG; });
+  const game = await startFakeGame({ frame: (i) => ({ ...gameFlight(i), actor: {
+    vitals: { health: { current: 100, max: 100 } },
+    state: { uec_balance: 987654321012, crime_stat: 3, player_name: 'GeheimerPilot', location: { hierarchy: [{ id: 'x', display_name: 'Geheimort' }] },
+      tracked_contract: { revision: 1, details: { title: 'Geheimauftrag', objectives_total: 2 } } },
+  } }) });
+  try {
+    await withApp(gameOpts(ptuRoot(), game), async (app) => {
+      const snap = await until(async () => { const s = await get(app, '/telemetry'); return s.state['actor.health'] === 1 ? s : null; });
+      const msgs = await listen(app, 600);
+      assert.ok(msgs.some((m) => m.type === 'controls:telemetry'));
+      for (const text of [JSON.stringify(snap), JSON.stringify(msgs)]) assert.doesNotMatch(text, /987654321012|Geheim|crimeStat|actor\.contract/);
+    });
+  } finally {
+    await game.close();
+  }
+  assert.ok(lines.length > 0, 'die App hat geloggt');
+  for (const l of lines) assert.doesNotMatch(l, /987654321012|Geheim/);
+});
