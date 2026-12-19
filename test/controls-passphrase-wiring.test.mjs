@@ -235,3 +235,41 @@ test('(f) nichts eingestellt: Ordner des laufenden Spiels gefunden und verbunden
     assertNoSecret(logged, [PROFILE_SECRET]);
   });
 });
+
+test('Telemetrie aus, Treiber game-action: Einstellungen werden angenommen, Befehle nutzen Port, Passphrase und Spielordner', async () => {
+  const gameDir = gameDirWith('valid.xml');
+  const cases = [
+    [OWN_SECRET, { passphrase: OWN_SECRET, passphraseAuto: false, gameDir: null }],
+    [PROFILE_SECRET, { passphrase: null, passphraseAuto: true, gameDir }],
+  ];
+  for (const [secret, grpc] of cases) {
+    await withGame(secret, async (game) => {
+      const dataRoot = ptuRoot({});
+      const controls = { driver: 'game-action', buttons: [{ id: 'licht', label: 'Licht', key: 'l', action: 'v_lights' }] };
+      await capture(async () => {
+        await withApp(dataRoot, game, async (app) => {
+          const res = await fetch(`http://127.0.0.1:${app.port}/api/settings/profiles/ptu`, {
+            method: 'PATCH',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ modules: { controls: { driver: 'game-action', telemetry: { source: 'off', grpc: { port: game.port, ...grpc } } } } }),
+          });
+          assert.equal(res.status, 200);
+          const saved = (await res.json()).profiles.find((p) => p.id === 'ptu').modules.controls;
+          assert.deepEqual(saved, {
+            driver: 'game-action',
+            telemetry: { source: 'off', grpc: { port: game.port, passphraseSet: grpc.passphrase !== null, passphraseAuto: grpc.passphraseAuto, gameDir: grpc.gameDir } },
+          });
+        });
+        game.calls.length = 0;
+        // Nach dem Neustart gelten die gespeicherten Werte
+        await withApp(dataRoot, game, async (app) => {
+          assert.equal((await telemetry(app)).source, 'off');
+          const pressed = await fetch(`http://127.0.0.1:${app.port}/api/controls/press/licht`, { method: 'POST' });
+          assert.equal(pressed.status, 200);
+        }, { controls });
+      });
+      assert.ok(game.calls.some((c) => c.method === 'TriggerGameAction' && c.authorization === `Bearer ${secret}`));
+      assert.equal(game.calls.some((c) => c.method === 'TelemetryStream'), false);
+    });
+  }
+});

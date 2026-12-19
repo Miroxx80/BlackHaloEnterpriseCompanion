@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import * as nodeModule from 'node:module';
 import { startApp } from './helpers/startApp.mjs';
 
 const opts = (dataRoot, extra = {}) => ({
@@ -477,5 +478,53 @@ test('REST: Telemetrie-Passphrase nie in GET/PATCH/WS, nur passphraseSet; Lösch
       assert.equal(grpcOf(del).passphraseSet, false);
       assert.equal(readFileSync(file, 'utf8').includes(SECRET), false, 'gelöscht');
     });
+  }
+});
+
+// ---- Seite „Einstellungen“ ohne Browser: /ui.js durch einfache Objekte ersetzt ----
+const { registerHooks } = nodeModule; // fehlt in älteren Node-Versionen
+const FAKE_UI = `data:text/javascript,${encodeURIComponent(`
+  export const el = (tag, attrs, ...children) => ({
+    tag, attrs: attrs ?? {}, children: children.flat(Infinity), classList: { add() {} }, addEventListener() {},
+    append(...c) { this.children.push(...c); }, replaceChildren(...c) { this.children = c.flat(Infinity); }, contains: () => false,
+  });
+  export const panel = (_head, ...children) => el('section', {}, ...children);
+  export const pageHead = () => el('header');
+  export const notice = (_tone, text) => el('p', {}, text);
+`)}`;
+
+test('Seite: Port, Passphrase, Auto-Lesen und Spielordner bei Telemetrie gRPC oder Treiber Spielaktion', { skip: registerHooks ? false : 'node:module ohne registerHooks' }, async () => {
+  registerHooks({ resolve: (specifier, context, next) => (specifier === '/ui.js' ? { url: FAKE_UI, shortCircuit: true } : next(specifier, context)) });
+  const { mount } = await import('../dist/modules/settings/ui/index.js');
+  const { el } = await import(FAKE_UI);
+  let data;
+  await withApp(opts(newRoot()), async (app) => { data = await (await fetch(`http://127.0.0.1:${app.port}/api/settings`)).json(); });
+
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', { value: { getElementById: () => null, head: el('head'), activeElement: null }, configurable: true, writable: true });
+  const walk = (n) => (n && typeof n === 'object' ? [n, ...n.children.flatMap(walk)] : [n]);
+  try {
+    for (const [source, driver, shown] of [['grpc', 'keys', true], ['grpc', 'game-action', true], ['off', 'game-action', true], ['off', 'keys', false]]) {
+      const view = structuredClone(data);
+      for (const p of view.profiles) {
+        p.modules.controls.driver = driver;
+        p.modules.controls.telemetry.source = source;
+      }
+      const root = el('main');
+      const unmount = mount(root, { get: async () => view, on() {} });
+      await new Promise((r) => setImmediate(r));
+      const nodes = walk(root);
+      const labels = nodes.map((n) => n?.attrs?.['aria-label']);
+      assert.ok(labels.includes('Treiber PTU'), 'Seite gezeichnet');
+      for (const name of ['PU (LIVE)', 'PTU']) {
+        for (const label of ['Port', 'Telemetrie-Passphrase', 'Passphrase automatisch lesen', 'Spielordner']) {
+          assert.equal(labels.includes(`${label} ${name}`), shown, `${label} ${name} bei ${source}/${driver}`);
+        }
+      }
+      assert.ok(nodes.includes('Fernbedienung: Buttons am Handy oder Tablet, die Befehle oder Tasten an Star Citizen senden.'));
+      unmount();
+    }
+  } finally {
+    before ? Object.defineProperty(globalThis, 'document', before) : delete globalThis.document;
   }
 });

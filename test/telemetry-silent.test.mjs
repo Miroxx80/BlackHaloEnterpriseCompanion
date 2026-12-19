@@ -153,3 +153,49 @@ test('App: erst alles aus, dann Telemetrie, dann Befehle einschalten, ohne Neust
     await game.close();
   }
 });
+
+test('App: Hinweis auf ausgeschaltete Befehle nur, solange ein Layout einen Knopf mit Spiel-Aktion hat', { timeout: 40_000 }, async () => {
+  const dataRoot = mkdtempSync(join(tmpdir(), 'bh-silent-'));
+  const game = await startFakeGame({ trigger: () => ({ status: 'TRIGGER_GAME_ACTION_STATUS_FAILED' }) });
+  game.setActions([]);
+  const app = await startApp({
+    overrides: {
+      server: { host: '127.0.0.1', port: 0 },
+      modules: { controls: { enabled: true, driver: 'game-action', telemetry: { source: 'grpc', grpc: { port: game.port } }, buttons: [{ id: 'licht', label: 'Licht', key: 'l', action: 'v_lights' }] } },
+    },
+    dataRoot,
+    localConfigPath: join(dataRoot, 'local.json'),
+  });
+  const url = `http://127.0.0.1:${app.port}/api/controls`;
+  const call = async (method, path, body) => {
+    const r = await fetch(`${url}${path}`, { method, ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
+    assert.equal(r.status, 200, `${method} ${path}`);
+    return r.json();
+  };
+  const notice = async () => (await call('GET', '/telemetry')).notice;
+  try {
+    await until(async () => { const s = await call('GET', '/telemetry'); return s.status === 'connected' && s.notice; }, 10_000);
+    const { layout, rev } = await call('GET', '/layout');
+    const keysOnly = structuredClone(layout);
+    for (const b of keysOnly.items.flatMap((i) => i.buttons ?? [i])) delete b.action;
+
+    const saved = await call('PUT', '/layout', { layout: keysOnly, rev });
+    assert.equal(await notice(), undefined, 'reines Tastenlayout gespeichert');
+    const tasten = await call('POST', '/layouts', { name: 'Tasten', layout: keysOnly });
+    assert.equal(await notice(), undefined, 'reines Tastenlayout angelegt');
+    const { preset } = await call('POST', '/layouts', { name: 'Befehle', layout });
+    assert.match(await notice(), ACTIONS_HINT, 'Layout mit Aktion angelegt');
+    await call('DELETE', `/layouts/${tasten.preset}`);
+    assert.match(await notice(), ACTIONS_HINT, 'anderes Layout gelöscht');
+    const pressed = await fetch(`${url}/press/licht?preset=${preset}`, { method: 'POST' });
+    assert.equal(pressed.status, 409);
+    assert.match((await pressed.json()).error, ACTIONS_HINT);
+    await call('DELETE', `/layouts/${preset}`);
+    assert.equal(await notice(), undefined, 'Layout mit Aktion gelöscht');
+    await call('PUT', '/layout', { layout, rev: saved.rev });
+    assert.match(await notice(), ACTIONS_HINT, 'Aktion wieder gespeichert');
+  } finally {
+    await app.stop();
+    await game.close();
+  }
+});

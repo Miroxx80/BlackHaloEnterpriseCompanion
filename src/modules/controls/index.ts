@@ -245,14 +245,21 @@ const mod: BhModule = {
     type Store = typeof presets.standard;
     const availableMap = (store: Store) => Object.fromEntries(allButtons(store.get()).map((b) => [b.id, availableOf(b.action)]));
     const view = (preset: string, store: Store) => ({ preset, rev: store.rev(), layout: layoutToJson(store.get()), available: availableMap(store) });
+    /** Hinweis des Treibers (Befehle im Spiel aus) nur, wenn ein Knopf in irgendeinem Layout eine Spiel-Aktion hat. */
+    const updateNotice = () => {
+      const usesActions = presets.all().some(([, store]) => allButtons(store.get()).some((b) => b.action));
+      hub.setNotice(usesActions ? driver.notice?.() ?? null : null);
+    };
     const publish = (preset: string, store: Store) => {
       const v = view(preset, store);
       ctx.ws.broadcast('layout', v);
+      updateNotice();
       return v;
     };
     const publishList = () => {
       const v = { presets: presets.list() };
       ctx.ws.broadcast('layouts', v);
+      updateNotice();
       return v;
     };
     /** Ohne Angabe gilt Standard (alte Tabs). Ein unbekanntes Layout ergibt nichts, nie ersatzweise Standard: Dort kann dieselbe ID eine andere Taste haben. */
@@ -263,7 +270,7 @@ const mod: BhModule = {
       return button ? { preset: preset as string, button } : { error: 'Unbekannter Button' };
     }
     const offAvailability = driver.onAvailability?.(() => {
-      hub.setNotice(driver.notice?.() ?? null);
+      updateNotice();
       for (const [preset, store] of presets.all()) ctx.ws.broadcast('availability', { preset, available: availableMap(store) });
     });
 
