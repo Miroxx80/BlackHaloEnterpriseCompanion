@@ -73,3 +73,153 @@
   .dk-face * { animation: none !important; }
   .dk-tile.is-flash::after { animation: dk-flash .2s step-end both; }
 }
+
+/* =====================================================================
+   Deck-Ansicht der Controls-Seite. body.deck-open: Ein Deck ist offen, die Seite füllt genau das Fenster und scrollt nicht.
+   body.deck-full: Vollbild ohne Navigation. body.deck-bar: Handy quer, Kopfzeile eingeblendet.
+   ===================================================================== */
+.deck-open { overflow: hidden; }
+html:has(body.deck-open) { scrollbar-gutter: auto; }
+.deck-open .app { height: 100vh; height: 100dvh; min-height: 0; }
+.deck-open main { display: flex; flex-direction: column; min-height: 0; height: 100%; padding: 0; }
+.deck-open #view { flex: 1; display: flex; min-height: 0; }
+.deck-open .view { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 0; }
+
+/* Kopfzeile: eine Zeile */
+.deck-open .page-head { flex: none; flex-wrap: nowrap; align-items: center; gap: 16px; height: 60px; margin: 0; padding: 0 max(16px, env(safe-area-inset-right)) 0 16px; }
+.deck-open .page-head::after, .deck-open .page-head .eyebrow { display: none; }
+.deck-open .page-title { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.deck-open .page-title h1 { font-size: 26px; }
+.deck-open .page-meta { display: none; }
+.deck-open .page-meta.is-test { display: flex; flex-wrap: nowrap; margin: 0; }
+.deck-open .page-meta.is-test .chip:not(:first-child) { display: none; }
+.deck-open .page-actions { align-self: center; min-width: 0; }
+.deck-open .page-actions > * { height: 44px; min-height: 44px; }
+.auto-page[aria-pressed="true"] { border-color: var(--ok); color: var(--ok); }
+.deck-open .tm-status { flex: none; margin: 8px 16px 0; }
+.deck-open .editbar { flex: none; position: relative; top: auto; margin: 8px 16px 0; }
+.deck-open .editbar .btn { height: 44px; }
+.deck-hint { align-items: center; margin-bottom: 20px; }
+.deck-hint p { flex: 1; }
+
+/* Meldungen unten: Oben lägen sie über Reitern und Anzeigen. Offline: ebenso, damit sich keine Kachel verschiebt */
+.deck-open .ctl-alert { top: auto; bottom: calc(20px + env(safe-area-inset-bottom)); }
+.deck-open .editbar > .ctl-alert { bottom: auto; top: calc(100% + 8px); }
+.deck-open .banner { position: fixed; z-index: 14; left: calc(var(--rail-w) + 16px); right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); width: fit-content; max-width: calc(100vw - var(--rail-w) - 32px); margin: 0 auto; pointer-events: none; }
+
+/* Reiter und Fläche */
+.deck-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+.deck { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.deck-side { flex: none; min-width: 0; }
+.deck-tabs { display: flex; gap: 4px; padding: 8px 16px 0; overflow-x: auto; scrollbar-width: none; scroll-padding: 16px; }
+.deck-tabs button { flex: none; min-height: 44px; min-width: 64px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--deck-label); font: 600 18px var(--deck-font); letter-spacing: .04em; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.deck-tabs button:hover { background: var(--s1); }
+.deck-tabs button[aria-current="page"] { background: var(--deck-plate); color: var(--deck-value); box-shadow: inset 0 -3px var(--deck-accent); }
+.deck :is(.deck-tabs, .dk-tile, .deck-slot, .deck-menu, .deck-grid) { outline-offset: -3px; }
+.deck-menu { display: none; }
+.deck-stage { flex: 1; display: grid; place-content: start center; min-width: 0; min-height: 0; margin: 12px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) 16px; overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain; }
+.deck-grid { display: grid; grid-template: repeat(var(--rows), var(--t)) / repeat(var(--cols), var(--t)); gap: var(--gap); }
+.deck-grid.is-free { grid-template-rows: none; grid-auto-rows: var(--t); }
+.deck-grid:focus { outline: none; }
+.deck-slot { border-radius: var(--deck-radius); background: var(--deck-well); opacity: .55; }
+button.deck-slot { display: grid; place-items: center; padding: 0; border: 2px dashed var(--deck-absent); color: var(--deck-label); opacity: 1; cursor: pointer; }
+button.deck-slot .ic { width: 32%; height: 32%; }
+
+.deck .dk-tile { min-width: 0; }
+/* Nur wo es etwas zu scrollen gibt: Sonst hält der Browser ein Wischen für Scrollen und verschluckt danach manchmal den nächsten Tipp */
+.deck-stage, .deck-stage .dk-tile { touch-action: pinch-zoom; }
+.deck-stage.can-scroll, .deck-stage.can-scroll .dk-tile { touch-action: pan-y pinch-zoom; }
+.deck-stage .dk-tile.takes-hold { touch-action: none; -webkit-touch-callout: none; }
+.dk-tile.is-display { cursor: default; }
+.deck :is(.dk-tile, .deck-tabs button, .deck-slot):focus-visible { outline: 3px solid var(--deck-white); box-shadow: 0 0 0 3px var(--deck-black) inset; }
+.deck.is-editing .dk-tile { outline: 2px solid var(--amber); outline-offset: -2px; cursor: pointer; }
+/* Rahmen beim Halten geht vor dem Druckeffekt */
+.deck .dk-tile.is-held::after { opacity: 1; }
+/* Der PC ist mit einem anderen Druck beschäftigt */
+.dk-tile.is-waiting::before { content: "WARTET"; position: absolute; z-index: 1; left: 50%; top: 0; transform: translateX(-50%); padding: 0 8px; border-radius: 0 0 4px 4px; background: var(--deck-lock); color: var(--deck-black); font: 600 12px/1.25 var(--deck-font); letter-spacing: .06em; }
+/* Solange der PC die Taste hält, füllt sich die Kachel */
+.dk-tile.is-charging::after { opacity: .35; background: var(--deck-charge); transform-origin: bottom; animation: dk-charge var(--charge-ms, 1s) linear var(--charge-at, 0s) both; }
+@keyframes dk-charge { from { transform: scaleY(0); } to { transform: none; } }
+
+/* Dialog „Kachel ändern“ */
+.dk-dlg-head { display: flex; align-items: flex-start; gap: 14px; }
+.dk-dlg-head > div:last-child { display: grid; gap: 8px; justify-items: start; min-width: 0; }
+.dlg .seg.dk-seg { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.dk-sample { flex: none; width: 112px; height: 112px; border-radius: 18px; overflow: hidden; background: var(--deck-well); }
+
+/* Vollbild */
+.deck-full .app { grid-template-columns: minmax(0, 1fr); background: var(--bg); }
+.deck-full { --rail-w: 0px; }
+.deck-full .rail { display: none; }
+
+/* Unter 1400 px schmale Navigation, sonst würden die Kacheln zu klein. Regeln wie in shell.css unter 900 px */
+@media (min-width: 900px) and (max-width: 1400px) {
+  .deck-open:not(.deck-full) { --rail-w: 92px; }
+  .deck-open .brand { justify-content: center; padding: 16px 0; }
+  .deck-open .rail .profile-chip { align-self: center; margin: 12px 0 0; }
+  .deck-open .rail .profile-chip .pc-ver { display: none; }
+  .deck-open :is(.brand-text, .nav-caption, .nav-idx, .rail-foot, .conn-text) { display: none; }
+  .deck-open .nav { padding: 12px 8px; gap: 4px; }
+  .deck-open .nav-item { flex-direction: column; justify-content: center; gap: 4px; min-height: 68px; padding: 6px 4px; font-size: 11px; letter-spacing: .06em; }
+  .deck-open .conn { justify-content: center; margin: 8px; padding: 14px; }
+}
+/* Schmales Tablet: Der Platz gehört der Layoutauswahl, welche Seite offen ist, zeigt die Navigation */
+@media (max-width: 900px) and (min-width: 521px) {
+  .deck-open .page-title h1 { display: none; }
+  .deck-open .page-actions .layout-select { min-width: 110px; }
+}
+@media (max-width: 760px) and (min-width: 521px) {
+  .deck-open .page-actions .btn:not(.auto-page) .lbl { display: none; }
+}
+
+/* Handy hoch: Kopfzeile des Decks statt der Marke, Navigation unten */
+@media (max-width: 520px) {
+  .deck-open .app { display: flex; flex-direction: column; }
+  .deck-open .topbar { display: none; }
+  .deck-open main { flex: 1; width: 100%; height: auto; padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
+  .deck-open.deck-full main { padding-bottom: env(safe-area-inset-bottom); }
+  .deck-open .page-head { box-sizing: content-box; height: 53px; gap: 8px; padding: env(safe-area-inset-top) 12px 0; }
+  .deck-open .page-title h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .deck-open .page-title:not(:has(.is-test)) { position: absolute; }
+  .deck-open .page-actions { gap: 6px; }
+  .deck-open .page-actions .btn { width: 44px; }
+  .deck-open .page-actions .auto-page { width: auto; padding: 0 10px; font-size: 13px; }
+  .deck-open .auto-page .lbl { display: inline; }
+  .deck-open .auto-page .ic { display: none; }
+  .deck-open .page-actions .layout-select { flex: 1 1 0; min-width: 0; }
+  .deck-tabs { padding: 6px 8px 0; }
+  .deck-tabs button { min-width: 56px; padding: 0 9px; }
+  .deck-stage { margin: 8px 12px; place-content: safe center; }
+  .deck-stage.is-free { place-content: start center; }
+  .deck-open .tm-status { margin: 6px 12px 0; }
+  .deck-open .editbar { margin: calc(8px + env(safe-area-inset-top)) 12px 0; }
+  .deck-open.deck-open .page-head:not(:has(.layout-select:not([hidden]))) { display: none; }
+  .deck-open .ctl-alert { top: auto; bottom: calc(var(--tabbar-h) + 12px + env(safe-area-inset-bottom)); }
+  .deck-open .banner { left: 12px; right: 12px; bottom: calc(var(--tabbar-h) + 12px + env(safe-area-inset-bottom)); max-width: none; }
+  .deck-hint { flex-wrap: wrap; }
+  .deck-hint p { flex-basis: 70%; }
+}
+
+/* Handy quer: keine Kopfzeile, Reiter als Spalte links. „Mehr“ holt die Kopfzeile über das Deck */
+@media (max-height: 500px) and (min-width: 521px) {
+  .deck-open:not(.deck-full) { --rail-w: calc(68px + env(safe-area-inset-left)); }
+  .deck-open .rail { overflow-y: auto; scrollbar-width: none; }
+  .deck-open .rail > :is(.brand, .hazard-strip, .profile-chip, .conn, .rail-foot) { display: none; }
+  .deck-open .nav { padding: 4px 2px 4px env(safe-area-inset-left); gap: 2px; }
+  .deck-open .nav-item { flex: none; min-height: 52px; padding: 4px 2px; font-size: 10px; letter-spacing: .03em; }
+  .deck-open .page-head { display: none; }
+  .deck-open.deck-bar .page-head { display: flex; position: fixed; z-index: 16; top: 0; right: 0; left: var(--rail-w); background: var(--s1); }
+  .deck { flex-direction: row; }
+  .deck-side { display: flex; flex-direction: column; width: 84px; padding-top: 4px; }
+  .deck-full .deck-side { width: calc(84px + env(safe-area-inset-left)); padding-left: env(safe-area-inset-left); }
+  .deck-tabs { flex: 1; flex-direction: column; gap: 2px; min-height: 0; padding: 0 4px; overflow: hidden auto; }
+  .deck-tabs button { width: 100%; min-width: 0; padding: 0 4px; }
+  .deck-tabs button[aria-current="page"] { box-shadow: inset 3px 0 var(--deck-accent); }
+  .deck-menu { flex: none; display: grid; place-items: center; height: 44px; margin: 4px; border: var(--bw) solid var(--line-strong); border-radius: var(--r-1); background: var(--s1); color: var(--text); cursor: pointer; }
+  .deck-stage { margin: 8px max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) 4px; place-content: safe center; }
+  .deck-stage.is-free { place-content: start center; }
+  .deck-open .tm-status { margin: 4px 8px 0; padding: 4px 10px; }
+  .deck-open .editbar { margin: 6px 8px 0; }
+  .deck-open .editbar > p { flex: 1 1 200px; }
+  .deck-open .ctl-alert { bottom: calc(10px + env(safe-area-inset-bottom)); }
+}

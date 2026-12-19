@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startApp } from './helpers/startApp.mjs';
 import { startFakeGame } from './helpers/fakeGame.mjs';
+import { deckTemplate, withDeckApp } from './helpers/deckApp.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, what, ms = 8000) {
@@ -117,4 +118,24 @@ test('Oberfläche: Anzeige, Warnlampen und Telemetrie-Ansicht enthalten keinen W
     const code = readFileSync(new URL(`../src/modules/controls/ui/${name}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
     assert.doesNotMatch(code, /\bpress\w*\(|\bfetch\(|\bapi\b|\bsend\(|WebSocket|\.click\(/, name);
   }
+});
+
+test('Deck: Zeichnen, Verlauf, Form und Auto-Seite enthalten keinen Weg zum Drücken oder Senden', () => {
+  const pure = ['draw', 'tiles', 'instruments', 'fields', 'history', 'names', 'shape', 'view', 'edit'].map((n) => `deck/${n}.js`);
+  for (const name of [...pure, 'autoSwitch.js']) {
+    const code = readFileSync(new URL(`../src/modules/controls/ui/${name}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    assert.doesNotMatch(code, /\bpress\(|\bonPress\b|\bfetch\(|\bapi\b|\bsend\(|WebSocket|\.click\(/, name);
+  }
+});
+
+test('Deck mit wechselnder Telemetrie, Seiten und Raster: das Spiel bekommt keine Aktion', async () => {
+  const { layout } = deckTemplate();
+  await withDeckApp(async ({ game, create, connect }) => {
+    const { preset } = await create('Deck', layout);
+    const c = await connect();
+    for (const grid of ['xl', 'compact']) for (const { id } of layout.pages) c.send('deck-view', { preset, page: id, grid });
+    c.send('deck-view', null);
+    await until(() => c.of('telemetry').length > 20, 'Telemetrie');
+    assert.deepEqual(game.triggers, []);
+  }, { telemetry: 'grpc', game: { frame, intervalMs: 20 } });
 });

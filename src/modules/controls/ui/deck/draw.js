@@ -152,7 +152,7 @@ export const DEFS = '<svg width="0" height="0" style="position:absolute" aria-hi
   + '</defs></svg>';
 
 /** Band unten in der Kachel (STALE, OFFLINE, LOADING). Im kleinen Raster größer, weil es den Zustand sagt. */
-export function band(word, color, compact = false) {
+export function band(word, color = C.label, compact = false) {
   const size = compact ? 21 : 18;
   return `<g clip-path="${ref('bezel')}">${rect(8, 106, 128, 30, 0, C.veilBand)}${rect(8, 105, 128, 2, 0, C.veilLine)}</g>`
     + text(word, 73, compact ? 128.5 : 127, size, color, { 'letter-spacing': 2 });

@@ -1,5 +1,6 @@
 // Benannte Layouts: Auswahl je Gerät, Namen und der Ablauf des Dialogs „Layouts“. Gezeigt und gespeichert wird in index.js.
 import { AUTO_MIN } from './geometry.js';
+import { isDeck } from './deck/model.js';
 import { confirmDialog, layoutsDialog, nameDialog, newLayoutDialog } from './dialogs.js';
 
 /** Dieses Layout gibt es immer. */
@@ -80,19 +81,20 @@ export function screenName(width) {
 }
 
 /**
- * Dialog „Layouts“ und alles, was man dort tun kann. state() liefert { presets, preset, width }, null nach dem Verlassen der Seite.
+ * Dialog „Layouts“ und alles, was man dort tun kann. state() liefert { presets, preset, width, deck } (deck: gezeigt wird ein Deck), null nach dem Verlassen der Seite.
  * setPresets(liste) übernimmt die Antwort des Servers, switchTo(id) wechselt und liefert, ob es geklappt hat.
  * create({ name, content, width }) legt an und wechselt, content: 'current', 'standard' oder ein Layout, width null: dieser Bildschirm.
  * autoSwitch(): Einstellung „Automatisch wechseln“ öffnen; fehlt es, gibt es den Knopf dazu nicht (ohne Telemetrie).
  */
 export async function manageLayouts({ api, state, setPresets, switchTo, create, showError, autoSwitch }) {
   async function addNew() {
-    const { presets, width } = state();
+    const { presets, width, deck } = state();
     const templates = await api.get(`${LAYOUTS_URL}/templates`).then((d) => d.templates, () => []); // ohne Vorlagen geht es auch
     return newLayoutDialog({
       screens: [{ label: 'Dieser Bildschirm', width: null, name: screenName(width) }, ...SCREENS.map((s) => ({ ...s, name: s.label }))],
       suggest: (name) => freeName(name, presets),
       templates,
+      sized: (content) => (content === 'current' ? !deck : !isDeck(templates[content]?.layout)),
       submit: ({ name, width: target, content }) => create({ name, width: target, content: templates[content]?.layout ?? content }),
     });
   }

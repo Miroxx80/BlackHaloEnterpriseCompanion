@@ -28,8 +28,9 @@ export function createPressLock({ isEditing, target = window, now = () => perfor
       for (const [id, t] of lockedPointers) if (t0 - t > LOCK_STALE_MS) lockedPointers.delete(id);
       return lockedPointers.size > 0 || t0 < lockUntil;
     },
-    release() {
-      lockUntil = now() + LOCK_AFTER_MS;
+    /** Ab jetzt ms lang keine Drücke, eine längere Sperre bleibt. */
+    release(ms = LOCK_AFTER_MS) {
+      lockUntil = Math.max(lockUntil, now() + ms);
     },
     destroy() {
       target.removeEventListener('pointerdown', onLockDown, true);

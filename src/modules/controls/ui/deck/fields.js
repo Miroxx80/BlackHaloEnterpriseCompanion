@@ -47,6 +47,9 @@ const INSTRUMENTS = {
 const NUMERIC = new Set(['vehicle.shields', 'vehicle.health', 'vehicle.hydrogenFuel', 'vehicle.quantumFuel', 'vehicle.gForce', 'actor.health', 'actor.oxygen', 'actor.hunger',
   'actor.thirst', 'actor.pressure', 'environment.temperature']);
 
+/** Darstellung einer Anzeige: die gewählte, sonst die übliche des Felds. */
+export const viewOf = (field, view) => view ?? (field === 'actor.balance' ? 'line' : pick(GAUGES, field, {}).view);
+
 /** Felder, die fieldTile() zeichnen kann. */
 export const FIELD_TILES = [...Object.keys(GAUGES), ...Object.keys(INSTRUMENTS)];
 
@@ -57,7 +60,7 @@ export const FIELD_TILES = [...Object.keys(GAUGES), ...Object.keys(INSTRUMENTS)]
 export function fieldTile({ field, value, label, view, ...rest }, options = {}) {
   const instrument = pick(INSTRUMENTS, field, null);
   if (instrument && !(field === 'vehicle.speed' && view === 'line')) return instrument({ label, value, ...rest }, options);
-  if (field === 'vehicle.speed') return gauge({ ...rest, label: label ?? 'SPEED', text: isNum(value) ? String(Math.round(value) + 0) : null, view }, options);
+  if (field === 'vehicle.speed') return gauge({ ...rest, label: `${label ?? 'SPEED'}${options.compact && isNum(value) ? ' M/S' : ''}`, text: isNum(value) ? String(Math.round(value) + 0) : null, unit: 'M/S', view }, options);
   const { read, ...fixedParts } = pick(GAUGES, field, { read: () => ({ text: null }) });
   const known = NUMERIC.has(field) ? isNum(value) : value !== undefined && value !== null;
   return gauge({ ...rest, ...fixedParts, ...(view ? { view } : {}), label, ...(known ? read(value) : { text: null }) }, options);

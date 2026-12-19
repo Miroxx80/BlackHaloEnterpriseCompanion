@@ -68,6 +68,42 @@ export function defaultMapping(presets) {
   return map;
 }
 
+// ---- Seiten im Deck ----
+/** Seiten (IDs der Vorlage) je Situation, die erste vorhandene gilt. Mining, Salvage und Scan: sonst die Seite des Sitzes. */
+const PAGES = {
+  pilot: ['pilot'], crew: ['ship', 'pilot'], gunner: ['wep', 'ship'], foot: ['self'], eva: ['self'], mining: ['mine'], salvage: ['salv'], scan: ['scan'],
+};
+
+/** Situation für das Blättern im Deck. null: bleiben, auch im Menü, beim Laden und nach dem Tod. */
+export function pageSituation(snapshot) {
+  const state = snapshot?.state;
+  if (!state || state['actor.dead'] === true || state['game.menuOpen'] === true) return null;
+  if (state['game.state'] !== undefined && state['game.state'] !== 'inGame') return null;
+  return situationOf(snapshot);
+}
+
+/** ID der Deck-Seite für situation, null: nicht blättern. pageIds: vorhandene Seiten. */
+export function pickPage(situation, snapshot, pageIds) {
+  const seat = has(ROLES, snapshot?.state?.['actor.crewRole']) ? ROLES[snapshot.state['actor.crewRole']] : null;
+  const wanted = [...(has(PAGES, situation) ? PAGES[situation] : []), ...(Object.values(MODES).includes(situation) && seat ? PAGES[seat] : [])];
+  return wanted.find((id) => pageIds.includes(id)) ?? null;
+}
+
+const pageKey = (profile) => `bh-controls-autopage-${profile}`;
+/** Schalter „Auto-Seite“ dieses Geräts, ohne Eintrag an. */
+export function readAutoPage(profile) {
+  try {
+    return localStorage.getItem(pageKey(profile)) !== '0';
+  } catch {
+    return true; // Speicher nicht verfügbar
+  }
+}
+export function storeAutoPage(profile, on) {
+  try {
+    localStorage.setItem(pageKey(profile), on ? '1' : '0');
+  } catch { /* Speicher nicht verfügbar: gilt bis zum Neuladen */ }
+}
+
 // ---- Einstellung, nur für dieses Gerät ----
 const storeKey = (profile) => `bh-controls-autoswitch-${profile}`;
 
@@ -138,10 +174,12 @@ export function createSwitcher({ settleMs = SETTLE_MS } = {}) {
       if (pending) applied = pending.situation;
       pending = null;
     },
-    /** Neu beginnen (z. B. beim Einschalten): Die nächste bekannte Situation gilt als Übergang. */
-    reset() {
-      applied = null;
+    /** Neu beginnen (z. B. beim Einschalten): Die nächste bekannte Situation gilt als Übergang, außer sie ist known. */
+    reset(known = null) {
+      applied = known;
       pending = null;
     },
+    /** Zuletzt umgesetzte Situation oder null. */
+    applied: () => applied,
   };
 }

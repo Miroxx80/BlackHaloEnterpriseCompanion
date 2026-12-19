@@ -6,6 +6,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startApp } from './helpers/startApp.mjs';
+import { deckOf, withDeckApp } from './helpers/deckApp.mjs';
 import { startFakeGame, FIXTURE_PROTO } from './helpers/fakeGame.mjs';
 import { createGameClient } from '../dist/modules/controls/game/client.js';
 import { createGrpcSource } from '../dist/modules/controls/telemetry/grpc.js';
@@ -198,4 +199,23 @@ test('App: Hinweis auf ausgeschaltete Befehle nur, solange ein Layout einen Knop
     await app.stop();
     await game.close();
   }
+});
+
+test('App: der Hinweis erscheint auch, wenn nur ein Deck Spiel-Aktionen enthält', { timeout: 40_000 }, async () => {
+  await withDeckApp(async ({ api, create }) => {
+    const notice = async () => (await api('GET', '/telemetry')).body.notice;
+    const { layout, rev } = (await api('GET', '/layout')).body;
+    const keysOnly = structuredClone(layout);
+    for (const b of keysOnly.items.flatMap((i) => i.buttons ?? [i])) delete b.action;
+    assert.equal((await api('PUT', '/layout', { layout: keysOnly, rev })).status, 200);
+    await until(async () => (await api('GET', '/telemetry')).body.status === 'connected', 10_000);
+
+    // Wann die leere Liste angekommen ist, zeigt erst der Hinweis: Er kommt mit dem Deck und geht mit ihm
+    const { preset } = await create('Deck', deckOf({ licht: { type: 'action', label: 'LICHT', action: 'v_lights' } }));
+    assert.match(await until(notice, 10_000), ACTIONS_HINT);
+    assert.equal((await api('DELETE', `/layouts/${preset}`)).status, 200);
+    assert.equal(await notice(), undefined, 'ohne das Deck kein Hinweis');
+    await create('Tastendeck', deckOf({ licht: { type: 'action', label: 'LICHT', key: 'l' } }));
+    assert.equal(await notice(), undefined, 'Deck nur mit Tasten');
+  }, { telemetry: 'grpc', game: { actions: [] } });
 });

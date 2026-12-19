@@ -15,14 +15,16 @@ import {
 const least = (min, compact) => (compact ? Math.max(min, 18) : min);
 
 // ---------- Schalter ----------
-const TOGGLE_STATES = ['on', 'off', 'deploying', 'retracting', 'waiting', 'unavailable'];
+/** Zustände, die das Spiel meldet. Dazu "plain": Telemetrie ist aus, die Taste steht ohne LED da. */
+const REPORTED = ['on', 'off', 'deploying', 'retracting', 'waiting', 'unavailable'];
+const TOGGLE_STATES = [...REPORTED, 'plain'];
 const RAW_STATES = { deployed: 'on', retracted: 'off', open: 'on', closed: 'off', locked: 'on', unlocked: 'off' };
 
 /** Telemetrie-Wert eines Schalterfelds (bool, availability, Ausfahrzustand, Türen) als Zustand. invert: an und aus tauschen. */
 export function toggleState(value, { invert = false } = {}) {
   let state = 'unknown';
   if (typeof value === 'boolean') state = value ? 'on' : 'off';
-  else if (TOGGLE_STATES.includes(value)) state = value;
+  else if (REPORTED.includes(value)) state = value;
   else state = pick(RAW_STATES, value, 'unknown');
   return invert && (state === 'on' || state === 'off') ? (state === 'on' ? 'off' : 'on') : state;
 }
@@ -37,7 +39,7 @@ export function toggle({ label, state }, { compact = false } = {}) {
   const f = fit(label, 80, 36, least(13, compact));
   return ground()
     + (lit ? rect(48, 18, 48, 11, 5, color, { opacity: 0.55, filter: ref('glow') }) : '')
-    + rect(50, 20, 44, 7, 3.5, lit ? color : C.capTop, lit ? pulse : { opacity: 0.8 })
+    + (state === 'plain' ? '' : rect(50, 20, 44, 7, 3.5, lit ? color : C.capTop, lit ? pulse : { opacity: 0.8 }))
     + rect(26, 42, 92, 84, 7, C.capShadow)
     + rect(26, 38, 92, 84, 7, ref('cap'), { stroke: mix(C.capBottom, C.black, 0.4), 'stroke-width': 1.5 })
     + `<path d="M33 39.5H111" stroke="${C.capTop}" stroke-width="1.5" opacity=".6"/>`
@@ -80,11 +82,11 @@ export function lamp({ label, state }, { compact = false } = {}) {
 const holdMark = (compact) => (compact
   ? `<path d="M110 27h22M121 9v11M115 15l6 6 6-6" fill="none" stroke="${C.label}" stroke-width="3.5"/>`
   : text('HOLD', 132, 25, 16, C.label, { anchor: 'end' }));
-export function trigger({ label, icon: id, tint, held, danger, locked, unavailable }, { compact = false } = {}) {
+export function trigger({ label, icon: id, tint, held, danger, locked, unavailable, note }, { compact = false } = {}) {
   const color = locked || unavailable ? C.actionLocked : danger ? C.danger : C.action;
   const f = fit(label, 120, 26, least(16, compact));
   return ground(pick(TINT, tint, TINT.general)) + icon(id, 39, 20, 66, color) + text(f.t, 72, 127, f.size, color)
-    + (locked ? padlock(102, 8, 1.4) : held ? holdMark(compact) : '');
+    + (locked ? padlock(102, 8, 1.4) : note ? text(note, 72, 22, compact ? 19 : 16, C.label) : held ? holdMark(compact) : '');
 }
 
 // ---------- Navigation ----------
@@ -224,9 +226,12 @@ export function gauge(g, { compact = false } = {}) {
     return ground(base) + head.svg + dial(cy, r, ratio, accent, view === 'segments') + valueText(f, 72, cy + (f.size * DIGIT_CAP) / 2, ink, mark);
   }
   if (view === 'line') {
-    const f = fitValue(value, 112, 44, 14);
+    const unit = absent || compact ? '' : shownText(g.unit);
+    const space = unit ? widthOf(unit, 15) + 5 : 0;
+    const f = fitValue(value, 112 - space, 44, 14);
     const y = top + f.size * DIGIT_CAP;
-    return ground(base) + head.svg + valueText(f, 72, y, ink, mark) + sparkline(Array.isArray(g.history) ? g.history : [], y + 10, accent);
+    const wide = widthOf(f.t, f.size);
+    return ground(base) + head.svg + valueText(f, 72 - space / 2, y, ink, mark) + (unit ? text(unit, 72 - space / 2 + wide / 2 + 5, y, 15, C.label, { anchor: 'start' }) : '') + sparkline(Array.isArray(g.history) ? g.history : [], y + 10, accent);
   }
   return ground(base) + head.svg + centred(72, 112, 56);
 }

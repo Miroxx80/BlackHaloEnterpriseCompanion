@@ -131,6 +131,8 @@ function setExperimental(x) {
 const listeners = new Map(); // type -> Set<fn>
 /** Bei jedem (Wieder-)Verbinden aufgerufen: Module holen dann nach, was sie ohne Verbindung verpasst haben. */
 const connectFns = new Set();
+/** Bei jedem Abriss aufgerufen, auch nach einem gescheiterten Versuch. */
+const disconnectFns = new Set();
 let socket = null;
 let retry = 1000;
 
@@ -147,6 +149,9 @@ function connect() {
   };
   socket.onclose = () => {
     setOnline(false);
+    for (const fn of disconnectFns) {
+      try { fn(); } catch (err) { console.error(err); }
+    }
     setTimeout(connect, retry);
     retry = Math.min(retry * 1.5, 5000);
   };
@@ -227,6 +232,11 @@ function createApi(entry, meta) {
     onConnect(fn) {
       connectFns.add(fn);
       subs.push(() => connectFns.delete(fn));
+    },
+    /** fn, sobald die Verbindung weg ist. */
+    onDisconnect(fn) {
+      disconnectFns.add(fn);
+      subs.push(() => disconnectFns.delete(fn));
     },
     /** Hört auf "<modul>:<name>". Wird beim Verlassen des Moduls automatisch entfernt. */
     on(name, fn) {

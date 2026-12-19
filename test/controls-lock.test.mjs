@@ -70,3 +70,12 @@ test('destroy: reagiert nicht mehr auf Zeiger', () => {
   finish(1000);
   assert.equal(lockedAt(1600), false);
 });
+test('Kurze Sperre nach dem Seitenwechsel verkürzt eine laufende nicht', () => {
+  const { lock, finish, lockedAt } = setup();
+  finish(1000); // bis 1600
+  lock.release(300);
+  assert.equal(lockedAt(1599), true);
+  assert.equal(lockedAt(1600), false);
+  lock.release(300);
+  assert.deepEqual([lockedAt(1899), lockedAt(1900)], [true, false]);
+});

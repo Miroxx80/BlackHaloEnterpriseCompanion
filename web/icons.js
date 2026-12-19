@@ -17,6 +17,8 @@ const ICONS = {
   reset: '<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v5h-5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  expand: '<path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6"/>',
+  more: '<path d="M5 11h2v2H5zM11 11h2v2h-2zM17 11h2v2h-2z"/>',
   wrench: '<path d="M14.5 3.5a5 5 0 0 0-5.3 6.6L3 16.3 7.7 21l6.2-6.2a5 5 0 0 0 6.6-5.3l-3 3-3.3-.7-.7-3.3z"/>',
   check: '<path d="M3 4h18v16H3z"/><path d="M7.5 12.5l3 3 6-7"/>',
   edge: '<path d="M12 3 22 20H2z"/><path d="M12 9.5v4.5M12 17v.2"/>',

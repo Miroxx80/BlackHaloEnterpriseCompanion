@@ -36,7 +36,7 @@ export function countdown(seconds) {
 
 // ---------- Boost ----------
 const BOOST = {
-  idle: { label: 'BOOST', ink: C.value, color: C.black },
+  idle: { label: 'BOOST', ink: C.value, color: C.accent },
   spool: { label: 'SPOOL', ink: C.value, color: C.caution },
   active: { label: 'BOOST', ink: C.value, color: C.accent },
   low: { label: 'BOOST LOW', ink: C.danger, color: C.danger, pulse: true },
@@ -78,7 +78,7 @@ export function speed({ label = 'SPEED', value, acceleration }, { compact = fals
   const f = fitValue(speedText(value), 106, 44, 16);
   const steady = isNum(acceleration) && Math.abs(acceleration) < 0.5;
   const trend = !isNum(acceleration) ? '' : steady ? 'STEADY' : `${acceleration > 0 ? '+' : '-'}${Math.round(Math.abs(acceleration))} M/S²`;
-  return framed(label, aside(compact, 'M/S', 123, 36, 16, C.label, { anchor: 'end' }), compact ? 102 : 70) + valueText(f, 72, 78, C.value, VALUE)
+  return framed(compact ? `${label} M/S` : label, aside(compact, 'M/S', 123, 36, 16, C.label, { anchor: 'end' }), compact ? 102 : 70) + valueText(f, 72, 78, C.value, VALUE)
     + rect(22, 90, 100, 6, 3, C.track) + rect(22, 90, 100 * clamp01(Math.log1p(Math.max(0, value)) / Math.log1p(1500)), 6, 3, C.accent)
     + (trend ? aside(compact, trend, 72, 117, 18, steady ? C.label : C.value) : '');
 }

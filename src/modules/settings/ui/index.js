@@ -312,7 +312,7 @@ export function mount(root, api) {
         input.removeAttribute('aria-invalid');
         saveTo({ modules: { controls: { telemetry: { grpc: { port: n } } } } });
       });
-      rows.push(row('Port', 'gRPC-Port der Telemetrie im Spiel.', input));
+      rows.push(row('Port', 'gRPC-Port der Spiel-Schnittstelle (Telemetrie und Befehle).', input));
       if (c.telemetry.grpc) rows.push(...passphraseRows(p, c.telemetry.grpc, saveTo));
     }
 

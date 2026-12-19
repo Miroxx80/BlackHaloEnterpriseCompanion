@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   SITUATIONS, SETTLE_MS, situationOf, pickLayout, defaultMapping, readAutoSwitch, storeAutoSwitch, createSwitcher,
+  pageSituation, pickPage, readAutoPage, storeAutoPage,
 } from '../dist/modules/controls/ui/autoSwitch.js';
 
 const snap = (state, status = 'connected') => ({ status, state });
@@ -223,5 +224,61 @@ test('Kein Weg zu press() oder Treiber: Verdrahtung in index.js nutzt nur switch
     const at = index.indexOf(fn);
     const body = index.slice(at, index.indexOf('\n  }\n', at));
     assert.doesNotMatch(body, /\bpress\(|api\.send|api\.(post|put|patch|del)\b/, fn);
+  }
+});
+
+// ---- Seiten im Deck ----
+const PAGES = ['pilot', 'ship', 'wep', 'self', 'mine', 'salv', 'scan'];
+const pageAt = (s, ids = PAGES) => pickPage(pageSituation(s), s, ids);
+
+test('Auto-Seite: jede Situation hat ihre Seite', () => {
+  for (const [s, page] of [
+    [seated('pilot', 'flight'), 'pilot'], [seated('crew', 'inactive'), 'ship'], [seated('gunner', 'turret'), 'wep'],
+    [snap({ 'actor.locomotion': 'onFoot' }), 'self'], [snap({ 'actor.locomotion': 'eva' }), 'self'],
+    [seated('pilot', 'mining'), 'mine'], [seated('pilot', 'salvage'), 'salv'], [seated('pilot', 'scanning'), 'scan'],
+  ]) assert.equal(pageAt(s), page);
+});
+
+test('Auto-Seite: fehlt die Seite, gilt die des Sitzes, sonst wird nicht geblättert', () => {
+  assert.equal(pageAt(seated('gunner', 'mining'), ['pilot', 'wep']), 'wep');
+  assert.equal(pageAt(seated('crew', 'inactive'), ['pilot']), 'pilot');
+  assert.equal(pageAt(seated('pilot', 'mining'), ['self']), null);
+  assert.equal(pickPage(null, null, PAGES), null);
+  assert.equal(pickPage('__proto__', snap({ 'actor.crewRole': 'toString' }), PAGES), null);
+});
+
+test('Auto-Seite: im Menü, beim Laden, tot und ohne Verbindung bleibt die Seite', () => {
+  const pilot = { 'actor.locomotion': 'seated', 'actor.crewRole': 'pilot' };
+  assert.equal(pageSituation(snap({ ...pilot, 'game.state': 'inGame' })), 'pilot');
+  for (const more of [{ 'game.menuOpen': true }, { 'game.state': 'loading' }, { 'actor.dead': true }]) assert.equal(pageSituation(snap({ ...pilot, ...more })), null, JSON.stringify(more));
+  assert.equal(pageSituation(null), null);
+});
+
+test('Auto-Seite: nach dem Neuladen gilt die gemerkte Situation nicht als Wechsel', () => {
+  const s = createSwitcher();
+  s.reset('pilot');
+  assert.equal(s.applied(), 'pilot');
+  const at = (situation, now) => s.step({ situation, live: true, blocked: false, now });
+  assert.deepEqual([at('pilot', 0), at('pilot', SETTLE_MS * 2)], [null, null]);
+  at('mining', SETTLE_MS * 3);
+  assert.equal(at('mining', SETTLE_MS * 4), 'mining');
+});
+
+test('Auto-Seite: Schalter je Profil gemerkt, Standard an, gesperrter Speicher stört nicht', () => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const fake = (value) => Object.defineProperty(globalThis, 'localStorage', { value, configurable: true, writable: true });
+  try {
+    const data = new Map();
+    fake({ getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, String(v)) });
+    assert.equal(readAutoPage('live'), true);
+    storeAutoPage('live', false);
+    assert.deepEqual([readAutoPage('live'), readAutoPage('ptu')], [false, true]);
+    const no = () => { throw new Error('gesperrt'); };
+    fake({ getItem: no, setItem: no });
+    assert.equal(readAutoPage('live'), true);
+    assert.doesNotThrow(() => storeAutoPage('live', true));
+  } finally {
+    if (before) Object.defineProperty(globalThis, 'localStorage', before);
+    else delete globalThis.localStorage;
   }
 });
