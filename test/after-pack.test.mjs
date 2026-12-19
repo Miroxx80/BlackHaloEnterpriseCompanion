@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 const afterPack = createRequire(import.meta.url)('../scripts/after-pack.cjs').default;
 const PROTO = 'dist/modules/controls/data/proto/sc/game/telemetry/v1';
 const PROTO_FILES = ['LICENSE', 'NOTICE', 'api.proto', 'types.proto'].map((f) => `${PROTO}/${f}`);
-const LEGAL_FILES = ['THIRD-PARTY-NOTICES.md', 'licenses/StarCitizen-Developer-Terms.txt'];
+const LEGAL_FILES = ['THIRD-PARTY-NOTICES.md', 'licenses/StarCitizen-Developer-Terms.txt', 'web/fonts/OFL-SairaCondensed.txt'];
 
 test('afterPack: Lizenz, Hinweis und Proto-Dateien sind Pflicht', async (t) => {
   t.mock.method(console, 'log', () => {});

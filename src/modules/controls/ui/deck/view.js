@@ -109,6 +109,10 @@ export function blocked(id, tile, env) {
         : 'Beim Treiber „Tasten“ braucht diese Kachel eine Taste. Über „Bearbeiten“ eine festlegen oder in den Einstellungen den Treiber „Spielaktion“ wählen.',
     };
   }
+  // Die Aktion nennt den Zielmodus (NAV oder SCM), die Taste schaltet nur um: Nur für die Aktion muss der Modus bekannt sein
+  if (tile.type === 'master' && env.usesActions && b.action && !state['vehicle.masterMode']) {
+    return { text: 'Der Modus des Schiffs ist gerade nicht bekannt, deshalb wird nichts gesendet. Dafür muss die Telemetrie laufen.' };
+  }
   if (!isLive(env.snapshot)) return null;
   const unknown = { text: 'Das Spiel meldet dazu gerade keinen Zustand, deshalb wird nichts gesendet.' };
   if (tile.type === 'toggle') {
@@ -117,7 +121,6 @@ export function blocked(id, tile, env) {
     if (now === 'unavailable') return { text: 'Das gibt es in diesem Schiff nicht.' };
     if (now === 'unknown') return unknown;
   }
-  if (tile.type === 'master' && !state['vehicle.masterMode']) return unknown;
   if (tile.type === 'quantum') {
     const { state: phase } = quantumNow(env);
     if (phase === 'none') return { text: 'Dieses Schiff hat keinen Quantum-Antrieb.' };

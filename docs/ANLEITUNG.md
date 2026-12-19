@@ -131,7 +131,7 @@ Wird die Seite nur verkleinert gezeigt (z. B. auf manchen Tablets), fehlt der Kn
 Oben rechts auf der Controls-Seite öffnet **Layouts** die Liste. Gibt es mehr als eins, steht daneben eine Auswahl zum schnellen Wechseln. Beim Bearbeiten ist beides ausgeblendet.
 
 - **Wechseln:** Layout in der Liste antippen oder in der Auswahl wählen.
-- **Neues Layout:** **Name**, **Inhalt** (das aktuelle Layout kopieren, die Standard-Vorlage oder eine der Vorlagen unten) und **Bildschirmgröße** („Dieser Bildschirm“ oder Handy bzw. Tablet, hoch oder quer). Nach der Bildschirmgröße richten sich die Plätze. **Anlegen** wechselt gleich dorthin.
+- **Neues Layout:** **Name**, **Inhalt** (das aktuelle Layout kopieren, die Standard-Vorlage oder eine der Vorlagen [Kampf, Mining, Salvage](#vorlagen-kampf-mining-und-salvage) und [Deck](#deck)) und **Bildschirmgröße** („Dieser Bildschirm“ oder Handy bzw. Tablet, hoch oder quer). Nach der Bildschirmgröße richten sich die Plätze; beim Deck fehlt die Auswahl, es passt sich selbst an. **Anlegen** wechselt gleich dorthin.
 - **Umbenennen** (Schraubenschlüssel), **Duplizieren** (Kopie-Symbol) und **Löschen** (Papierkorb, mit Rückfrage) stehen neben jedem Layout. „Standard“ lässt sich nur duplizieren.
 - **Höchstens 12 eigene** je Profil, dazu „Standard“. Jeder Name geht nur einmal, höchstens 40 Zeichen.
 
@@ -160,6 +160,7 @@ Gut zu wissen:
 - **Von Hand gewählt** bleibt ein Layout, bis sich die Situation das nächste Mal ändert.
 - **Beim Bearbeiten** wechselt nichts.
 - **Nur die Ansicht:** Der Wechsel ändert nur, was das Gerät zeigt. Er löst nie etwas im Spiel aus und ändert kein Layout.
+- **Mit offenem Deck** geht ein hier gewähltes anderes Layout vor. Sonst blättert das Deck selbst, siehe [Auto-Seite](#seiten-auto-seite-und-vollbild).
 
 ### Vorlagen Kampf, Mining und Salvage
 
@@ -175,6 +176,90 @@ Unter **Layouts** → **Neues Layout** → **Inhalt** stehen „Vorlage Kampf“
 - **„Raketenmodus“** (Kampf) hat im Spiel keine Standardtaste. Belege ihn dort mit rechte Alt + M (`ralt+m`) oder trage am Knopf deine eigene Taste ein.
 - **Maustasten und Mausrad** kann das Tool nicht drücken. Laser an, Laserleistung, Rakete starten und der Abstand beim Salvage fehlen deshalb und bleiben an der Maus.
 - **Noch nicht unter 5.0 geprüft:** Die Tasten sind die Standardtasten von Star Citizen 4.10. Probiere sie aus, bevor du dich darauf verlässt.
+
+### Deck
+
+Das Deck ist ein eigenes Layout aus quadratischen Kacheln auf festen Seiten. Es zeigt Zustände und Werte direkt auf der Kachel und passt sich PC, Tablet und Handy selbst an. Die Beschriftungen sind englisch und kurz, wie im Cockpit; am PC zeigt der Mauszeiger bei Schaltern, Anzeigen und Warnlampen den deutschen Namen. Im Spiel ist das Deck noch nicht geprüft.
+
+**Anlegen**, eins von beiden:
+
+- **Layouts** → **Neues Layout** → **Inhalt** „Vorlage Deck“ → **Anlegen**.
+- Im Hinweis „Neu: das Deck.“ auf der Controls-Seite auf **Deck anlegen**. Der Hinweis fehlt, wenn du ihn auf dem Gerät geschlossen hast oder es schon ein Deck gibt.
+
+Das Deck kommt zu deinen Layouts dazu, die übrigen bleiben, wie sie sind. Es zählt zu den höchstens 12 eigenen Layouts. Zurück wechselst du wie immer über die Auswahl oder **Layouts**. Voll nutzbar ist es mit Telemetrie und dem Treiber „Spielaktion“ (beides Standard, siehe [Telemetrie](#telemetrie-sc-50)).
+
+#### Seiten, Auto-Seite und Vollbild
+
+| Seite | Inhalt |
+|---|---|
+| PILOT | Boost, Tempo, Schilde, Hülle, Treibstoff, Warnlampen, Fahrwerk, Licht, Quantum |
+| SHIP | Energie, Türen, Fahrwerk, Geschütze |
+| WEP | Warnlampen, Waffen-Einstellungen |
+| IFCS | Flughilfen, G-Kraft, Tempobegrenzer |
+| SELF | Gesundheit, Umgebung, CrimeStat, Auftrag, Kontostand, mobiGlas, Helm |
+| SOCIAL | Funk, Headtracking, VR und die Ordner SIGNAL, HAPPY, HOSTILE, MOOD mit Emotes |
+| MINE, SALV, SCAN | Mining, Salvage, Scannen |
+
+- **Seite wechseln:** Reiter antippen, eine Seiten-Kachel (z. B. SHIP) drücken oder mit Finger bzw. Stift nach links oder rechts wischen. Mit der Tastatur wählen `1` bis `9` den Reiter, wenn das Deck den Fokus hat (vorher einen Reiter anklicken).
+- **Ordner** öffnen sich über ihre Kachel, „Zurück“ (Kachel mit „BACK“ oder Pfeil) schließt sie wieder.
+- **Nach einem Seitenwechsel** nimmt das Deck 0,3 s lang keinen Druck an. So trifft ein zweiter Tipp nicht die neue Kachel unter dem Finger.
+- **Am Handy** gibt es eine kompakte Ansicht mit eigener Auswahl (15 statt 32 Plätze), damit die Kacheln groß genug bleiben. WEP, IFCS und die Ordner haben keine eigene Handy-Fassung, dort stehen ihre Kacheln untereinander zum Scrollen. SOCIAL zeigt am Handy eine Auswahl der Emotes; Funk, Headtracking, VR und die Ordner liegen im zusätzlichen Reiter **COMMS**. Im Querformat stehen die Reiter links, und der Knopf mit den drei Punkten holt Layoutauswahl, Vollbild und Bearbeiten.
+- **Auto-Seite** (nur mit Telemetrie, Standard an): Das Deck blättert nach der Situation im Spiel, sobald sie 1 s lang anliegt: Pilotensitz → PILOT, Crew-Sitz → SHIP, Geschützsitz → WEP, zu Fuß und EVA → SELF, im Mining-, Salvage- und Scan-Modus → MINE, SALV, SCAN. Eine von Hand gewählte Seite bleibt, bis sich die Situation ändert. Im Menü, beim Laden, nach dem Tod, beim Bearbeiten und solange ein Finger aufliegt, blättert es nicht. Der Schalter gilt je Gerät und Profil. Blättern löst nie etwas im Spiel aus.
+- **Vollbild** blendet die Navigation aus, noch einmal drücken beendet es. Kann der Browser kein echtes Vollbild (z. B. auf dem iPhone), bleibt nur seine eigene Leiste stehen.
+- **Bildschirm wach halten** kann das Deck nur am PC selbst. Am Handy und Tablet erlaubt der Browser es über WLAN nicht: Stelle dort die Bildschirmsperre im Gerät länger ein.
+
+#### Was die Kacheln zeigen
+
+- **Schalter** (Tastenkappe mit Leuchte, z. B. GEAR): grün = an bzw. ausgefahren, graue Leuchte = aus. Gelb pulsierend heißt: fährt gerade aus oder ein, oder wartet nach deinem Druck höchstens 3 s auf die Antwort des Spiels. So lange sendet ein weiterer Druck nichts.
+- **Anzeigen und Warnlampen** senden in der Vorlage nichts. „—“ heißt: kein Wert, nie 0.
+- **MASTR** wechselt zwischen SCM und NAV (mit dem Treiber „Spielaktion“ nur, solange die Telemetrie den Modus meldet, sonst ist die Kachel gesperrt), **OPER** schaltet den Betriebsmodus weiter, **QDRIVE** zeigt und schaltet den Quantum-Antrieb.
+- **Kachel mit dem Zeichen** (rechts unten): zeigt den Spielzustand. Antippen wechselt zu den Bildern pro Sekunde von Spiel und Server und sendet nichts. „DEBUG OFF“ heißt, dass das Spiel diese Zahl nicht liefert.
+
+| Text auf der Kachel | Bedeutung |
+|---|---|
+| WARTET | Das Tool arbeitet noch einen anderen Druck ab oder hat noch keine Antwort. Drücke laufen nacheinander, warten schon 5, lehnt das Tool weitere ab. |
+| NO KEY | Beim gewählten Treiber ist nichts zum Senden hinterlegt, meist fehlt beim Treiber „Tasten“ die Taste. |
+| NO CMD | Das Spiel bietet diese Aktion gerade nicht an. Steht das überall, ist wahrscheinlich **Game Telemetry Actions** aus. |
+| NO DATA | Das Spiel meldet dazu keinen Wert. Ein Schalter sendet dann nichts, solange die Telemetrie läuft. |
+| N/A | Das gibt es in diesem Schiff nicht. |
+| INOP | Der letzte Druck hat nicht geklappt, die Meldung nennt den Grund. |
+| STALE | Vom Spiel kommen keine neuen Daten, gezeigt wird der letzte Wert. |
+| OFFLINE | Keine Verbindung zum Spiel oder zum PC. |
+| PASSPHRASE | Die Passphrase fehlt oder stimmt nicht (siehe [Telemetrie](#telemetrie-sc-50)). |
+| HIDDEN | Persönlicher Wert, gerade nicht freigegeben (siehe unten). |
+
+Ist deine Spielfigur gestorben, färbt sich das Deck rot, bis zum Respawn, höchstens 30 s. Auf kleinen Kacheln fehlen manche Nebentexte wie „NO DATA“; dann zeigt ein gestrichelter Rahmen, dass kein Wert da ist. Ist die Telemetrie ausgeschaltet, haben Schalter keine Leuchte, lassen sich aber drücken.
+
+#### Halten und gesperrte Kacheln
+
+**Halten, solange gedrückt:** LIM UP, LIM DN, PTT, PTT PROX, SELF CAM und SCAN (mit „HOLD“ oder einem kleinen Pfeil markiert) messen, wie lange du drückst. **Gesendet wird erst beim Loslassen**, dann genauso lange (0,05 bis 10 s).
+
+- **Echtes Sprechen geht mit PTT deshalb nicht:** Der Befehl kommt erst an, wenn du die Kachel loslässt. Nimm zum Sprechen die Taste am PC.
+- Rutscht der Finger von der Kachel, wechselt die Seite oder reißt die Verbindung ab, wird nichts gesendet.
+- Während das Tool eine Taste hält, warten alle anderen Kacheln. Erlaubt das Spiel bei einer Aktion kein Halten, tippt das Tool sie nur an.
+
+**Gesperrt** (grau mit Schloss) sind EJECT (Schleudersitz), DESTRUCT (Selbstzerstörung), EXT SEAT (Notausstieg) und JETTISON (Fracht-Abwurf). Sie lassen sich nicht rückgängig machen, das Tool löst sie nie aus. Das kannst du nicht umstellen, nur die Beschriftung ändern oder den Platz leeren.
+
+#### Kacheln ändern
+
+**Bearbeiten** antippen, dann die Kachel. Gespeichert wird erst mit **Fertig**, **Abbrechen** verwirft alles.
+
+- **Ändern:** Beschriftung, Taste, Spiel-Aktion und Auslösen (**Tippen**, **Feste Zeit** oder bei reinen Befehlen **Gedrückt**, also halten, solange gedrückt). Das gilt **auf allen Seiten** mit dieser Kachel. Warnlampen, Seiten und andere Kacheln, die nie etwas senden, haben nur die Beschriftung.
+- **Auf Vorlage zurücksetzen** steht im Dialog, wenn die Kachel von der Vorlage abweicht.
+- **Leeren** nimmt die Kachel **nur von dieser Seite**. Große und kompakte Ansicht haben dabei eigene Plätze: Am Handy geleert heißt nicht am PC geleert.
+- **Zurückholen:** Auf einem geleerten Platz steht beim Bearbeiten ein Plus. Antippen holt die Kachel der Vorlage an diesen Platz zurück.
+- **Seiten-Kacheln und Ordner** öffnest du beim Bearbeiten im Dialog mit **Seite öffnen**. Reiter und Wischen gehen auch.
+- **Nicht möglich:** Kacheln verschieben, in der Größe ändern, neu anlegen oder einfärben. Dafür gibt es die übrigen Layouts.
+
+**Treiber „Tasten“:** In der Vorlage haben nur 22 Kacheln eine Taste (z. B. GEAR, LIGHTS, ATC), alle anderen Befehle zeigen „NO KEY“. Trage eine Taste ein oder nimm den Treiber „Spielaktion“. Die Tasten stammen aus Star Citizen 4.10 und sind unter 5.0 nicht geprüft.
+
+#### Persönliche Werte
+
+**Kontostand** (UEC), **CrimeStat** und **Auftrag** (MISSION) überträgt der PC nur, solange mindestens ein Gerät eine Deck-Seite mit einer dieser Kacheln zeigt: in der Vorlage SELF, in der großen Ansicht auch SCAN. Dann gehen aber alle drei Werte an **alle verbundenen Geräte**, auch an die, die gerade etwas anderes zeigen. Das endet, sobald kein Gerät sie mehr zeigt, z. B. nach einem Seitenwechsel oder wenn der Bildschirm ausgeht. Willst du das nie, leere diese Kacheln auf SELF und SCAN, in der großen und in der kompakten Ansicht. Im Log stehen die Werte nicht.
+
+Die übrigen Werte, auch Gesundheit und Umgebung, gehen an alle verbundenen Geräte, sobald die Telemetrie läuft.
+
+**Ältere Programmversionen** zeigen das Deck nicht: Es fehlt dort in der Liste, die Datei bleibt liegen. Mit der neuen Version ist es wieder da.
 
 ### Anzeigen und Warnlampen
 
@@ -198,7 +283,7 @@ Gespeichert wird auf dem PC in `%APPDATA%\BlackHalo\data\controls\` (bei `npm st
 
 ### Nach dem Update auf 0.4.0
 
-**Vor dem Update** das Tool beenden (Tray, „Beenden“) und den Ordner `%APPDATA%\BlackHalo\data` kopieren. 0.3.13 kann Layouts mit neuen Elementen (Anzeigen, Warnlampen) nicht lesen. Willst du zurück, brauchst du diese Sicherung. Gib sie nicht weiter: Eine eigene Telemetrie-Passphrase steht darin im Klartext.
+**Vor dem Update** das Tool beenden (Tray, „Beenden“) und den Ordner `%APPDATA%\BlackHalo\data` kopieren. 0.3.13 kann Layouts mit neuen Elementen (Anzeigen, Warnlampen) und das Deck nicht lesen. Willst du zurück, brauchst du diese Sicherung. Gib sie nicht weiter: Eine eigene Telemetrie-Passphrase steht darin im Klartext.
 
 - **„Standard“ unter LIVE nie geändert:** Du bekommst die neue Vorlage. Ihre Knöpfe mit Spiel-Aktion gehen über die Schnittstelle des Spiels, deshalb dort **Game Telemetry** und **Game Telemetry Actions** auf **Yes** stellen (siehe [Telemetrie](#telemetrie-sc-50)). Willst du das nicht, stelle den Treiber auf „Tasten“.
 - **Eigene Layouts und ein geändertes „Standard“ unter LIVE** bleiben, wie sie sind. Ihre Knöpfe haben keine Spiel-Aktion und senden weiter Tasten. Soll ein Knopf über die Schnittstelle gehen, trage die Spiel-Aktion im Dialog ein. Die neue Vorlage bekommst du mit „Auf Standard zurücksetzen“ (verwirft deine Änderungen an „Standard“) oder als neues Layout mit dem Inhalt „Standard-Vorlage“.

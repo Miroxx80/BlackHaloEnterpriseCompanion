@@ -91,7 +91,11 @@ export function createCanvas({ profile, preset, telemetry, panels, buttonNode, g
     if (e.isPrimary) down.clear(); // Reste eines Zeigers, dessen Ende nie ankam
     if (e.button === 0) press(e.pointerId);
   });
-  listen(root, 'keydown', (e) => e.key === ' ' && press('space'));
+  listen(root, 'keydown', (e) => {
+    if (e.key === ' ') press('space');
+    // Der Browser klickt bei gehaltener Enter-Taste mit jeder Wiederholung
+    else if (e.key === 'Enter' && e.repeat && e.target.closest('button')) e.preventDefault();
+  });
   listen(window, 'pointerup', (e) => release(e.pointerId));
   listen(window, 'pointercancel', (e) => release(e.pointerId));
   listen(window, 'keyup', (e) => e.key === ' ' && release('space'));

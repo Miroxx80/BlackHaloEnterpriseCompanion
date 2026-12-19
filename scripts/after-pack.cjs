@@ -8,8 +8,8 @@ const { join } = require('node:path');
 
 // Ohne Lizenz und Hinweis darf die Proto nicht ausgeliefert werden, ohne die .proto-Dateien keine Telemetrie
 const PROTO_FILES = ['LICENSE', 'NOTICE', 'api.proto', 'types.proto'].map((f) => `dist/modules/controls/data/proto/sc/game/telemetry/v1/${f}`);
-/** Lizenzhinweise fremder Teile (u. a. Deck, Symbole) müssen mit ausgeliefert werden. */
-const LEGAL_FILES = ['THIRD-PARTY-NOTICES.md', 'licenses/StarCitizen-Developer-Terms.txt'];
+/** Lizenzhinweise fremder Teile (u. a. Deck, Symbole, Schrift) müssen mit ausgeliefert werden. */
+const LEGAL_FILES = ['THIRD-PARTY-NOTICES.md', 'licenses/StarCitizen-Developer-Terms.txt', 'web/fonts/OFL-SairaCondensed.txt'];
 
 exports.default = async function afterPack(context) {
   // Version aus dem Projekt selbst (nicht aus appInfo: die kommt aus dem Programmordner, also womöglich aus "app")

@@ -42,7 +42,7 @@
 - **Profil LIVE auf 5.0 (2026-12-19):** LIVE ist Spielversion 5.0 wie PTU, mit denselben Standardwerten (Treiber `game-action`, Telemetrie gRPC) und denselben Vorlagen. Telemetrie, Anzeigen, Warnlampen, automatischer Layout-Wechsel und Spiel-Aktionen gibt es in beiden Profilen. PTU bleibt für Testversionen, mit eigenen Layouts und Einstellungen. Das ersetzt „LIVE: keine Telemetrie, nur Tastentreiber“ vom 2026-12-02. Die Spieldaten für Mining und Sprunghilfen bleiben vorerst 4.10.3, die Oberfläche weist darauf hin.
 - **Knöpfe ohne offizielle Aktion senden Tasten (2026-12-19):** Solche Knöpfe (z. B. Zielen, Täuschkörper, Energiedreieck, Sitz verlassen, Auto-Landung) dürfen in die Vorlagen und senden ihre Taste. Das ersetzt „Nur offizielle Spiel-Aktionen unter PTU“ vom 2026-12-18. Die Tasten stammen aus 4.10 und sind unter 5.0 nicht geprüft.
 - **Aktion oder Taste ist je Knopf fest (2026-12-19):** Beim Treiber `game-action` geht ein Knopf mit Spiel-Aktion nur an die Schnittstelle des Spiels, einer ohne nur als Taste. Das steht durch das Layout fest, bevor etwas gesendet wird. Nach einem Fehler folgt nie ersatzweise eine Taste. Der Treiber `keys` sendet immer Tasten.
-- **Neues Layout „Deck“ (2026-12-19, in Arbeit):** Es kommt als zusätzliches Layout und ersetzt weder „Standard“ noch die Vorlagen Kampf, Mining und Salvage.
+- **Neues Layout „Deck“ (2026-12-19):** Es kommt als zusätzliches Layout und ersetzt weder „Standard“ noch die Vorlagen Kampf, Mining und Salvage. Anordnung und Aussehen folgen dem veröffentlichten Plugin von Cloud Imperium (Herkunft und Lizenz: `THIRD-PARTY-NOTICES.md`).
 - **Keine CIG-Icons (2026-12-19):** Die Icons von Cloud Imperium bleiben draußen, weil sich die Lizenztexte dazu widersprechen.
 
 ## Desktop-App (umgesetzt)
@@ -61,6 +61,15 @@
   - Weitere OCR-Ideen: Laser-Werte lesen, um das Loadout zu erkennen bzw. zu prüfen; Fracht lesen („passt der Stein noch in den Laderaum?“); eingestellte Leistung und Ladung mitlesen, um das Rechenmodell mit echten Werten zu prüfen.
   - Sicherheit: Markierungen nur zeichnen, wenn die OCR das Scan-Panel an der erwarteten Stelle findet (sonst z. B. Freecam oder Menü). Overlay von Bildschirmaufnahmen ausnehmen, damit die OCR es nicht mitliest.
   - Offen: Vermessung des Energie-Bogens aus Screenshots in Originalauflösung (20 %, 50 %, 100 % Leistung) und Platz der Infobox (Screenshot mit eingebauten Modulen).
+
+## Stand (2026-12-19, Version 0.4.0, Controls 0.11.0: LIVE 5.0 und Deck, noch nicht veröffentlicht)
+- LIVE 5.0: Profil LIVE mit Telemetrie, Spiel-Aktionen und denselben Vorlagen wie PTU (siehe Entscheidungen).
+- Deck (Branch `feature/deck-parts`): Layout Version 3 mit 9 Seiten und 4 Ordnern, große und kompakte Ansicht, Auto-Seite, Vollbild, Halten, solange gedrückt, vier gesperrte Kacheln, Bearbeiten je Kachel. Dazu 40 neue Telemetriefelder. Aufbau: `docs/ENTWICKLUNG.md`, Abschnitt „Deck“.
+- Kontostand, CrimeStat und Auftrag werden nur übertragen, solange ein Gerät eine Deck-Seite mit diesen Kacheln zeigt, dann an alle verbundenen Geräte. Nie ins Log.
+- Tests: 919, davon 918 bestanden; einer (Treiber `windows` außerhalb von Windows) wird unter Windows übersprungen.
+- Am echten Spiel (LIVE 5.0.205) nur lesend belegt: Verbindung, Datenstrom mit rund 19 Bildern/s, Liste der Aktionen (191). Nicht belegt: Wirkung eines Knopfdrucks, die neuen Deck-Felder, Tasten unter 5.0.
+- Bekannte Grenzen: Halten, solange gedrückt, wird erst beim Loslassen gesendet, echtes Sprechen mit PTT geht damit nicht. Mit dem Treiber „Tasten“ haben nur 22 Kacheln eine Taste.
+- Offen: Test im Spiel, Test auf einem echten Handy, Installer 0.4.0, Rückfrage bei Cloud Imperium (CIG) vor der Veröffentlichung.
 
 ## Stand (2026-12-18, Version 0.4.0, Controls 0.11.0: PTU 5.0, noch nicht veröffentlicht)
 - Branch `feature/ptu-5-0`. Offizielle CIG-Telemetrie-Proto mitgeliefert, eigener Proto-Ordner nur noch Überschreibung. Passphrase Pflicht: automatisch aus dem Spielprofil oder per Eingabe (Einstellungen → PTU, nur Quelle gRPC), mit eigenen Fehlermeldungen für falsche Passphrase und Sperre.

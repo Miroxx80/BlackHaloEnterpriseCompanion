@@ -63,6 +63,10 @@ test('MASTR: je Richtung eine eigene ID und Aktion, ohne bekannten Modus gesperr
   assert.deepEqual([a.action, b.action].sort(), ['v_master_mode_set_nav', 'v_master_mode_set_scm']);
   assert.ok(blocked(id, tile, env()).text);
   assert.equal(blocked(id, tile, env({ snapshot: live({ 'vehicle.masterMode': 'scm' }) })), null);
+  assert.match(blocked(id, tile, env({ snapshot: null })).text, /Telemetrie/, 'Telemetrie aus');
+  const withKey = { ...tile, key: 'b' };
+  assert.ok(blocked(id, withKey, env({ snapshot: null })), 'die Aktion geht vor der Taste');
+  for (const snapshot of [null, live()]) assert.equal(blocked(id, withKey, env({ snapshot, usesActions: false })), null, 'Treiber „Tasten“: Umschalttaste');
 });
 
 test('Schalter: im Übergang und beim Warten verschluckt, unbekannt und fehlend mit Grund', () => {

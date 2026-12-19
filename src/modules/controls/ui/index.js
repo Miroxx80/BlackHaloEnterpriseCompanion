@@ -419,6 +419,7 @@ export async function mount(root, api) {
 
   /** now: sofort zeichnen, siehe canvas.js. */
   function render(now) {
+    if (left) return; // eine Antwort kann nach dem Verlassen der Seite kommen
     const editing = isEditing();
     const layout = editing ? editorNow().draft() : original;
     const isOnDeck = isDeck(layout);
@@ -513,8 +514,10 @@ export async function mount(root, api) {
     hideAlert();
     const since = arrivals.now();
     try {
-      stopEdit(arrivals.merge(await request(), since));
+      const d = arrivals.merge(await request(), since);
+      if (!left) stopEdit(d);
     } catch (err) {
+      if (left) return;
       if (err.status === 409 && err.body?.layout) showConflict(arrivals.merge(err.body, since));
       else showError(err.network ? new Error(NO_CONNECTION) : err, failTitle);
     }
@@ -545,6 +548,7 @@ export async function mount(root, api) {
   const isGone = () => !presets.some((p) => p.id === preset);
 
   function setPresets(list) {
+    if (left) return;
     presets = list;
     layoutSel.replaceChildren(...list.map((p) => el('option', { value: p.id }, p.name)));
     layoutSel.value = preset;
@@ -554,6 +558,7 @@ export async function mount(root, api) {
 
   /** d: Antwort oder Meldung des Servers. Gehört sie zu einem anderen Layout, beginnt alles zu Knöpfen neu. */
   function setLayout(d) {
+    if (left) return;
     if (!isShown(d)) {
       preset = d.preset;
       storeChoice(profile, preset);
@@ -573,6 +578,7 @@ export async function mount(root, api) {
   }
 
   function takeLayout(d) {
+    if (left) return;
     setLayout(d);
     autoStep();
     render(); // liegt ein Finger auf, erst nach seinem Klick: Der trifft so den alten Knopf (press lehnt ihn ab), nicht den neuen darunter
@@ -620,6 +626,7 @@ export async function mount(root, api) {
     const seenConnects = connects;
     try {
       const answer = await api.get(layoutUrl(id));
+      if (left) return false;
       // Tool mit anderem Profil neu gestartet: Der Entwurf gehört nicht dazu. Andere Einstellungen warten, bis er fertig ist.
       const otherSetup = answer.driver !== driverName || answer.telemetry !== telemetryKind;
       if (loaded && canvas && answer.profile !== profile) return reloadForProfile();
@@ -637,7 +644,7 @@ export async function mount(root, api) {
       if (data.preset !== id && (!isEditing() || id === preset)) showGone(name);
       return preset === id;
     } catch (err) {
-      if (loaded) showError(err.network ? new Error('Keine Verbindung zum PC') : err, failTitle);
+      if (loaded && !left) showError(err.network ? new Error('Keine Verbindung zum PC') : err, failTitle);
       return false;
     }
   }
@@ -664,7 +671,7 @@ export async function mount(root, api) {
     if (!byItself || !isSticky()) hideAlert();
     const mine = (switching = {});
     const ok = await fetchLayout(id, 'Layout nicht gewechselt', () => switching === mine);
-    if (switching !== mine) return ok;
+    if (left || switching !== mine) return ok;
     switching = null;
     layoutSel.value = preset; // nach einem Fehler wieder das gezeigte
     if (isGone()) onGone();
@@ -701,11 +708,12 @@ export async function mount(root, api) {
     if (content !== 'standard') return takeNew(await api.post(LAYOUTS_URL, { name, layout: arranged(content === 'current' ? original : content, width) }), since);
     // Die Vorlage kennt nur der Server: ohne Plätze anlegen, dann anordnen. Geht das schief, ordnet die Seite wie sonst automatisch an
     const created = await api.post(LAYOUTS_URL, { name });
+    if (left) return;
     try {
       takeNew({ ...created, ...(await api.put(layoutUrl(created.preset), { layout: arranged(created.layout, width), rev: created.rev })) }, since);
     } catch (err) {
       takeNew(created, since);
-      showError(err, 'Angelegt, aber nicht angeordnet');
+      if (!left) showError(err, 'Angelegt, aber nicht angeordnet');
     }
   });
 
@@ -746,7 +754,7 @@ export async function mount(root, api) {
       await createLayout({ name: freeName(template.name, presets), content: template.layout, width: null });
       closeHint();
     } catch (err) {
-      showError(err, 'Nicht angelegt');
+      if (!left) showError(err, 'Nicht angelegt');
     }
   }
 
@@ -760,6 +768,7 @@ export async function mount(root, api) {
       submit: (name) => exclusive(async () => {
         const since = arrivals.now();
         takeNew(await api.post(LAYOUTS_URL, { name, layout: fitLayout(freeEditor.draft(), canvas.width(), telemetryOn) }), since);
+        if (left) return;
         hideAlert();
         startEdit();
       }),
@@ -814,7 +823,7 @@ export async function mount(root, api) {
       onFill: (place) => deckEditor.fill(place),
       canFill: (place) => deckEditor.canFill(place),
       onPage: onPageByHand,
-      onReport: (shown) => api.send('deck-view', shown && { preset, ...shown }),
+      onReport: (shown) => api.send('deck-view', shown),
       onMenu: () => setMenu(!document.body.classList.contains('deck-bar')),
     });
     deckEditor = createDeckEditor({

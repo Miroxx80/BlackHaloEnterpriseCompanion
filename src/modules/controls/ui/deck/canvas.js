@@ -42,7 +42,7 @@ function storeView(profile, preset, view) {
  * available(id): true | false | null. locked(), lock(ms): Sperre für Drücke (pressLock.js).
  * onPress(knopf, ms) löst aus und liefert, ob gesendet wurde. onNotice(text, label) meldet, warum nicht.
  * onEdit({ id, tile, place }) Kachel beim Bearbeiten angetippt, onFill(place) leerer Platz, canFill(place): lohnt sich das?
- * onPage() Seite von Hand gewählt. onReport({ page, grid } | null): welche Kacheln wirklich zu sehen sind. onMenu() Knopf „Mehr“ (Handy quer).
+ * onPage() Seite von Hand gewählt. onReport({ preset, page, grid } | null): welche Kacheln wirklich zu sehen sind. onMenu() Knopf „Mehr“ (Handy quer).
  */
 export function createDeckCanvas({
   profile, preset, telemetry, snapshot, usesActions, available, locked, lock, onPress, onNotice, onEdit, onFill, canFill, onPage, onReport, onMenu,
@@ -55,6 +55,7 @@ export function createDeckCanvas({
   const stage = el('div', { class: 'deck-stage' }, grid);
   const root = el('div', { class: 'deck', hidden: true }, defs, el('div', { class: 'deck-side' }, tabs, menu), stage);
 
+  let destroyed = false;
   let deck = null; // gezeigtes Deck, null: freies Layout offen
   let shownPreset = null;
   let editing = false;
@@ -64,6 +65,7 @@ export function createDeckCanvas({
   let frozen = null; // Raster beim Bearbeiten
   let tabsKey = '';
   let cells = []; // { id, tile, node, html, name, disabled }
+  let built = null; // { preset, page, grid }, zu dem cells gehören: Ein neues Deck wartet, solange ein Finger aufliegt
   let memory = null;
   let online = true;
   let deadSince = null;
@@ -74,6 +76,7 @@ export function createDeckCanvas({
   const inop = new Map(); // ID -> bis
   const sentAt = new Map(); // ID -> Zeitpunkt eines Drucks ohne Antwort
   const charging = new Set(); // IDs, deren Taste der PC gerade hält
+  const flashes = new Set(); // Zeitgeber von done()
   const hold = createHold();
   const off = new AbortController();
   const listen = (target, type, fn, options) => target.addEventListener(type, fn, { signal: off.signal, ...options });
@@ -175,6 +178,7 @@ export function createDeckCanvas({
     grid.setAttribute('aria-label', `Seite ${tabsOf(deck, shape.grid).find((t) => t.view === view)?.label ?? pageOf(deck, pageIdOf(view)).label}`);
     for (const [name, value] of [['--t', `${shape.size}px`], ['--gap', `${shape.gap}px`], ['--cols', shape.cols], ['--rows', shape.rows]]) grid.style.setProperty(name, value);
     cells = list.map((c) => tileNode(c, from));
+    built = { preset: shownPreset, page: pageIdOf(view), grid: from };
     grid.replaceChildren(...cells.map((c) => c.node), ...empty.map((e) => slotNode(e, from)));
     stage.classList.toggle('can-scroll', stage.scrollHeight > stage.clientHeight);
     drawTabs();
@@ -268,11 +272,15 @@ export function createDeckCanvas({
   // manchmal keinen Klick. Beim Bearbeiten zählt immer der Klick: Er träfe sonst den Dialog, der gerade aufgegangen ist.
   const gestures = new Map(); // pointerId -> { x, y, touch, moved, cell, shown }
   let lastGesture = null;
+  // Reste eines Zeigers, dessen Ende nie ankam. Auch neben der Fläche: Die Maus hat immer dieselbe pointerId, ihr nächstes Loslassen
+  // irgendwo sendete sonst die alte Kachel
+  listen(window, 'pointerdown', (e) => {
+    if (!e.isPrimary) return;
+    down.clear();
+    gestures.clear();
+    cancelHold();
+  }, { capture: true });
   listen(stage, 'pointerdown', (e) => {
-    if (e.isPrimary) { // Reste eines Zeigers, dessen Ende nie ankam
-      down.clear();
-      gestures.clear();
-    }
     if (e.button !== 0 || !deck) return;
     down.add(e.pointerId);
     const cell = cellAt(e.target);
@@ -333,6 +341,7 @@ export function createDeckCanvas({
       e.preventDefault(); // kein Klick, gesendet wird beim Loslassen
       if (!e.repeat) startHold(cell, 'key');
     } else if (e.key === ' ') down.add('space');
+    else if (e.repeat) e.preventDefault(); // der Browser klickt bei Enter mit jeder Wiederholung
   });
   listen(window, 'keyup', (e) => {
     if (e.key !== ' ' && e.key !== 'Enter') return;
@@ -370,8 +379,8 @@ export function createDeckCanvas({
 
   /** Persönliche Werte gibt der Server nur frei, solange ihre Kacheln wirklich jemand sieht. */
   function report(force = false) {
-    const visible = deck && shape && !document.hidden && !root.hidden;
-    const next = visible ? { page: pageIdOf(view), grid: cellsOf(deck, view, shape).grid } : null;
+    if (destroyed) return;
+    const next = deck && !document.hidden ? built : null;
     const key = JSON.stringify(next);
     if (key === reported && !force) return;
     reported = key;
@@ -397,6 +406,7 @@ export function createDeckCanvas({
   }
   function run() {
     clearInterval(timer);
+    if (destroyed) return;
     timer = deck && !document.hidden ? setInterval(tick, TICK_MS) : null;
     if (timer) keepAwake();
     else if (!deck) wake?.release();
@@ -419,6 +429,7 @@ export function createDeckCanvas({
     el: root,
     /** Deck zeigen, null: ausblenden. now: sofort aufbauen, auch während eines Klicks (siehe canvas.js der freien Fläche). */
     render(next, isEditing = false, now = isEditing) {
+      if (destroyed) return;
       const opened = !deck && next;
       if (next && (next !== deck || !memory)) memory = createMemory(next);
       if (!next || preset() !== shownPreset || isEditing !== editing) {
@@ -430,7 +441,7 @@ export function createDeckCanvas({
       root.hidden = !deck;
       root.classList.toggle('is-editing', editing);
       if (!deck) {
-        shownPreset = null;
+        shownPreset = built = null;
         cells = [];
         shapeKey = '';
         report();
@@ -442,6 +453,7 @@ export function createDeckCanvas({
         stage.scrollTop = 0;
         shapeKey = '';
       }
+      view = validView(deck, view, shape?.grid ?? 'compact'); // genau prüft build(), gezeichnet wird schon vorher
       if (opened) run();
       redraw(now);
     },
@@ -471,7 +483,11 @@ export function createDeckCanvas({
       node.classList.remove('is-flash');
       void node.offsetWidth; // Animation neu starten, wenn schnell hintereinander gedrückt wird
       node.classList.add('is-flash');
-      setTimeout(() => node.classList.remove('is-flash'), FLASH_MS);
+      const t = setTimeout(() => {
+        flashes.delete(t);
+        node.classList.remove('is-flash');
+      }, FLASH_MS);
+      flashes.add(t);
     },
     failed(id) {
       const base = baseId(id);
@@ -500,14 +516,20 @@ export function createDeckCanvas({
     focusTile(id) {
       (cellOf(id)?.node ?? grid).focus({ preventScroll: true });
     },
+    /** Danach wirkt kein Aufruf mehr, auch render() nicht: Eine Antwort des Servers kann nach dem Verlassen der Seite kommen. */
     destroy() {
-      deck = null;
+      if (destroyed) return;
+      cancelHold();
+      deck = built = null;
+      cells = [];
+      report();
+      destroyed = true;
       clearInterval(timer);
       clearTimeout(clickTimer);
+      for (const t of flashes) clearTimeout(t);
       observer.disconnect();
       off.abort();
       wake?.release();
-      if (reported !== 'null') onReport(null);
     },
   };
 }
