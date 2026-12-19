@@ -67,9 +67,9 @@ test('Profil ptu: Werte kommen bei Controls an (Treiber keys -> läuft)', async 
     assert.equal(controls(mods).state, 'running');
     assert.equal(mods.profile.profile, 'ptu');
     const b = await (await fetch(`http://127.0.0.1:${app.port}/api/controls/layout`)).json();
-    // "keys" heißt unter Windows echter Tasten-Treiber, sonst Protokoll-Treiber. Hier wird nichts gedrückt.
-    assert.equal(b.driver, process.platform === 'win32' ? 'windows' : 'mock');
-    assert.equal(b.testMode, process.platform !== 'win32');
+    // Der Testhelfer ersetzt den Tasten-Treiber durch einen Mock
+    assert.equal(b.driver, 'tasten-mock');
+    assert.equal(b.testMode, false);
     assert.equal(b.profile, 'ptu');
     assert.equal(b.telemetry, 'off');
   });
@@ -217,7 +217,8 @@ test('REST: lesen, ändern, ungültige Eingaben abgelehnt, WS settings:changed',
       ['PATCH', '/profiles/ptu', { modules: { controls: { telemetry: { grpc: { port: 0 } } } } }],
       ['PATCH', '/profiles/ptu', { modules: { controls: { telemetry: { grpc: { port: 70000 } } } } }],
       ['PATCH', '/profiles/ptu', { modules: { controls: { telemetry: { grpc: { port: 'abc' } } } } }],
-      ['PATCH', '/profiles/live', { modules: { controls: { driver: 'game-action' } } }],
+      ['PATCH', '/profiles/live', { modules: { controls: { driver: 'windows' } } }],
+      ['PATCH', '/profiles/live', { modules: { controls: { telemetry: { grpc: { port: 0 } } } } }],
       ['PATCH', '/profiles/ptu', { modules: { controls: { telemetry: { source: 'mock' } } } }],
       ['PATCH', '/profiles/live', { modules: { dev: { enabled: true } } }],
       ['PATCH', '/profiles/live', { modules: { controls: { enabled: true } } }],
@@ -442,38 +443,39 @@ test('REST: Telemetrie-Passphrase nie in GET/PATCH/WS, nur passphraseSet; Lösch
   const dataRoot = newRoot();
   const SECRET = 'pilot-vanguard-missile';
   const pass = (grpc) => ({ modules: { controls: { telemetry: { grpc } } } });
-  const ptuGrpc = (v) => v.profiles.find((p) => p.id === 'ptu').modules.controls.telemetry.grpc;
-  await withApp(opts(dataRoot), async (app) => {
-    const ws = await openWs(app.port);
-    await ws.next('core:hello');
-    const res = await send(app, 'PATCH', '/profiles/ptu', pass({ passphrase: SECRET }));
-    assert.equal(res.status, 200);
-    const text = await res.text();
-    assert.equal(text.includes(SECRET), false, 'PATCH-Antwort ohne Wert');
-    assert.equal(ptuGrpc(JSON.parse(text)).passphraseSet, true);
-    const msg = await ws.next('settings:changed');
-    assert.equal(JSON.stringify(msg).includes(SECRET), false, 'WS ohne Wert');
-    ws.close();
+  for (const id of ['live', 'ptu']) {
+    const grpcOf = (v) => v.profiles.find((p) => p.id === id).modules.controls.telemetry.grpc;
+    await withApp(opts(dataRoot), async (app) => {
+      const ws = await openWs(app.port);
+      await ws.next('core:hello');
+      const res = await send(app, 'PATCH', `/profiles/${id}`, pass({ passphrase: SECRET }));
+      assert.equal(res.status, 200);
+      const text = await res.text();
+      assert.equal(text.includes(SECRET), false, 'PATCH-Antwort ohne Wert');
+      assert.equal(grpcOf(JSON.parse(text)).passphraseSet, true);
+      const msg = await ws.next('settings:changed');
+      assert.equal(JSON.stringify(msg).includes(SECRET), false, 'WS ohne Wert');
+      ws.close();
 
-    const got = await (await send(app, 'GET', '')).text();
-    assert.equal(got.includes(SECRET), false, 'GET ohne Wert');
-    assert.deepEqual(Object.keys(ptuGrpc(JSON.parse(got))).sort(), ['gameDir', 'passphraseAuto', 'passphraseSet', 'port']);
-    const file = join(dataRoot, 'core', 'settings.json');
-    assert.equal(JSON.parse(readFileSync(file, 'utf8')).profiles.ptu.modules.controls.telemetry.grpc.passphrase, SECRET, 'gespeichert in settings.json');
+      const got = await (await send(app, 'GET', '')).text();
+      assert.equal(got.includes(SECRET), false, 'GET ohne Wert');
+      assert.deepEqual(Object.keys(grpcOf(JSON.parse(got))).sort(), ['gameDir', 'passphraseAuto', 'passphraseSet', 'port']);
+      const file = join(dataRoot, 'core', 'settings.json');
+      assert.equal(JSON.parse(readFileSync(file, 'utf8')).profiles[id].modules.controls.telemetry.grpc.passphrase, SECRET, 'gespeichert in settings.json');
 
-    // ungültig: 400, Meldung ohne den Wert, Datei unverändert
-    const before = readFileSync(file, 'utf8');
-    for (const v of [' geheim-rand', 'x'.repeat(129), 'geheim-ümlaut', 5]) {
-      const r = await send(app, 'PATCH', '/profiles/ptu', pass({ passphrase: v }));
-      assert.equal(r.status, 400, JSON.stringify(v));
-      const body = await r.text();
-      assert.equal(body.includes('geheim'), false, 'Wert nicht in der Fehlermeldung');
-      assert.equal(readFileSync(file, 'utf8'), before);
-    }
-    assert.equal((await send(app, 'PATCH', '/profiles/live', pass({ passphrase: SECRET }))).status, 400, 'unter LIVE nicht');
+      // ungültig: 400, Meldung ohne den Wert, Datei unverändert
+      const before = readFileSync(file, 'utf8');
+      for (const v of [' geheim-rand', 'x'.repeat(129), 'geheim-ümlaut', 5]) {
+        const r = await send(app, 'PATCH', `/profiles/${id}`, pass({ passphrase: v }));
+        assert.equal(r.status, 400, JSON.stringify(v));
+        const body = await r.text();
+        assert.equal(body.includes('geheim'), false, 'Wert nicht in der Fehlermeldung');
+        assert.equal(readFileSync(file, 'utf8'), before);
+      }
 
-    const del = await (await send(app, 'PATCH', '/profiles/ptu', pass({ passphrase: null }))).json();
-    assert.equal(ptuGrpc(del).passphraseSet, false);
-    assert.equal(readFileSync(file, 'utf8').includes(SECRET), false, 'gelöscht');
-  });
+      const del = await (await send(app, 'PATCH', `/profiles/${id}`, pass({ passphrase: null }))).json();
+      assert.equal(grpcOf(del).passphraseSet, false);
+      assert.equal(readFileSync(file, 'utf8').includes(SECRET), false, 'gelöscht');
+    });
+  }
 });

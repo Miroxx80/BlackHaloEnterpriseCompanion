@@ -60,7 +60,7 @@ export function createPresetStore(opts: { dataDir: string; profile: ProfileId; t
       const [first, ...rest] = [...stores].map(([id, store]) => ({ id, name: nameOf(store) }));
       return [first, ...rest.sort((a, b) => a.name.localeCompare(b.name, 'de'))];
     },
-    /** Legt ein Layout an, ohne raw aus der Vorlage des Profils, und gibt die neue ID zurück. */
+    /** Legt ein Layout an, ohne raw aus der Vorlage für „Standard“, und gibt die neue ID zurück. */
     create(rawName: unknown, raw: unknown = layoutToJson(template)): string {
       const name = freeName(rawName);
       if (stores.size > MAX_PRESETS) throw new PresetError(`Höchstens ${MAX_PRESETS} eigene Layouts erlaubt`, 409);
@@ -89,9 +89,9 @@ export function createPresetStore(opts: { dataDir: string; profile: ProfileId; t
   };
 }
 
-/** Mitgelieferte Vorlagen für neue Layouts (data/templates/<profil>/<id>.json). Ungültige werden übersprungen. */
-export function loadTemplates(moduleDir: string, profile: ProfileId, log: Logger): { id: string; name: string; layout: unknown }[] {
-  const dir = join(moduleDir, 'data', 'templates', profile);
+/** Mitgelieferte Vorlagen für neue Layouts (data/templates/<id>.json), für alle Profile gleich. Ungültige werden übersprungen. */
+export function loadTemplates(moduleDir: string, log: Logger): { id: string; name: string; layout: unknown }[] {
+  const dir = join(moduleDir, 'data', 'templates');
   if (!existsSync(dir)) return [];
   return readdirSync(dir).filter((f) => f.endsWith('.json')).sort().flatMap((f) => {
     try {

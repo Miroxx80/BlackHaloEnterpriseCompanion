@@ -14,8 +14,10 @@ import * as geometry from '../dist/modules/controls/ui/geometry.js';
 import { find, updateButton } from '../dist/modules/controls/ui/items.js';
 import { hasIcon } from '../web/icons.js';
 
-const live = JSON.parse(readFileSync('src/modules/controls/data/layouts/live.json', 'utf8'));
-const ptu = JSON.parse(readFileSync('src/modules/controls/data/layouts/ptu.json', 'utf8'));
+/** Frühere LIVE-Vorlage: Datei in Version 1 (groups), wie sie bei Nutzern noch liegen kann. */
+const oldV1 = JSON.parse(readFileSync('test/fixtures/controls/layout-v1.json', 'utf8'));
+/** Vorlage für „Standard“, für LIVE und PTU gleich. */
+const standard = JSON.parse(readFileSync('src/modules/controls/data/layouts/standard.json', 'utf8'));
 const folder = (id, buttons, extra = {}) => ({ type: 'folder', id, label: 'G', code: 'GG', buttons, ...extra });
 const L = (buttons, extra) => ({ version: 2, items: [folder('g', buttons, extra)] });
 const V1 = (buttons, extra = {}) => ({ version: 1, groups: [{ id: 'g', label: 'G', code: 'GG', buttons, ...extra }] });
@@ -24,58 +26,41 @@ const folders = (l) => l.items.filter((i) => i.type === 'folder');
 const asGroups = (l) => folders(l).map(({ type, ...g }) => g);
 const refs = (l) => l.items.map((i) => `${i.type}:${i.id}`);
 
-test('Vorlage LIVE: Gruppen, Reihenfolge, Tasten, Halten', () => {
-  const l = readLayout(live);
-  assert.deepEqual(folders(l).map((g) => [g.id, g.code, g.label]), [
-    ['start', 'ST', 'Start und Landung'], ['flight', 'FL', 'Flug'], ['ship', 'SC', 'Schiff'], ['power', 'EN', 'Energie'], ['defense', 'AB', 'Abwehr']]);
-  const rows = folders(l).map((g) => g.buttons.map((b) => [b.id, b.combo?.spec, b.hold]));
-  assert.deepEqual(rows, [
-    [['flight-ready', 'ralt+r', undefined], ['landing-gear', 'n', undefined], ['vtol', 'k', undefined], ['landing-request', 'lalt+n', undefined], ['auto-land', 'n', 500]],
-    [['scm-nav', 'b', 500], ['decoupled', 'c', undefined], ['cruise', 'lalt+c', undefined]],
-    [['lights', 'l', undefined], ['doors', 'ralt+o', undefined], ['portlocks', 'ralt+k', undefined], ['scan-mode', 'v', undefined], ['scan-ping', 'tab', undefined], ['mining-salvage', 'm', undefined], ['exit-seat', 'y', 1000]],
-    [['ship-power', 'u', undefined], ['engines', 'i', undefined]],
-    [['decoy', 'h', undefined]]]);
-  assert.equal(folders(l)[0].buttons[0].guarded, true);
-  assert.equal(allButtons(l).filter((b) => b.guarded).length, 1);
-  const label = (id) => allButtons(l).find((b) => b.id === id).label;
-  assert.equal(allButtons(l).find((b) => b.id === 'doors').note, 'Im Spiel belegen');
-  assert.equal(label('portlocks'), 'Halterungen');
-  assert.deepEqual([label('scan-mode'), label('scan-ping')], ['Scan-Modus', 'Scan-Ping']);
-});
-
-test('Vorlage PTU: Aufbau wie LIVE (Panels, vier Ordner), Tasten und Spiel-Aktionen', () => {
-  assert.equal(ptu.version, 2);
-  const l = readLayout(ptu);
-  assert.deepEqual(refs(l), ['panel:instruments', 'panel:ship', 'folder:start', 'folder:flight', 'folder:ship', 'folder:power', 'panel:log']);
-  assert.deepEqual(folders(l).map((g) => [g.id, g.label]), [['start', 'Start und Landung'], ['flight', 'Flug'], ['ship', 'Schiff'], ['power', 'Energie']]);
+test('Vorlage Standard: Panels, Ordner, Tasten, Halten und Spiel-Aktionen', () => {
+  assert.equal(standard.version, 2);
+  const l = readLayout(standard);
+  assert.deepEqual(refs(l), ['panel:instruments', 'panel:ship', 'folder:start', 'folder:flight', 'folder:ship', 'folder:power', 'folder:defense', 'panel:log']);
+  assert.deepEqual(folders(l).map((g) => [g.id, g.label]), [['start', 'Start und Landung'], ['flight', 'Flug'], ['ship', 'Schiff'], ['power', 'Energie'], ['defense', 'Abwehr']]);
   const rows = folders(l).map((g) => g.buttons.map((b) => [b.id, b.combo?.spec, b.hold, b.action, b.state]));
   assert.deepEqual(rows, [
     [['flight-ready', 'ralt+r', undefined, 'v_flightready', undefined],
       ['landing-gear', 'n', undefined, 'v_toggle_landing_system', 'vehicle.gear'],
       ['vtol', 'k', undefined, 'v_vtol_toggle', 'vehicle.vtol'],
-      ['landing-request', 'lalt+n', undefined, 'v_atc_request', undefined]],
+      ['landing-request', 'lalt+n', undefined, 'v_atc_request', undefined],
+      ['auto-land', 'n', 500, undefined, undefined]],
     [['scm-nav', 'b', 500, 'v_master_mode_cycle', 'vehicle.masterMode'],
-      ['decoupled', 'c', undefined, 'v_ifcs_vector_decoupling_toggle', 'vehicle.ifcs.decoupled']],
+      ['decoupled', 'c', undefined, 'v_ifcs_vector_decoupling_toggle', 'vehicle.ifcs.decoupled'],
+      ['cruise', 'lalt+c', undefined, 'v_ifcs_throttle_swap_mode', 'vehicle.ifcs.cruise']],
     [['lights', 'l', undefined, 'v_lights', 'vehicle.lights'],
       ['doors', 'ralt+o', undefined, 'v_toggle_all_doors', 'vehicle.doors'],
       ['portlocks', 'ralt+k', undefined, 'v_toggle_all_portlocks', undefined],
       ['scan-mode', 'v', undefined, 'v_set_scan_mode', 'actor.operatorMode'],
       ['scan-ping', 'tab', 1000, 'v_invoke_ping', undefined],
       ['mining-mode', 'm', undefined, 'v_set_mining_mode', 'actor.operatorMode'],
-      ['salvage-mode', 'm', undefined, 'v_set_salvage_mode', 'actor.operatorMode']],
+      ['salvage-mode', 'm', undefined, 'v_set_salvage_mode', 'actor.operatorMode'],
+      ['exit-seat', 'y', 1000, undefined, undefined]],
     [['ship-power', 'u', undefined, 'v_power_toggle', 'vehicle.power'],
-      ['engines', 'i', undefined, 'v_power_toggle_thrusters', 'vehicle.power.engines']]]);
+      ['engines', 'i', undefined, 'v_power_toggle_thrusters', 'vehicle.power.engines']],
+    [['decoy', 'h', undefined, undefined, undefined]]]);
   assert.equal(allButtons(l).find((b) => b.id === 'flight-ready').guarded, true);
   assert.equal(allButtons(l).filter((b) => b.guarded).length, 1);
-  // Jeder PTU-Knopf hat eine Spiel-Aktion (Standardtreiber dort: game-action)
-  assert.equal(allButtons(l).every((b) => typeof b.action === 'string'), true);
+  assert.equal(allButtons(l).find((b) => b.id === 'doors').note, 'Im Spiel belegen');
 });
 
 test('Vorlagen: Symbole vorhanden, Tasten schon normalisiert, nichts Gesperrtes, unverändert speicherbar', () => {
-  // LIVE liegt noch als Version 1 vor (groups), PTU als Version 2 (items)
-  assert.deepEqual(asGroups(layoutToJson(readLayout(live))), live.groups);
-  assert.deepEqual(layoutToJson(readLayout(ptu)), ptu);
-  for (const buttons of [live.groups.flatMap((g) => g.buttons), ptu.items.flatMap((i) => i.buttons ?? [])]) {
+  assert.deepEqual(asGroups(layoutToJson(readLayout(oldV1))), oldV1.groups);
+  assert.deepEqual(layoutToJson(readLayout(standard)), standard);
+  for (const buttons of [oldV1.groups.flatMap((g) => g.buttons), standard.items.flatMap((i) => i.buttons ?? [])]) {
     assert.ok(buttons.length > 0);
     for (const b of buttons) {
       assert.ok(hasIcon(b.icon), `${b.id}: Symbol ${b.icon}`);
@@ -153,16 +138,16 @@ test('Beschriftung: leer, nur Leerzeichen oder unsichtbare Zeichen abgelehnt, au
 test('layoutToJson: Rundweg, Tastennamen normalisiert', () => {
   const l = parseLayout(L([{ id: 'a', label: 'A', key: 'Alt+N', hold: 150, guarded: true }, { id: 'b', label: 'B' }]));
   assert.deepEqual(layoutToJson(l), L([{ id: 'a', label: 'A', key: 'lalt+n', hold: 150, guarded: true }, { id: 'b', label: 'B' }]));
-  assert.deepEqual(layoutToJson(parseLayout(layoutToJson(readLayout(live)))), layoutToJson(readLayout(live)));
+  assert.deepEqual(layoutToJson(parseLayout(layoutToJson(readLayout(oldV1)))), layoutToJson(readLayout(oldV1)));
 });
 
 test('Umwandlung Version 1: Panels und Ordner in fester Reihenfolge, ohne Plätze, Eingabe unverändert', () => {
-  const before = structuredClone(live);
-  const l = readLayout(live);
+  const before = structuredClone(oldV1);
+  const l = readLayout(oldV1);
   assert.equal(l.version, 2);
   assert.deepEqual(refs(l), ['panel:instruments', 'panel:ship', 'folder:start', 'folder:flight', 'folder:ship', 'folder:power', 'folder:defense', 'panel:log']);
   assert.equal([...l.items, ...allButtons(l)].some((i) => i.x !== undefined), false);
-  assert.deepEqual(live, before);
+  assert.deepEqual(oldV1, before);
   // Gruppe und Knopf durften schon immer dieselbe ID haben
   assert.deepEqual(refs(readLayout(V1([{ id: 'g', label: 'X' }]))), ['panel:instruments', 'panel:ship', 'folder:g', 'panel:log']);
   // Version 1 kennt keine Plätze: Fremde Felder wurden schon immer übergangen und machen die Datei nicht unlesbar
@@ -272,7 +257,7 @@ test('Vorhandene Dateien der Version 2 werden byteweise gleich wieder ausgegeben
   // Feldreihenfolge wie von 0.3.11 geschrieben
   const button = { id: 'b', label: 'B', hold: 500, icon: 'gear', guarded: true, note: 'N', action: 'v_lights', state: 'vehicle.lights', ...at(0, 0, 160, 130), key: 'lalt+n' };
   const placed = V2({ type: 'button', ...button, id: 'a' }, { type: 'folder', id: 'g', label: 'G', code: 'GG', buttons: [button], ...at(200, 0, 360, 210) }, logAt(at(600, 0, 300, 400)));
-  for (const layout of [placed, layoutToJson(readLayout(live)), layoutToJson(readLayout(ptu))]) {
+  for (const layout of [placed, layoutToJson(readLayout(oldV1)), layoutToJson(readLayout(standard))]) {
     const text = JSON.stringify(layout, null, 2);
     assert.equal(JSON.stringify(layoutToJson(readLayout(JSON.parse(text))), null, 2), text);
   }
@@ -283,7 +268,7 @@ let file;
 beforeEach(() => { file = join(mkdtempSync(join(tmpdir(), 'bh-layout-')), 'layout-live.json'); });
 
 test('Store: ohne Datei Vorlage; save schreibt atomar, neue Revision; reset löscht Datei', () => {
-  const s = createLayoutStore({ file, template: readLayout(live), log: quiet });
+  const s = createLayoutStore({ file, template: readLayout(oldV1), log: quiet });
   assert.equal(folders(s.get()).length, 5);
   const r0 = s.rev();
   const saved = s.save(L([{ id: 'a', label: 'A', key: 'x' }]), r0);
@@ -292,7 +277,7 @@ test('Store: ohne Datei Vorlage; save schreibt atomar, neue Revision; reset lös
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), L([{ id: 'a', label: 'A', key: 'x' }]));
   assert.equal(existsSync(`${file}.tmp`), false);
   // Neu erzeugt (wie nach Neustart): Datei gilt
-  assert.equal(createLayoutStore({ file, template: readLayout(live), log: quiet }).get().items[0].id, 'g');
+  assert.equal(createLayoutStore({ file, template: readLayout(oldV1), log: quiet }).get().items[0].id, 'g');
   const r1 = s.rev();
   assert.equal(folders(s.reset()).length, 5);
   assert.equal(existsSync(file), false);
@@ -300,7 +285,7 @@ test('Store: ohne Datei Vorlage; save schreibt atomar, neue Revision; reset lös
 });
 
 test('Store: ungültiges Speichern und veraltete Revision ändern nichts', () => {
-  const s = createLayoutStore({ file, template: readLayout(live), log: quiet });
+  const s = createLayoutStore({ file, template: readLayout(oldV1), log: quiet });
   const r = s.rev();
   assert.throws(() => s.save(L([{ id: 'x', label: 'X', action: 'v_eject' }]), r), LayoutError);
   assert.throws(() => s.save(L([]), 'alt'), LayoutConflictError);
@@ -313,7 +298,7 @@ test('Store: kaputte Datei -> Vorlage und Warnung', () => {
   for (const content of ['{kaputt', JSON.stringify({ version: 2, groups: [] }), JSON.stringify({ version: 3, items: [] }), JSON.stringify(L([{ id: 'x', label: 'X', key: 'gibtsnicht' }]))]) {
     writeFileSync(file, content);
     const warns = [];
-    const s = createLayoutStore({ file, template: readLayout(live), log: { ...quiet, warn: (m) => warns.push(m) } });
+    const s = createLayoutStore({ file, template: readLayout(oldV1), log: { ...quiet, warn: (m) => warns.push(m) } });
     assert.equal(folders(s.get()).length, 5);
     assert.match(warns.join('\n'), /layout-live\.json.*Vorlage/);
   }
@@ -321,7 +306,7 @@ test('Store: kaputte Datei -> Vorlage und Warnung', () => {
 
 const A = L([{ id: 'a', label: 'A', key: 'x' }]);
 const B = L([{ id: 'b', label: 'B', key: 'n' }]);
-const open = (warns = []) => createLayoutStore({ file, template: readLayout(live), log: { ...quiet, warn: (m) => warns.push(m) } });
+const open = (warns = []) => createLayoutStore({ file, template: readLayout(oldV1), log: { ...quiet, warn: (m) => warns.push(m) } });
 const firstId = (s) => allButtons(s.get())[0].id;
 
 test('Store: voriger Stand als .bak vor dem Speichern und vor dem Zurücksetzen, sonst keine Reste', () => {
@@ -481,12 +466,11 @@ test('Store: Speichern mit Version 1 (alter Tab) abgelehnt, auch bei falscher Re
   assert.deepEqual(readFileSync(file), oldFile);
 });
 
-test('loadTemplate: Profil-Vorlage, alte buttons ersetzen sie', () => {
+test('loadTemplate: Vorlage Standard, alte buttons ersetzen sie', () => {
   const dir = 'dist/modules/controls';
-  assert.equal(folders(loadTemplate(dir, 'live', undefined)).length, 5);
-  assert.deepEqual(folders(loadTemplate(dir, 'ptu', undefined)).map((g) => [g.id, g.buttons.length]), [['start', 4], ['flight', 2], ['ship', 7], ['power', 2]]);
-  assert.deepEqual(folders(loadTemplate(dir, 'live', [{ id: 'k', label: 'K', key: 'n' }])).map((g) => [g.id, g.label, g.code, g.buttons.length]), [['main', 'Knöpfe', 'KN', 1]]);
-  assert.throws(() => loadTemplate(dir, 'live', [{ id: 'x', label: 'X', key: 'alt+gibtsnicht' }]), /Button #1 \("x"\)/);
+  assert.deepEqual(folders(loadTemplate(dir, undefined)).map((g) => [g.id, g.buttons.length]), [['start', 5], ['flight', 3], ['ship', 8], ['power', 2], ['defense', 1]]);
+  assert.deepEqual(folders(loadTemplate(dir, [{ id: 'k', label: 'K', key: 'n' }])).map((g) => [g.id, g.label, g.code, g.buttons.length]), [['main', 'Knöpfe', 'KN', 1]]);
+  assert.throws(() => loadTemplate(dir, [{ id: 'x', label: 'X', key: 'alt+gibtsnicht' }]), /Button #1 \("x"\)/);
 });
 
 // ---- REST/WS ----
@@ -518,7 +502,7 @@ async function withApp(controls, fn, { settings, proto, dataRoot = mkdtempSync(j
   try { await fn(app, dataRoot, () => restarted); } finally { await app.stop(); }
 }
 
-test('REST layout: GET Vorlage LIVE, PUT speichert ohne Neustart, WS an alle, Druck über neue ID', () => withApp({}, async (app, dataRoot, restarted) => {
+test('REST layout: GET Vorlage, PUT speichert ohne Neustart, WS an alle, Druck über neue ID', () => withApp({}, async (app, dataRoot, restarted) => {
   const g = await getLayout(app);
   assert.equal(g.profile, 'live');
   assert.equal(g.target, 'StarCitizen.exe');
@@ -657,13 +641,13 @@ test('REST layout: DELETE -> Vorlage, Datei weg, WS', () => withApp({}, async (a
   ws.close();
 }));
 
-test('PTU: eigene Datei layout-ptu.json, Vorlage PTU; game-action: Knopf ohne Taste mit action löst aus', async () => {
+test('PTU: eigene Datei layout-ptu.json, gemeinsame Vorlage; game-action: Knopf ohne Taste mit action löst aus', async () => {
   const game = await startFakeGame({ actions: [{ action_name: 'v_lights', category: 'x', holdable: false }] });
   try {
     await withApp({ driver: 'game-action', telemetry: { source: 'off', grpc: { port: game.port } } }, async (app, dataRoot) => {
       const g = await getLayout(app);
       assert.equal(g.profile, 'ptu');
-      assert.deepEqual(g.layout, ptu);
+      assert.deepEqual(g.layout, standard);
       const r = await put(app, { layout: L([{ id: 'licht', label: 'Licht', action: 'v_lights' }]), rev: g.rev });
       assert.equal(r.status, 200);
       assert.equal((await post(app, '/press/licht')).status, 200);
@@ -782,8 +766,7 @@ test('Alte Dateien (buttons-<profil>.json, shapes.json, layouts/) bleiben bytegl
     await withApp({}, async (app) => {
       const g = await getLayout(app);
       assert.equal(g.profile, profile);
-      if (profile === 'live') assert.deepEqual(asGroups(g.layout), live.groups);
-      else assert.deepEqual(g.layout, ptu);
+      assert.deepEqual(g.layout, standard);
       const one = await (await put(app, { layout: A, rev: g.rev })).json();
       assert.equal((await put(app, { layout: B, rev: one.rev })).status, 200);
       assert.equal((await fetch(url(app, '/layout'), { method: 'DELETE' })).status, 200);

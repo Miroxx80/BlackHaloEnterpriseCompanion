@@ -13,6 +13,34 @@
     },
     {
       "type": "button",
+      "id": "beam-left",
+      "label": "Strahl links",
+      "key": "ralt+a",
+      "icon": "bolt"
+    },
+    {
+      "type": "button",
+      "id": "beam-right",
+      "label": "Strahl rechts",
+      "key": "ralt+d",
+      "icon": "bolt"
+    },
+    {
+      "type": "button",
+      "id": "fracture",
+      "label": "Fraktur",
+      "key": "ralt+w",
+      "icon": "edge"
+    },
+    {
+      "type": "button",
+      "id": "disintegrate",
+      "label": "Desintegration",
+      "key": "ralt+s",
+      "icon": "module"
+    },
+    {
+      "type": "button",
       "id": "focus-all",
       "label": "Alle Düsen wählen",
       "key": "lalt+s",

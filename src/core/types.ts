@@ -192,7 +192,7 @@ export interface ControlsTelemetryService {
 export const CONTROLS_TELEMETRY_SERVICE = 'controls.telemetry';
 /** Controls je Profil: Treiber und Telemetrie. An/aus ist allgemein (GeneralSettings.modules.controls). */
 export interface ControlsProfile {
-  driver?: ControlsDriver;
+  driver: ControlsDriver;
   telemetry: TelemetrySettings;
 }
 export interface ProfileSettings {
@@ -222,12 +222,14 @@ export interface SettingsFile {
 export interface ResolvedProfile {
   profile: ProfileId;
   label: string;
+  /** Spielversion des Kanals (z. B. "5.0"), nicht der Stand der mitgelieferten Spieldaten. */
   dataVersion: string;
   languagePack: LanguagePack;
 }
 export interface ProfileView {
   id: ProfileId;
   label: string;
+  /** Wie ResolvedProfile.dataVersion. */
   dataVersion: string;
   languagePack: LanguagePack;
   languagePacks: LanguagePack[];

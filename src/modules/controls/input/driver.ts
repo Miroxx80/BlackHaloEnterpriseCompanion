@@ -12,8 +12,9 @@ export interface InputDriver {
   /**
    * Drückt eine Kombination. holdMs: so lange halten (sonst kurzer Tastendruck).
    * onDown: einmal, wenn das Halten beginnt. Nur für die Anzeige: wird nicht abgewartet, ein Fehler darin ändert nichts.
+   * action: Tasten-Treiber ignorieren sie. game-action sendet mit action nur den Spielbefehl, ohne nur die Taste (routedDriver.ts).
    */
-  press(combo: KeyCombo, holdMs?: number, action?: string, onDown?: () => void): Promise<void>; // Tasten-Treiber ignorieren action
+  press(combo: KeyCombo, holdMs?: number, action?: string, onDown?: () => void): Promise<void>;
   /** Aktionsname -> verfügbar; null = noch unbekannt. Nur game-action. */
   availability?(): Record<string, boolean> | null;
   onAvailability?(fn: () => void): () => void;
@@ -29,3 +30,6 @@ export interface DriverOptions {
 }
 
 export type DriverFactory = (log: Logger, options: DriverOptions) => InputDriver | Promise<InputDriver>;
+
+/** Ersetzt den echten Tasten-Treiber durch eine andere DriverFactory (Tests). Nur als Service, nicht per Config. */
+export const KEYS_DRIVER_SERVICE = 'controls.keysDriver';

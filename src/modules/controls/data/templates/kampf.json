@@ -25,6 +25,28 @@
     },
     {
       "type": "button",
+      "id": "pin-target",
+      "label": "Ziel anpinnen",
+      "key": "lalt+1",
+      "icon": "plus",
+      "note": "Pin 1, nochmal: lösen"
+    },
+    {
+      "type": "button",
+      "id": "lock-pin",
+      "label": "Pin 1 erfassen",
+      "key": "1",
+      "icon": "target"
+    },
+    {
+      "type": "button",
+      "id": "unlock-target",
+      "label": "Ziel lösen",
+      "key": "lalt+t",
+      "icon": "x"
+    },
+    {
+      "type": "button",
       "id": "decoy",
       "label": "Täuschkörper",
       "key": "h",
@@ -51,54 +73,60 @@
       "label": "Gimbal",
       "key": "g",
       "icon": "controls",
-      "note": "Im Raketenmodus: Raketen +1"
-    },
-    {
-      "type": "button",
-      "id": "pin-target",
-      "label": "Ziel anpinnen",
-      "key": "lalt+1",
-      "icon": "plus",
-      "note": "Pin 1, nochmal: lösen"
-    },
-    {
-      "type": "button",
-      "id": "lock-pin",
-      "label": "Pin 1 erfassen",
-      "key": "1",
-      "icon": "target"
-    },
-    {
-      "type": "button",
-      "id": "unlock-target",
-      "label": "Ziel lösen",
-      "key": "lalt+t",
-      "icon": "x"
+      "action": "v_weapon_gimbals_state_toggle",
+      "state": "weapons.gimbalsLocked"
     },
     {
       "type": "button",
       "id": "power-weapons",
+      "label": "Waffen an/aus",
+      "key": "p",
+      "icon": "bolt",
+      "action": "v_power_toggle_weapons",
+      "state": "vehicle.power.weapons"
+    },
+    {
+      "type": "button",
+      "id": "power-shields",
+      "label": "Schilde an/aus",
+      "key": "o",
+      "icon": "shield",
+      "action": "v_power_toggle_shields",
+      "state": "vehicle.power.shields"
+    },
+    {
+      "type": "button",
+      "id": "power-engines",
+      "label": "Triebwerke an/aus",
+      "key": "i",
+      "icon": "up",
+      "action": "v_power_toggle_thrusters",
+      "state": "vehicle.power.engines"
+    },
+    {
+      "type": "button",
+      "id": "energy-weapons",
       "label": "Energie Waffen +",
       "key": "f5",
       "icon": "bolt"
     },
     {
       "type": "button",
-      "id": "power-engines",
+      "id": "energy-engines",
       "label": "Energie Triebwerke +",
       "key": "f6",
       "icon": "up"
     },
     {
       "type": "button",
-      "id": "power-shields",
+      "id": "energy-shields",
       "label": "Energie Schilde +",
       "key": "f7",
       "icon": "shield"
     },
     {
       "type": "button",
-      "id": "power-reset",
+      "id": "energy-reset",
       "label": "Energie zurücksetzen",
       "key": "f8",
       "icon": "reset"
@@ -108,7 +136,9 @@
       "id": "decoupled",
       "label": "Entkoppelt",
       "key": "c",
-      "icon": "swap"
+      "icon": "swap",
+      "action": "v_ifcs_vector_decoupling_toggle",
+      "state": "vehicle.ifcs.decoupled"
     },
     {
       "type": "button",
@@ -116,7 +146,9 @@
       "label": "SCM / NAV",
       "key": "b",
       "icon": "quantum",
-      "hold": 500
+      "hold": 500,
+      "action": "v_master_mode_cycle",
+      "state": "vehicle.masterMode"
     }
   ]
 }

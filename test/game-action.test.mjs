@@ -11,6 +11,7 @@ import { parseCombo } from '../dist/modules/controls/input/keys.js';
 import { createGrpcActionTransport } from '../dist/modules/controls/input/actionTransport.js';
 import { createGameClient } from '../dist/modules/controls/game/client.js';
 import { allButtons, readLayout } from '../dist/modules/controls/layout.js';
+import { createKeysMock } from './helpers/keysMock.mjs';
 import { startFakeGame, copyProto, FIXTURE_PROTO, OFFICIAL_ACTIONS } from './helpers/fakeGame.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -82,17 +83,20 @@ function gameControls(port) {
 
 test('game-action gegen lokales Testspiel: Befehl, hold nur mit hold, Verfügbarkeit', async () => {
   const game = await startFakeGame({ actions: [{ action_name: 'v_toggle_landing_system', category: 'x', holdable: false }] });
+  const keys = createKeysMock();
   const dataRoot = root();
   copyProto(dataRoot);
   try {
-    await withApp(opts(dataRoot, gameControls(game.port)), async (app) => {
+    await withApp({ ...opts(dataRoot, gameControls(game.port)), services: { 'controls.keysDriver': keys.factory } }, async (app) => {
       assert.equal((await post(app, '/press/gear')).status, 200);
       assert.deepEqual(game.triggers[0], { action_name: 'v_toggle_landing_system' });
       assert.equal((await post(app, '/press/ping')).status, 200);
       assert.equal(game.triggers[1].hold_ms, 500);
-      const nix = await post(app, '/press/nix');
-      assert.equal(nix.status, 409);
-      assert.match((await nix.json()).error, /keine Spiel-Aktion hinterlegt/);
+      // Ohne Spiel-Aktion geht der Knopf als Taste hinaus, nicht ans Spiel
+      assert.deepEqual(keys.log, []);
+      assert.equal((await post(app, '/press/nix')).status, 200);
+      assert.deepEqual(keys.log, ['down x', 'up x']);
+      assert.equal(game.triggers.length, 2);
       const b = await until(async () => {
         const r = await buttons(app);
         return r.available.gear === true ? r : null;
@@ -143,13 +147,13 @@ test('OK liefert WS controls:pressed', async () => {
   } finally { await game.close(); }
 });
 
-test('Aufladen: Beginn beim Absenden, Abbruch bei Fehler, ohne Aktion nichts', async () => {
+test('Aufladen: Beginn beim Absenden, Abbruch bei Fehler, ohne Aktion und Taste nichts', async () => {
   let answer = 'OK';
   const game = await startFakeGame({ actions: [{ action_name: 'v_invoke_ping', category: 'x', holdable: true }], trigger: () => ({ status: `TRIGGER_GAME_ACTION_STATUS_${answer}` }) });
   const dataRoot = root();
   copyProto(dataRoot);
   const cfg = gameControls(game.port);
-  cfg.buttons.push({ id: 'leer', label: 'Leer', key: 'l', hold: 500 });
+  cfg.buttons.push({ id: 'leer', label: 'Leer', hold: 500 });
   try {
     await withApp(opts(dataRoot, cfg), async (app) => {
       const ws = listen(app);
@@ -169,7 +173,7 @@ test('Aufladen: Beginn beim Absenden, Abbruch bei Fehler, ohne Aktion nichts', a
       expected.push({ preset: 'standard', id: 'ping', ms: 500 }, { preset: 'standard', id: 'ping', ms: 0 });
       assert.deepEqual(seen(), expected);
 
-      // Ohne Aktion wird nichts gesendet. Das folgende pressed zeigt, dass alles davor angekommen ist
+      // Ohne Aktion und Taste wird nichts gesendet. Das folgende pressed zeigt, dass alles davor angekommen ist
       answer = 'OK';
       assert.equal((await post(app, '/press/leer')).status, 409);
       assert.equal((await post(app, '/press/gear')).status, 200);
@@ -314,7 +318,7 @@ test('App: Spiel verlangt Passphrase, keine gesendet -> 409 mit Passphrase-Hinwe
 });
 
 // ---- Halten nur bei haltbaren Aktionen ----
-const ptuFile = (p) => JSON.parse(readFileSync(new URL(`../src/modules/controls/data/${p}`, import.meta.url), 'utf8'));
+const dataFile = (p) => JSON.parse(readFileSync(new URL(`../src/modules/controls/data/${p}`, import.meta.url), 'utf8'));
 
 /** Treiber mit festen Antworten auf trigger (der Reihe nach, letzte bleibt). list: Aktionsliste oder Fehler. */
 function scripted(list, answers) {
@@ -333,9 +337,9 @@ function scripted(list, answers) {
   return { d, sent, begun: () => begun, press: (ms, action = 'v_x') => d.press(parseCombo('y'), ms, action, () => begun++) };
 }
 
-test('PTU-Knöpfe mit hold: nur haltbare Aktionen senden hold_ms, alle kommen beim Spiel an', async () => {
-  const templates = readdirSync(new URL('../src/modules/controls/data/templates/ptu/', import.meta.url)).map((f) => ptuFile(`templates/ptu/${f}`));
-  const held = [ptuFile('layouts/ptu.json'), ...templates].flatMap(({ name, ...layout }) => allButtons(readLayout(layout))).filter((b) => b.hold);
+test('Vorlagen-Knöpfe mit Aktion und hold: nur haltbare Aktionen senden hold_ms, alle kommen beim Spiel an', async () => {
+  const templates = readdirSync(new URL('../src/modules/controls/data/templates/', import.meta.url)).map((f) => dataFile(`templates/${f}`));
+  const held = [dataFile('layouts/standard.json'), ...templates].flatMap(({ name, ...layout }) => allButtons(readLayout(layout))).filter((b) => b.action && b.hold);
   assert.ok(held.some((b) => b.action === 'v_master_mode_cycle') && held.some((b) => b.action === 'v_invoke_ping'));
   const holdable = new Set(OFFICIAL_ACTIONS.filter((a) => a.holdable).map((a) => a.action_name));
   const game = await startFakeGame({ actions: OFFICIAL_ACTIONS });

@@ -45,6 +45,13 @@
           "key": "lalt+n",
           "icon": "target",
           "action": "v_atc_request"
+        },
+        {
+          "id": "auto-land",
+          "label": "Auto-Landung",
+          "key": "n",
+          "icon": "gear",
+          "hold": 500
         }
       ]
     },
@@ -70,6 +77,14 @@
           "icon": "swap",
           "action": "v_ifcs_vector_decoupling_toggle",
           "state": "vehicle.ifcs.decoupled"
+        },
+        {
+          "id": "cruise",
+          "label": "Tempomat",
+          "key": "lalt+c",
+          "icon": "up",
+          "action": "v_ifcs_throttle_swap_mode",
+          "state": "vehicle.ifcs.cruise"
         }
       ]
     },
@@ -134,6 +149,13 @@
           "icon": "wrench",
           "action": "v_set_salvage_mode",
           "state": "actor.operatorMode"
+        },
+        {
+          "id": "exit-seat",
+          "label": "Sitz verlassen",
+          "key": "y",
+          "icon": "exit",
+          "hold": 1000
         }
       ]
     },
@@ -158,6 +180,20 @@
           "icon": "bolt",
           "action": "v_power_toggle_thrusters",
           "state": "vehicle.power.engines"
+        }
+      ]
+    },
+    {
+      "type": "folder",
+      "id": "defense",
+      "label": "Abwehr",
+      "code": "AB",
+      "buttons": [
+        {
+          "id": "decoy",
+          "label": "Täuschkörper",
+          "key": "h",
+          "icon": "shieldUp"
         }
       ]
     },

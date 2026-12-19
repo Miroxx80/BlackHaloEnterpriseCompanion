@@ -7,28 +7,33 @@
       "id": "mining-mode",
       "label": "Mining-Modus",
       "key": "m",
-      "icon": "mine"
+      "icon": "mine",
+      "action": "v_set_mining_mode",
+      "state": "actor.operatorMode"
     },
     {
       "type": "button",
       "id": "module-1",
       "label": "Modul 1",
       "key": "lalt+1",
-      "icon": "gadget"
+      "icon": "gadget",
+      "action": "v_mining_use_consumable1"
     },
     {
       "type": "button",
       "id": "module-2",
       "label": "Modul 2",
       "key": "lalt+2",
-      "icon": "gadget"
+      "icon": "gadget",
+      "action": "v_mining_use_consumable2"
     },
     {
       "type": "button",
       "id": "module-3",
       "label": "Modul 3",
       "key": "lalt+3",
-      "icon": "gadget"
+      "icon": "gadget",
+      "action": "v_mining_use_consumable3"
     },
     {
       "type": "button",
@@ -42,14 +47,18 @@
       "id": "scan-mode",
       "label": "Scan-Modus",
       "key": "v",
-      "icon": "scan"
+      "icon": "scan",
+      "action": "v_set_scan_mode",
+      "state": "actor.operatorMode"
     },
     {
       "type": "button",
       "id": "scan-ping",
       "label": "Scan-Ping",
       "key": "tab",
-      "icon": "target"
+      "icon": "target",
+      "hold": 1000,
+      "action": "v_invoke_ping"
     },
     {
       "type": "button",
@@ -57,42 +66,53 @@
       "label": "SCM / NAV",
       "key": "b",
       "icon": "quantum",
-      "hold": 500
+      "hold": 500,
+      "action": "v_master_mode_cycle",
+      "state": "vehicle.masterMode"
     },
     {
       "type": "button",
       "id": "decoupled",
       "label": "Entkoppelt",
       "key": "c",
-      "icon": "swap"
+      "icon": "swap",
+      "action": "v_ifcs_vector_decoupling_toggle",
+      "state": "vehicle.ifcs.decoupled"
     },
     {
       "type": "button",
       "id": "cruise",
       "label": "Tempomat",
       "key": "lalt+c",
-      "icon": "up"
+      "icon": "up",
+      "action": "v_ifcs_throttle_swap_mode",
+      "state": "vehicle.ifcs.cruise"
     },
     {
       "type": "button",
       "id": "lights",
       "label": "Lichter",
       "key": "l",
-      "icon": "lights"
+      "icon": "lights",
+      "action": "v_lights",
+      "state": "vehicle.lights"
     },
     {
       "type": "button",
       "id": "landing-gear",
       "label": "Fahrwerk",
       "key": "n",
-      "icon": "gear"
+      "icon": "gear",
+      "action": "v_toggle_landing_system",
+      "state": "vehicle.gear"
     },
     {
       "type": "button",
       "id": "landing-request",
       "label": "Landeanfrage",
       "key": "lalt+n",
-      "icon": "target"
+      "icon": "target",
+      "action": "v_atc_request"
     }
   ]
 }

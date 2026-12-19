@@ -17,7 +17,7 @@ interface Box {
 export interface LayoutButton extends Partial<Box> {
   id: string;
   label: string;
-  /** Fehlt die Taste, sendet der Knopf nichts (Treiber game-action: dort zählt action). */
+  /** Fehlt die Taste, sendet der Knopf nichts (außer beim Treiber game-action mit action). */
   combo?: KeyCombo;
   /** Taste so lange halten (ms). Ohne: kurzer Druck. */
   hold?: number;
@@ -26,7 +26,7 @@ export interface LayoutButton extends Partial<Box> {
   /** Hervorgehoben (Warnrahmen, größer), keine Abfrage. */
   guarded?: boolean;
   note?: string;
-  /** Aktionsname des Spiels (Treiber game-action), z. B. "v_lights". */
+  /** Aktionsname des Spiels, z. B. "v_lights". Nur Treiber game-action: geht dort statt der Taste ans Spiel. */
   action?: string;
   /** Normfeld aus der Telemetrie, dessen Wert der Knopf anzeigt (nur Anzeige, löst nie etwas aus). */
   state?: string;

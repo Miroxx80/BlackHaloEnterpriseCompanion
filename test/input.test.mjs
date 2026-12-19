@@ -308,7 +308,7 @@ test('controls: Tippfehler in der Config -> Modul fällt aus, Meldung nennt den 
 });
 
 test('controls: Treiber "windows" außerhalb von Windows -> klare Meldung', { skip: process.platform === 'win32' }, async () => {
-  const app = await startApp({ overrides: { ...LOCAL, modules: { controls: { enabled: true, driver: 'windows' } } }, ...tmpPaths() });
+  const app = await startApp({ overrides: { ...LOCAL, modules: { controls: { enabled: true, driver: 'windows' } } }, services: { 'controls.keysDriver': undefined }, ...tmpPaths() });
   try {
     const mods = await (await fetch(`http://127.0.0.1:${app.port}/api/modules`)).json();
     assert.match(mods.modules.find((m) => m.id === 'controls').error, /nur unter Windows/);

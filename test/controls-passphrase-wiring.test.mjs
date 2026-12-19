@@ -37,13 +37,13 @@ function gameDirWith(fixture) {
   return root;
 }
 
-/** Datenordner mit aktivem PTU-Profil; grpc: Werte unter telemetry.grpc in settings.json (wie aus den Einstellungen). */
-function ptuRoot(grpc) {
+/** Datenordner mit aktivem Profil (Standard PTU); grpc: Werte unter telemetry.grpc in settings.json (wie aus den Einstellungen). */
+function ptuRoot(grpc, { active = 'ptu', others = {} } = {}) {
   const dataRoot = mkdtempSync(join(tmpdir(), 'bh-pwire-'));
   mkdirSync(join(dataRoot, 'core'), { recursive: true });
   const controls = { driver: 'keys', telemetry: { grpc } };
   writeFileSync(join(dataRoot, 'core', 'settings.json'), JSON.stringify({
-    version: 2, activeProfile: 'ptu', profiles: { ptu: { modules: { controls } } }, general: { modules: { controls: { enabled: true } } },
+    version: 2, activeProfile: active, profiles: { ...others, [active]: { modules: { controls } } }, general: { modules: { controls: { enabled: true } } },
   }));
   return dataRoot;
 }
@@ -201,6 +201,25 @@ test('(e) falsche eigene Passphrase, Auto-Lesen an -> Telemetrie und Befehle neh
     const wrong = game.calls.filter((c) => c.authorization === `Bearer ${WRONG_SECRET}`).length;
     assert.ok(wrong >= 1 && wrong <= 2, `falsche Passphrase höchstens einmal je Weg gesendet: ${wrong}`);
     assertNoSecret(logged, [WRONG_SECRET, PROFILE_SECRET]);
+  });
+});
+
+test('(g) LIVE: eigene Passphrase gilt, steht weder in API, WS noch Log; die von PTU wird nicht benutzt', async () => {
+  const others = { ptu: { modules: { controls: { telemetry: { grpc: { passphrase: WRONG_SECRET } } } } } };
+  await withGame(OWN_SECRET, async (game) => {
+    const logged = await capture(() => withApp(ptuRoot({ passphrase: OWN_SECRET }, { active: 'live', others }), game, async (app) => {
+      await until(async () => (await telemetry(app)).status === 'connected');
+      assertNoSecret(await outward(app), [OWN_SECRET, WRONG_SECRET]);
+    }));
+    assert.ok(game.calls.length > 0 && game.calls.every((c) => c.authorization === `Bearer ${OWN_SECRET}`));
+    assertNoSecret(logged, [OWN_SECRET, WRONG_SECRET]);
+  });
+  // LIVE ohne eigene Passphrase: gar keine statt der von PTU
+  await withGame(WRONG_SECRET, async (game) => {
+    await capture(() => withApp(ptuRoot({}, { active: 'live', others }), game, async (app) => {
+      await until(async () => (await telemetry(app)).status === 'error');
+    }));
+    assert.ok(game.calls.length > 0 && game.calls.every((c) => c.authorization === null));
   });
 });
 
