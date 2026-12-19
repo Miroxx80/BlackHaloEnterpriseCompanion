@@ -41,8 +41,7 @@ test('kaputte Datei -> Standard, Datei bleibt unverändert', () => {
 
 // Standardwerte von PTU, wie sie bei den Modulen ankommen (Einstellungs-Schicht der Config). Controls an: Datei aus
 // Version 1 mit aktivem Profil PTU, dort war Controls im Standard an (übernommen)
-const PTU_GAME_DIR = 'C:\\Program Files\\Roberts Space Industries\\StarCitizen\\PTU';
-const PTU_GRPC = (over = {}) => ({ port: 2942, passphraseAuto: true, gameDir: PTU_GAME_DIR, ...over });
+const PTU_GRPC = (over = {}) => ({ port: 2942, passphraseAuto: true, ...over });
 const PTU_DEFAULT_MODULES = { controls: { enabled: true, driver: 'game-action', telemetry: { source: 'grpc', grpc: PTU_GRPC() } }, ...SWITCHES() };
 
 test('ungültige Werte feldweise auf Standard', () => {
@@ -343,7 +342,7 @@ test('isValidPassphrase: 1 bis 128 druckbare ASCII-Zeichen, kein Leerzeichen am 
 test('Passphrase: Standard nicht gesetzt, automatisch an; Ansicht nennt nur passphraseSet', () => {
   const { service } = make();
   const ptu = service.profiles().profiles.find((p) => p.id === 'ptu');
-  assert.deepEqual(ptu.modules.controls.telemetry, { source: 'grpc', grpc: { port: 2942, passphraseSet: false, passphraseAuto: true, gameDir: PTU_GAME_DIR } });
+  assert.deepEqual(ptu.modules.controls.telemetry, { source: 'grpc', grpc: { port: 2942, passphraseSet: false, passphraseAuto: true, gameDir: null } });
   const live = service.profiles().profiles.find((p) => p.id === 'live');
   assert.deepEqual(live.modules.controls.telemetry, { source: 'off' }, 'LIVE hat keine gRPC-Einstellungen');
 });
@@ -417,9 +416,9 @@ test('Spielordner: nur lokale Laufwerke, keine Netzwerk- und Gerätepfade', () =
     assert.throws(() => service.update('ptu', passPatch({ gameDir: v })), (e) => e instanceof SettingsError && /^Spielordner muss ein Ordner auf einem lokalen Laufwerk sein.*keine Netzwerk- oder Gerätepfade/.test(e.message), v);
   }
   assert.equal(existsSync(file), false);
-  // In der Datei eingetragen: fällt weg, es gilt der Standard
+  // In der Datei eingetragen: fällt weg, das Tool sucht selbst
   seed({ version: 2, activeProfile: 'ptu', profiles: { ptu: { modules: { controls: { telemetry: { grpc: { gameDir: GAME_DIR_BAD[0] } } } } } } });
-  assert.equal(make().moduleLayer().controls.telemetry.grpc.gameDir, PTU_GAME_DIR);
+  assert.equal(make().moduleLayer().controls.telemetry.grpc.gameDir, undefined);
 });
 
 test('local.json mit kaputtem JSON: Meldung nennt die Datei, aber nichts aus ihrem Inhalt', () => {
@@ -436,15 +435,15 @@ test('local.json mit kaputtem JSON: Meldung nennt die Datei, aber nichts aus ihr
   }
 });
 
-test('Spielordner: setzen, leer/null = Standard', () => {
+test('Spielordner: setzen, leer/null = automatisch', () => {
   seed({ version: 2, activeProfile: 'ptu' });
   const { service, moduleLayer } = make();
   service.update('ptu', passPatch({ gameDir: 'D:\\Games\\StarCitizen\\PTU' }));
   assert.equal(service.profiles().profiles.find((p) => p.id === 'ptu').modules.controls.telemetry.grpc.gameDir, 'D:\\Games\\StarCitizen\\PTU');
   service.update('ptu', passPatch({ gameDir: null }));
-  assert.equal(service.profiles().profiles.find((p) => p.id === 'ptu').modules.controls.telemetry.grpc.gameDir, PTU_GAME_DIR);
+  assert.equal(service.profiles().profiles.find((p) => p.id === 'ptu').modules.controls.telemetry.grpc.gameDir, null);
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).profiles.ptu.modules, undefined, 'nichts mehr gespeichert');
-  assert.equal(moduleLayer().controls.telemetry.grpc.gameDir, PTU_GAME_DIR);
+  assert.equal(moduleLayer().controls.telemetry.grpc.gameDir, undefined);
 });
 
 test('Passphrase am laufenden Profil geändert: Neustart wie bei der Telemetrie', () => {

@@ -108,7 +108,7 @@ test('Rückgabecodes -> deutsche Meldungen und HTTP-Status', async () => {
   const table = [['UNKNOWN_ACTION', 409, /kennt die Aktion „v_toggle_landing_system“ nicht/], ['MAP_INACTIVE', 409, /nicht aktiv/], ['RATE_LIMITED', 429, /Zu schnell/],
     ['FAILED', 409, /nicht ausführen/], ['HOLD_NOT_ALLOWED', 409, /nicht halten/], ['FILTERED', 409, /blockiert die Aktion gerade \(z\. B\. Menü offen\)/], ['UNSPECIFIED', 409, /Unbekannte Antwort/]];
   let i = 0;
-  const game = await startFakeGame({ trigger: () => ({ status: `TRIGGER_GAME_ACTION_STATUS_${table[i++ % table.length][0]}` }) });
+  const game = await startFakeGame({ actions: OFFICIAL_ACTIONS, trigger: () => ({ status: `TRIGGER_GAME_ACTION_STATUS_${table[i++ % table.length][0]}` }) });
   const dataRoot = root();
   copyProto(dataRoot);
   try {

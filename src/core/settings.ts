@@ -5,7 +5,6 @@ import { isObject } from './json.js';
 import { experimentalView, isExperimentalFeature, type ExperimentalService, type ExperimentalView } from './experimental.js';
 import {
   DEFAULT_GRPC_PORT,
-  DEFAULT_PTU_GAME_DIR,
   type ControlsDriver,
   type CoreSettingsService,
   type GeneralPatch,
@@ -62,7 +61,7 @@ const DEFAULT_SETTINGS: SettingsFile = {
       modules: {
         controls: {
           driver: 'game-action',
-          telemetry: { source: 'grpc', grpc: { port: DEFAULT_GRPC_PORT, passphraseAuto: true, gameDir: DEFAULT_PTU_GAME_DIR } },
+          telemetry: { source: 'grpc', grpc: { port: DEFAULT_GRPC_PORT, passphraseAuto: true } },
         },
       },
     },
@@ -115,7 +114,7 @@ export function isValidPassphrase(v: unknown): v is string {
 
 const GAME_DIR_MAX = 1024;
 /** Regel für isGameDir in Worten, für Fehlermeldungen. */
-export const GAME_DIR_RULE = `ein Ordner auf einem lokalen Laufwerk sein, z. B. C:\\Spiele\\StarCitizen\\PTU (keine Netzwerk- oder Gerätepfade, höchstens ${GAME_DIR_MAX} Zeichen, ohne Leerzeichen am Anfang oder Ende)`;
+export const GAME_DIR_RULE = `ein Ordner auf einem lokalen Laufwerk sein, z. B. C:\\Spiele\\StarCitizen\\LIVE (keine Netzwerk- oder Gerätepfade, höchstens ${GAME_DIR_MAX} Zeichen, ohne Leerzeichen am Anfang oder Ende)`;
 /**
  * Absoluter Pfad mit Laufwerksbuchstaben, ohne Steuerzeichen und ohne Leerzeichen am Rand. Keine Netzwerk- und Gerätepfade
  * (\\server, \\?\, \\.\): Windows würde sich beim Lesen am fremden Rechner anmelden. POSIX-Pfade gelten nur außerhalb
@@ -254,7 +253,8 @@ function resolveProfile(id: ProfileId, u: UserValues): ProfileSettings {
   const telemetry: TelemetrySettings = { source: u.source ?? def.telemetry.source };
   if (def.telemetry.grpc) {
     const g = def.telemetry.grpc;
-    telemetry.grpc = { port: u.port ?? g.port, passphraseAuto: u.passphraseAuto ?? g.passphraseAuto, gameDir: u.gameDir ?? g.gameDir };
+    telemetry.grpc = { port: u.port ?? g.port, passphraseAuto: u.passphraseAuto ?? g.passphraseAuto };
+    if (u.gameDir !== undefined) telemetry.grpc.gameDir = u.gameDir;
     if (u.passphrase !== undefined) telemetry.grpc.passphrase = u.passphrase;
   }
   const controls: ProfileSettings['modules']['controls'] = { telemetry };
@@ -266,7 +266,7 @@ function resolveProfile(id: ProfileId, u: UserValues): ProfileSettings {
 /** Telemetrie für die API: die Passphrase selbst geht nie hinaus, nur ob eine gesetzt ist. */
 function telemetryView(t: TelemetrySettings): TelemetrySettingsView {
   const out: TelemetrySettingsView = { source: t.source };
-  if (t.grpc) out.grpc = { port: t.grpc.port, passphraseSet: t.grpc.passphrase !== undefined, passphraseAuto: t.grpc.passphraseAuto, gameDir: t.grpc.gameDir };
+  if (t.grpc) out.grpc = { port: t.grpc.port, passphraseSet: t.grpc.passphrase !== undefined, passphraseAuto: t.grpc.passphraseAuto, gameDir: t.grpc.gameDir ?? null };
   return out;
 }
 

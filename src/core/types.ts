@@ -131,17 +131,18 @@ export type TelemetrySourceKind = 'off' | 'grpc';
 export const DEFAULT_GRPC_PORT = 2942;
 /** idle: seit 2 s kein Bild; stale: Bilder kommen, aber die Bildnummer steht seit 5 s (nur im Spiel ohne Menü). */
 export type TelemetryStatus = 'off' | 'searching' | 'connected' | 'idle' | 'stale' | 'error';
-/** Standard-Ordner des PTU-Kanals (Standardinstallation); darunter liegt das Spielprofil mit der Telemetrie-Passphrase. */
-export const DEFAULT_PTU_GAME_DIR = 'C:\\Program Files\\Roberts Space Industries\\StarCitizen\\PTU';
 /** gRPC-Telemetrie eines Profils, wie sie gilt (Standardwerte mit Nutzerwerten überlagert). */
 export interface GrpcSettings {
   port: number;
   /** Eigene Telemetrie-Passphrase (im Spiel unter Optionen > Comms). Geheim: nie in API-Antworten oder Logs. */
   passphrase?: string;
-  /** Passphrase automatisch aus dem Spielprofil lesen, wenn keine eigene gesetzt ist. */
+  /** Passphrase automatisch aus dem Spielprofil lesen, wenn eine eigene fehlt oder das Spiel sie ablehnt. */
   passphraseAuto: boolean;
-  /** Ordner des Spielkanals (z. B. ...\StarCitizen\PTU), darunter USER\Client\<id>\Profiles\default\attributes.xml. */
-  gameDir: string;
+  /**
+   * Vom Nutzer gesetzter Ordner des Spielkanals (z. B. ...\StarCitizen\LIVE), darunter
+   * USER\Client\<id>\Profiles\default\attributes.xml. Fehlt er, sucht ihn das Tool selbst.
+   */
+  gameDir?: string;
 }
 export interface TelemetrySettings {
   source: TelemetrySourceKind;
@@ -152,7 +153,8 @@ export interface GrpcSettingsView {
   port: number;
   passphraseSet: boolean;
   passphraseAuto: boolean;
-  gameDir: string;
+  /** null: automatisch suchen. */
+  gameDir: string | null;
 }
 export interface TelemetrySettingsView {
   source: TelemetrySourceKind;
@@ -166,6 +168,8 @@ export interface TelemetrySnapshot {
   source: TelemetrySourceKind;
   status: TelemetryStatus;
   reason?: string;
+  /** Hinweis zusätzlich zum Status, z. B. welcher Schalter für Befehle im Spiel fehlt. */
+  notice?: string;
   /** Normfelder aus controls/telemetry/model.ts, fehlend = unbekannt. */
   state: Record<string, unknown>;
   /** Alter des letzten Frames beim Erstellen der Nachricht. */
@@ -255,7 +259,7 @@ export interface ProfilePatch {
   modules?: {
     controls?: {
       driver?: unknown;
-      /** grpc.passphrase: Text setzt, null oder "" löscht. grpc.gameDir: null oder "" setzt auf den Standard zurück. */
+      /** grpc.passphrase: Text setzt, null oder "" löscht. grpc.gameDir: null oder "" heißt automatisch suchen. */
       telemetry?: { source?: unknown; grpc?: { port?: unknown; passphrase?: unknown; passphraseAuto?: unknown; gameDir?: unknown } };
     };
   };

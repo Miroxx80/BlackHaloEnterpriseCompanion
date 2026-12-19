@@ -20,6 +20,7 @@ export const OFFICIAL_ACTIONS = official.actions.map((name) => ({ action_name: n
  * ergibt wie im Spiel HOLD_NOT_ALLOWED, ohne dass trigger läuft; triggers enthält jede Anfrage, auch diese.
  * passphrase: erwartete Passphrase. Gesetzt -> jeder Aufruf braucht "authorization: Bearer <passphrase>",
  * sonst UNAUTHENTICATED (wie das Spiel). undefined -> keine Prüfung.
+ * silent: wie das Spiel mit ausgeschalteter Telemetrie. Der Stream wird angenommen, es kommen aber weder Bilder noch Fehler.
  * failWith: gRPC-Code, mit dem jeder Aufruf scheitert (z. B. RESOURCE_EXHAUSTED); null -> normal antworten.
  */
 export async function startFakeGame({
@@ -32,6 +33,7 @@ export async function startFakeGame({
   implement = ['TelemetryStream', 'TriggerGameAction', 'ListTriggerableActions'],
   passphrase,
   failWith = null,
+  silent = false,
 } = {}) {
   const def = protoLoader.loadSync('sc/game/telemetry/v1/api.proto', {
     keepCase: true, enums: String, longs: Number, defaults: false, oneofs: false, includeDirs: [BUNDLED_PROTO],
@@ -45,6 +47,8 @@ export async function startFakeGame({
   const streams = new Set();
   let expected = passphrase;
   let fail = failWith;
+  let quiet = silent;
+  let offered = actions;
   const impl = {};
 
   /** null = erlaubt, sonst Fehlerobjekt für den Aufrufer. */
@@ -62,7 +66,7 @@ export async function startFakeGame({
       const denied = check('TelemetryStream', call);
       if (denied) { call.emit('error', denied); return; }
       let i = 0;
-      const timer = setInterval(() => call.write(frame(i++)), intervalMs);
+      const timer = setInterval(() => { if (!quiet) call.write(frame(i++)); }, intervalMs);
       timers.add(timer);
       streams.add(call);
       const done = () => { clearInterval(timer); timers.delete(timer); streams.delete(call); };
@@ -77,7 +81,7 @@ export async function startFakeGame({
       if (denied) { cb(denied); return; }
       const { action_name: name, hold_ms: holdMs } = call.request;
       triggers.push(call.request);
-      const known = actions.find((a) => a.action_name === name) ?? OFFICIAL_ACTIONS.find((a) => a.action_name === name);
+      const known = offered.find((a) => a.action_name === name) ?? OFFICIAL_ACTIONS.find((a) => a.action_name === name);
       const answer = () => (holdMs > 0 && known?.holdable === false ? { status: 'TRIGGER_GAME_ACTION_STATUS_HOLD_NOT_ALLOWED' } : trigger(call.request));
       if (delayMs > 0) setTimeout(() => cb(null, answer()), delayMs);
       else cb(null, answer());
@@ -87,7 +91,7 @@ export async function startFakeGame({
     impl.ListTriggerableActions = (call, cb) => {
       const denied = check('ListTriggerableActions', call);
       if (denied) { cb(denied); return; }
-      cb(null, { actions });
+      cb(null, { actions: offered });
     };
   }
   const server = new grpc.Server();
@@ -108,6 +112,11 @@ export async function startFakeGame({
       }
     },
     setFailWith(code) { fail = code; },
+    /** Telemetrie im Spiel aus- oder einschalten; offene Streams bleiben dabei offen. */
+    setSilent(on) { quiet = on; },
+    setActions(next) { offered = next; },
+    /** Zurzeit offene Streams. */
+    openStreams: () => streams.size,
     async close() {
       for (const t of timers) clearInterval(t);
       timers.clear();

@@ -17,6 +17,8 @@ export interface InputDriver {
   /** Aktionsname -> verfügbar; null = noch unbekannt. Nur game-action. */
   availability?(): Record<string, boolean> | null;
   onAvailability?(fn: () => void): () => void;
+  /** Nimmt das Spiel keine Befehle an: was dort einzuschalten ist, sonst null. Einen Wechsel meldet onAvailability. */
+  notice?(): string | null;
   stop?(): void | Promise<void>;
 }
 

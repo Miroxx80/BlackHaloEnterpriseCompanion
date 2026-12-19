@@ -788,6 +788,8 @@ body.offline .look-sample:nth-child(2) { display: none; }
 .tm-status.is-ok .led { background: var(--ok); }
 .tm-status.is-warn { color: var(--warn); }
 .tm-status.is-warn .led { background: var(--warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 22%, transparent); }
+/* Hinweise nennen Schalter und Zeilen der user.cfg: Schreibweise lassen */
+.tm-status:is(.is-warn, .is-bad) { text-transform: none; letter-spacing: .03em; }
 .tm-status.is-bad { color: var(--bad); }
 .tm-status.is-bad .led { background: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 22%, transparent); }
 .inst-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }

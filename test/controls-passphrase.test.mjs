@@ -1,11 +1,11 @@
-// Telemetrie-Passphrase: eigene Eingabe vor dem Spielprofil, Lesen der attributes.xml (neueste Datei gewinnt).
+// Telemetrie-Passphrase: Lesen der attributes.xml (neueste Datei gewinnt).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parsePassphraseXml, resolvePassphrase, findProfileFiles } from '../dist/modules/controls/game/passphrase.js';
+import { parsePassphraseXml, readProfilePassphrase, findProfileFiles } from '../dist/modules/controls/game/passphrase.js';
 
 const FIX = fileURLToPath(new URL('./fixtures/passphrase/', import.meta.url));
 const fixture = (name) => readFileSync(join(FIX, name), 'utf8');
@@ -62,25 +62,17 @@ test('Parser: ungültiger Wert (Nicht-ASCII, zu lang, unbekannte Entität) -> un
   assert.equal(parsePassphraseXml(attrs(row('&#xE9;'))), undefined);
 });
 
-test('resolvePassphrase: eigene Eingabe geht vor (auch ohne autoRead)', async () => {
-  const root = channel([['0', fixture('valid.xml'), 0]]);
-  assert.equal(await resolvePassphrase({ configured: 'eigene-pass', autoRead: true, profileDir: root }), 'eigene-pass');
-  assert.equal(await resolvePassphrase({ configured: 'eigene-pass', autoRead: false, profileDir: root }), 'eigene-pass');
+test('readProfilePassphrase: aus dem Spielprofil', async () => {
+  assert.equal(await readProfilePassphrase(channel([['0', fixture('valid.xml'), 0]])), 'fixture-pass-0001');
 });
 
-test('resolvePassphrase: autoRead aus -> undefined; an -> aus dem Spielprofil', async () => {
-  const root = channel([['0', fixture('valid.xml'), 0]]);
-  assert.equal(await resolvePassphrase({ autoRead: false, profileDir: root }), undefined);
-  assert.equal(await resolvePassphrase({ autoRead: true, profileDir: root }), 'fixture-pass-0001');
-});
-
-test('resolvePassphrase: neueste Datei gewinnt; fehlt dort die Passphrase, gilt die nächstältere', async () => {
+test('readProfilePassphrase: neueste Datei gewinnt; fehlt dort die Passphrase, gilt die nächstältere', async () => {
   const root = channel([
     ['0', attrs(row('alte-pass')), 600],
     ['1', attrs(row('neue-pass')), 10],
     ['2', attrs(row('mittlere-pass')), 300],
   ]);
-  assert.equal(await resolvePassphrase({ autoRead: true, profileDir: root }), 'neue-pass');
+  assert.equal(await readProfilePassphrase(root), 'neue-pass');
   const files = await findProfileFiles(root);
   assert.deepEqual(files.map((f) => f.split(/[\\/]/).at(-4)), ['1', '2', '0']);
 
@@ -89,28 +81,26 @@ test('resolvePassphrase: neueste Datei gewinnt; fehlt dort die Passphrase, gilt 
     ['1', fixture('missing.xml'), 10],
     ['2', fixture('broken.xml'), 5],
   ]);
-  assert.equal(await resolvePassphrase({ autoRead: true, profileDir: fallback }), 'alte-pass');
+  assert.equal(await readProfilePassphrase(fallback), 'alte-pass');
 });
 
-test('resolvePassphrase: Ordnernamen ohne Rücksicht auf Groß-/Kleinschreibung, andere Profile zählen nicht', async () => {
+test('readProfilePassphrase: Ordnernamen ohne Rücksicht auf Groß-/Kleinschreibung, andere Profile zählen nicht', async () => {
   const root = channel([
     ['0', attrs(row('klein-pass')), 10, ['user', 'client', 'profiles', 'Default']],
   ]);
-  assert.equal(await resolvePassphrase({ autoRead: true, profileDir: root }), 'klein-pass');
+  assert.equal(await readProfilePassphrase(root), 'klein-pass');
   const other = channel([['0', attrs(row('anderes-profil')), 0, ['USER', 'Client', 'Profiles', 'other']]]);
-  assert.equal(await resolvePassphrase({ autoRead: true, profileDir: other }), undefined);
+  assert.equal(await readProfilePassphrase(other), undefined);
 });
 
-test('resolvePassphrase: fehlende oder kaputte Dateien -> undefined, keine Exception', async () => {
+test('readProfilePassphrase: fehlende oder kaputte Dateien -> undefined, keine Exception', async () => {
   const missingDir = join(tmpdir(), 'bh-pass-gibtsnicht-' + process.pid);
-  assert.equal(await resolvePassphrase({ autoRead: true, profileDir: missingDir }), undefined);
-  assert.equal(await resolvePassphrase({ autoRead: true, profileDir: channel([]) }), undefined);
-  assert.equal(await resolvePassphrase({ autoRead: true, profileDir: channel([['0', fixture('broken.xml'), 0]]) }), undefined);
-  assert.equal(await resolvePassphrase({ autoRead: true, profileDir: channel([['0', fixture('missing.xml'), 0]]) }), undefined);
+  assert.equal(await readProfilePassphrase(missingDir), undefined);
+  assert.equal(await readProfilePassphrase(channel([])), undefined);
+  assert.equal(await readProfilePassphrase(channel([['0', fixture('broken.xml'), 0]])), undefined);
+  assert.equal(await readProfilePassphrase(channel([['0', fixture('missing.xml'), 0]])), undefined);
   // attributes.xml ist ein Ordner
   const root = mkdtempSync(join(tmpdir(), 'bh-pass-'));
   mkdirSync(join(root, 'USER', 'Client', '0', 'Profiles', 'default', 'attributes.xml'), { recursive: true });
-  assert.equal(await resolvePassphrase({ autoRead: true, profileDir: root }), undefined);
-  // ungültige eigene Eingabe zählt nicht: dann das Spielprofil
-  assert.equal(await resolvePassphrase({ configured: ' rand ', autoRead: true, profileDir: channel([['0', fixture('valid.xml'), 0]]) }), 'fixture-pass-0001');
+  assert.equal(await readProfilePassphrase(root), undefined);
 });

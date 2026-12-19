@@ -1,7 +1,7 @@
 import type { Logger } from '../../../core/types.js';
 import { LoopbackError } from '../game/loopback.js';
 import {
-  NO_PASSPHRASE_HINT, RESOURCE_EXHAUSTED_REASON, RESOURCE_EXHAUSTED_WAIT_MS, UNAUTHENTICATED_REASON, UNIMPLEMENTED_REASON,
+  ACTIONS_OFF_REASON, RESOURCE_EXHAUSTED_REASON, RESOURCE_EXHAUSTED_WAIT_MS, UNAUTHENTICATED_REASON, UNIMPLEMENTED_REASON, UNREACHABLE_HINT,
 } from '../game/messages.js';
 import { SchemaError } from '../game/schema.js';
 import { backoffMs } from '../game/backoff.js';
@@ -22,7 +22,9 @@ const TRIGGER_MESSAGES: Record<'UNKNOWN_ACTION' | 'MAP_INACTIVE' | 'RATE_LIMITED
   FILTERED: 'Das Spiel blockiert die Aktion gerade (z. B. Menü offen).',
 };
 
-const UNREACHABLE = `Spiel nicht erreichbar: Läuft Star Citizen (PTU) mit eingeschalteter Telemetrie? ${NO_PASSPHRASE_HINT}`;
+const UNREACHABLE = `Spiel nicht erreichbar: ${UNREACHABLE_HINT}`;
+/** Leere Liste: Befehle sind im Spiel aus. Öfter nachsehen, damit das Einschalten bald wirkt. */
+const EMPTY_REFRESH_MS = 5000;
 const GRPC_DEADLINE_EXCEEDED = 4;
 const GRPC_RESOURCE_EXHAUSTED = 8;
 const GRPC_UNAUTHENTICATED = 16;
@@ -34,6 +36,7 @@ export function createGameActionDriver(opts: { log: Logger; transport: ActionTra
   const refreshMs = opts.refreshMs ?? 30000;
   const backoff = opts.backoff ?? backoffMs;
   let avail: Record<string, boolean> | null = null;
+  const actionsOff = (): boolean => avail !== null && Object.keys(avail).length === 0;
   /** Haltbar laut Spiel (letzte Liste, bleibt bei deren Ausfall gültig). Kein Eintrag: unbekannt. */
   const holdable = new Map<string, boolean>();
   const listeners = new Set<() => void>();
@@ -71,8 +74,10 @@ export function createGameActionDriver(opts: { log: Logger; transport: ActionTra
         next[a.name] = !isBlockedAction(a.name);
         holdable.set(a.name, a.holdable);
       }
+      const wasOff = actionsOff();
       setAvail(next);
-      schedule(refreshMs);
+      if (actionsOff() && !wasOff) log.warn(ACTIONS_OFF_REASON);
+      schedule(actionsOff() ? Math.min(refreshMs, EMPTY_REFRESH_MS) : refreshMs);
     } catch (err) {
       if (stopped) return;
       log.debug(`Aktionsliste nicht abrufbar: ${(err as Error).message}`);
@@ -96,6 +101,7 @@ export function createGameActionDriver(opts: { log: Logger; transport: ActionTra
     if (code === GRPC_UNIMPLEMENTED) return new ActionError(UNIMPLEMENTED_REASON, 409);
     if (code === GRPC_UNAUTHENTICATED) return new ActionError(UNAUTHENTICATED_REASON, 409);
     if (code === GRPC_RESOURCE_EXHAUSTED) return new ActionError(RESOURCE_EXHAUSTED_REASON, 429);
+    if (typeof code === 'number' && actionsOff()) return new ActionError(ACTIONS_OFF_REASON, 409);
     if (typeof code === 'number') return new ActionError(`Das Spiel hat den Befehl abgelehnt (Code ${code}).`, 409);
     return err;
   }
@@ -138,6 +144,7 @@ export function createGameActionDriver(opts: { log: Logger; transport: ActionTra
       }
       const res = holdMs ? await trigger(action, holdMs) : await send(action);
       if (res.status === 'OK') return;
+      if (actionsOff()) throw new ActionError(ACTIONS_OFF_REASON, 409);
       if (res.status === 'UNKNOWN_ACTION') void refresh();
       if (Object.prototype.hasOwnProperty.call(TRIGGER_MESSAGES, res.status)) {
         const known = res.status as keyof typeof TRIGGER_MESSAGES;
@@ -145,7 +152,9 @@ export function createGameActionDriver(opts: { log: Logger; transport: ActionTra
       }
       throw new ActionError(`Unbekannte Antwort vom Spiel (${res.status}).`, 409);
     },
-    availability: () => (avail ? { ...avail } : null),
+    // Leere Liste: nichts über einzelne Knöpfe sagen, notice und ein Druck nennen den Grund
+    availability: () => (avail && !actionsOff() ? { ...avail } : null),
+    notice: () => (actionsOff() ? ACTIONS_OFF_REASON : null),
     onAvailability(fn) {
       listeners.add(fn);
       return () => { listeners.delete(fn); };

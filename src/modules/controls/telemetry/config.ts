@@ -11,9 +11,9 @@ export interface TelemetryConfig {
    * Nie loggen oder in Meldungen ausgeben.
    */
   passphrase?: string;
-  /** Ohne eigene Passphrase die aus dem Spielprofil lesen (grpc.passphraseAuto, Standard an). */
+  /** Passphrase aus dem Spielprofil lesen, wenn eine eigene fehlt oder abgelehnt wird (grpc.passphraseAuto, Standard an). */
   passphraseAuto: boolean;
-  /** Kanalordner des Spiels mit USER\Client\…\attributes.xml (grpc.gameDir); fehlt er, gilt der PTU-Standard. */
+  /** Kanalordner des Spiels mit USER\Client\…\attributes.xml (grpc.gameDir); fehlt er, sucht ihn das Tool selbst. */
   gameDir?: string;
 }
 

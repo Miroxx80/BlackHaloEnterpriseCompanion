@@ -51,7 +51,7 @@ const EXPERIMENTAL_TEXT = 'Achtung: Experimentelle Funktionen befinden sich in d
 
 const ALL_PACKS = ['standard', 'starstrings'];
 const PASSPHRASE_MAX = 128;
-const PASSPHRASE_HINT = 'Steht im Spiel unter Optionen > Comms. Eine eigene Eingabe geht vor dem Spielprofil.';
+const PASSPHRASE_HINT = 'Steht im Spiel unter Optionen > Comms. Eine eigene Eingabe geht vor; lehnt das Spiel sie ab, gilt die aus dem Spielprofil.';
 /** Wie im Server: 1 bis 128 druckbare ASCII-Zeichen (Rand-Leerzeichen entfernt die Seite vorher). */
 const validPassphrase = (v) => v.length >= 1 && v.length <= PASSPHRASE_MAX && /^[\x20-\x7e]+$/.test(v);
 
@@ -208,6 +208,7 @@ export function mount(root, api) {
       type: 'text',
       spellcheck: 'false',
       value: g.gameDir ?? '',
+      placeholder: 'automatisch',
       'aria-label': `Spielordner ${name}`,
     });
     dir.addEventListener('change', () => {
@@ -219,7 +220,7 @@ export function mount(root, api) {
       row('Telemetrie-Passphrase', PASSPHRASE_HINT, el('div', { class: 'st-pass' }, input, clear)),
       row(
         'Automatisch aus dem Spielprofil lesen',
-        'Ohne eigene Eingabe liest das Tool die Passphrase beim Start aus dem Spielprofil.',
+        'Das Tool liest die Passphrase aus dem Spielprofil, wenn keine eigene eingetragen ist oder das Spiel sie ablehnt.',
         seg(
           `Passphrase automatisch lesen ${name}`,
           [
@@ -230,7 +231,7 @@ export function mount(root, api) {
           (v) => saveTo({ modules: { controls: { telemetry: { grpc: { passphraseAuto: v } } } } }),
         ),
       ),
-      row('Spielordner', 'Ordner des Spielkanals, darin liegt das Spielprofil. Leer: Standardinstallation.', dir),
+      row('Spielordner', 'Ordner des Spielkanals (z. B. LIVE), darin liegt das Spielprofil. Leer: Das Tool findet ihn automatisch.', dir),
     ];
   }
 

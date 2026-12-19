@@ -72,13 +72,13 @@ test('gRPC-Quelle: Spiel startet später -> verbindet von selbst', async () => {
   await src.stop(); client.close(); await game.close();
 });
 
-test('gRPC-Quelle: Dienst nicht aktiv (UNIMPLEMENTED) -> error mit user.cfg-Hinweis', async () => {
+test('gRPC-Quelle: Dienst nicht aktiv (UNIMPLEMENTED) -> error mit Hinweis auf den Schalter', async () => {
   const game = await startFakeGame({ implement: ['ListTriggerableActions'] });
   const client = createGameClient({ protoDir: FIXTURE_PROTO, host: '127.0.0.1', port: game.port });
   const src = createGrpcSource({ client, log: silentLog, backoff: () => 30 });
   const stats = []; src.start(() => {}, (s) => stats.push(s));
   await until(() => stats.at(-1)?.status === 'error');
-  assert.match(stats.at(-1).reason, /Telemetrie im Spiel nicht aktiv: user\.cfg prüfen/);
+  assert.match(stats.at(-1).reason, /Telemetrie im Spiel nicht aktiv: .*„Game Telemetry“ auf „Yes“.*server\.game\.telemetry\.enabled = 1/);
   await src.stop(); client.close(); await game.close();
 });
 

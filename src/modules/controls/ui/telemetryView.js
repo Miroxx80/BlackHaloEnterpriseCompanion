@@ -120,7 +120,10 @@ export function statusLine(snapshot) {
   const game = gameLabel(snapshot?.state);
   const withGame = (text) => (game ? `${text} · ${game}` : text);
   switch (snapshot?.status) {
-    case 'connected': return { text: withGame(`Telemetrie verbunden · ${NF0.format(snapshot.hz ?? 0)} Hz`), tone: 'ok' };
+    case 'connected': {
+      const text = withGame(`Telemetrie verbunden · ${NF0.format(snapshot.hz ?? 0)} Hz`);
+      return snapshot.notice ? { text: `${text} · ${snapshot.notice}`, tone: 'warn' } : { text, tone: 'ok' };
+    }
     case 'stale': return { text: withGame(`Telemetrie eingefroren: ${reason}`), tone: 'warn' };
     case 'idle': return { text: `Telemetrie: ${reason}`, tone: 'warn' };
     case 'searching': return { text: `Telemetrie sucht: ${reason}`, tone: 'warn' };

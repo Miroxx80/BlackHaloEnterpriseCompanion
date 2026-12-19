@@ -1,10 +1,9 @@
-// Telemetrie-Passphrase für die gRPC-Verbindung zum Spiel: eigene Eingabe aus den Einstellungen, sonst aus dem
-// Spielprofil gelesen. Das Spiel legt sie in USER\Client\<id>\Profiles\default\attributes.xml ab, als
+// Telemetrie-Passphrase für die gRPC-Verbindung zum Spiel aus dem Spielprofil lesen. Das Spiel legt sie in
+// USER\Client\<id>\Profiles\default\attributes.xml ab, als
 // <Attr name="GameTelemetryPassphrase" value="..."/> (wie das offizielle StarDeck-Plugin sie findet).
 // Die Passphrase ist geheim: Diese Datei loggt nichts und wirft nie.
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { DEFAULT_PTU_GAME_DIR } from '../../../core/types.js';
 import { isValidPassphrase } from '../../../core/settings.js';
 
 const PASSPHRASE_ATTRIBUTE = 'GameTelemetryPassphrase';
@@ -116,28 +115,19 @@ export async function findProfileFiles(profileDir: string): Promise<string[]> {
 }
 
 /**
- * Passphrase, mit der Controls sich beim Spiel anmeldet:
- * - eigene Eingabe (configured) geht immer vor;
- * - sonst, wenn autoRead an ist, aus dem Spielprofil unter profileDir (Standard: PTU-Standardinstallation). Die zuletzt
- *   geänderte attributes.xml gewinnt; fehlt dort die Passphrase, gilt die nächstältere.
- * Nichts gefunden oder Dateien fehlen/kaputt -> undefined. Wirft nie und loggt nichts.
+ * Passphrase aus dem Spielprofil unter profileDir. Die zuletzt geänderte attributes.xml gewinnt; fehlt dort die
+ * Passphrase, gilt die nächstältere. Nichts gefunden oder Dateien fehlen/kaputt -> undefined. Wirft nie und loggt nichts.
  */
-export async function resolvePassphrase(opts: { configured?: string; autoRead: boolean; profileDir?: string }): Promise<string | undefined> {
-  try {
-    if (opts.configured !== undefined && isValidPassphrase(opts.configured)) return opts.configured;
-    if (!opts.autoRead) return undefined;
-    for (const file of await findProfileFiles(opts.profileDir ?? DEFAULT_PTU_GAME_DIR)) {
-      let xml: string;
-      try {
-        xml = await readFile(file, 'utf8');
-      } catch {
-        continue;
-      }
-      const found = parsePassphraseXml(xml);
-      if (found !== undefined) return found;
+export async function readProfilePassphrase(profileDir: string): Promise<string | undefined> {
+  for (const file of await findProfileFiles(profileDir)) {
+    let xml: string;
+    try {
+      xml = await readFile(file, 'utf8');
+    } catch {
+      continue;
     }
-    return undefined;
-  } catch {
-    return undefined;
+    const found = parsePassphraseXml(xml);
+    if (found !== undefined) return found;
   }
+  return undefined;
 }

@@ -11,6 +11,8 @@ interface TelemetryHub {
   start(): void;
   stop(): Promise<void>;
   snapshot(): TelemetrySnapshot;
+  /** Hinweis zusätzlich zum Status (z. B. Befehle im Spiel aus), null = keiner. Geht sofort an die Clients. */
+  setNotice(text: string | null): void;
   onChange(fn: (s: TelemetrySnapshot) => void): () => void;
 }
 
@@ -38,6 +40,7 @@ export function createTelemetryHub(opts: {
   let frames: number[] = [];
   let timer: NodeJS.Timeout | null = null;
   let stopped = false;
+  let notice: string | null = null;
 
   function hz(t: number): number {
     frames = frames.filter((f) => t - f < 1000);
@@ -58,6 +61,7 @@ export function createTelemetryHub(opts: {
       ship,
     };
     if (info.reason !== undefined) snap.reason = info.reason;
+    if (notice !== null) snap.notice = notice;
     return snap;
   }
 
@@ -152,6 +156,12 @@ export function createTelemetryHub(opts: {
       try { await source?.stop(); } catch (err) { log.warn('Telemetrie-Quelle beenden fehlgeschlagen:', err); }
     },
     snapshot,
+    setNotice(text) {
+      if (off || stopped || text === notice) return;
+      notice = text;
+      throttle.reset();
+      flush();
+    },
     onChange(fn) {
       listeners.add(fn);
       return () => { listeners.delete(fn); };

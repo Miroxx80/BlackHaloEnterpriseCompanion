@@ -12,13 +12,16 @@ export const BLOCKED_PORTS = new Set([
 
 const ATTEMPTS = 10;
 
+/** Standard für Tests: kein laufendes Spiel und keine Laufwerke, damit nie ein echtes Spielprofil gelesen wird. */
+const NO_GAME = { runningExe: async () => null, fixedDrives: async () => [] };
+
 /**
  * Wie startApp aus dist. onRetry: vor jedem Neustart, z. B. um Mitgeschnittenes zu leeren.
  * startOnce nur zum Prüfen dieses Helfers (test/smoke.test.mjs).
  */
 export async function startApp(options, { onRetry, startOnce = start } = {}) {
   for (let i = 0; i < ATTEMPTS; i++) {
-    const app = await startOnce(options);
+    const app = await startOnce({ ...options, services: { 'controls.gameLocator': NO_GAME, ...options?.services } });
     if (!BLOCKED_PORTS.has(app.port)) return app;
     await app.stop();
     onRetry?.();

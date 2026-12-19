@@ -203,7 +203,7 @@ Gespeichert wird auf dem PC in `%APPDATA%\BlackHalo\data\controls\` (bei `npm st
 - **Gesperrte Kombinationen:** Alt+Tab, Alt+Esc, Alt+F4, Alt+Leertaste, Strg+Esc, Strg+Umschalt+Esc und Strg+Alt+Entf (auch mit rechter Alt-/Strg-Taste). Windows verarbeitet sie selbst statt Star Citizen. „Fertig“ meldet den Grund und speichert nicht.
 - **Treiber:** Unter LIVE sendet das Tool Tasten (`keys`). Unter PTU ist `game-action` der Standard: Befehle gehen über die Schnittstelle des Spiels, keine Tasten. Umschalten unter „Einstellungen“ im Kasten PTU. Es gibt **kein Ausweichen**: Ist das Spiel mit `game-action` nicht erreichbar, kommt eine Meldung, es werden nie ersatzweise Tasten gesendet. Ein Knopf ohne Spiel-Aktion lässt sich mit `game-action` nicht auslösen.
 - **Gesperrte Aktionen:** `v_eject`, `v_emergency_exit`, `v_self_destruct`, `v_jettison_volatile_cargo` (Fracht abwerfen, lässt sich nicht rückgängig machen) und jeder Name, der `eject`, `self_destruct`, `emergency_exit` oder `jettison_volatile_cargo` enthält, egal ob groß oder klein geschrieben. Die Sperre ist fest im Programm und gilt für jeden Treiber; „Fertig“ meldet sie und speichert nicht.
-- **„nicht verfügbar“ am Knopf:** Das Spiel bietet die Aktion nicht an (Spielversion geändert oder Name falsch).
+- **„nicht verfügbar“ am Knopf:** Das Spiel bietet die Aktion nicht an (Spielversion geändert oder Name falsch). Bietet es gar keine an, sind Befehle im Spiel ausgeschaltet; dann nennt die Statuszeile den Schalter (siehe [Telemetrie](#telemetrie-sc-50)).
 
 **So kommt der Tastendruck an:** Vor jedem Druck prüft das Tool, ob Star Citizen im Vordergrund ist, und holt es notfalls nach vorn (auch aus der Minimierung). Gelingt das nicht oder läuft es nicht, wird **nichts** gesendet, und die Oberfläche zeigt eine Meldung. Tasten landen nie in einem anderen Fenster. Mehrere Drücke laufen strikt nacheinander. Mehr als 5 wartende werden abgelehnt.
 
@@ -351,39 +351,45 @@ Bis 0.3.7 stand der Controls-Schalter je Profil (Standard LIVE aus, PTU an). Bei
 Die Kästen **PU (LIVE)** und **PTU** enthalten die Optionen je Profil:
 
 - **Sprachpaket:** Standard oder StarStrings. StarStrings gibt es nur für LIVE, unter PTU ist es gesperrt.
-- **Controls-Treiber, Telemetrie-Quelle und Port:** erscheinen, wenn das Profil mehrere Möglichkeiten hat (PTU). Telemetrie-Quelle ist **Aus** oder **gRPC** (Standard unter PTU); den Port und die Felder **Telemetrie-Passphrase**, **Automatisch aus dem Spielprofil lesen** und **Spielordner** gibt es nur bei gRPC (siehe [Telemetrie](#telemetrie-ptu-50)). Die frühere Quelle „Test“ gibt es nicht mehr, wer sie gewählt hatte, bekommt wieder den Standard (gRPC). **Achtung:** Mit dem Treiber „game-action“ gehen Befehle dann wieder ans Spiel statt nur ins Protokoll (das Log sagt es beim Start).
+- **Controls-Treiber, Telemetrie-Quelle und Port:** erscheinen, wenn das Profil mehrere Möglichkeiten hat (PTU). Telemetrie-Quelle ist **Aus** oder **gRPC** (Standard unter PTU); den Port und die Felder **Telemetrie-Passphrase**, **Automatisch aus dem Spielprofil lesen** und **Spielordner** gibt es nur bei gRPC (siehe [Telemetrie](#telemetrie-sc-50)). Die frühere Quelle „Test“ gibt es nicht mehr, wer sie gewählt hatte, bekommt wieder den Standard (gRPC). **Achtung:** Mit dem Treiber „game-action“ gehen Befehle dann wieder ans Spiel statt nur ins Protokoll (das Log sagt es beim Start).
 
 Modul-Schalter, Treiber und Telemetrie wirken erst nach einem Neustart (der Schalter für experimentelle Funktionen nicht). Schaltet man ein Modul ein oder aus oder ändert Treiber oder Telemetrie am laufenden Profil, startet das Tool dafür kurz von selbst neu.
 
 Die Einstellungen gelten für alle Geräte und bleiben nach Neustart und Update erhalten (`data\core\settings.json`).
 
-## Telemetrie (PTU 5.0)
+## Telemetrie (SC 5.0)
 
-Unter PTU kann das Spiel seinen Zustand (Fahrwerk, Licht, Geschwindigkeit …) über eine lokale Schnittstelle melden. Das Tool zeigt diese Werte nur an, es steuert damit nichts.
+Ab Star Citizen 5.0 kann das Spiel seinen Zustand (Fahrwerk, Licht, Geschwindigkeit …) über eine lokale Schnittstelle melden, in jedem Kanal (LIVE, PTU, EPTU, HOTFIX). Das Tool zeigt diese Werte nur an, es steuert damit nichts. Im Tool gehört die Telemetrie zum Profil **PTU 5.0**: Wähle es unter „Einstellungen“ auch dann, wenn du 5.0 im Kanal LIVE spielst.
 
-1. **Im Spiel einschalten:** Lege im Spielordner (Standard `C:\Program Files\Roberts Space Industries\StarCitizen\PTU`) eine Datei `user.cfg` an oder ergänze sie:
+1. **Im Spiel einschalten:** Im Spiel **Optionen > Comms, FOIP, VR & Head Tracking** öffnen und ganz nach unten scrollen:
+   - **Game Telemetry** auf **Yes**: schaltet die Telemetrie ein. Wirkt sofort.
+   - **Game Telemetry Actions** auf **Yes**: nur nötig, wenn Knöpfe über den Treiber `game-action` Befehle ans Spiel schicken sollen.
+
+   Stattdessen geht auch die Datei `user.cfg` im Ordner des Spielkanals (z. B. `…\StarCitizen\LIVE`), anlegen oder ergänzen und das Spiel neu starten:
 
    ```
    server.game.telemetry.enabled = 1
    server.game.telemetry.trigger.actions.enabled = 1
    ```
 
-   Die erste Zeile schaltet die Telemetrie ein. Die zweite brauchst du nur, wenn Knöpfe über den Treiber `game-action` Befehle ans Spiel schicken sollen. Starte das Spiel neu. Im `Game.log` steht dann `Local services server is running on 127.0.0.1:2942`.
-2. **Passphrase:** Ohne Passphrase lässt das Spiel keine Verbindung zu. Du findest sie im Spiel unter **Optionen > Comms**. Normalerweise musst du nichts tun: Unter „Einstellungen“ im Kasten **PTU** (nur bei Quelle gRPC) steht **Automatisch aus dem Spielprofil lesen** im Standard auf **An**. Das Tool liest die Passphrase dann aus `<Spielordner>\USER\Client\*\Profiles\default\attributes.xml` (Eintrag `GameTelemetryPassphrase`). Erzeugt das Spiel eine neue Passphrase, gilt sie nach wenigen Sekunden.
-   - **Telemetrie-Passphrase:** Hier kannst du sie selbst eintragen (1 bis 128 Zeichen, nur ASCII, keine Umlaute). Eine eigene Eingabe geht immer vor dem Spielprofil. Das Feld zeigt sie nie an, nur „gesetzt“ oder „nicht gesetzt“. **Löschen** entfernt sie, dann gilt wieder das Spielprofil.
-   - **Spielordner:** Ordner des Spielkanals, in dem `USER\Client\…` liegt. Leer heißt Standard (`C:\Program Files\Roberts Space Industries\StarCitizen\PTU`). Ändern, wenn das Spiel woanders installiert ist.
+   Das Tool ändert selbst keine Spieldateien. Läuft die Schnittstelle, steht im `Game.log` `Local services server is running on 127.0.0.1:2942`.
+2. **Passphrase:** Ohne Passphrase lässt das Spiel keine Verbindung zu. Du findest sie im Spiel unter **Optionen > Comms, FOIP, VR & Head Tracking**, ganz unten. Normalerweise musst du nichts tun: Unter „Einstellungen“ im Kasten **PTU** (nur bei Quelle gRPC) steht **Automatisch aus dem Spielprofil lesen** im Standard auf **An**. Das Tool findet den Spielordner selbst und liest die Passphrase aus `<Spielordner>\USER\Client\*\Profiles\default\attributes.xml` (Eintrag `GameTelemetryPassphrase`). Erzeugt das Spiel eine neue Passphrase, gilt sie nach wenigen Sekunden.
+   - **Telemetrie-Passphrase:** Hier kannst du sie selbst eintragen (1 bis 128 Zeichen, nur ASCII, keine Umlaute). Eine eigene Eingabe geht vor. Lehnt das Spiel sie ab (z. B. weil sie veraltet ist) und ist das automatische Lesen an, nimmt das Tool die aus dem Spielprofil. Das Feld zeigt sie nie an, nur „gesetzt“ oder „nicht gesetzt“. **Löschen** entfernt sie, dann gilt wieder das Spielprofil.
+   - **Spielordner:** Ordner des Spielkanals, in dem `USER\Client\…` liegt. Leer heißt **automatisch**: Das Tool nimmt den Ordner des laufenden Spiels, egal auf welchem Laufwerk und in welchem Kanal. Läuft das Spiel nicht, sucht es auf den fest eingebauten Laufwerken unter `\Program Files\Roberts Space Industries\StarCitizen\` und `\Roberts Space Industries\StarCitizen\` nach LIVE, PTU, EPTU und HOTFIX. Ein eigener Eintrag gilt zuerst; liegt dort kein Profil mit Passphrase, sucht das Tool trotzdem selbst. Spielstart und Kanalwechsel bemerkt es ohne Neustart. Den gefundenen Ordner nennt das Log („Spielprofil mit Passphrase gefunden: …“).
    - **Speicherort:** Eine eigene Passphrase steht im Klartext in `%APPDATA%\BlackHalo\data\core\settings.json`. Das Tool schreibt sie nie ins Log und gibt sie über die Schnittstelle zu Handy und Tablet nie heraus.
 3. **Schema:** Das offizielle Telemetrie-Schema von Cloud Imperium Games (`sc.game.telemetry.v1` aus dem Star Citizen SDK 0.2.0, Spielversion 5.0.0) ist mitgeliefert, du musst nichts ablegen. Nur wenn ein neuerer Patch das Schema ändert und das Tool noch nicht aktualisiert ist: Lege die neuen `.proto`-Dateien nach `%APPDATA%\BlackHalo\data\controls\proto\` (Unterordner sind erlaubt, z. B. `sc\game\telemetry\v1\…`; bei `npm start` unter `data\controls\proto\`). Liegen dort `.proto`-Dateien, nimmt das Tool diese statt der mitgelieferten. Wieder zurück: Ordner leeren. **Nach dem Update:** Das gilt auch für `.proto`-Dateien, die du für eine frühere Version selbst abgelegt hast. Leere den Ordner und starte das Tool neu, sonst nutzt es weiter die alten Dateien.
 4. **Statusmeldungen:**
-   - „Verbinde mit 127.0.0.1:2942 …“ / „Keine Verbindung zu …“: Das Tool sucht das Spiel und versucht es mit wachsenden Pausen (1, 2, 4, 8, 16, dann 30 s) erneut. Läuft Star Citizen (PTU) und ist die Telemetrie in der `user.cfg` eingeschaltet? Dieselbe Meldung kommt auch, solange das Spiel noch **keine Passphrase** hat (im Spiel unter Optionen > Comms nachsehen).
-   - „Passphrase fehlt oder ist falsch …“: Das Spiel lehnt die Verbindung ab. Passphrase im Spiel prüfen, eigene Eingabe korrigieren oder löschen, Spielordner prüfen. Das Tool versucht es danach nur noch alle 30 s, damit das Spiel nicht sperrt.
+   - „Verbinde mit 127.0.0.1:2942 …“ / „Keine Verbindung zu …“: Das Tool sucht das Spiel und versucht es mit wachsenden Pausen (1, 2, 4, 8, 16, dann 30 s) erneut. Läuft Star Citizen (ab 5.0) und steht „Game Telemetry“ auf „Yes“ (Punkt 1)? Dieselbe Meldung kommt auch, solange das Spiel noch **keine Passphrase** hat (im Spiel unter „Optionen > Comms, FOIP, VR & Head Tracking“ nachsehen).
+   - „Mit dem Spiel verbunden, aber es sendet keine Telemetrie …“: Im Spiel ist **Game Telemetry** aus. Auf **Yes** stellen, das Tool macht von selbst weiter (sofort, spätestens nach etwa einer Minute).
+   - „Telemetrie verbunden … Das Spiel nimmt keine Befehle an …“ (auch als Meldung beim Drücken eines Knopfs): Werte kommen an, aber **Game Telemetry Actions** ist aus. Auf **Yes** stellen, nach wenigen Sekunden gehen die Knöpfe.
+   - „Passphrase fehlt oder ist falsch …“: Das Spiel lehnt die Verbindung ab. Passphrase im Spiel prüfen, eigene Eingabe korrigieren oder löschen, einen selbst eingetragenen Spielordner prüfen oder leeren. Das Tool versucht es danach nur noch alle 30 s, damit das Spiel nicht sperrt.
    - „Zu viele Fehlversuche mit der Passphrase …“: Das Spiel sperrt kurz, auch mit richtiger Passphrase. Das Tool wartet mindestens 1 s und versucht es dann von selbst erneut.
    - „Keine Schema-Datei gefunden …“ oder „Schema passt nicht …“: Die Dateien im eigenen Ordner `data\controls\proto\` sind unvollständig oder enthalten den Dienst `sc.game.telemetry.v1.GameTelemetryService` nicht. Ordner leeren (dann gilt das mitgelieferte Schema) oder richtige Dateien ablegen; das Tool prüft von selbst erneut.
-   - „Telemetrie im Spiel nicht aktiv: user.cfg prüfen …“: Das Spiel läuft, bietet den Dienst aber nicht an.
+   - „Telemetrie im Spiel nicht aktiv …“: Das Spiel läuft, bietet den Dienst aber nicht an. Siehe Punkt 1.
    - „Nur lokale Adressen erlaubt …“: Der eingestellte Host ist nicht 127.0.0.1, ::1 oder localhost. Andere Adressen lehnt das Tool immer ab.
 5. **Spielzustand und „eingefroren“:** Die Statuszeile zeigt hinter dem Status, wo du bist: **Im Spiel**, **Menü** oder **Lädt**. Kommen über 2 s keine Daten (Menü, Ladebildschirm, Spiel beendet), steht dort „Seit über 2 s keine Daten vom Spiel …“. Sendet das Spiel im Spiel (nicht im Menü, nicht beim Laden) seit 5 s dasselbe Bild, meldet die Statuszeile „Telemetrie eingefroren“. Knöpfe, Instrumente, Anzeigen und Warnlampen zeigen dann grau den letzten Wert; sobald neue Bilder kommen, ist alles wieder normal.
 6. **Nur lokal:** Die Schnittstelle bleibt auf diesem Rechner (nur 127.0.0.1). Schalte **nie** `grpc.client.server.external` ein.
-7. **Hinweis:** Cloud Imperium kann die Schnittstelle mit jedem Patch ändern oder abschalten. In manchen PTU-Builds ist die Telemetrie vom Spiel abgeschaltet, dann bleibt der Status „sucht“.
+7. **Hinweis:** Cloud Imperium kann die Schnittstelle mit jedem Patch ändern oder abschalten. In manchen Spielversionen ist die Telemetrie abgeschaltet, dann bleibt der Status „sucht“.
 
 Für die mitgelieferten Schema-Dateien gilt die Lizenz von Cloud Imperium Games (Star Citizen Developer Terms and Licence), siehe `src/modules/controls/data/proto/sc/game/telemetry/v1/LICENSE` und [README, Hinweise](../README.md#hinweise).
 

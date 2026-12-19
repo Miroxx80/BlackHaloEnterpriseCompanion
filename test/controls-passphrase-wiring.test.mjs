@@ -61,10 +61,11 @@ async function capture(fn) {
   return logged;
 }
 
-async function withApp(dataRoot, game, fn) {
+async function withApp(dataRoot, game, fn, { controls, services } = {}) {
   const app = await startApp({
     // Port nur hier (Testspiel), Passphrase und Spielordner kommen aus settings.json
-    overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock', telemetry: { grpc: { port: game.port } } } } },
+    overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock', telemetry: { grpc: { port: game.port } }, ...controls } } },
+    ...(services ? { services } : {}),
     dataRoot,
     localConfigPath: join(dataRoot, 'local.json'),
   });
@@ -152,8 +153,8 @@ test('(b) keine eigene Passphrase, gameDir mit attributes.xml -> liest das Spiel
   });
 });
 
-test('(c) falsche eigene Passphrase -> Status error mit Passphrase-Hinweis, Wert weder in Status noch Log', async () => {
-  const dataRoot = ptuRoot({ passphrase: WRONG_SECRET, gameDir: gameDirWith('valid.xml') });
+test('(c) falsche eigene Passphrase, Auto-Lesen aus -> Status error mit Passphrase-Hinweis, Wert weder in Status noch Log', async () => {
+  const dataRoot = ptuRoot({ passphrase: WRONG_SECRET, passphraseAuto: false, gameDir: gameDirWith('valid.xml') });
   await withGame(PROFILE_SECRET, async (game) => {
     const logged = await capture(() => withApp(dataRoot, game, async (app) => {
       const snap = await until(async () => {
@@ -181,5 +182,37 @@ test('(d) passphraseAuto aus -> Spielprofil wird nicht gelesen, Status error', a
     }));
     assert.ok(game.calls.length > 0);
     assert.ok(game.calls.every((c) => c.authorization === null), 'ohne Passphrase gesendet');
+  });
+});
+
+test('(e) falsche eigene Passphrase, Auto-Lesen an -> Telemetrie und Befehle nehmen die aus dem Spielprofil', async () => {
+  const dataRoot = ptuRoot({ passphrase: WRONG_SECRET, gameDir: gameDirWith('valid.xml') });
+  await withGame(PROFILE_SECRET, async (game) => {
+    game.setActions([{ action_name: 'v_lights', category: 'x', holdable: false }]);
+    const controls = { driver: 'game-action', buttons: [{ id: 'licht', label: 'Licht', key: 'l', action: 'v_lights' }] };
+    const logged = await capture(() => withApp(dataRoot, game, async (app) => {
+      await until(async () => (await telemetry(app)).status === 'connected');
+      const before = game.calls.length;
+      const r = await fetch(`http://127.0.0.1:${app.port}/api/controls/press/licht`, { method: 'POST' });
+      assert.equal(r.status, 200, await r.text());
+      assert.deepEqual(game.calls.slice(before).filter((c) => c.method === 'TriggerGameAction').map((c) => c.authorization), [`Bearer ${PROFILE_SECRET}`]);
+      assertNoSecret(await outward(app), [WRONG_SECRET, PROFILE_SECRET]);
+    }, { controls }));
+    const wrong = game.calls.filter((c) => c.authorization === `Bearer ${WRONG_SECRET}`).length;
+    assert.ok(wrong >= 1 && wrong <= 2, `falsche Passphrase höchstens einmal je Weg gesendet: ${wrong}`);
+    assertNoSecret(logged, [WRONG_SECRET, PROFILE_SECRET]);
+  });
+});
+
+test('(f) nichts eingestellt: Ordner des laufenden Spiels gefunden und verbunden, Ordner im Log, Passphrase nicht', async () => {
+  const dir = gameDirWith('valid.xml');
+  const services = { 'controls.gameLocator': { runningExe: async () => join(dir, 'Bin64', 'StarCitizen.exe'), fixedDrives: async () => [] } };
+  await withGame(PROFILE_SECRET, async (game) => {
+    const logged = await capture(() => withApp(ptuRoot({}), game, async (app) => {
+      await until(async () => (await telemetry(app)).status === 'connected');
+      assertNoSecret(await outward(app), [PROFILE_SECRET]);
+    }, { services }));
+    assert.ok(logged.some((l) => l.includes(dir)), 'Ordner im Log');
+    assertNoSecret(logged, [PROFILE_SECRET]);
   });
 });

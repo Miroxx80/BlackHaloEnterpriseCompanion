@@ -16,9 +16,14 @@ const GW_OWNER = 4;
 const GWL_EXSTYLE = -20;
 const WS_EX_TOOLWINDOW = 0x80;
 const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+const DRIVE_FIXED = 3;
 
 interface Win32 extends Omit<WindowApi, 'sleep'> {
   sendKey(key: Key, up: boolean): void;
+  /** Voller Pfad der Programmdatei zum Fenster, oder "" wenn unbekannt. */
+  processPath(hwnd: Hwnd): string;
+  /** Wurzeln der fest eingebauten Laufwerke (z. B. "C:\\"), ohne Netzwerk- und Wechsellaufwerke. */
+  fixedDrives(): string[];
 }
 
 let shared: Promise<Win32> | null = null;
@@ -59,6 +64,8 @@ async function createWin32(): Promise<Win32> {
     'bool __stdcall QueryFullProcessImageNameW(uintptr_t hProcess, uint32 flags, void *buf, _Inout_ uint32_t *size)',
   );
   const CloseHandle = kernel32.func('bool __stdcall CloseHandle(uintptr_t h)');
+  const GetLogicalDrives = kernel32.func('uint32 __stdcall GetLogicalDrives()');
+  const GetDriveTypeW = kernel32.func('uint32 __stdcall GetDriveTypeW(str16 root)');
 
   const big = (v: unknown): Hwnd => BigInt(v as number | bigint);
 
@@ -66,6 +73,22 @@ async function createWin32(): Promise<Win32> {
     const input = { type: INPUT_KEYBOARD, u: { ki: { ...ki, time: 0, dwExtraInfo: 0 } } };
     // Rückgabe 0: von Windows blockiert (z. B. anderer Desktop wie UAC-Abfrage oder Sperrbildschirm)
     if (SendInput(1, input, INPUT_SIZE) !== 1) throw new Error('Windows hat den Tastendruck abgelehnt (SendInput)');
+  }
+
+  function processPath(hwnd: Hwnd): string {
+    const pid = [0];
+    GetWindowThreadProcessId(hwnd, pid);
+    if (!pid[0]) return '';
+    const h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid[0]);
+    if (!big(h)) return '';
+    try {
+      const buf = Buffer.alloc(1024 * 2);
+      const size = [1024];
+      if (!QueryFullProcessImageNameW(h, 0, buf, size)) return '';
+      return buf.toString('utf16le', 0, size[0] * 2);
+    } finally {
+      CloseHandle(h);
+    }
   }
 
   return {
@@ -83,21 +106,17 @@ async function createWin32(): Promise<Win32> {
 
     foreground: () => big(GetForegroundWindow()),
 
+    processPath,
+
     processName(hwnd) {
-      const pid = [0];
-      GetWindowThreadProcessId(hwnd, pid);
-      if (!pid[0]) return '';
-      const h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid[0]);
-      if (!big(h)) return '';
-      try {
-        const buf = Buffer.alloc(1024 * 2);
-        const size = [1024];
-        if (!QueryFullProcessImageNameW(h, 0, buf, size)) return '';
-        const path = buf.toString('utf16le', 0, size[0] * 2);
-        return path.slice(path.lastIndexOf('\\') + 1);
-      } finally {
-        CloseHandle(h);
-      }
+      const path = processPath(hwnd);
+      return path.slice(path.lastIndexOf('\\') + 1);
+    },
+
+    fixedDrives() {
+      const mask = GetLogicalDrives();
+      const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].filter((_, i) => mask & (1 << i));
+      return letters.map((l) => `${l}:\\`).filter((root) => GetDriveTypeW(root) === DRIVE_FIXED);
     },
 
     topLevelWindows() {
