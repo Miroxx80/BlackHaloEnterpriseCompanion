@@ -59,7 +59,7 @@ function relabel(btn, text) {
 
 const filled = (input) => check(input, input.value.trim() !== '');
 /** Format wie in layout.ts; ob die Aktion gesperrt ist, prüft der Server beim Speichern. */
-const ACTION = /^[a-z][a-z0-9_]{1,63}$/;
+const ACTION = /^[A-Za-z][A-Za-z0-9_]{1,63}$/;
 const ACTION_INFO = 'dlg-action-info';
 /** Hinweis am Feld „Spiel-Aktion“ je nach Treiber. */
 const ACTION_TEXT = {
@@ -156,7 +156,7 @@ export function buttonDialog({ button: b, folders, folderId, size, templateKey, 
     function actionOk() {
       const value = actionInput.value.trim();
       const ok = check(actionInput, !value || ACTION.test(value));
-      actionHint.textContent = ok ? '' : 'Nur Kleinbuchstaben, Ziffern und _ (2 bis 64 Zeichen, vorn ein Buchstabe), z. B. v_lights';
+      actionHint.textContent = ok ? '' : 'Nur Buchstaben, Ziffern und _ (2 bis 64 Zeichen, vorn ein Buchstabe), z. B. v_lights';
       return ok;
     }
 

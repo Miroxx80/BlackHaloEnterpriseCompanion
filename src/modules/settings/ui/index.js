@@ -40,7 +40,7 @@ const SOURCE_NAMES = { off: 'Aus', grpc: 'gRPC' };
 const PACK_REASONS = { starstrings: 'StarStrings gibt es nur für LIVE' };
 /** Erklärung je Modul-Schalter (Namen kommen vom Server). */
 const MODULE_TEXTS = {
-  controls: 'Fernbedienung: Buttons am Handy oder Tablet, die Tasten an Star Citizen senden.',
+  controls: 'Fernbedienung: Buttons am Handy oder Tablet, die Befehle oder Tasten an Star Citizen senden.',
   mining: 'Stein-Scan, Radar-Signaturen und Rechner.',
   navigation: 'Quantum-Routen und Aaron Halo.',
   pairing: 'Geräte per QR-Code koppeln. Aus: Neue Geräte lassen sich nicht mehr koppeln, gekoppelte bleiben verbunden.',
@@ -169,7 +169,7 @@ export function mount(root, api) {
   }
 
   /**
-   * Telemetrie-Passphrase (nur gRPC): Der Server gibt den Wert nie heraus, nur passphraseSet. Das Feld ist deshalb nie
+   * Telemetrie-Passphrase (gilt auch für Befehle des Treibers „Spielaktion“): Der Server gibt den Wert nie heraus, nur passphraseSet. Das Feld ist deshalb nie
    * vorbefüllt; eine Eingabe überschreibt, "Löschen" entfernt sie.
    */
   function passphraseRows(p, g, saveTo) {
@@ -289,7 +289,8 @@ export function mount(root, api) {
       );
     }
 
-    if (c.telemetry.source === 'grpc') {
+    // Der Treiber „Spielaktion“ nutzt dieselbe Schnittstelle, auch bei Telemetrie „Aus“
+    if (c.telemetry.source === 'grpc' || c.driver === 'game-action') {
       const input = el('input', {
         class: 'input',
         id: `st-port-${p.id}`,
