@@ -1,0 +1,3 @@
+<Attributes Version="35">
+ <Attr value="  a&amp;b&lt;c&gt;d&quot;e&apos;f&#33;&#x3F; >g " name="GameTelemetryPassphrase" />
+</Attributes>

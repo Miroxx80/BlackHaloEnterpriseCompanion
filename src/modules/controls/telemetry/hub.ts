@@ -98,7 +98,7 @@ export function createTelemetryHub(opts: {
     emitChange();
   }
 
-  /** Nach jedem Statuswechsel: bei searching/error Stand leeren, dann sofort voller Stand. */
+  /** Nach jedem Statuswechsel: bei searching/error Stand leeren (idle/stale behalten ihn), dann sofort voller Stand. */
   function statusChanged(): void {
     const { status } = tracker.current();
     if (status === 'searching' || status === 'error') setState({});
@@ -109,10 +109,15 @@ export function createTelemetryHub(opts: {
   function onFrame(raw: unknown): void {
     if (stopped) return;
     const t = now();
-    const changed = tracker.frame(t);
+    const next = normalize(raw, fieldmap);
+    // Bildnummer nur für die Erkennung "eingefroren"; nicht in den Stand (sonst wäre jedes Bild eine Änderung)
+    const sequence = next['frame.sequence'];
+    delete next['frame.sequence'];
+    const inPlay = next['game.state'] === 'inGame' && next['game.menuOpen'] !== true;
+    const changed = tracker.frame(t, { sequence: typeof sequence === 'number' ? sequence : undefined, inPlay });
     frames.push(t);
     while (frames.length > 0 && t - frames[0] >= 1000) frames.shift();
-    setState(normalize(raw, fieldmap));
+    setState(next);
     if (changed) statusChanged();
   }
 

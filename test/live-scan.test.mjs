@@ -7,13 +7,23 @@ import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { startApp } from './helpers/startApp.mjs';
+import { pretendGameInFront, startApp } from './helpers/startApp.mjs';
 import { clearlyDiffer, LiveScanVoter, PAIR_HOLD_MS, rockChanged, sameRockStrict, stablePair, sureAgree, UNCLEAR_REPLACE } from '../dist/modules/mining/liveScan.js';
 import { CpuWindow, DEFAULT_SCAN_PACING, DEFAULT_SCAN_SCHEDULE, ScanScheduler, scanPause, SharedCpu } from '../dist/modules/mining/livePacing.js';
 import { ChangeDetector } from '../dist/modules/mining/panelChange.js';
 import { PROSPECTOR_1080 } from '../dist/modules/mining/ocr/layout.js';
 import { fieldValue } from '../dist/modules/mining/ocr/witness.js';
 import { loadStones, matchesTruth, shotRead } from '../scripts/ocr-witness-eval.mjs';
+
+// Mining liest nur, wenn das Spiel vorn ist; im Test immer, egal welches Fenster gerade vorn ist
+await pretendGameInFront();
+
+/** Wartet höchstens ms auf p; sonst rot statt hängen. */
+const within = (p, ms, what) => {
+  let timer;
+  const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`${what}: nach ${ms} ms nicht passiert`)), ms)));
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
+};
 
 const part = (pct, ore, quality) => ({ pct, ore, quality });
 const draft = (o = {}) => ({
@@ -1267,7 +1277,7 @@ test('API Live lesen: übernimmt nach zwei Lesungen, behält Eingaben, wechselt 
   const ws = new WebSocket(`ws://127.0.0.1:${app.port}/ws`);
   const inbox = [];
   ws.onmessage = (e) => inbox.push(JSON.parse(e.data));
-  await new Promise((r) => (ws.onopen = r));
+  await within(new Promise((r) => (ws.onopen = r)), 10000, 'WebSocket offen');
   const waitFor = async (pred, ms = 40000) => {
     for (const end = Date.now() + ms; Date.now() < end; ) {
       const m = inbox.find(pred);
@@ -1347,13 +1357,13 @@ test('API Live lesen: aus und gleich wieder an, während eine Lesung läuft, lie
   const live = async (on) =>
     (await fetch(`${base}/scan/live`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on }) })).json();
   const ws = new WebSocket(`ws://127.0.0.1:${app.port}/ws`);
-  await new Promise((r) => (ws.onopen = r));
+  await within(new Promise((r) => (ws.onopen = r)), 10000, 'WebSocket offen');
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   try {
     ws.send(JSON.stringify({ type: 'mining:scan-watch', payload: { on: true } }));
     await live(true);
     // Direkt nach einer Aufnahme (die Lesung läuft) aus und wieder an, z. B. Doppeltipp oder zwei Geräte
-    await new Promise((r) => (screen.st.onRegion = r));
+    await within(new Promise((r) => (screen.st.onRegion = r)), 20000, 'Aufnahme beim Live-Lesen');
     await live(false);
     assert.equal((await live(true)).on, true);
     const calls = screen.st.calls;

@@ -18,8 +18,9 @@ function readJson(path: string): Json {
   if (!existsSync(path)) return {};
   try {
     return JSON.parse(readFileSync(path, 'utf8')) as Json;
-  } catch (err) {
-    throw new Error(`Config-Datei ${path} ist kein gültiges JSON: ${(err as Error).message}`);
+  } catch {
+    // Ohne die Meldung von JSON.parse: Sie zitiert einen Ausschnitt der Datei, darin können Passphrase oder Token stehen
+    throw new Error(`Config-Datei ${path} ist nicht lesbar oder kein gültiges JSON`);
   }
 }
 

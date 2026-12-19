@@ -5,12 +5,13 @@ import { LIMITS, GRID, snap } from './geometry.js';
 import { folderCode } from './items.js';
 import { field, check, pressGroup } from './formParts.js';
 import { styleForm } from './styleForm.js';
+import { GAUGE_FIELD_LABELS, isPercentField } from './telemetryView.js';
 import { keyButton, withGuard, folderNode, tile, tool } from './tiles.js';
 
 const ICONS = {
   key: 'Tastatur', gear: 'Fahrwerk', lights: 'Licht', power: 'Energie', bolt: 'Blitz', quantum: 'Quantum', scan: 'Scan', mine: 'Mining',
   shieldUp: 'Schild', exit: 'Ausstieg', door: 'Tür', target: 'Ziel', up: 'Pfeil', swap: 'Wechsel', missile: 'Rakete', ship: 'Schiff',
-  gadget: 'Halterung',
+  gadget: 'Halterung', wrench: 'Werkzeug',
 };
 
 const open = new Set();
@@ -299,6 +300,67 @@ export function deleteFolderDialog({ label, count }) {
   }));
 }
 
+/** Eingabefelder für Breite und Höhe in den Grenzen von kind, mit Prüfung. */
+function sizeInputs(kind, size) {
+  const { minW, maxW, minH, maxH } = LIMITS[kind];
+  const width = sideInput('Breite', size?.w, minW, maxW);
+  const height = sideInput('Höhe', size?.h, minH, maxH);
+  const hint = el('p', { class: 'opt-msg', role: 'status' });
+  function ok() {
+    const fits = (input) => {
+      const px = snap(input.valueAsNumber); // leer oder ungültig: NaN, passt nie
+      return check(input, px >= Number(input.min) && px <= Number(input.max));
+    };
+    const good = [height, width].map(fits).every(Boolean); // sind beide falsch, bekommt das erste Feld den Fokus
+    hint.textContent = good ? '' : `Bitte Zahlen eingeben: Breite ${minW} bis ${maxW} px, Höhe ${minH} bis ${maxH} px`;
+    return good;
+  }
+  const node = field('Größe', el('small', {}, `Breite × Höhe in ${GRID}er-Schritten`), el('div', { class: 'dlg-size' },
+    el('div', { class: 'unit', 'data-unit': 'px' }, width), el('span', { 'aria-hidden': 'true' }, '×'), el('div', { class: 'unit', 'data-unit': 'px' }, height),
+  ), hint);
+  return { node, ok, value: () => ({ w: snap(width.valueAsNumber), h: snap(height.valueAsNumber) }) };
+}
+
+/**
+ * Anzeige ändern/anlegen: Name, Wert (Telemetrie-Feld), Zahl oder Balken (nur bei Anteilen), Größe (size null blendet sie aus).
+ * problem(ergebnis) wie bei buttonDialog. Ergebnis: null | { remove: true } | { gauge: { label, field, style }, size }.
+ */
+export function gaugeDialog({ gauge: g, size, isNew, problem = () => null }) {
+  return openDialog({ idx: 'AZ', title: isNew ? 'Anzeige anlegen' : 'Anzeige ändern' }, (finish) => {
+    const name = nameInput(g.label);
+    const fieldSel = el('select', { class: 'select', 'aria-label': 'Wert' },
+      Object.entries(GAUGE_FIELD_LABELS).map(([value, label]) => el('option', { value, selected: value === g.field }, label)));
+    let style = g.style === 'bar' ? 'bar' : 'number';
+    const seg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Darstellung' },
+      pressGroup('seg-btn', [['number', 'Zahl', 'Zahl'], ['bar', 'Balken', 'Balken']], style, (v) => (style = v)));
+    const styleField = field('Darstellung', el('small', {}, 'Balken nur bei Prozentwerten'), seg);
+    const showStyle = () => (styleField.hidden = !isPercentField(fieldSel.value));
+    fieldSel.addEventListener('change', showStyle);
+    showStyle();
+    const sizes = size ? sizeInputs('gauge', size) : null;
+    const failed = el('p', { class: 'opt-msg', role: 'alert' });
+    const apply = () => {
+      if (!filled(name) || (sizes && !sizes.ok())) return;
+      const result = {
+        gauge: { label: name.value.trim(), field: fieldSel.value, style: isPercentField(fieldSel.value) && style === 'bar' ? 'bar' : undefined },
+        size: sizes && sizes.value(),
+      };
+      failed.textContent = problem(result) ?? '';
+      if (!failed.textContent) finish(result);
+    };
+    return {
+      body: [
+        field('Name', null, name),
+        field('Wert', el('small', {}, 'Aus der Telemetrie, ohne sie steht dort „–“'), fieldSel),
+        styleField,
+        sizes?.node,
+        failed,
+      ],
+      foot: [isNew ? null : deleteBtn(finish), cancelBtn(finish), button('Übernehmen', { variant: 'primary', iconName: 'check', onclick: apply })],
+    };
+  });
+}
+
 /** Fehlendes Panel auswählen. Ergebnis: id oder null. */
 export function panelDialog(options) {
   return openDialog({ idx: 'PA', title: 'Panel hinzufügen' }, (finish) => ({
@@ -346,10 +408,10 @@ export function nameDialog({ title, name, okLabel, text, submit }) {
 }
 
 /**
- * Layouts wechseln und verwalten. fixed: Dieses Layout lässt sich nur wechseln und duplizieren.
- * Ergebnis: null | { action: 'new' } | { action: 'switch' | 'rename' | 'duplicate' | 'remove', preset }.
+ * Layouts wechseln und verwalten. fixed: Dieses Layout lässt sich nur wechseln und duplizieren. auto: Knopf „Automatisch“ zeigen.
+ * Ergebnis: null | { action: 'new' | 'auto' } | { action: 'switch' | 'rename' | 'duplicate' | 'remove', preset }.
  */
-export function layoutsDialog({ presets, current, fixed }) {
+export function layoutsDialog({ presets, current, fixed, auto = false }) {
   return openDialog({ idx: 'LA', title: 'Layouts' }, (finish) => ({
     body: [
       el('p', { class: 'dlg-text' }, 'Jedes Gerät merkt sich, welches Layout es zeigt. Antippen wechselt.'),
@@ -365,8 +427,44 @@ export function layoutsDialog({ presets, current, fixed }) {
           id === fixed ? null : tool('trash', `${name} löschen`, act('remove')));
       })),
     ],
-    foot: [button('Schließen', { onclick: () => finish(null) }), button('Neues Layout', { variant: 'primary', iconName: 'plus', onclick: () => finish({ action: 'new' }) })],
+    foot: [
+      button('Schließen', { onclick: () => finish(null) }),
+      auto ? button('Automatisch', { iconName: 'swap', onclick: () => finish({ action: 'auto' }) }) : null,
+      button('Neues Layout', { variant: 'primary', iconName: 'plus', onclick: () => finish({ action: 'new' }) }),
+    ],
   }));
+}
+
+/**
+ * Automatischer Wechsel für dieses Gerät. situations: [{ id, label, fallback }], presets: [{ id, name }], settings: { enabled, map }.
+ * Ergebnis: null | { enabled, map }, map ohne Einträge für „—“.
+ */
+export function autoSwitchDialog({ situations, presets, settings }) {
+  return openDialog({ idx: 'LA', title: 'Automatisch wechseln' }, (finish) => {
+    const enabled = el('input', { type: 'checkbox', checked: settings.enabled });
+    const labelOf = (id) => situations.find((s) => s.id === id)?.label ?? id;
+    const selects = situations.map((s) => {
+      const known = presets.some((p) => p.id === settings.map[s.id]);
+      const select = el('select', { class: 'select', 'aria-label': `Layout bei ${s.label}` },
+        el('option', { value: '' }, s.fallback ? `— (wie ${labelOf(s.fallback)})` : '—'),
+        presets.map((p) => el('option', { value: p.id }, p.name)));
+      select.value = known ? settings.map[s.id] : '';
+      return [s, select];
+    });
+    const values = () => {
+      const map = {};
+      for (const [s, select] of selects) if (select.value) map[s.id] = select.value;
+      return { enabled: enabled.checked, map };
+    };
+    return {
+      body: [
+        el('label', { class: 'look-all' }, enabled, el('span', {}, 'Automatisch wechseln',
+          el('small', {}, 'Nur auf diesem Gerät. Gewechselt wird, wenn sich die Situation im Spiel ändert; von Hand Gewähltes bleibt bis dahin.'))),
+        el('div', { class: 'auto-map' }, selects.map(([s, select]) => field(s.label, null, select))),
+      ],
+      foot: [cancelBtn(finish), button('Übernehmen', { variant: 'primary', onclick: () => finish(values()) })],
+    };
+  });
 }
 
 /**

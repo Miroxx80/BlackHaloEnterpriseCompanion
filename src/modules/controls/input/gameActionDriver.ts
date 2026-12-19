@@ -1,6 +1,8 @@
 import type { Logger } from '../../../core/types.js';
 import { LoopbackError } from '../game/loopback.js';
-import { UNIMPLEMENTED_REASON } from '../game/messages.js';
+import {
+  NO_PASSPHRASE_HINT, RESOURCE_EXHAUSTED_REASON, RESOURCE_EXHAUSTED_WAIT_MS, UNAUTHENTICATED_REASON, UNIMPLEMENTED_REASON,
+} from '../game/messages.js';
 import { SchemaError } from '../game/schema.js';
 import { backoffMs } from '../game/backoff.js';
 import type { ActionTransport } from './actionTransport.js';
@@ -17,11 +19,13 @@ const TRIGGER_MESSAGES: Record<'UNKNOWN_ACTION' | 'MAP_INACTIVE' | 'RATE_LIMITED
   RATE_LIMITED: 'Zu schnell hintereinander: Das Spiel hat den Befehl verworfen. Kurz warten.',
   FAILED: 'Das Spiel konnte die Aktion nicht ausführen.',
   HOLD_NOT_ALLOWED: 'Diese Aktion kann man nicht halten: am Knopf „Auslösen“ auf „Tippen“ stellen.',
-  FILTERED: 'Das Spiel lässt diese Aktion von außen nicht zu.',
+  FILTERED: 'Das Spiel blockiert die Aktion gerade (z. B. Menü offen).',
 };
 
-const UNREACHABLE = 'Spiel nicht erreichbar: Läuft Star Citizen (PTU) mit eingeschalteter Telemetrie?';
+const UNREACHABLE = `Spiel nicht erreichbar: Läuft Star Citizen (PTU) mit eingeschalteter Telemetrie? ${NO_PASSPHRASE_HINT}`;
 const GRPC_DEADLINE_EXCEEDED = 4;
+const GRPC_RESOURCE_EXHAUSTED = 8;
+const GRPC_UNAUTHENTICATED = 16;
 const GRPC_UNAVAILABLE = 14;
 const GRPC_UNIMPLEMENTED = 12;
 
@@ -30,6 +34,8 @@ export function createGameActionDriver(opts: { log: Logger; transport: ActionTra
   const refreshMs = opts.refreshMs ?? 30000;
   const backoff = opts.backoff ?? backoffMs;
   let avail: Record<string, boolean> | null = null;
+  /** Haltbar laut Spiel (letzte Liste, bleibt bei deren Ausfall gültig). Kein Eintrag: unbekannt. */
+  const holdable = new Map<string, boolean>();
   const listeners = new Set<() => void>();
   let timer: NodeJS.Timeout | undefined;
   let stopped = false;
@@ -60,14 +66,22 @@ export function createGameActionDriver(opts: { log: Logger; transport: ActionTra
       if (stopped) return;
       failures = 0;
       const next: Record<string, boolean> = {};
-      for (const a of list) next[a.name] = !isBlockedAction(a.name);
+      holdable.clear();
+      for (const a of list) {
+        next[a.name] = !isBlockedAction(a.name);
+        holdable.set(a.name, a.holdable);
+      }
       setAvail(next);
       schedule(refreshMs);
     } catch (err) {
       if (stopped) return;
       log.debug(`Aktionsliste nicht abrufbar: ${(err as Error).message}`);
       setAvail(null);
-      schedule(backoff(failures++));
+      const code = (err as { code?: unknown } | null)?.code;
+      // Falsche Passphrase: lange Pause statt schneller Schleife. Sperre: mindestens 1 s warten.
+      if (code === GRPC_UNAUTHENTICATED) schedule(backoff(5));
+      else if (code === GRPC_RESOURCE_EXHAUSTED) schedule(Math.max(RESOURCE_EXHAUSTED_WAIT_MS, backoff(failures++)));
+      else schedule(backoff(failures++));
     } finally {
       refreshing = false;
     }
@@ -80,8 +94,33 @@ export function createGameActionDriver(opts: { log: Logger; transport: ActionTra
     const code = (err as { code?: unknown } | null)?.code;
     if (code === GRPC_UNAVAILABLE || code === GRPC_DEADLINE_EXCEEDED) return new ActionError(UNREACHABLE, 409);
     if (code === GRPC_UNIMPLEMENTED) return new ActionError(UNIMPLEMENTED_REASON, 409);
+    if (code === GRPC_UNAUTHENTICATED) return new ActionError(UNAUTHENTICATED_REASON, 409);
+    if (code === GRPC_RESOURCE_EXHAUSTED) return new ActionError(RESOURCE_EXHAUSTED_REASON, 429);
     if (typeof code === 'number') return new ActionError(`Das Spiel hat den Befehl abgelehnt (Code ${code}).`, 409);
     return err;
+  }
+
+  async function send(action: string, holdMs?: number): Promise<{ status: string }> {
+    try {
+      return await transport.trigger(action, holdMs);
+    } catch (err) {
+      throw toActionError(err);
+    }
+  }
+
+  /**
+   * Haltezeit nur bei haltbaren Aktionen senden, sonst antippen. Weiß das Tool es noch nicht, versucht es das Halten;
+   * lehnt das Spiel genau das ab (HOLD_NOT_ALLOWED, also nichts ausgelöst), einmal ohne. Nach jedem anderen Ausgang
+   * (auch Zeitüberschreitung) nie ein zweiter Versuch: Die Aktion könnte schon gelaufen sein.
+   */
+  async function trigger(action: string, holdMs: number): Promise<{ status: string }> {
+    const known = holdable.get(action);
+    if (known === false) return send(action);
+    const res = await send(action, holdMs);
+    if (res.status === 'OK') holdable.set(action, true);
+    if (res.status !== 'HOLD_NOT_ALLOWED') return res;
+    holdable.set(action, false);
+    return known === undefined ? send(action) : res;
   }
 
   return {
@@ -89,17 +128,15 @@ export function createGameActionDriver(opts: { log: Logger; transport: ActionTra
     async press(_combo, holdMs, action, onDown) {
       if (!action) throw new ActionError('Für diesen Knopf ist keine Spiel-Aktion hinterlegt (im Bearbeitungsmodus eintragen).', 409);
       if (isBlockedAction(action)) throw new ActionError(`Aktion „${action}“ ist gesperrt.`, 409);
-      try {
-        onDown?.(); // genauer geht es nicht: Das Spiel meldet den Beginn nicht
-      } catch (err) {
-        log.error('Meldung über den Beginn des Haltens fehlgeschlagen:', err); // nur Anzeige, der Befehl geht trotzdem raus
+      // Beginn nur melden, wenn sicher gehalten wird. Genauer geht es nicht: Das Spiel meldet den Beginn nicht
+      if (holdMs && holdable.get(action) === true) {
+        try {
+          onDown?.();
+        } catch (err) {
+          log.error('Meldung über den Beginn des Haltens fehlgeschlagen:', err); // nur Anzeige, der Befehl geht trotzdem raus
+        }
       }
-      let res;
-      try {
-        res = await transport.trigger(action, holdMs);
-      } catch (err) {
-        throw toActionError(err);
-      }
+      const res = holdMs ? await trigger(action, holdMs) : await send(action);
       if (res.status === 'OK') return;
       if (res.status === 'UNKNOWN_ACTION') void refresh();
       if (Object.prototype.hasOwnProperty.call(TRIGGER_MESSAGES, res.status)) {

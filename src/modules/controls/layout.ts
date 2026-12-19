@@ -1,6 +1,6 @@
 import { isBlockedAction } from './input/blocklist.js';
 import { parseCombo, type KeyCombo } from './input/keys.js';
-import { BUTTON_STATE_FIELDS } from './telemetry/model.js';
+import { BUTTON_STATE_FIELDS, GAUGE_FIELDS } from './telemetry/model.js';
 import { parseFolderStyle, parseStyle, type Style } from './ui/style.js';
 
 export class LayoutError extends Error {}
@@ -34,12 +34,15 @@ export interface LayoutButton extends Partial<Box> {
   style?: Style;
 }
 
-type PanelId = 'log' | 'instruments' | 'ship';
+type PanelId = 'log' | 'instruments' | 'ship' | 'warnings';
 type ButtonItem = { type: 'button' } & LayoutButton;
 /** Platz und Größe sind das Außenmaß auf der Fläche. */
 type FolderItem = { type: 'folder'; id: string; label: string; code: string; style?: Omit<Style, 'charge'>; buttons: LayoutButton[] } & Partial<Box>;
 type PanelItem = { type: 'panel'; id: PanelId } & Partial<Box>;
-type LayoutItem = ButtonItem | FolderItem | PanelItem;
+/** Anzeige eines Telemetrie-Werts: nur lesen, löst nie etwas aus (kein Knopf, nicht in allButtons). */
+type GaugeItem = { type: 'gauge'; id: string; label: string; field: string; style?: GaugeStyle } & Partial<Box>;
+type LayoutItem = ButtonItem | FolderItem | PanelItem | GaugeItem;
+type GaugeStyle = 'number' | 'bar';
 
 export interface Layout {
   version: 2;
@@ -51,12 +54,14 @@ export const LIMITS = {
   button: { minW: 80, minH: 60, maxW: 800, maxH: 600 },
   folder: { minW: 200, minH: 140, maxW: 4000, maxH: 4000 },
   panel: { minW: 200, minH: 120, maxW: 4000, maxH: 2000 },
-  folders: 12, perFolder: 24, loose: 48, area: 10000,
+  gauge: { minW: 80, minH: 60, maxW: 800, maxH: 400 },
+  folders: 12, perFolder: 24, loose: 48, gauges: 24, area: 10000,
 };
 const GRID = 5;
 /** Platz im Ordner rund um den Inhalt, wie FOLDER in ui/geometry.js. */
 const FOLDER_EXTRA = { w: 30, h: 80 };
-const PANELS: readonly unknown[] = ['log', 'instruments', 'ship'] satisfies PanelId[];
+const PANELS: readonly unknown[] = ['log', 'instruments', 'ship', 'warnings'] satisfies PanelId[];
+const GAUGE_STYLES: readonly unknown[] = ['number', 'bar'] satisfies GaugeStyle[];
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
 
 export function num(raw: unknown, name: string, min: number, max: number, fallback?: number): number | undefined {
@@ -106,7 +111,7 @@ function entry<T extends { id: string }>(raw: unknown, n: number, { what, seen, 
   }
 }
 
-function parseBox(raw: unknown, kind: 'button' | 'folder' | 'panel'): Partial<Box> {
+function parseBox(raw: unknown, kind: 'button' | 'folder' | 'panel' | 'gauge'): Partial<Box> {
   const { x, y, w, h } = (raw ?? {}) as Record<string, unknown>;
   const given = [x, y, w, h].filter((v) => v !== undefined).length;
   if (given === 0) return {};
@@ -134,7 +139,7 @@ function parseButton(raw: unknown): LayoutButton {
     throw new Error(`state "${String(state)}" ist kein erlaubtes Feld (erlaubt: ${BUTTON_STATE_FIELDS.join(', ')})`);
   }
   if (action !== undefined) {
-    if (typeof action !== 'string' || !/^[a-z][a-z0-9_]{1,63}$/.test(action)) throw new Error('Spiel-Aktion muss ein Aktionsname sein (z. B. "v_lights")');
+    if (typeof action !== 'string' || !/^[A-Za-z][A-Za-z0-9_]{1,63}$/.test(action)) throw new Error('Spiel-Aktion muss ein Aktionsname sein (z. B. "v_lights")');
     if (isBlockedAction(action)) throw new Error(`Spiel-Aktion "${action}" ist gesperrt (unwiderruflich)`);
   }
   if (guarded !== undefined && typeof guarded !== 'boolean') throw new Error('guarded muss true oder false sein');
@@ -180,8 +185,18 @@ function parseFolder(raw: unknown, buttonIds: Set<string>): FolderItem {
 
 function parsePanel(raw: unknown): PanelItem {
   const { id } = (raw ?? {}) as Record<string, unknown>;
-  if (!PANELS.includes(id)) throw new Error('id muss log, instruments oder ship sein');
+  if (!PANELS.includes(id)) throw new Error('id muss log, instruments, ship oder warnings sein');
   return { type: 'panel', id: id as PanelId, ...parseBox(raw, 'panel') };
+}
+
+function parseGauge(raw: unknown): GaugeItem {
+  const { id, label, field, style } = (raw ?? {}) as Record<string, unknown>;
+  const gid = ident(id);
+  if (typeof field !== 'string' || !(GAUGE_FIELDS as readonly string[]).includes(field)) {
+    throw new Error(`field "${String(field)}" ist kein erlaubtes Feld (erlaubt: ${GAUGE_FIELDS.join(', ')})`);
+  }
+  if (style !== undefined && !GAUGE_STYLES.includes(style)) throw new Error('style muss "number" oder "bar" sein');
+  return { type: 'gauge', id: gid, label: text(label, 'label', 40), field, style: style as GaugeStyle | undefined, ...parseBox(raw, 'gauge') };
 }
 
 /** Streng, nur Version 2. Für gespeicherte Dateien und Vorlagen: readLayout. */
@@ -194,17 +209,20 @@ export function parseLayout(raw: unknown): Layout {
   const count = (type: string) => items.filter((i) => typeOf(i) === type).length;
   if (count('folder') > LIMITS.folders) throw new LayoutError(`Höchstens ${LIMITS.folders} Ordner erlaubt`);
   if (count('button') > LIMITS.loose) throw new LayoutError(`Höchstens ${LIMITS.loose} lose Buttons erlaubt`);
+  if (count('gauge') > LIMITS.gauges) throw new LayoutError(`Höchstens ${LIMITS.gauges} Anzeigen erlaubt`);
 
   const buttonIds = new Set<string>(); // lose und in Ordnern gemeinsam: Gedrückt wird nur über die ID
+  const folderIds = new Set<string>();
   const kinds: Record<string, EntryKind<LayoutItem>> = {
     button: { what: 'Button', seen: buttonIds, parse: (b) => ({ type: 'button', ...parseButton(b) }) },
-    folder: { what: 'Ordner', seen: new Set(), parse: (f) => parseFolder(f, buttonIds) },
+    folder: { what: 'Ordner', seen: folderIds, parse: (f) => parseFolder(f, buttonIds) },
     panel: { what: 'Panel', seen: new Set(), parse: parsePanel },
+    gauge: { what: 'Anzeige', seen: new Set(), parse: parseGauge },
   };
   const unknownKind: EntryKind<LayoutItem> = {
     what: 'Element',
     seen: new Set(),
-    parse: () => { throw new Error('type muss "button", "folder" oder "panel" sein'); },
+    parse: () => { throw new Error('type muss "button", "folder", "panel" oder "gauge" sein'); },
   };
   const numbers = new Map<string, number>(); // gezählt wird je Typ
   const layout: Layout = {
@@ -217,6 +235,10 @@ export function parseLayout(raw: unknown): Layout {
       return entry(item, n, kinds[type]);
     }),
   };
+  // Eine Anzeige darf keine ID mit Knopf oder Ordner teilen: Gedrückt wird über die ID, eine Anzeige nie
+  for (const g of layout.items) {
+    if (g.type === 'gauge' && (buttonIds.has(g.id) || folderIds.has(g.id))) throw new LayoutError(`Anzeige-ID "${g.id}" ist schon an einen Knopf oder Ordner vergeben`);
+  }
   const all = layout.items.flatMap((i): Partial<Box>[] => (i.type === 'folder' ? [i, ...i.buttons] : [i]));
   if (all.some(isPlaced) && !all.every(isPlaced)) throw new LayoutError('Layout: Entweder haben alle Elemente Platz und Größe oder keines');
   return layout;
@@ -249,6 +271,7 @@ export function layoutToJson(layout: Layout): unknown {
     version: 2,
     items: layout.items.map((i) => {
       if (i.type === 'button') return button(i);
+      if (i.type === 'gauge') return clean(i);
       return i.type === 'folder' ? clean({ ...i, buttons: i.buttons.map(button) }) : i;
     }),
   };

@@ -95,6 +95,11 @@ test('Symbol-Auswahl im Dialog: alle im Sprite, enthält die Symbole beider Vorl
   for (const n of picks) assert.ok(hasIcon(n), n);
   for (const p of ['live', 'ptu']) {
     const tpl = JSON.parse(readFileSync(`src/modules/controls/data/layouts/${p}.json`, 'utf8'));
-    for (const b of tpl.groups.flatMap((g) => g.buttons)) assert.ok(picks.includes(b.icon), `${p}/${b.id}: ${b.icon}`);
+    // Version 1 (groups) oder 2 (items mit Ordnern und losen Knöpfen)
+    const buttons = tpl.version === 2
+      ? tpl.items.flatMap((i) => (i.type === 'folder' ? i.buttons : i.type === 'button' ? [i] : []))
+      : tpl.groups.flatMap((g) => g.buttons);
+    assert.ok(buttons.length > 0, p);
+    for (const b of buttons) assert.ok(picks.includes(b.icon), `${p}/${b.id}: ${b.icon}`);
   }
 });

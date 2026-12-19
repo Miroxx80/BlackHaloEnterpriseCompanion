@@ -18,12 +18,13 @@ function normalizeStatus(raw: unknown): string {
   return raw.startsWith(STATUS_PREFIX) ? raw.slice(STATUS_PREFIX.length) : raw;
 }
 
-/** Nutzt den gemeinsamen GameClient; der Aufrufer schließt den Client, nicht der Transport. */
+/** Nutzt den gemeinsamen GameClient (samt Passphrase-Metadaten); der Aufrufer schließt den Client, nicht der Transport. */
 export function createGrpcActionTransport(client: GameClient, deadlineMs = 2000): ActionTransport {
   async function call<T>(method: string, request: object): Promise<T> {
     const c = await client.get();
+    const md = await client.metadata();
     return new Promise<T>((resolve, reject) => {
-      c[method](request, { deadline: Date.now() + deadlineMs }, (err: Error | null, res: T) => (err ? reject(err) : resolve(res)));
+      c[method](request, md, { deadline: Date.now() + deadlineMs }, (err: Error | null, res: T) => (err ? reject(err) : resolve(res)));
     });
   }
   return {

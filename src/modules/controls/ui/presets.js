@@ -83,8 +83,9 @@ export function screenName(width) {
  * Dialog „Layouts“ und alles, was man dort tun kann. state() liefert { presets, preset, width }, null nach dem Verlassen der Seite.
  * setPresets(liste) übernimmt die Antwort des Servers, switchTo(id) wechselt und liefert, ob es geklappt hat.
  * create({ name, content, width }) legt an und wechselt, content: 'current', 'standard' oder ein Layout, width null: dieser Bildschirm.
+ * autoSwitch(): Einstellung „Automatisch wechseln“ öffnen; fehlt es, gibt es den Knopf dazu nicht (ohne Telemetrie).
  */
-export async function manageLayouts({ api, state, setPresets, switchTo, create, showError }) {
+export async function manageLayouts({ api, state, setPresets, switchTo, create, showError, autoSwitch }) {
   async function addNew() {
     const { presets, width } = state();
     const templates = await api.get(`${LAYOUTS_URL}/templates`).then((d) => d.templates, () => []); // ohne Vorlagen geht es auch
@@ -126,10 +127,11 @@ export async function manageLayouts({ api, state, setPresets, switchTo, create, 
 
   while (state()) {
     const { presets, preset } = state();
-    const choice = await layoutsDialog({ presets, current: preset, fixed: STANDARD });
+    const choice = await layoutsDialog({ presets, current: preset, fixed: STANDARD, auto: Boolean(autoSwitch) });
     if (!choice) return;
     if (choice.action === 'switch') return void switchTo(choice.preset.id);
     if (choice.action === 'new' && (await addNew())) return;
+    if (choice.action === 'auto') return void (await autoSwitch()); // danach zurück zur Seite: Solange ein Dialog offen ist, wird nicht gewechselt
     if (choice.action === 'rename') await rename(choice.preset);
     if (choice.action === 'duplicate') await duplicate(choice.preset);
     if (choice.action === 'remove' && !(await remove(choice.preset))) return;

@@ -39,8 +39,8 @@ export function attachDrag(el, { canStart, toCanvas, topEdge, bottomEdge, onPrev
     if (e.button !== 0 || !canStart()) return;
     const tile = e.target.closest('.tile');
     const kind = e.target.closest('.sizer') ? 'size' : 'move';
-    const handle = e.pointerType === 'mouse' ? '.tile-button, .panel-head' : '.grip';
-    if (!tile || (kind === 'move' && (!e.target.closest(handle) || e.target.closest('button:not(.key)')))) return;
+    const handle = e.pointerType === 'mouse' ? '.tile-button, .tile-gauge, .panel-head' : '.grip';
+    if (!tile || (kind === 'move' && (!e.target.closest(handle) || e.target.closest('button:not(.key, .ctl-gauge)')))) return;
 
     const [type, id] = tile.dataset.ref.split(':');
     const rect = tile.getBoundingClientRect();
@@ -83,7 +83,7 @@ export function attachDrag(el, { canStart, toCanvas, topEdge, bottomEdge, onPrev
     s.state = 'drag';
     s.tile.setPointerCapture(s.pointerId); // meldet auch Bewegung und Loslassen außerhalb des Fensters
     s.tile.classList.add('dragging', `dragging-${s.kind}`);
-    s.tile.querySelector('.key, .panel-head').focus({ preventScroll: true }); // danach geht es mit den Pfeiltasten weiter
+    s.tile.querySelector('.key, .ctl-gauge, .panel-head').focus({ preventScroll: true }); // danach geht es mit den Pfeiltasten weiter
     s.time = performance.now();
     s.frame = requestAnimationFrame(scroll);
   }

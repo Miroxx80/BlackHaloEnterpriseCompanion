@@ -420,7 +420,7 @@ html:has(body[data-view="controls"]) { scrollbar-gutter: stable; }
 .key-label { align-self: end; font-family: var(--font-head); font-stretch: 87.5%; font-weight: 800; font-size: 18px; line-height: 1.1; letter-spacing: .06em; text-transform: uppercase; }
 .key-meta { font-size: var(--fs-xs); color: var(--text-faint); font-family: var(--font-head); letter-spacing: .14em; text-transform: uppercase; font-weight: 600; min-height: 16px; }
 .key-meta.hold { color: var(--warn); }
-.key.look-glow:where(:not(.look-face)) :is(.key-meta:where(:not(.hold, .na)), .key-state:where(.tone-unknown)) { color: var(--text-dim); } /* grau ginge im Leuchten unter */
+.key.look-glow:where(:not(.look-face)) :is(.key-meta:where(:not(.hold, .na)), .key-state:where(.tone-unknown, .tone-stale)) { color: var(--text-dim); } /* grau ginge im Leuchten unter */
 .key.look-face:where(.editing *, :not([aria-disabled="true"], body.offline *)) :is(.ic-l, .key-meta, .key-state) { color: var(--fg); }
 .key.look-face:where(.editing *, :not([aria-disabled="true"], body.offline *)) .keycap { color: var(--cap); }
 .key:active, .key.flash { --edge: var(--amber); --face: var(--amber); --fg: var(--on-amber); --cap: var(--on-amber); }
@@ -455,6 +455,7 @@ body.offline .key { opacity: .55; }
 .key-state.tone-off { color: var(--text-dim); }
 .key-state.tone-moving { color: var(--warn); }
 .key-state.tone-unknown { color: var(--text-faint); font-weight: 400; letter-spacing: .04em; text-transform: none; }
+.key-state.tone-stale { color: var(--text-faint); opacity: .6; } /* eingefroren: letzter Wert bleibt, grau */
 .key:is(:active, .flash):where(:not(.charging)) .key-state { color: var(--on-amber); }
 .key[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
 .key-meta.na { color: var(--warn); }
@@ -524,6 +525,25 @@ body.offline .key { opacity: .55; }
 .tile-panel .panel-body { margin: 0; padding: 15px; }
 /* Feste Höhe, sonst rutschen mit jedem Eintrag die Knöpfe darunter weiter */
 .is-stack [data-ref="panel:log"] { height: 210px; }
+
+/* Anzeige (gauge): Telemetrie-Wert als Zahl oder Balken, nicht drückbar. Farbe nach Schwelle, eingefroren grau */
+.tile-gauge { container-type: size; }
+.is-stack .tile-gauge { height: 100px; }
+.ctl-gauge { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; align-content: space-between; gap: 4px; width: 100%; height: 100%; padding: 10px 14px; border: var(--bw) solid var(--line); background: var(--bg-deep); color: var(--text); text-align: left; font: inherit; overflow: hidden; }
+.ctl-gauge-label { font-family: var(--font-head); font-size: var(--fs-xs); font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctl-gauge-value { align-self: center; font-family: var(--font-mono); font-size: clamp(16px, 22cqmin, 34px); font-weight: 600; line-height: 1.1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctl-gauge-bar { display: block; height: 8px; background: var(--s1); border: var(--bw) solid var(--line); }
+.ctl-gauge-bar > i { display: block; height: 100%; width: 0; background: var(--ok); transition: width .2s; }
+.ctl-gauge.tone-warn .ctl-gauge-value { color: var(--warn); }
+.ctl-gauge.tone-warn .ctl-gauge-bar > i { background: var(--warn); }
+.ctl-gauge.tone-bad .ctl-gauge-value { color: var(--bad); }
+.ctl-gauge.tone-bad .ctl-gauge-bar > i { background: var(--bad); }
+.ctl-gauge.tone-unknown .ctl-gauge-value { color: var(--text-faint); font-weight: 400; }
+.ctl-gauge.tone-stale { opacity: .45; }
+.ctl-gauge.tone-stale .ctl-gauge-bar > i { background: var(--text-faint); }
+.editing .ctl-gauge { cursor: inherit; border-color: color-mix(in srgb, var(--amber) 45%, var(--line-strong)); }
+.editing .ctl-gauge:focus-visible { outline: none; }
+.editing .tile-gauge:has(.ctl-gauge:focus) { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* Knöpfe füllen ihren Platz. Wird er klein, entfallen erst Hinweis und Zustand, dann das Symbol */
 .tile-button { container-type: size; }
@@ -623,6 +643,7 @@ body.offline .key { opacity: .55; }
 .k-edit { position: relative; height: 100%; }
 @container (min-width: 130px) and (min-height: 90px) {
   .k-edit .keycap { visibility: hidden; }
+  .k-edit .ctl-gauge-label { padding-right: 84px; }
 }
 @container (max-width: 129.9px) or (max-height: 89.9px) {
   .k-edit .k-tools { display: none; }
@@ -650,20 +671,20 @@ body.offline .key { opacity: .55; }
 @media (any-pointer: coarse) {
   .editing { --grab: calc(40px / var(--scale)); }
 }
-.editing .is-fixed :is(.tile-button, .panel-head) { cursor: grab; }
+.editing .is-fixed :is(.tile-button, .tile-gauge, .panel-head) { cursor: grab; }
 .editing .is-fixed .key { cursor: inherit; }
 .editing .is-fixed .panel-head { user-select: none; }
 .editing .is-fixed .panel-head h2 { position: relative; align-self: stretch; align-items: center; }
 /* Griff für Finger und Stift: im Kopf der ganze Titel, im Knopf alles links neben den Werkzeugen. Gezeichnet wird nur der Streifen */
 .grip { position: absolute; inset: 0; touch-action: none; background: repeating-linear-gradient(90deg, var(--text-faint) 0 3px, var(--grip-gap, transparent) 3px 6px) center 5px / 28px 6px no-repeat; opacity: .7; }
-.key > .grip { right: 96px; bottom: auto; height: max(40px, var(--grab)); }
+:is(.key, .ctl-gauge) > .grip { right: 96px; bottom: auto; height: max(40px, var(--grab)); }
 .is-stack .grip { display: none; }
 /* Mit dunklen Lücken ist der Streifen auf jeder eigenen Farbe zu sehen */
 .look > .grip, .look > .panel-head .grip { --grip-gap: var(--bg-deep); opacity: 1; }
 /* Griff für die Größe, unter den Werkzeugen */
 .sizer { position: absolute; right: 0; bottom: 0; z-index: 1; width: var(--grab); height: var(--grab); cursor: nwse-resize; touch-action: none; }
 .sizer::after { content: ""; position: absolute; right: 3px; bottom: 3px; width: 11px; height: 11px; border: solid var(--sizer, var(--amber)); border-width: 0 2px 2px 0; }
-.tile-button > .sizer { height: min(var(--grab), 100cqh - 54px); }
+:is(.tile-button, .tile-gauge) > .sizer { height: min(var(--grab), 100cqh - 54px); }
 /* Am Knopf liegt der Winkel neben der Schräge, also auf der Farbe des Ordners; am Ordner auf dessen Rand, deshalb mit dunklem Grund */
 .folder.look-face { --sizer: var(--look-ink); }
 .tile-folder:has(> .look) > .sizer::after { background: var(--bg-deep); box-shadow: 0 0 0 3px var(--bg-deep); }
@@ -672,19 +693,19 @@ body.offline .key { opacity: .55; }
 .sizer.slim::after { right: 13px; bottom: 13px; }
 /* Ohne Werkzeuge teilen sich die Griffe den Knopf */
 @container (max-width: 129.9px) or (max-height: 89.9px) {
-  .key > .grip { right: 0; height: 20px; background-position-x: 8px; } /* Streifen neben der Taste */
-  .tile-button > .sizer { width: min(var(--grab), 45cqw); height: min(var(--grab), 60cqh); }
+  :is(.key, .ctl-gauge) > .grip { right: 0; height: 20px; background-position-x: 8px; } /* Streifen neben der Taste */
+  :is(.tile-button, .tile-gauge) > .sizer { width: min(var(--grab), 45cqw); height: min(var(--grab), 60cqh); }
 }
 @media (any-pointer: coarse) {
   /* Nur ein Streifen oben: Über dem Rest des Knopfs scrollt die Seite */
   @container (max-width: 159.9px) {
-    .key > .grip { right: 0; height: min(var(--grab), 45cqh); background-position-x: 8px; }
+    :is(.key, .ctl-gauge) > .grip { right: 0; height: min(var(--grab), 45cqh); background-position-x: 8px; }
   }
   @container (max-height: 89.9px) {
-    .key > .grip { right: min(var(--grab), 45cqw); height: 100%; background-position-x: 8px; }
+    :is(.key, .ctl-gauge) > .grip { right: min(var(--grab), 45cqw); height: 100%; background-position-x: 8px; }
   }
   @container (max-width: 159.9px) or (max-height: 89.9px) {
-    .tile-button > .sizer { width: min(var(--grab), 45cqw); height: min(var(--grab), 60cqh); }
+    :is(.tile-button, .tile-gauge) > .sizer { width: min(var(--grab), 45cqw); height: min(var(--grab), 60cqh); }
   }
 }
 .editing .tile.dragging { opacity: .5; cursor: grabbing; }
@@ -705,6 +726,8 @@ dialog.dlg::backdrop { background: rgba(5, 6, 8, .72); }
 .layout-pick:hover { border-color: var(--text-faint); }
 .layout-pick[aria-current] { border-color: var(--amber); }
 .layout-pick > small { display: block; font-size: var(--fs-xs); color: var(--amber); }
+/* Dialog „Automatisch wechseln“: je Situation ein Layout */
+.auto-map { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
 .dlg-size { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; color: var(--text-faint); }
 .dlg-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 14px 18px; border-top: var(--bw) solid var(--line);
   position: sticky; bottom: 0; z-index: 2; background: var(--s1); } /* auch im langen Dialog immer erreichbar */
@@ -800,6 +823,25 @@ body.offline .look-sample:nth-child(2) { display: none; }
   .ship-fields { grid-row: 2; }
 }
 
+/* Warnlampen: aus dunkel, normal gedämpft grün, minor gelb, major rot; eingefroren grau, ohne Wert "–" */
+.lamp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 8px; }
+.lamp { --c: var(--line-strong); display: grid; justify-items: center; gap: 2px; min-width: 0; padding: 7px 4px; background: var(--bg-deep); border: var(--bw) solid var(--c); color: var(--text-faint); text-align: center; }
+.lamp-label { font-family: var(--font-head); font-stretch: 87.5%; font-weight: 800; font-size: 16px; letter-spacing: .08em; line-height: 1.1; }
+.lamp-state { font-family: var(--font-mono); font-size: 11px; line-height: 1.2; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lamp.tone-off { --c: var(--line); color: color-mix(in srgb, var(--text-faint) 70%, var(--bg-deep)); }
+.lamp.tone-nominal { --c: color-mix(in srgb, var(--ok) 45%, var(--bg-deep)); color: color-mix(in srgb, var(--ok) 75%, var(--text-faint)); }
+.lamp:is(.tone-minor, .tone-major) { background: color-mix(in srgb, var(--c) 22%, var(--bg-deep)); color: var(--c); box-shadow: 0 0 10px color-mix(in srgb, var(--c) 45%, transparent); }
+.lamp.tone-minor { --c: var(--warn); }
+.lamp.tone-major { --c: var(--bad); }
+.lamp.tone-stale { opacity: .45; filter: grayscale(1); }
+.lamp.tone-unknown { --c: var(--line); }
+.lamp.is-blink { animation: lamp-blink 1s steps(2, start) infinite; }
+@keyframes lamp-blink { to { background: var(--bg-deep); box-shadow: none; color: color-mix(in srgb, var(--c) 55%, var(--bg-deep)); } }
+/* Ohne Bewegung: blinkende Lampen bekommen einen gestrichelten Rahmen statt Blinken */
+@media (prefers-reduced-motion: reduce) {
+  .lamp.is-blink { border-style: dashed; outline: 2px dashed var(--c); outline-offset: 2px; }
+}
+
 .alert { position: relative; display: flex; align-items: center; gap: 12px; margin: 0 0 16px; padding: 12px 10px 12px 28px; background: color-mix(in srgb, var(--bad) 12%, var(--s1)); border: var(--bw) solid color-mix(in srgb, var(--bad) 60%, transparent); }
 .alert::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 12px; background: repeating-linear-gradient(-45deg, var(--bad) 0 5px, var(--bg) 5px 10px); }
 .alert .ic { color: var(--bad); }
@@ -809,6 +851,10 @@ body.offline .look-sample:nth-child(2) { display: none; }
 /* Meldung der Controls-Seite: schwebt über dem Inhalt, damit kein Knopf unter dem Finger wegrutscht */
 .ctl-alert { position: fixed; z-index: 15; top: 16px; left: calc(var(--rail-w) + 32px); right: 32px; width: fit-content; max-width: 640px; margin: 0 auto; box-shadow: 0 8px 28px rgba(0, 0, 0, .6); }
 .ctl-alert p { min-width: 0; overflow-wrap: anywhere; }
+/* Hinweis statt Fehler, z. B. „Layout: Mining (automatisch)“ */
+.alert.is-info { padding-left: 20px; background: color-mix(in srgb, var(--amber) 10%, var(--s1)); border-color: color-mix(in srgb, var(--amber) 55%, transparent); }
+.alert.is-info::before { background: var(--amber); width: 4px; }
+.alert.is-info .ic, .alert.is-info b { color: var(--amber); }
 
 .log { list-style: none; margin: 0; padding: 6px 0; font-size: var(--fs-s); }
 .log li { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 16px; }

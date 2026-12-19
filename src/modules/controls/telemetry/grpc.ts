@@ -3,7 +3,9 @@ import * as grpc from '@grpc/grpc-js';
 import type { Logger } from '../../../core/types.js';
 import type { GameClient } from '../game/client.js';
 import { LoopbackError } from '../game/loopback.js';
-import { UNIMPLEMENTED_REASON } from '../game/messages.js';
+import {
+  NO_PASSPHRASE_HINT, RESOURCE_EXHAUSTED_REASON, RESOURCE_EXHAUSTED_WAIT_MS, UNAUTHENTICATED_REASON, UNIMPLEMENTED_REASON,
+} from '../game/messages.js';
 import { SchemaError } from '../game/schema.js';
 import { backoffMs, type SourceStatus, type TelemetrySource } from './source.js';
 
@@ -36,16 +38,25 @@ export function createGrpcSource(opts: { client: GameClient; log: Logger; backof
     if (err instanceof LoopbackError) { emit({ status: 'error', reason: err.message }); return; }
     if (err instanceof SchemaError) { emit({ status: 'error', reason: err.message }); schedule(backoff(5)); return; }
     const code = (err as { code?: number } | null)?.code;
+    // Falsche Passphrase ändert sich nicht von selbst: lange Pause statt schneller Schleife (sonst sperrt das Spiel)
+    if (code === grpc.status.UNAUTHENTICATED) { emit({ status: 'error', reason: UNAUTHENTICATED_REASON }); schedule(backoff(5)); return; }
+    if (code === grpc.status.RESOURCE_EXHAUSTED) {
+      emit({ status: 'error', reason: RESOURCE_EXHAUSTED_REASON });
+      schedule(Math.max(RESOURCE_EXHAUSTED_WAIT_MS, backoff(attempt++)));
+      return;
+    }
     if (code === grpc.status.UNIMPLEMENTED) emit({ status: 'error', reason: UNIMPLEMENTED_REASON });
-    else emit({ status: 'searching', reason: `Keine Verbindung zu ${client.target()}. Läuft Star Citizen (PTU) und ist die Telemetrie in der user.cfg eingeschaltet?` });
+    else emit({ status: 'searching', reason: `Keine Verbindung zu ${client.target()}. Läuft Star Citizen (PTU) und ist die Telemetrie in der user.cfg eingeschaltet? ${NO_PASSPHRASE_HINT}` });
     schedule(backoff(attempt++));
   }
 
   async function connect(): Promise<void> {
     if (!running) return;
     let c;
+    let md: grpc.Metadata;
     try {
       c = await client.get();
+      md = await client.metadata();
     } catch (e) {
       retryAfterFailure(e);
       return;
@@ -53,7 +64,7 @@ export function createGrpcSource(opts: { client: GameClient; log: Logger; backof
     if (!running) return;
     let stream: grpc.ClientReadableStream<unknown>;
     try {
-      stream = c.TelemetryStream({});
+      stream = c.TelemetryStream({}, md);
     } catch (e) {
       retryAfterFailure(e);
       return;

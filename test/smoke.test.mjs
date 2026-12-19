@@ -5,7 +5,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startApp as startReal } from '../dist/core/app.js';
-import { BLOCKED_PORTS, startApp } from './helpers/startApp.mjs';
+import { BLOCKED_PORTS, pretendGameInFront, startApp } from './helpers/startApp.mjs';
 import { tmpPaths } from './helpers/tmpApp.mjs';
 import { lanInterfaces } from '../dist/core/net.js';
 import { createSettingsStore } from '../dist/desktop/settings.js';
@@ -268,6 +268,18 @@ test('Testhelfer startApp: gesperrter Port -> beendet und neu gestartet', async 
   const always = async () => (running++, { port: 6667, stop: async () => void running-- });
   await assert.rejects(startApp({}, { startOnce: always }), /gesperrter Port/);
   assert.equal(running, 0);
+});
+
+test('Testhelfer pretendGameInFront: wirkt der Patch nicht auf weitere Aufrufe, klarer Fehler', { skip: process.platform !== 'win32' }, async () => {
+  const real = () => ({ foreground: () => 7n, processName: () => 'explorer.exe' });
+  const shared = real();
+  await pretendGameInFront('StarCitizen.exe', { load: async () => shared });
+  assert.equal(shared.processName(shared.foreground()), 'StarCitizen.exe');
+  assert.equal(shared.processName(7n), 'explorer.exe');
+  await assert.rejects(pretendGameInFront('StarCitizen.exe', { load: async () => real() }), /pretendGameInFront wirkt nicht/);
+  let calls = 0;
+  const once = async () => { if (calls++) throw new Error('weg'); return real(); };
+  await assert.rejects(pretendGameInFront('StarCitizen.exe', { load: once }), /pretendGameInFront wirkt nicht/);
 });
 
 test('Netzwerkadressen: ohne 169.254.x.x, virtuelle Adapter zuletzt', () => {

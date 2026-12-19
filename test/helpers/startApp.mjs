@@ -25,3 +25,30 @@ export async function startApp(options, { onRetry, startOnce = start } = {}) {
   }
   throw new Error(`${ATTEMPTS}-mal hintereinander ein für fetch gesperrter Port`);
 }
+
+const FAKE_FOREGROUND = -1n; // echte Fenster-Handles sind nie negativ
+
+/**
+ * Mining pausiert Live-Lesen und Vergleichsbilder, wenn unter Windows nicht das Spiel vorn ist (gameInFront). Damit
+ * Tests nicht davon abhängen, welches Fenster beim Testlauf vorn ist, meldet die gemeinsame Fenster-API (loadWin32,
+ * einmal pro Prozess) in diesem Testprozess ab jetzt immer das Spiel als Vordergrund. Gilt nur für den aufrufenden
+ * Testprozess; andere Fenster fragt processName weiter echt ab. load nur zum Prüfen dieses Helfers (test/smoke.test.mjs).
+ */
+export async function pretendGameInFront(gameProcess = 'StarCitizen.exe', { load } = {}) {
+  if (process.platform !== 'win32') return; // dort ist das Spiel für Mining ohnehin immer vorn
+  let win;
+  try {
+    load ??= (await import('../../dist/modules/controls/input/win32.js')).loadWin32;
+    win = await load();
+  } catch {
+    return; // ohne Fenster-API (koffi fehlt) gilt das Spiel in Mining ebenfalls als vorn
+  }
+  const realName = win.processName;
+  win.foreground = () => FAKE_FOREGROUND;
+  win.processName = (hwnd) => (hwnd === FAKE_FOREGROUND ? gameProcess : realName(hwnd));
+  // Liefert loadWin32 nicht mehr dieselbe API, hingen die Tests wieder unbemerkt vom Fenster im Vordergrund ab
+  const again = await load().catch(() => null);
+  if (again?.foreground() !== FAKE_FOREGROUND || again.processName(FAKE_FOREGROUND) !== gameProcess) {
+    throw new Error('pretendGameInFront wirkt nicht: loadWin32 liefert nicht die gepatchte Fenster-API');
+  }
+}

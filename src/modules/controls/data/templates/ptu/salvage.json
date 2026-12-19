@@ -1,0 +1,108 @@
+{
+  "version": 2,
+  "name": "Salvage",
+  "items": [
+    {
+      "type": "button",
+      "id": "salvage-mode",
+      "label": "Salvage-Modus",
+      "key": "m",
+      "icon": "wrench",
+      "action": "v_set_salvage_mode",
+      "state": "actor.operatorMode"
+    },
+    {
+      "type": "button",
+      "id": "focus-all",
+      "label": "Alle Düsen wählen",
+      "key": "lalt+s",
+      "icon": "target",
+      "action": "v_salvage_focus_all_heads"
+    },
+    {
+      "type": "button",
+      "id": "focus-left",
+      "label": "Düse links wählen",
+      "key": "lalt+a",
+      "icon": "target",
+      "action": "v_salvage_focus_left"
+    },
+    {
+      "type": "button",
+      "id": "focus-right",
+      "label": "Düse rechts wählen",
+      "key": "lalt+d",
+      "icon": "target",
+      "action": "v_salvage_focus_right"
+    },
+    {
+      "type": "button",
+      "id": "focus-fracture",
+      "label": "Fraktur wählen",
+      "key": "lalt+w",
+      "icon": "target",
+      "action": "v_salvage_focus_fracture"
+    },
+    {
+      "type": "button",
+      "id": "gimbal",
+      "label": "Gimbal",
+      "key": "g",
+      "icon": "controls",
+      "action": "v_salvage_toggle_gimbal_mode"
+    },
+    {
+      "type": "button",
+      "id": "gimbal-reset",
+      "label": "Gimbal zurücksetzen",
+      "key": "lalt+g",
+      "icon": "reset",
+      "action": "v_salvage_reset_gimbal"
+    },
+    {
+      "type": "button",
+      "id": "scan-mode",
+      "label": "Scan-Modus",
+      "key": "v",
+      "icon": "scan",
+      "action": "v_set_scan_mode",
+      "state": "actor.operatorMode"
+    },
+    {
+      "type": "button",
+      "id": "scan-ping",
+      "label": "Scan-Ping",
+      "key": "tab",
+      "icon": "target",
+      "hold": 1000,
+      "action": "v_invoke_ping"
+    },
+    {
+      "type": "button",
+      "id": "scm-nav",
+      "label": "SCM / NAV",
+      "key": "b",
+      "icon": "quantum",
+      "hold": 500,
+      "action": "v_master_mode_cycle",
+      "state": "vehicle.masterMode"
+    },
+    {
+      "type": "button",
+      "id": "decoupled",
+      "label": "Entkoppelt",
+      "key": "c",
+      "icon": "swap",
+      "action": "v_ifcs_vector_decoupling_toggle",
+      "state": "vehicle.ifcs.decoupled"
+    },
+    {
+      "type": "button",
+      "id": "portlocks",
+      "label": "Halterungen",
+      "key": "ralt+k",
+      "icon": "gadget",
+      "action": "v_toggle_all_portlocks"
+    }
+  ]
+}

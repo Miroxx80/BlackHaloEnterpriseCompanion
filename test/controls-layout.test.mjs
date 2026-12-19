@@ -43,20 +43,41 @@ test('Vorlage LIVE: Gruppen, Reihenfolge, Tasten, Halten', () => {
   assert.deepEqual([label('scan-mode'), label('scan-ping')], ['Scan-Modus', 'Scan-Ping']);
 });
 
-test('Vorlage PTU: vier Knöpfe in einer Gruppe, Tasten und Spiel-Aktionen', () => {
+test('Vorlage PTU: Aufbau wie LIVE (Panels, vier Ordner), Tasten und Spiel-Aktionen', () => {
+  assert.equal(ptu.version, 2);
   const l = readLayout(ptu);
-  assert.equal(folders(l).length, 1);
-  assert.deepEqual(folders(l)[0].buttons.map((b) => [b.id, b.label, b.combo.spec, b.hold, b.action, b.state]), [
-    ['landing-gear', 'Fahrwerk', 'n', undefined, 'v_toggle_landing_system', 'vehicle.gear'],
-    ['lights', 'Lichter', 'l', undefined, 'v_lights', 'vehicle.lights'],
-    ['scm-nav', 'NAV/SCM', 'b', 500, 'v_master_mode_cycle_long', 'vehicle.masterMode'],
-    ['scan', 'Scan-Modus', 'v', undefined, 'v_toggle_scan_mode', undefined]]);
+  assert.deepEqual(refs(l), ['panel:instruments', 'panel:ship', 'folder:start', 'folder:flight', 'folder:ship', 'folder:power', 'panel:log']);
+  assert.deepEqual(folders(l).map((g) => [g.id, g.label]), [['start', 'Start und Landung'], ['flight', 'Flug'], ['ship', 'Schiff'], ['power', 'Energie']]);
+  const rows = folders(l).map((g) => g.buttons.map((b) => [b.id, b.combo?.spec, b.hold, b.action, b.state]));
+  assert.deepEqual(rows, [
+    [['flight-ready', 'ralt+r', undefined, 'v_flightready', undefined],
+      ['landing-gear', 'n', undefined, 'v_toggle_landing_system', 'vehicle.gear'],
+      ['vtol', 'k', undefined, 'v_vtol_toggle', 'vehicle.vtol'],
+      ['landing-request', 'lalt+n', undefined, 'v_atc_request', undefined]],
+    [['scm-nav', 'b', 500, 'v_master_mode_cycle', 'vehicle.masterMode'],
+      ['decoupled', 'c', undefined, 'v_ifcs_vector_decoupling_toggle', 'vehicle.ifcs.decoupled']],
+    [['lights', 'l', undefined, 'v_lights', 'vehicle.lights'],
+      ['doors', 'ralt+o', undefined, 'v_toggle_all_doors', 'vehicle.doors'],
+      ['portlocks', 'ralt+k', undefined, 'v_toggle_all_portlocks', undefined],
+      ['scan-mode', 'v', undefined, 'v_set_scan_mode', 'actor.operatorMode'],
+      ['scan-ping', 'tab', 1000, 'v_invoke_ping', undefined],
+      ['mining-mode', 'm', undefined, 'v_set_mining_mode', 'actor.operatorMode'],
+      ['salvage-mode', 'm', undefined, 'v_set_salvage_mode', 'actor.operatorMode']],
+    [['ship-power', 'u', undefined, 'v_power_toggle', 'vehicle.power'],
+      ['engines', 'i', undefined, 'v_power_toggle_thrusters', 'vehicle.power.engines']]]);
+  assert.equal(allButtons(l).find((b) => b.id === 'flight-ready').guarded, true);
+  assert.equal(allButtons(l).filter((b) => b.guarded).length, 1);
+  // Jeder PTU-Knopf hat eine Spiel-Aktion (Standardtreiber dort: game-action)
+  assert.equal(allButtons(l).every((b) => typeof b.action === 'string'), true);
 });
 
 test('Vorlagen: Symbole vorhanden, Tasten schon normalisiert, nichts Gesperrtes, unverändert speicherbar', () => {
-  for (const raw of [live, ptu]) {
-    assert.deepEqual(asGroups(layoutToJson(readLayout(raw))), raw.groups);
-    for (const b of raw.groups.flatMap((g) => g.buttons)) {
+  // LIVE liegt noch als Version 1 vor (groups), PTU als Version 2 (items)
+  assert.deepEqual(asGroups(layoutToJson(readLayout(live))), live.groups);
+  assert.deepEqual(layoutToJson(readLayout(ptu)), ptu);
+  for (const buttons of [live.groups.flatMap((g) => g.buttons), ptu.items.flatMap((i) => i.buttons ?? [])]) {
+    assert.ok(buttons.length > 0);
+    for (const b of buttons) {
       assert.ok(hasIcon(b.icon), `${b.id}: Symbol ${b.icon}`);
       assert.equal(parseCombo(b.key).spec, b.key, b.id);
       assert.equal(b.action !== undefined && isBlockedAction(b.action), false, b.id);
@@ -101,7 +122,7 @@ test('Prüffunktion: Fehler mit Ort', () => {
     [L(Array.from({ length: 25 }, (_, i) => ({ id: `b${i}`, label: 'B' }))), /Ordner #1 \("g"\).*höchstens 24/],
     [{ version: 2, items: Array.from({ length: 13 }, (_, i) => folder(`g${i}`, [])) }, /Höchstens 12 Ordner/],
     [{ version: 2, items: Array.from({ length: 49 }, (_, i) => ({ type: 'button', id: `b${i}`, label: 'B' })) }, /Höchstens 48 lose Buttons/],
-    [{ version: 2, items: [{ type: 'panel', id: 'foo' }] }, /Panel #1 \("foo"\): id muss log, instruments oder ship sein/],
+    [{ version: 2, items: [{ type: 'panel', id: 'foo' }] }, /Panel #1 \("foo"\): id muss log, instruments, ship oder warnings sein/],
     [{ version: 2, items: [{ type: 'panel', id: 'log' }, { type: 'panel', id: 'log' }] }, /Panel-ID "log" kommt doppelt vor/],
     [L([{ id: 'x', label: 'X', guarded: 'ja' }]), /guarded/],
   ]) assert.throws(() => parseLayout(raw), (e) => e instanceof LayoutError && re.test(e.message), String(re));
@@ -463,7 +484,7 @@ test('Store: Speichern mit Version 1 (alter Tab) abgelehnt, auch bei falscher Re
 test('loadTemplate: Profil-Vorlage, alte buttons ersetzen sie', () => {
   const dir = 'dist/modules/controls';
   assert.equal(folders(loadTemplate(dir, 'live', undefined)).length, 5);
-  assert.equal(folders(loadTemplate(dir, 'ptu', undefined))[0].buttons.length, 4);
+  assert.deepEqual(folders(loadTemplate(dir, 'ptu', undefined)).map((g) => [g.id, g.buttons.length]), [['start', 4], ['flight', 2], ['ship', 7], ['power', 2]]);
   assert.deepEqual(folders(loadTemplate(dir, 'live', [{ id: 'k', label: 'K', key: 'n' }])).map((g) => [g.id, g.label, g.code, g.buttons.length]), [['main', 'Knöpfe', 'KN', 1]]);
   assert.throws(() => loadTemplate(dir, 'live', [{ id: 'x', label: 'X', key: 'alt+gibtsnicht' }]), /Button #1 \("x"\)/);
 });
@@ -642,7 +663,7 @@ test('PTU: eigene Datei layout-ptu.json, Vorlage PTU; game-action: Knopf ohne Ta
     await withApp({ driver: 'game-action', telemetry: { source: 'off', grpc: { port: game.port } } }, async (app, dataRoot) => {
       const g = await getLayout(app);
       assert.equal(g.profile, 'ptu');
-      assert.equal(folders(g.layout)[0].buttons.length, 4);
+      assert.deepEqual(g.layout, ptu);
       const r = await put(app, { layout: L([{ id: 'licht', label: 'Licht', action: 'v_lights' }]), rev: g.rev });
       assert.equal(r.status, 200);
       assert.equal((await post(app, '/press/licht')).status, 200);
@@ -761,7 +782,8 @@ test('Alte Dateien (buttons-<profil>.json, shapes.json, layouts/) bleiben bytegl
     await withApp({}, async (app) => {
       const g = await getLayout(app);
       assert.equal(g.profile, profile);
-      assert.deepEqual(asGroups(g.layout), (profile === 'live' ? live : ptu).groups);
+      if (profile === 'live') assert.deepEqual(asGroups(g.layout), live.groups);
+      else assert.deepEqual(g.layout, ptu);
       const one = await (await put(app, { layout: A, rev: g.rev })).json();
       assert.equal((await put(app, { layout: B, rev: one.rev })).status, 200);
       assert.equal((await fetch(url(app, '/layout'), { method: 'DELETE' })).status, 200);
@@ -782,14 +804,25 @@ test('Spiel-Aktion: gültig gespeichert, gesperrt oder ungültig abgelehnt, blei
       const g = await getLayout(app);
       const ok = await put(app, { layout: x({ action: 'v_lights', state: 'vehicle.lights' }), rev: g.rev });
       assert.equal(ok.status, 200);
-      const { rev } = await ok.json();
+      const { rev: rev0 } = await ok.json();
+      // Offizielle Aktionsnamen dürfen Großbuchstaben enthalten (actions.toml, SC 5.0.0)
+      const helmet = await put(app, { layout: x({ action: 'toggleEquipHelmet', state: 'vehicle.lights' }), rev: rev0 });
+      assert.equal(helmet.status, 200);
+      const back = await put(app, { layout: x({ action: 'v_lights', state: 'vehicle.lights' }), rev: (await helmet.json()).rev });
+      assert.equal(back.status, 200);
+      const { rev } = await back.json();
       for (const [action, re] of [
         ['v_eject', /Button #1 \("x"\).*Spiel-Aktion "v_eject" ist gesperrt/],
         ['v_self_destruct', /Spiel-Aktion "v_self_destruct" ist gesperrt/],
         ['v_selfdestruct', /ist gesperrt/],
         ['v_emergency_exit_2', /ist gesperrt/],
         ['V Lights', /Spiel-Aktion muss ein Aktionsname sein/],
-        ['V_EJECT', /Spiel-Aktion muss ein Aktionsname sein/],
+        ['V_EJECT', /Spiel-Aktion "V_EJECT" ist gesperrt/],
+        ['v_SelfDestruct', /Spiel-Aktion "v_SelfDestruct" ist gesperrt/],
+        ['v_jettison_volatile_cargo', /Spiel-Aktion "v_jettison_volatile_cargo" ist gesperrt/],
+        ['_v_lights', /Spiel-Aktion muss ein Aktionsname sein/],
+        ['1v_lights', /Spiel-Aktion muss ein Aktionsname sein/],
+        ['v-lights', /Spiel-Aktion muss ein Aktionsname sein/],
         ['', /Spiel-Aktion muss ein Aktionsname sein/],
         [7, /Spiel-Aktion muss ein Aktionsname sein/],
       ]) {
@@ -817,3 +850,9 @@ test('Alte Routen gibt es nicht mehr: /buttons, /keys, /presets, /shapes, /canva
     }
   }
 }));
+
+test('Sperrliste: unumkehrbare Aktionen in allen Schreibweisen gesperrt, offizielle Namen erlaubt', () => {
+  for (const n of ['v_eject', 'v_self_destruct', 'v_emergency_exit', 'v_jettison_volatile_cargo',
+    'V_EJECT', 'v_SelfDestruct', 'V_JETTISON_VOLATILE_CARGO', 'v_JettisonVolatileCargo']) assert.equal(isBlockedAction(n), true, n);
+  for (const n of ['v_lights', 'toggleEquipHelmet', 'v_mining_use_consumable1', 'v_atc_request']) assert.equal(isBlockedAction(n), false, n);
+});

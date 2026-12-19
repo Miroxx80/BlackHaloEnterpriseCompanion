@@ -6,6 +6,9 @@
 const { existsSync, readFileSync } = require('node:fs');
 const { join } = require('node:path');
 
+// Ohne Lizenz und Hinweis darf die Proto nicht ausgeliefert werden, ohne die .proto-Dateien keine Telemetrie
+const PROTO_FILES = ['LICENSE', 'NOTICE', 'api.proto', 'types.proto'].map((f) => `dist/modules/controls/data/proto/sc/game/telemetry/v1/${f}`);
+
 exports.default = async function afterPack(context) {
   // Version aus dem Projekt selbst (nicht aus appInfo: die kommt aus dem Programmordner, also womöglich aus "app")
   const projectDir = context.packager.projectDir ?? process.cwd();
@@ -17,7 +20,7 @@ exports.default = async function afterPack(context) {
   const problems = [];
   if (got !== want) problems.push(`Version im Paket ${got}, erwartet ${want} (alter Ordner "app" oder "www" im Projekt?)`);
   for (const d of ['src', 'test', 'docs', 'scripts']) if (existsSync(join(app, d))) problems.push(`Ordner "${d}" gehört nicht ins Paket`);
-  for (const f of ['dist/desktop/main.js', 'dist/main.js', 'web/index.html', 'config/default.json']) if (!existsSync(join(app, f))) problems.push(`${f} fehlt`);
+  for (const f of ['dist/desktop/main.js', 'dist/main.js', 'web/index.html', 'config/default.json', ...PROTO_FILES]) if (!existsSync(join(app, f))) problems.push(`${f} fehlt`);
   if (problems.length) throw new Error(`Paket fehlerhaft, Installer wird nicht gebaut:\n- ${problems.join('\n- ')}`);
   console.log(`  • afterPack: Paket geprüft (Version ${got})`);
 };

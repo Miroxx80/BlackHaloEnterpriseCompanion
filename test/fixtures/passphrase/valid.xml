@@ -1,0 +1,5 @@
+<Attributes Version="35">
+ <Attr name="AudioVolume" value="0.8"/>
+ <Attr name="GameTelemetryPassphrase" value="fixture-pass-0001"/>
+ <Attr name="Other" value="x"/>
+</Attributes>

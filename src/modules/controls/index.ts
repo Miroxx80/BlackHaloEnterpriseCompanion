@@ -4,6 +4,7 @@ import type { FastifyReply } from 'fastify';
 import { isObject } from '../../core/json.js';
 import { CONTROLS_TELEMETRY_SERVICE, CORE_SETTINGS_SERVICE, type BhModule, type ControlsTelemetryService, type CoreSettingsService, type Logger } from '../../core/types.js';
 import { createGameClient, type GameClient } from './game/client.js';
+import { resolvePassphrase } from './game/passphrase.js';
 import { createGrpcActionTransport } from './input/actionTransport.js';
 import { ActionError, createGameActionDriver } from './input/gameActionDriver.js';
 import type { DriverFactory, DriverOptions, InputDriver } from './input/driver.js';
@@ -14,7 +15,7 @@ import { createWindowsDriver } from './input/windowsDriver.js';
 import { allButtons, LayoutError, layoutToJson, num, type LayoutButton } from './layout.js';
 import { LayoutConflictError, loadTemplate } from './layoutStore.js';
 import { createPresetStore, loadTemplates, PresetError, STANDARD } from './presetStore.js';
-import { parseTelemetryConfig } from './telemetry/config.js';
+import { parseTelemetryConfig, type TelemetryConfig } from './telemetry/config.js';
 import { createGrpcSource } from './telemetry/grpc.js';
 import { createTelemetryHub } from './telemetry/hub.js';
 import { loadShipIndex, resolveShip } from './telemetry/ships.js';
@@ -105,6 +106,32 @@ function loadFieldmap(dataDir: string, bundledDir: string, log: Logger): FieldMa
   }
 }
 
+/** So lange gilt eine gelesene Passphrase, bevor die attributes.xml erneut gelesen wird. */
+const PASSPHRASE_CACHE_MS = 5000;
+
+/**
+ * Getter für den gRPC-Client: eigene Passphrase vor der aus dem Spielprofil. Das Ergebnis wird kurz gemerkt, damit nicht
+ * jeder Aufruf die Platte liest; eine im Spiel neu erzeugte Passphrase gilt so nach wenigen Sekunden. Wirft nie, loggt nichts.
+ */
+function passphraseGetter(t: TelemetryConfig): () => Promise<string | undefined> {
+  let value: string | undefined;
+  let readAt = -Infinity;
+  let inflight: Promise<string | undefined> | null = null;
+  return () => {
+    if (Date.now() - readAt < PASSPHRASE_CACHE_MS) return Promise.resolve(value);
+    inflight ??= resolvePassphrase({ configured: t.passphrase, autoRead: t.passphraseAuto, profileDir: t.gameDir })
+      .then((p) => {
+        value = p;
+        readAt = Date.now();
+        return p;
+      })
+      .finally(() => {
+        inflight = null;
+      });
+    return inflight;
+  };
+}
+
 let running: { stop(): Promise<void> } | undefined;
 
 /** Live-Interface mit Buttons (GameGlass-Prinzip). Nur auf dem Companion sinnvoll. */
@@ -112,7 +139,7 @@ const mod: BhModule = {
   manifest: {
     id: 'controls',
     name: 'Controls',
-    version: '0.10.0',
+    version: '0.11.0',
     roles: ['companion'],
     nav: { label: 'Controls', icon: 'controls', description: 'Fernbedienung' },
     ui: true,
@@ -136,7 +163,13 @@ const mod: BhModule = {
     let client: GameClient | undefined;
     const needClient = telemetry.source === 'grpc' || ctx.config.driver === 'game-action';
     if (needClient) {
-      client = createGameClient({ protoDir: join(ctx.dataDir, 'proto'), host: telemetry.grpc.host, port: telemetry.grpc.port });
+      client = createGameClient({
+        protoDir: join(ctx.dataDir, 'proto'),
+        host: telemetry.grpc.host,
+        port: telemetry.grpc.port,
+        passphrase: passphraseGetter(telemetry),
+        log: ctx.log,
+      });
     }
     const driver = await createDriver(ctx.config, ctx.log, options, () =>
       createGameActionDriver({ log: ctx.log, transport: createGrpcActionTransport(client!) }),

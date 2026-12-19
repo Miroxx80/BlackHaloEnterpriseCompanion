@@ -3,13 +3,13 @@ import { draftFor } from './arrange.js';
 import { attachDrag } from './drag.js';
 import { LIMITS, SIZES, TELEMETRY_PANELS, keyOf } from './geometry.js';
 import {
-  find, setBox, addButton, updateButton, moveButton, addFolder, updateFolder, addPanel, removeItem, dissolveFolder, styleFolderButtons, dropPlan, limitError, sameLayout, uniqueId,
+  find, setBox, addButton, updateButton, moveButton, addFolder, updateFolder, addPanel, addGauge, updateGauge, removeItem, dissolveFolder, styleFolderButtons, dropPlan, limitError, sameLayout, uniqueId,
 } from './items.js';
 import { arrowStep, startMove, moveStep } from './keyMove.js';
 import { EDIT_INFO } from './tiles.js';
-import { buttonDialog, folderDialog, deleteFolderDialog, panelDialog, leaveDialog, closeDialog } from './dialogs.js';
+import { buttonDialog, folderDialog, deleteFolderDialog, panelDialog, gaugeDialog, leaveDialog, closeDialog } from './dialogs.js';
 
-const PANELS = [{ id: 'log', label: 'Rückmeldung' }, { id: 'instruments', label: 'Instrumente' }, { id: 'ship', label: 'Schiff' }];
+const PANELS = [{ id: 'log', label: 'Rückmeldung' }, { id: 'instruments', label: 'Instrumente' }, { id: 'ship', label: 'Schiff' }, { id: 'warnings', label: 'Warnlampen' }];
 const INFO = {
   fixed: 'Ziehen verschiebt (Finger: am Griff), die Ecke rechts unten ändert die Größe, Anklicken öffnet.',
   stack: 'Antippen zum Ändern. Zum Verschieben braucht dieser Bildschirm ein eigenes Layout.',
@@ -38,6 +38,8 @@ export function createEditor({ canvas, feedback, telemetry, withAction, usesActi
   ];
   const addBtn = addTool('Knopf', () => openButton(null, null));
   const panelBtn = addTool('Panel', openPanel);
+  // Anzeigen zeigen Telemetrie-Werte: Anlegen nur, wo es Telemetrie gibt (wie bei deren Panels). Vorhandene bleiben änderbar.
+  const gaugeBtn = addTool('Anzeige', () => openGauge(null));
   const ownBtn = button('Eigenes Layout für diesen Bildschirm', { variant: 'primary', iconName: 'plus', onclick: onOwnLayout });
   ownBtn.classList.add('editbar-own');
   const resetBtn = button('Auf Standard zurücksetzen', { variant: 'ghost', iconName: 'reset', onclick: onReset });
@@ -47,7 +49,7 @@ export function createEditor({ canvas, feedback, telemetry, withAction, usesActi
     info,
     conflictEls,
     ownBtn,
-    el('div', { class: 'editbar-add' }, addBtn, addTool('Ordner', () => openFolder(null)), panelBtn),
+    el('div', { class: 'editbar-add' }, addBtn, addTool('Ordner', () => openFolder(null)), panelBtn, gaugeBtn),
     el(
       'div',
       { class: 'editbar-end' },
@@ -83,6 +85,7 @@ export function createEditor({ canvas, feedback, telemetry, withAction, usesActi
     cancelDrag(); // das gezogene Element wird neu gezeichnet
     draft = next;
     panelBtn.disabled = !missingPanels().length;
+    gaugeBtn.hidden = !telemetry();
     ownBtn.hidden = !isStacked() || !draft.items.length;
     infoText.textContent = INFO[isStacked() && ownBtn.hidden ? 'empty' : canvas.view().mode];
     drawing = true; // Neuzeichnen nimmt dem Element kurz den Fokus, das beendet keine Tastenfolge
@@ -169,7 +172,7 @@ export function createEditor({ canvas, feedback, telemetry, withAction, usesActi
   /** Kachel fokussieren und ins Bild holen, sonst „+ Knopf“ der Leiste. */
   function focusTile(key, isNew = false) {
     const tile = key && tileOf(key);
-    const target = tile?.querySelector('.key, .panel-head[tabindex], .g-tools button');
+    const target = tile?.querySelector('.key, .ctl-gauge, .panel-head[tabindex], .g-tools button');
     if (!target) return addBtn.focus({ preventScroll: true });
     target.focus({ preventScroll: true });
     target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -231,6 +234,31 @@ export function createEditor({ canvas, feedback, telemetry, withAction, usesActi
     if (apply(next)) focusTile(keyOf(next.items.at(-1)), true);
   }
 
+  async function openGauge(id) {
+    if (!active()) return;
+    interrupt();
+    const isNew = id === null;
+    const gauge = isNew ? null : find(draft, { type: 'gauge', id })?.item;
+    if (!isNew && !gauge) return;
+    const newId = isNew ? uniqueId(draft, 'Anzeige', 'anzeige') : id;
+    const changed = (r) => (isNew
+      ? addGauge(draft, { id: newId, ...r.gauge }, r.size, ctx())
+      : updateGauge(draft, { id, ...r.gauge }, r.size, ctx()));
+    // Vor dem Dialog melden, dass keine Anzeige mehr geht
+    const full = isNew && problem(changed({ gauge: { label: 'Anzeige', field: 'vehicle.speed' }, size: null }));
+    if (full) return feedback.showAlert(full);
+    const { w, h } = { ...SIZES.gauge, ...gauge };
+    const result = await gaugeDialog({
+      gauge: gauge ?? { label: 'Neue Anzeige', field: 'vehicle.speed' },
+      size: isStacked() ? null : { w, h },
+      isNew,
+      problem: (r) => problem(changed(r)),
+    });
+    if (!result || !active()) return;
+    if (result.remove) return remove({ type: 'gauge', id });
+    if (apply(changed(result))) focusTile(`gauge:${newId}`, isNew);
+  }
+
   async function openPanel() {
     interrupt();
     const missing = missingPanels();
@@ -290,7 +318,7 @@ export function createEditor({ canvas, feedback, telemetry, withAction, usesActi
       return;
     }
     const step = arrowStep(e);
-    if (!step || isStacked() || !e.target.matches('.key, .panel-head')) return;
+    if (!step || isStacked() || !e.target.matches('.key, .ctl-gauge, .panel-head')) return;
     e.preventDefault();
     const [type, id] = e.target.closest('.tile').dataset.ref.split(':');
     const moved = moveStep(session ?? startMove(draft, { type, id }), step, ctx());
@@ -302,5 +330,5 @@ export function createEditor({ canvas, feedback, telemetry, withAction, usesActi
     if (!drawing) session = null;
   });
 
-  return { bar, active, dirty, draft: () => draft, start, load, rebase, stop, mayLeave, setConflict, openButton, openFolder, remove };
+  return { bar, active, dirty, draft: () => draft, start, load, rebase, stop, mayLeave, setConflict, openButton, openFolder, openGauge, remove };
 }

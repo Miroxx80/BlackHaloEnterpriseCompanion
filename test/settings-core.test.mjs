@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createCoreSettings, SettingsError } from '../dist/core/settings.js';
+import { loadConfig } from '../dist/core/config.js';
+import { createCoreSettings, isGameDir, SettingsError } from '../dist/core/settings.js';
 
 const log = { debug() {}, info() {}, warn() {}, error() {} };
 let file;
@@ -40,7 +41,9 @@ test('kaputte Datei -> Standard, Datei bleibt unverändert', () => {
 
 // Standardwerte von PTU, wie sie bei den Modulen ankommen (Einstellungs-Schicht der Config). Controls an: Datei aus
 // Version 1 mit aktivem Profil PTU, dort war Controls im Standard an (übernommen)
-const PTU_DEFAULT_MODULES = { controls: { enabled: true, driver: 'game-action', telemetry: { source: 'grpc', grpc: { port: 2942 } } }, ...SWITCHES() };
+const PTU_GAME_DIR = 'C:\\Program Files\\Roberts Space Industries\\StarCitizen\\PTU';
+const PTU_GRPC = (over = {}) => ({ port: 2942, passphraseAuto: true, gameDir: PTU_GAME_DIR, ...over });
+const PTU_DEFAULT_MODULES = { controls: { enabled: true, driver: 'game-action', telemetry: { source: 'grpc', grpc: PTU_GRPC() } }, ...SWITCHES() };
 
 test('ungültige Werte feldweise auf Standard', () => {
   seed({
@@ -165,7 +168,7 @@ test('laufendes Profil aus Datei: ptu', () => {
   const { service, moduleLayer } = make();
   assert.equal(service.get().profile, 'ptu');
   // Version 2 ohne Schalter: Controls aus (Standard), Treiber und Telemetrie aus dem Profil
-  assert.deepEqual(moduleLayer(), { controls: { enabled: false, driver: 'game-action', telemetry: { source: 'grpc', grpc: { port: 3000 } } }, ...SWITCHES() });
+  assert.deepEqual(moduleLayer(), { controls: { enabled: false, driver: 'game-action', telemetry: { source: 'grpc', grpc: PTU_GRPC({ port: 3000 }) } }, ...SWITCHES() });
 });
 
 test('local.json-Schalter: Herkunft local, nicht mehr je Profil', () => {
@@ -322,4 +325,148 @@ test('Hub: Standard, Änderungen abgelehnt, Datei nicht gelesen', () => {
   assert.throws(() => service.update('live', {}), SettingsError);
   assert.throws(() => service.switchProfile('ptu'), SettingsError);
   assert.throws(() => service.updateGeneral({ modules: { dev: { enabled: true } } }), SettingsError);
+});
+
+// --- Telemetrie-Passphrase (PTU, gRPC) ---
+const SECRET = 'pilot-vanguard-missile';
+const passPatch = (grpc) => ({ modules: { controls: { telemetry: { grpc } } } });
+
+test('isValidPassphrase: 1 bis 128 druckbare ASCII-Zeichen, kein Leerzeichen am Rand', async () => {
+  const { isValidPassphrase, PASSPHRASE_MAX } = await import('../dist/core/settings.js');
+  assert.equal(PASSPHRASE_MAX, 128);
+  for (const ok of ['a', SECRET, 'mit leer zeichen', '!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~', 'x'.repeat(128)]) assert.equal(isValidPassphrase(ok), true, ok);
+  for (const bad of ['', ' a', 'a ', '\ta', 'a\n', 'x'.repeat(129), 'pilot-vänguard', 'tab\tinnen', 'bell\u0007', 'del\u007f', 'emoji\u{1F680}', 42, null, undefined, {}]) {
+    assert.equal(isValidPassphrase(bad), false, JSON.stringify(bad));
+  }
+});
+
+test('Passphrase: Standard nicht gesetzt, automatisch an; Ansicht nennt nur passphraseSet', () => {
+  const { service } = make();
+  const ptu = service.profiles().profiles.find((p) => p.id === 'ptu');
+  assert.deepEqual(ptu.modules.controls.telemetry, { source: 'grpc', grpc: { port: 2942, passphraseSet: false, passphraseAuto: true, gameDir: PTU_GAME_DIR } });
+  const live = service.profiles().profiles.find((p) => p.id === 'live');
+  assert.deepEqual(live.modules.controls.telemetry, { source: 'off' }, 'LIVE hat keine gRPC-Einstellungen');
+});
+
+test('Passphrase setzen: gespeichert in settings.json, bei Controls aufgelöst, nie in der Ansicht', () => {
+  seed({ version: 2, activeProfile: 'ptu' });
+  const { service, moduleLayer } = make();
+  service.update('ptu', passPatch({ passphrase: SECRET, passphraseAuto: false }));
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  assert.deepEqual(saved.profiles.ptu, { modules: { controls: { telemetry: { grpc: { passphrase: SECRET, passphraseAuto: false } } } } });
+  assert.deepEqual(moduleLayer().controls.telemetry.grpc, PTU_GRPC({ passphrase: SECRET, passphraseAuto: false }));
+  const view = service.profiles();
+  assert.equal(JSON.stringify(view).includes(SECRET), false, 'Wert nie in der Ansicht');
+  const grpc = view.profiles.find((p) => p.id === 'ptu').modules.controls.telemetry.grpc;
+  assert.equal(grpc.passphraseSet, true);
+  assert.equal('passphrase' in grpc, false);
+  // beim nächsten Start aus der Datei gelesen
+  const again = make();
+  assert.equal(again.moduleLayer().controls.telemetry.grpc.passphrase, SECRET);
+  assert.equal(JSON.stringify(again.service.profiles()).includes(SECRET), false);
+});
+
+test('Passphrase überschreiben und löschen (null oder leer); übrige Werte bleiben', () => {
+  const { service } = make();
+  service.update('ptu', passPatch({ passphrase: SECRET, port: 3000 }));
+  service.update('ptu', passPatch({ passphrase: 'neu-123' }));
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).profiles.ptu.modules.controls.telemetry.grpc.passphrase, 'neu-123');
+  for (const del of [null, '']) {
+    service.update('ptu', passPatch({ passphrase: SECRET }));
+    service.update('ptu', passPatch({ passphrase: del }));
+    const grpc = JSON.parse(readFileSync(file, 'utf8')).profiles.ptu.modules.controls.telemetry.grpc;
+    assert.deepEqual(grpc, { port: 3000 }, `löschen mit ${JSON.stringify(del)}`);
+    assert.equal(service.profiles().profiles.find((p) => p.id === 'ptu').modules.controls.telemetry.grpc.passphraseSet, false);
+  }
+});
+
+test('Passphrase ungültig: abgelehnt, nichts gespeichert, Wert nicht in der Meldung', () => {
+  const { service } = make();
+  const bad = [' ' + SECRET, SECRET + ' ', 'x'.repeat(129), 'pilot-vänguard-geheim', 'zeile\numbruch', 42, true, {}];
+  for (const v of bad) {
+    let err;
+    assert.throws(() => service.update('ptu', passPatch({ passphrase: v })), (e) => (err = e) instanceof SettingsError, JSON.stringify(v));
+    if (typeof v === 'string') assert.equal(err.message.includes(v.trim()), false, 'Wert nicht in der Fehlermeldung');
+  }
+  assert.throws(() => service.update('ptu', passPatch({ passphraseAuto: 'ja' })), SettingsError);
+  assert.throws(() => service.update('ptu', passPatch({ gameDir: 'relativ\\PTU' })), SettingsError);
+  assert.throws(() => service.update('ptu', passPatch({ gameDir: 'C:\\SC\\PTU ' })), SettingsError);
+  assert.throws(() => service.update('ptu', passPatch({ gameDir: 7 })), SettingsError);
+  assert.throws(() => service.update('ptu', passPatch({ geheim: 1 })), SettingsError);
+  // unter LIVE gibt es kein gRPC
+  for (const g of [{ passphrase: SECRET }, { passphraseAuto: false }, { gameDir: 'C:\\SC\\LIVE' }]) {
+    assert.throws(() => service.update('live', passPatch(g)), SettingsError, JSON.stringify(g));
+  }
+  assert.equal(existsSync(file), false);
+});
+
+const GAME_DIR_BAD = ['\\\\server\\freigabe\\PTU', '//server/freigabe/PTU', '\\/server\\PTU', '/\\server\\PTU', '\\\\?\\C:\\SC\\PTU', '\\\\.\\C:\\SC\\PTU',
+  '\\\\?\\UNC\\server\\PTU', '//?/C:/SC', '//./pipe/x', '\\??\\C:\\SC', '\\SC\\PTU', 'C:PTU', 'SC\\PTU', 'CC:\\SC', 'C:\\SC\nPTU', '', 'C:\\' + 'x'.repeat(1024)];
+
+test('Spielordner: nur lokale Laufwerke, keine Netzwerk- und Gerätepfade', () => {
+  for (const v of GAME_DIR_BAD) {
+    assert.equal(isGameDir(v, 'win32'), false, v);
+    assert.equal(isGameDir(v, 'linux'), false, v);
+  }
+  for (const v of ['C:\\SC\\PTU', 'd:\\SC', 'D:/Games/StarCitizen/PTU', 'C:\\Program Files\\Roberts Space Industries\\StarCitizen\\PTU']) assert.equal(isGameDir(v, 'win32'), true, v);
+  assert.equal(isGameDir('/home/x/PTU', 'win32'), false);
+  assert.equal(isGameDir('/home/x/PTU', 'linux'), true);
+
+  const { service } = make();
+  for (const v of GAME_DIR_BAD.filter(Boolean)) {
+    assert.throws(() => service.update('ptu', passPatch({ gameDir: v })), (e) => e instanceof SettingsError && /^Spielordner muss ein Ordner auf einem lokalen Laufwerk sein.*keine Netzwerk- oder Gerätepfade/.test(e.message), v);
+  }
+  assert.equal(existsSync(file), false);
+  // In der Datei eingetragen: fällt weg, es gilt der Standard
+  seed({ version: 2, activeProfile: 'ptu', profiles: { ptu: { modules: { controls: { telemetry: { grpc: { gameDir: GAME_DIR_BAD[0] } } } } } } });
+  assert.equal(make().moduleLayer().controls.telemetry.grpc.gameDir, PTU_GAME_DIR);
+});
+
+test('local.json mit kaputtem JSON: Meldung nennt die Datei, aber nichts aus ihrem Inhalt', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bh-localjson-'));
+  const local = join(dir, 'local.json');
+  for (const text of [`{"modules":{"controls":{"telemetry":{"grpc":{"passphrase":${SECRET}}}}}}`, `{"security":{"token":"${SECRET}`, SECRET]) {
+    writeFileSync(local, text);
+    assert.throws(() => loadConfig(process.cwd(), {}, local), (e) => {
+      assert.ok(e.message.includes(local) && /kein gültiges JSON/.test(e.message));
+      assert.equal(e.message.includes(SECRET.slice(0, 4)), false, 'kein Teil des Inhalts');
+      assert.equal(e.cause, undefined);
+      return true;
+    });
+  }
+});
+
+test('Spielordner: setzen, leer/null = Standard', () => {
+  seed({ version: 2, activeProfile: 'ptu' });
+  const { service, moduleLayer } = make();
+  service.update('ptu', passPatch({ gameDir: 'D:\\Games\\StarCitizen\\PTU' }));
+  assert.equal(service.profiles().profiles.find((p) => p.id === 'ptu').modules.controls.telemetry.grpc.gameDir, 'D:\\Games\\StarCitizen\\PTU');
+  service.update('ptu', passPatch({ gameDir: null }));
+  assert.equal(service.profiles().profiles.find((p) => p.id === 'ptu').modules.controls.telemetry.grpc.gameDir, PTU_GAME_DIR);
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).profiles.ptu.modules, undefined, 'nichts mehr gespeichert');
+  assert.equal(moduleLayer().controls.telemetry.grpc.gameDir, PTU_GAME_DIR);
+});
+
+test('Passphrase am laufenden Profil geändert: Neustart wie bei der Telemetrie', () => {
+  seed({ version: 2, activeProfile: 'ptu' });
+  const { service } = make({ requestRestart: () => {} });
+  assert.equal(service.update('ptu', passPatch({ passphrase: SECRET })).restart, true);
+  assert.equal(make({ requestRestart: () => {} }).service.update('ptu', passPatch({ passphraseAuto: false })).restart, true);
+  // anderes Profil läuft: kein Neustart
+  rmSync(join(file, '..'), { recursive: true, force: true });
+  assert.equal(make({ requestRestart: () => {} }).service.update('ptu', passPatch({ passphrase: SECRET })).restart, false);
+});
+
+test('Passphrase: ungültige Werte in der Datei fallen weg; kaputtes JSON nicht im Log', () => {
+  seed({ version: 2, activeProfile: 'ptu', profiles: { ptu: { modules: { controls: { telemetry: { grpc: { passphrase: ' rand ', passphraseAuto: 'ja', gameDir: 'relativ' } } } } } } });
+  const { moduleLayer } = make();
+  assert.deepEqual(moduleLayer().controls.telemetry.grpc, PTU_GRPC());
+  rmSync(join(file, '..'), { recursive: true, force: true });
+  // Anführungszeichen vergessen: JSON.parse zitiert in der Meldung einen Ausschnitt um die Fehlerstelle
+  seed(`{"version":2,"profiles":{"ptu":{"modules":{"controls":{"telemetry":{"grpc":{"passphrase":${SECRET}}}}}}}}`);
+  const lines = [];
+  const collect = (...a) => lines.push(a.map(String).join(' '));
+  make({ log: { debug: collect, info: collect, warn: collect, error: collect } });
+  assert.ok(lines.some((l) => /kein gültiges JSON/.test(l)));
+  assert.equal(lines.some((l) => l.includes(SECRET.slice(0, 6))), false, 'Passphrase (auch kein Teil davon) nie im Log');
 });

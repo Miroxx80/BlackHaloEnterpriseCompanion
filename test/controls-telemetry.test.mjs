@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { startApp } from './helpers/startApp.mjs';
 import { createTelemetryHub } from '../dist/modules/controls/telemetry/hub.js';
@@ -14,6 +15,18 @@ import { gameFlight } from './helpers/mockFlight.mjs';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const quiet = { debug() {}, info() {}, warn() {}, error() {} };
 const bundledMap = parseFieldmap(JSON.parse(readFileSync('src/modules/controls/data/fieldmap.json', 'utf8')));
+
+/** Ein gerade freier Loopback-Port (danach wieder geschlossen). */
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const srv = createServer();
+    srv.once('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address();
+      srv.close(() => resolve(port));
+    });
+  });
+}
 
 async function until(fn, ms = 5000) {
   const end = Date.now() + ms;
@@ -62,7 +75,7 @@ function listen(app, ms) {
 }
 
 test('Config: Standardwerte und Fehler', () => {
-  assert.deepEqual(parseTelemetryConfig(undefined), { source: 'off', grpc: { host: '127.0.0.1', port: 2942 }, uiHz: 5 });
+  assert.deepEqual(parseTelemetryConfig(undefined), { source: 'off', grpc: { host: '127.0.0.1', port: 2942 }, uiHz: 5, passphraseAuto: true });
   assert.throws(() => parseTelemetryConfig({ source: 'x' }), /source/);
   assert.throws(() => parseTelemetryConfig({ source: 'mock' }), /source muss "off" oder "grpc" sein/, 'die frühere Testquelle gibt es nicht mehr');
   assert.throws(() => parseTelemetryConfig({ grpc: { port: 0 } }), /port/);
@@ -170,7 +183,8 @@ test('PTU mit Telemetrie vom Testspiel: Controls läuft, GET liefert Stand und S
     const all = b.layout.items.flatMap((i) => i.buttons ?? []);
     assert.equal(b.telemetry, 'grpc');
     assert.equal(all.find((x) => x.id === 'landing-gear').state, 'vehicle.gear');
-    assert.equal(all.find((x) => x.id === 'scan').state, undefined);
+    assert.equal(all.find((x) => x.id === 'scan-mode').state, 'actor.operatorMode');
+    assert.equal(all.find((x) => x.id === 'scan-ping').state, undefined);
   }));
 });
 
@@ -252,15 +266,18 @@ test('Telemetrie-Config ungültig -> klare Meldung; eigene fieldmap.json kaputt 
   }));
 });
 
-test('PTU-Standard (grpc, kein Schema): Controls läuft, Status error mit Anleitung', async () => {
+test('PTU-Standard ohne Nutzer-Schema -> mitgelieferte Proto: Controls läuft, sucht das Spiel', async () => {
   const dataRoot = ptuRoot({}, { proto: false });
-  await withApp(opts(dataRoot, { driver: 'mock' }), async (app) => {
+  // Freier Port ohne Spiel: so stört ein zufällig laufendes Star Citizen auf 2942 den Test nicht
+  const port = await freePort();
+  await withApp(opts(dataRoot, { driver: 'mock', telemetry: { grpc: { port } } }), async (app) => {
     assert.equal((await status(app)).state, 'running');
     const snap = await until(async () => {
       const s = await get(app, '/telemetry');
-      return s.status === 'error' ? s : null;
-    });
-    assert.match(snap.reason, /Keine Schema-Datei gefunden/);
+      return s.status === 'searching' && /Keine Verbindung/.test(s.reason ?? '') ? s : null;
+    }, 15000);
+    assert.match(snap.reason, /Keine Verbindung/);
+    assert.doesNotMatch(snap.reason, /Schema/);
     assert.equal(snap.source, 'grpc');
   });
 });

@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, posix } from 'node:path';
 import { isObject } from './json.js';
 import { experimentalView, isExperimentalFeature, type ExperimentalService, type ExperimentalView } from './experimental.js';
 import {
   DEFAULT_GRPC_PORT,
+  DEFAULT_PTU_GAME_DIR,
   type ControlsDriver,
   type CoreSettingsService,
   type GeneralPatch,
@@ -21,6 +22,7 @@ import {
   type SettingsFile,
   type SwitchableModuleId,
   type TelemetrySettings,
+  type TelemetrySettingsView,
   type TelemetrySourceKind,
   SWITCHABLE_MODULES,
 } from './types.js';
@@ -39,6 +41,8 @@ const PROFILE_IDS = Object.keys(CHANNELS) as ProfileId[];
  * Version der Datei. 1 (bis 0.3.7): Controls an/aus je Profil. 2 (ab 0.3.8): alle Modul-Schalter allgemein unter
  * general.modules. Eine Datei mit Version 1 wird gelesen und beim nächsten Speichern als Version 2 geschrieben.
  * Ab 0.3.9 optional general.experimental.enabled (fehlt es, gilt aus; deshalb weiter Version 2).
+ * Unter PTU optional modules.controls.telemetry.grpc.passphrase / passphraseAuto / gameDir (fehlen sie, gilt der
+ * Standard; deshalb weiter Version 2). Die Passphrase steht im Klartext in der Datei (wie bei StarDeck).
  */
 const SETTINGS_VERSION = 2;
 
@@ -55,7 +59,12 @@ const DEFAULT_SETTINGS: SettingsFile = {
     live: { languagePack: 'standard', modules: { controls: { telemetry: { source: 'off' } } } },
     ptu: {
       languagePack: 'standard',
-      modules: { controls: { driver: 'game-action', telemetry: { source: 'grpc', grpc: { port: DEFAULT_GRPC_PORT } } } },
+      modules: {
+        controls: {
+          driver: 'game-action',
+          telemetry: { source: 'grpc', grpc: { port: DEFAULT_GRPC_PORT, passphraseAuto: true, gameDir: DEFAULT_PTU_GAME_DIR } },
+        },
+      },
     },
   },
   general: {
@@ -93,13 +102,45 @@ const RESTART_REQUIRED: Record<'languagePack' | 'controls.driver' | 'controls.te
 /** Eingabefehler (HTTP 400). */
 export class SettingsError extends Error {}
 
+/** Längste Telemetrie-Passphrase, die das Spiel annimmt. */
+export const PASSPHRASE_MAX = 128;
+
+/**
+ * Gültige Telemetrie-Passphrase: 1 bis 128 druckbare ASCII-Zeichen (0x20 bis 0x7E), ohne Leerzeichen am Rand. Das Spiel
+ * schickt sie als "authorization: Bearer <passphrase>"; andere Zeichen gehen in einem gRPC-Header nicht.
+ */
+export function isValidPassphrase(v: unknown): v is string {
+  return typeof v === 'string' && v.length >= 1 && v.length <= PASSPHRASE_MAX && /^[\x20-\x7e]+$/.test(v) && v.trim() === v;
+}
+
+const GAME_DIR_MAX = 1024;
+/** Regel für isGameDir in Worten, für Fehlermeldungen. */
+export const GAME_DIR_RULE = `ein Ordner auf einem lokalen Laufwerk sein, z. B. C:\\Spiele\\StarCitizen\\PTU (keine Netzwerk- oder Gerätepfade, höchstens ${GAME_DIR_MAX} Zeichen, ohne Leerzeichen am Anfang oder Ende)`;
+/**
+ * Absoluter Pfad mit Laufwerksbuchstaben, ohne Steuerzeichen und ohne Leerzeichen am Rand. Keine Netzwerk- und Gerätepfade
+ * (\\server, \\?\, \\.\): Windows würde sich beim Lesen am fremden Rechner anmelden. POSIX-Pfade gelten nur außerhalb
+ * von Windows.
+ */
+export const isGameDir = (v: unknown, platform: string = process.platform): v is string =>
+  typeof v === 'string' &&
+  v.length <= GAME_DIR_MAX &&
+  v.trim() === v &&
+  !/[\x00-\x1f\x7f]/.test(v) &&
+  !/^[\\/]{2}/.test(v) &&
+  (/^[a-z]:[\\/]/i.test(v) || (platform !== 'win32' && posix.isAbsolute(v)));
+
 /** Nur die Werte, die der Nutzer selbst gesetzt hat (flach; in der Datei verschachtelt wie ProfileSettings). */
 interface UserValues {
   languagePack?: LanguagePack;
   driver?: ControlsDriver;
   source?: TelemetrySourceKind;
   port?: number;
+  passphrase?: string;
+  passphraseAuto?: boolean;
+  gameDir?: string;
 }
+/** Werte aus einem Patch: null bei passphrase/gameDir heißt löschen (Standard). */
+type PatchValues = Omit<UserValues, 'passphrase' | 'gameDir'> & { passphrase?: string | null; gameDir?: string | null };
 type UserProfiles = Record<ProfileId, UserValues>;
 /**
  * Allgemeine Werte, die der Nutzer selbst gesetzt hat (in der Datei unter "general.modules.<id>.enabled" und
@@ -136,7 +177,13 @@ function pickUser(id: ProfileId, raw: unknown): UserValues {
   if (typeof controls.driver === 'string' && (ch.drivers as string[]).includes(controls.driver)) out.driver = controls.driver as ControlsDriver;
   const tel = isObject(controls.telemetry) ? controls.telemetry : {};
   if (typeof tel.source === 'string' && (ch.telemetrySources as string[]).includes(tel.source)) out.source = tel.source as TelemetrySourceKind;
-  if (DEFAULT_SETTINGS.profiles[id].modules.controls.telemetry.grpc && isObject(tel.grpc) && isPort(tel.grpc.port)) out.port = tel.grpc.port;
+  if (DEFAULT_SETTINGS.profiles[id].modules.controls.telemetry.grpc && isObject(tel.grpc)) {
+    const g = tel.grpc;
+    if (isPort(g.port)) out.port = g.port;
+    if (isValidPassphrase(g.passphrase)) out.passphrase = g.passphrase;
+    if (typeof g.passphraseAuto === 'boolean') out.passphraseAuto = g.passphraseAuto;
+    if (isGameDir(g.gameDir)) out.gameDir = g.gameDir;
+  }
   return out;
 }
 
@@ -205,11 +252,22 @@ function parseFile(raw: unknown): State & { migrated: Migrated } {
 function resolveProfile(id: ProfileId, u: UserValues): ProfileSettings {
   const def = DEFAULT_SETTINGS.profiles[id].modules.controls;
   const telemetry: TelemetrySettings = { source: u.source ?? def.telemetry.source };
-  if (def.telemetry.grpc) telemetry.grpc = { port: u.port ?? def.telemetry.grpc.port };
+  if (def.telemetry.grpc) {
+    const g = def.telemetry.grpc;
+    telemetry.grpc = { port: u.port ?? g.port, passphraseAuto: u.passphraseAuto ?? g.passphraseAuto, gameDir: u.gameDir ?? g.gameDir };
+    if (u.passphrase !== undefined) telemetry.grpc.passphrase = u.passphrase;
+  }
   const controls: ProfileSettings['modules']['controls'] = { telemetry };
   const driver = u.driver ?? def.driver;
   if (driver) controls.driver = driver;
   return { languagePack: u.languagePack ?? DEFAULT_SETTINGS.profiles[id].languagePack, modules: { controls } };
+}
+
+/** Telemetrie für die API: die Passphrase selbst geht nie hinaus, nur ob eine gesetzt ist. */
+function telemetryView(t: TelemetrySettings): TelemetrySettingsView {
+  const out: TelemetrySettingsView = { source: t.source };
+  if (t.grpc) out.grpc = { port: t.grpc.port, passphraseSet: t.grpc.passphrase !== undefined, passphraseAuto: t.grpc.passphraseAuto, gameDir: t.grpc.gameDir };
+  return out;
 }
 
 function resolveGeneral(g: UserGeneral): GeneralSettings {
@@ -235,7 +293,12 @@ function toFileProfile(u: UserValues): Record<string, unknown> {
   if (u.driver !== undefined) controls.driver = u.driver;
   const tel: Record<string, unknown> = {};
   if (u.source !== undefined) tel.source = u.source;
-  if (u.port !== undefined) tel.grpc = { port: u.port };
+  const grpc: Record<string, unknown> = {};
+  if (u.port !== undefined) grpc.port = u.port;
+  if (u.passphrase !== undefined) grpc.passphrase = u.passphrase;
+  if (u.passphraseAuto !== undefined) grpc.passphraseAuto = u.passphraseAuto;
+  if (u.gameDir !== undefined) grpc.gameDir = u.gameDir;
+  if (Object.keys(grpc).length) tel.grpc = grpc;
   if (Object.keys(tel).length) controls.telemetry = tel;
   const modules: Record<string, unknown> = {};
   if (Object.keys(controls).length) modules.controls = controls;
@@ -249,11 +312,11 @@ function checkKeys(obj: Record<string, unknown>, allowed: string[], where: strin
 }
 
 /** Prüft einen Patch strikt und liefert die flachen Werte; wirft SettingsError. */
-function validatePatch(id: ProfileId, patch: unknown): UserValues {
+function validatePatch(id: ProfileId, patch: unknown): PatchValues {
   const ch = CHANNELS[id];
   if (!isObject(patch)) throw new SettingsError('Erwartet ein Objekt mit Einstellungen');
   checkKeys(patch, ['languagePack', 'modules'], 'Profil');
-  const out: UserValues = {};
+  const out: PatchValues = {};
   if ('languagePack' in patch) {
     const v = patch.languagePack;
     if (typeof v !== 'string' || !(ch.languagePacks as string[]).includes(v)) throw new SettingsError(`Sprachpaket "${String(v)}" ist unter ${ch.label} nicht erlaubt`);
@@ -283,11 +346,26 @@ function validatePatch(id: ProfileId, patch: unknown): UserValues {
         if ('grpc' in t) {
           const g = t.grpc;
           if (!isObject(g)) throw new SettingsError('grpc muss ein Objekt sein');
-          checkKeys(g, ['port'], 'grpc');
+          checkKeys(g, ['port', 'passphrase', 'passphraseAuto', 'gameDir'], 'grpc');
+          if (Object.keys(g).length && !ch.telemetrySources.includes('grpc')) throw new SettingsError(`gRPC-Einstellungen gibt es unter ${ch.label} nicht`);
           if ('port' in g) {
-            if (!ch.telemetrySources.includes('grpc')) throw new SettingsError(`gRPC-Port gibt es unter ${ch.label} nicht`);
             if (!isPort(g.port)) throw new SettingsError('Port muss eine ganze Zahl von 1 bis 65535 sein');
             out.port = g.port;
+          }
+          // Die Passphrase steht nie in einer Fehlermeldung (die geht an die Seite und ins Log)
+          if ('passphrase' in g) {
+            if (g.passphrase === null || g.passphrase === '') out.passphrase = null;
+            else if (isValidPassphrase(g.passphrase)) out.passphrase = g.passphrase;
+            else throw new SettingsError(`Passphrase ungültig: 1 bis ${PASSPHRASE_MAX} druckbare ASCII-Zeichen, ohne Leerzeichen am Anfang oder Ende`);
+          }
+          if ('passphraseAuto' in g) {
+            if (typeof g.passphraseAuto !== 'boolean') throw new SettingsError('passphraseAuto muss true oder false sein');
+            out.passphraseAuto = g.passphraseAuto;
+          }
+          if ('gameDir' in g) {
+            if (g.gameDir === null || g.gameDir === '') out.gameDir = null;
+            else if (isGameDir(g.gameDir)) out.gameDir = g.gameDir;
+            else throw new SettingsError(`Spielordner muss ${GAME_DIR_RULE}`);
           }
         }
       }
@@ -366,7 +444,8 @@ export function createCoreSettings(opts: {
       // gespeichert fällt sie auf den Standard zurück (gRPC, mit Treiber game-action gehen Befehle wieder ans Spiel).
       if (legacyMockSource(raw)) log.warn('Telemetrie-Quelle "Test" (mock) gibt es nicht mehr: unter PTU gilt wieder der Standard (gRPC); Befehle mit dem Treiber "game-action" gehen ans Spiel.');
     } catch (err) {
-      log.warn(`${file} ist kein gültiges JSON, Einstellungen auf Standard: ${(err as Error).message}`);
+      // Ohne die Meldung von JSON.parse: Sie zitiert einen Ausschnitt der Datei, darin kann die Passphrase stehen
+      log.warn(`${file} ist kein gültiges JSON, Einstellungen auf Standard`);
     }
   }
   const running: ProfileId = state.activeProfile;
@@ -471,7 +550,7 @@ export function createCoreSettings(opts: {
           modules: {
             controls: {
               driver: p.modules.controls.driver ?? 'keys',
-              telemetry: structuredClone(p.modules.controls.telemetry),
+              telemetry: telemetryView(p.modules.controls.telemetry),
             },
           },
         };
@@ -492,7 +571,13 @@ export function createCoreSettings(opts: {
       const values = validatePatch(id, patch);
       const before = resolveProfile(id, state.user[id]);
       const user: UserProfiles = { live: { ...state.user.live }, ptu: { ...state.user.ptu } };
-      user[id] = { ...user[id], ...values };
+      const { passphrase, gameDir, ...rest } = values;
+      const next: UserValues = { ...user[id], ...rest };
+      if (passphrase === null) delete next.passphrase;
+      else if (passphrase !== undefined) next.passphrase = passphrase;
+      if (gameDir === null) delete next.gameDir;
+      else if (gameDir !== undefined) next.gameDir = gameDir;
+      user[id] = next;
       const after = resolveProfile(id, user[id]);
       commit({ ...state, user });
       const needed = id === running && changedKeys(before, after).some((k) => RESTART_REQUIRED[k]);

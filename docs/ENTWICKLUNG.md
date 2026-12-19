@@ -158,7 +158,7 @@ Reihenfolge (spätere gewinnen, `src/core/config.ts`): `config/default.json` →
 | `security.token` | Zugangsschlüssel (Desktop-App: wird beim ersten Start erzeugt) |
 | `experimental.enabled` | legt den Schalter „Experimentelle Funktionen“ fest (nur `true`/`false`, sonst Warnung und ignoriert) |
 | `modules.<id>.enabled` | legt den Modul-Schalter fest (wie oben; `settings` lässt sich nicht abschalten) |
-| `modules.controls.*` | `buttons` (ersetzt die Vorlage, siehe [Layout](#layout-layoutts-layoutstorets)), `driver`, `telemetry.source`/`telemetry.grpc.host`/`telemetry.grpc.port`/`telemetry.uiHz` (1–20, Standard 5), `tapMs`, `comboGapMs`, `focusSettleMs`; `target.process` wird ignoriert |
+| `modules.controls.*` | `buttons` (ersetzt die Vorlage, siehe [Layout](#layout-layoutts-layoutstorets)), `driver`, `telemetry.source`/`telemetry.grpc.host`/`telemetry.grpc.port`/`telemetry.grpc.passphrase`/`telemetry.grpc.passphraseAuto`/`telemetry.grpc.gameDir`/`telemetry.uiHz` (1–20, Standard 5; `telemetry.passphrase` gilt nur, wenn `grpc.passphrase` fehlt), `tapMs`, `comboGapMs`, `focusSettleMs`; `target.process` wird ignoriert |
 | `modules.mining.*` | `ocr` (`false` = Texterkennung aus), `ocrEngine`, `blackHaloDir`, `gameProcess`, `signatureIntervalMs`, `signatureFastCapture`, `scanLiveCpuShare`, `scanLiveMode` (`sparsam`/`power`, Startwert ohne `scan-live.json`; `scanTimelineMaxLines` nur für Tests) |
 | `modules.dev.*` | Startwerte der Dev-Schalter (`saveOcrSamples`, `saveSignatureSamples`, `saveSignatureFrames`, `saveSignatureFramesDense`, `DEV_DEFAULTS`) |
 
@@ -171,7 +171,7 @@ Datenordner (`data/` bzw. `%APPDATA%\BlackHalo\data\`, je Modul `data/<id>/`):
 | `core/settings.json` | Profil, Optionen je Profil, Modul-Schalter, Experimentelle Funktionen (`version: 2`) |
 | `controls/layout-live.json`, `layout-ptu.json` | Controls-Layout „Standard“ je Profil (mit `.bak`, dazu `.v1` und `.kaputt`, siehe [Layout](#layout-layoutts-layoutstorets)) |
 | `controls/presets-live/<id>.json`, `presets-ptu/<id>.json` | eigene Controls-Layouts je Profil, mit Namen (Sicherungen wie oben, siehe [Mehrere Layouts](#mehrere-layouts-presetstorets)) |
-| `controls/proto/`, `controls/fieldmap.json` | Schema-Dateien des Spiels (legt der Nutzer ab), eigene Fieldmap (optional) |
+| `controls/proto/`, `controls/fieldmap.json` | eigene Schema-Dateien, nur als Überschreibung für neuere Patches (sonst gilt die mitgelieferte offizielle Proto), eigene Fieldmap (optional) |
 | `mining/loadouts.json`, `scan.json`, `ocr-engine.json`, `signature-location.json`, `scan-live.json` | Loadouts, aktueller Scan, gewählte Texterkennung, Ort fürs Live-Lesen, Leistung fürs Live lesen des Scans (`{ mode }`) |
 | `mining/ocr-samples/` (`confirmed/`, `witness/`), `signature-samples/`, `signature-frames/`, `signature-frames-dense/` | Dev-Beispiele (nur mit Dev-Modul und Schalter) |
 | `dev/settings.json` | Dev-Schalter |
@@ -249,7 +249,7 @@ Standard aus, für alle Profile gleich (Schalter unter Einstellungen → Allgeme
 ### Aufbau des Moduls (`src/modules/controls`)
 
 - `telemetry/`: lesen. `config.ts` (Config prüfen), `model.ts` (Normfelder, Fieldmap-Auswertung, Diff), `source.ts` (Schnittstelle einer Quelle, Status-Automat), `grpc.ts` (Quelle `grpc`; `off` = keine Quelle), `hub.ts` (Zustand, Status, WS `controls:telemetry`), `throttle.ts`, `ships.ts` (Schiff -> Bild).
-- `game/`: Verbindung zum Spiel. `client.ts` (gRPC-Client), `schema.ts` (sucht `<dataDir>/proto/**/*.proto`), `loopback.ts` (nur lokale Adressen), `backoff.ts`.
+- `game/`: Verbindung zum Spiel. `client.ts` (gRPC-Client), `schema.ts` (nimmt `<dataDir>/proto/**/*.proto`, wenn dort welche liegen, sonst die mitgelieferte offizielle Proto aus `data/proto/`, `resolveProtoDir`), `passphrase.ts` (Passphrase aus dem Spielprofil, eigene Eingabe geht vor; loggt nie), `loopback.ts` (nur lokale Adressen), `backoff.ts`.
 - `input/`: drücken. Treiber `mock`, `windows`, `game-action` (`gameActionDriver.ts`, `actionTransport.ts`), `blocklist.ts` (feste Sperrliste der Aktionen), `sequence.ts`, `keys.ts` (Tastennamen, gesperrte System-Kombinationen). `press(combo, holdMs, action, onDown)`: `onDown` meldet den Beginn des Haltens, nur für die Anzeige. `windows` und `mock` rufen es auf, wenn alle Tasten unten sind, direkt vor der Haltezeit (`runCombo`), `game-action` direkt vor dem Absenden, weil das Spiel den Beginn nicht meldet. Es wird nicht abgewartet, und ein Fehler darin ändert am Druck nichts.
 - `layout.ts`: Layout-Modell (Version 2), die einzige Prüfung (`parseLayout`) und die Umwandlung von Version 1 (`readLayout`). `layoutStore.ts`: Speicher für eine Layout-Datei mit Revision und Sicherungen. `presetStore.ts`: alle Layouts eines Profils (Standard und eigene) und die mitgelieferten Vorlagen für neue.
 - `ui/` (* = ohne DOM, in Node testbar):
@@ -333,7 +333,7 @@ Regel: `input/**` importiert nichts aus `telemetry/**` und umgekehrt (Regeltest)
 - `POST /press/:id?preset=<id>` und WS `controls:press { id, preset }`: nehmen nur die IDs; Taste, Halten und Aktion kommen aus dem Layout des Servers. Unbekanntes Layout oder unbekannter Knopf: 404 bzw. `controls:error`, gesendet wird nichts. Ohne Taste 409 (außer bei `game-action`, dort zählt `action`).
 - `GET /telemetry`: aktueller Telemetrie-Stand.
 - WS an alle: `controls:layout` (`{ preset, rev, layout, available }`) nach `PUT` und `DELETE /layout`, `controls:layouts` (`{ presets }`) nach Anlegen, Umbenennen und Löschen, `controls:availability` (`{ preset, available }`, eine Meldung je Layout), `controls:pressed` (`{ preset, id, label }`), `controls:charge`, `controls:telemetry`. `controls:error` trägt ebenfalls `preset`.
-- `controls:charge { preset, id, ms }`, nur bei Knöpfen mit `hold`: `ms` = Haltezeit, sobald der Treiber `onDown` aufruft, also erst, wenn der Druck in der Warteschlange dran ist. Scheitert er danach, folgt `ms: 0`, sonst `controls:pressed`. Der Abbruch geht an alle, `controls:error` nur an das auslösende Gerät. Der Server merkt sich nichts: Ein später verbundenes Gerät sieht nur das Ende.
+- `controls:charge { preset, id, ms }`, nur bei Knöpfen mit `hold` (beim Treiber `game-action` nur, wenn die Aktion laut Spiel sicher haltbar ist): `ms` = Haltezeit, sobald der Treiber `onDown` aufruft, also erst, wenn der Druck in der Warteschlange dran ist. Scheitert er danach, folgt `ms: 0`, sonst `controls:pressed`. Der Abbruch geht an alle, `controls:error` nur an das auslösende Gerät. Der Server merkt sich nichts: Ein später verbundenes Gerät sieht nur das Ende.
 
 **Oberfläche** (`ui/`):
 
@@ -364,7 +364,7 @@ Tests: `test/controls-layout.test.mjs` (Prüfung, Umwandlung, Speicher, API), `c
 
 ### Fieldmap aktualisieren
 
-`data/fieldmap.json` ordnet die Normfelder (`vehicle.gear`, `vehicle.speed` ...; Liste `STATE_FIELDS` in `telemetry/model.ts`) Pfaden im Telemetrie-Frame zu: `fields.<Normfeld>` mit `type` (`string`, `number`, `bool`, `enum`, `annunciators`), `paths` (Pfade im Frame, der erste vorhandene gilt), bei `enum` `values` (Name oder Zahl -> Normwert) und optional `implicit` (Wert, wenn nur das Elternobjekt fehlt, proto3-Standard). Eine eigene Datei `<dataDir>/fieldmap.json` überstimmt die mitgelieferte (ganz, nicht feldweise); ist sie unlesbar oder leer, gilt die mitgelieferte. Die Datei wird beim Start gelesen. Pfade stammen aus öffentlicher Community-Doku und sind im PTU nicht geprüft.
+`data/fieldmap.json` ordnet die Normfelder (`vehicle.gear`, `vehicle.speed` ...; Liste `STATE_FIELDS` in `telemetry/model.ts`) Pfaden im Telemetrie-Frame zu: `fields.<Normfeld>` mit `type` (`string`, `number`, `bool`, `enum`, `annunciators`, `lamps`, `availability`; nur bei `availability` optional `invert`), `paths` (Pfade im Frame, der erste vorhandene gilt), bei `enum` `values` (Name oder Zahl -> Normwert) und optional `implicit` (Wert, wenn nur das Elternobjekt fehlt, proto3-Standard). Eine eigene Datei `<dataDir>/fieldmap.json` überstimmt die mitgelieferte (ganz, nicht feldweise); ist sie unlesbar oder leer, gilt die mitgelieferte. Die Datei wird beim Start gelesen. Die Pfade sind gegen die mitgelieferte offizielle Proto geprüft (SDK 0.2.0 / SC 5.0.0), im echten PTU noch nicht.
 
 ### Schiffsbilder
 
@@ -373,12 +373,12 @@ Tests: `test/controls-layout.test.mjs` (Prüfung, Umwandlung, Speicher, API), `c
 ### Telemetrie ohne Spiel testen
 
 - Eine Test-Quelle im Produkt gibt es nicht mehr (`source` nur `off` oder `grpc`; die frühere Quelle `mock`, Anzeige „Test“, ist entfernt, `"mock"` in `local.json` lässt Controls beim Start scheitern, in `settings.json` fällt es auf den Standard zurück).
-- Testflug `test/helpers/mockFlight.mjs`: `mockFrame(t)` erzeugt Rohframes eines 60-s-Flugs wie die gRPC-Quelle (zu Fuß, Start, Quantum-Sprung, Landung) für Fieldmap-Tests, `gameFlight(i)` Frames für das Testspiel (nur Felder der Test-Proto).
-- Testspiel `test/helpers/fakeGame.mjs` (`startFakeGame`, `copyProto`): lokaler gRPC-Server nur auf Loopback, mit eigener Test-Proto unter `test/fixtures/telemetry/proto/`. Keine Community-Dateien im Repo. Frames, Verzögerung, Aktionsliste und Antwort auf `TriggerGameAction` sind einstellbar.
+- Testflug `test/helpers/mockFlight.mjs`: `mockFrame(t)` erzeugt Rohframes eines 60-s-Flugs wie die gRPC-Quelle (zu Fuß, Start, Quantum-Sprung, Landung) für Fieldmap-Tests, `gameFlight(i)` Frames für das Testspiel.
+- Testspiel `test/helpers/fakeGame.mjs` (`startFakeGame`, `copyProto`): lokaler gRPC-Server nur auf Loopback, mit der mitgelieferten offiziellen Proto (`src/modules/controls/data/proto/`). Keine Community-Dateien im Repo. Frames, Verzögerung, Aktionsliste, Antwort auf `TriggerGameAction`, erwartete Passphrase (`passphrase`) und ein fester Fehlercode (`failWith`) sind einstellbar.
 - `test/helpers/tmpApp.mjs` (`tmpPaths()`): eigener `dataRoot` und eigene `localConfigPath` je Test. Jeder `startApp`-Test muss das nutzen, sonst landen Daten im echten Nutzerordner.
 - `test/helpers/startApp.mjs` (`startApp`): Tests importieren `startApp` von hier, nicht aus `dist`. Vergibt Windows bei `port: 0` einen Port, den `fetch` sperrt („bad port“), startet der Helfer die App neu. `onRetry` leert dabei, was der Test schon mitgeschnitten hat.
 - Jede neue Testdatei einzeln ins `test`-Skript in `package.json` eintragen.
 
 ### Quellen der Recherche
 
-Öffentliche Community-Doku zur Spiel-Telemetrie (u. a. greenygh0st/sc-telemetry) für Dienstname `sc.game.telemetry.v1.GameTelemetryService` und Feldpfade; Details und Entscheidungen in `docs/superpowers/specs/2026-12-02-einstellungen-telemetrie-design.md`. Nichts davon ist im PTU geprüft.
+Seit 2026-12-18 maßgeblich: das offizielle Star Citizen SDK von Cloud Imperium Games ([cig-oss/starcitizen-sdk](https://github.com/cig-oss/starcitizen-sdk), SDK 0.2.0 / SC 5.0.0), Quelle und Commit in `src/modules/controls/data/proto/sc/game/telemetry/v1/QUELLEN.md`, Lizenz daneben. Vorher: öffentliche Community-Doku zur Spiel-Telemetrie (u. a. greenygh0st/sc-telemetry) für Dienstname `sc.game.telemetry.v1.GameTelemetryService` und Feldpfade; Details und Entscheidungen in `docs/superpowers/specs/2026-12-02-einstellungen-telemetrie-design.md`. Im echten PTU ist noch nichts geprüft.

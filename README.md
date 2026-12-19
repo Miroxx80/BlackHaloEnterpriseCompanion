@@ -5,7 +5,8 @@ Begleit-App für Star Citizen unter Windows. Läuft im Tray neben dem Spiel, ste
 ## Funktionen
 
 - **Einstellungen:** Profil LIVE oder PTU, je Profil Sprachpaket, Controls-Treiber und Telemetrie (unter LIVE aus); allgemein (für beide Profile) ein Schalter An/Aus je Modul und der Schalter **Experimentelle Funktionen** (Standard aus, wirkt sofort auf allen Geräten): schaltet neue Funktionen zum Testen frei, zurzeit keine.
-- **Controls** (Standard aus, einschalten unter „Einstellungen“ → „Allgemein“): Knöpfe auf Handy oder Tablet lösen Tasten bzw. Befehle in Star Citizen aus (Fahrwerk, Energie, ...). Für LIVE und PTU gibt es je eine fertige Vorlage mit Ordnern (z. B. „Start und Landung“, „Flug“, „Schiff“). Die Seite nutzt die ganze Fensterbreite. Über „Bearbeiten“ legst du Knöpfe, Ordner und Panels (z. B. das Log „Rückmeldung“) frei auf ein feines Raster, änderst ihre Größe, legst neue an oder löschst sie; Knöpfe gehen auch ohne Ordner. Du kannst je Profil mehrere Layouts anlegen, z. B. eins fürs Handy und eins fürs Tablet; jedes Gerät merkt sich, welches es zeigt. Für LIVE gibt es dazu die Vorlagen Kampf, Mining und Salvage. Tasten gehen nur an `StarCitizen.exe`. Unter PTU zusätzlich mit Telemetrie: Statuszeile, Instrumente, Zustand am Knopf und Schiffsansicht (nur Anzeige, löst nie etwas aus; die Schnittstelle ist in den neuesten PTU-Builds zur Zeit abgeschaltet).
+- **Controls** (Standard aus, einschalten unter „Einstellungen“ → „Allgemein“): Knöpfe auf Handy oder Tablet lösen Tasten bzw. Befehle in Star Citizen aus (Fahrwerk, Energie, ...). Für LIVE und PTU gibt es je eine fertige Vorlage mit Ordnern („Start und Landung“, „Flug“, „Schiff“, „Energie“) und die Vorlagen Kampf, Mining und Salvage. Die Seite nutzt die ganze Fensterbreite. Über „Bearbeiten“ legst du Knöpfe, Ordner, Panels (z. B. das Log „Rückmeldung“) und Anzeigen frei auf ein feines Raster, änderst ihre Größe, legst neue an oder löschst sie; Knöpfe gehen auch ohne Ordner. Du kannst je Profil mehrere Layouts anlegen, z. B. eins fürs Handy und eins fürs Tablet; jedes Gerät merkt sich, welches es zeigt. Tasten gehen nur an `StarCitizen.exe`.
+  - **Unter PTU (Star Citizen 5.0) mit Telemetrie:** Knöpfe schicken die offizielle Spiel-Aktion über die Schnittstelle des Spiels (Knöpfe ohne offizielle Aktion fehlen dort). Dazu Statuszeile mit Spielzustand (Im Spiel, Menü, Lädt), Instrumente, Schiffsansicht, Zustand am Knopf (z. B. IFCS-Schalter, Strom je Gruppe, Quantum, Betriebsmodus), Anzeigen (Tempo, Höhe, Treibstoff, Hülle, Schilde als Zahl oder Balken) und das Panel Warnlampen. Friert die Telemetrie ein, zeigt alles grau den letzten Wert. Auf Wunsch wechselt jedes Gerät sein Layout nach der Situation (Pilot, Crew, Gunner, zu Fuß, EVA, Mining, Salvage, Scan; Standard aus). Die Passphrase liest das Tool selbst aus dem Spielprofil oder du trägst sie ein. Werte, Anzeigen und der Layout-Wechsel lösen nie etwas im Spiel aus. Was dafür im Spiel nötig ist: [Anleitung, Telemetrie](docs/ANLEITUNG.md#telemetrie-ptu-50).
 - **Mining Companion:** Rechner für die Prospector. Zeigt, ob ein Stein brechbar ist, mit welcher Laserleistung und auf welche Entfernung (z. B. „45 % bei 39 m“), und welche Gadgets passen.
   - **Scan einlesen:** liest das Scan-Panel per Texterkennung vom Bildschirm (Knopf „Am PC einlesen“ am Handy). Unsichere Werte werden gelb markiert. Standard ist BlackHaloOCR, unser eigenes Modell für die HUD-Schrift; PaddleOCR ist wählbar. Mit **Live lesen** liest die Desktop-App das Panel von selbst mit (übernimmt nur zwei gleiche Lesungen hintereinander, grün erst nach 3 s gleicher Lesung, eigene Eingaben bleiben; höchstens ~0,3 CPU-Kern in jedem 10-s-Fenster). Einstellung „Live lesen: Sparsam / Power“ im Kopf der Mining-Seite (ab App 0.3.11, Mining-Modul 0.4.0; Standard Sparsam): Power zeigt nach einem Steinwechsel nach ~1 s die neuen Werte gelb und liest dann kurz ~1-mal pro Sekunde (höchstens ~0,6 Kern je 10 s); grün wird ein Wert wie bisher.
   - **Radar-Signatur:** deutet die Zahl vom Radar (z. B. 16.960 = Kupfer ×4), auch live vom Bildschirm.
@@ -15,6 +16,15 @@ Begleit-App für Star Citizen unter Windows. Läuft im Tray neben dem Spiel, ste
 - **Dev:** Schalter für die Entwicklung, z. B. ob Scans als Bild gespeichert werden. Standardmäßig aus; einschalten unter „Einstellungen“ → „Allgemein“ (Schalter „Dev“).
 
 Voraussetzungen: Windows und Star Citizen im Modus „Randloses Fenster“. Texterkennung und Overlay brauchen 1920×1080 und das englische HUD.
+
+## Telemetrie: Was das Tool tut, Grenzen, Daten
+
+Bitte vor der Installation lesen, wenn du Controls unter PTU mit Telemetrie nutzen willst.
+
+- **Was es tut:** Unter PTU verbindet sich das Tool über die offizielle, lokale Telemetrie-Schnittstelle von Star Citizen (gRPC auf 127.0.0.1) mit dem Spiel. Es zeigt Werte wie Fahrwerk, Geschwindigkeit, Treibstoff oder Warnlampen auf deinen Geräten an. Befehle ans Spiel schickt es nur, wenn du einen Knopf drückst: ein Druck, ein dokumentierter Befehl. Gelesene Werte lösen nie etwas aus. Gefährliche Aktionen (Schleudersitz, Notausstieg, Selbstzerstörung, Fracht abwerfen) sind fest gesperrt.
+- **Grenzen:** Nur PTU, Verbindung zum Spiel nur auf demselben PC, nur mit eingeschalteter Telemetrie in der `user.cfg` und gültiger Passphrase. Cloud Imperium kann die Schnittstelle mit jedem Patch ändern oder abschalten; dann zeigt das Tool keine Werte, bis es angepasst ist. Was die Schnittstelle nicht anbietet (z. B. Zielen, Täuschkörper, Energiedreieck), fehlt unter PTU.
+- **Daten:** Die Telemetrie bleibt auf deinem PC und deinen eigenen Geräten im lokalen Netz (Handy, Tablet, zweiter Bildschirm). Sie wird nicht dauerhaft gespeichert, nicht weitergegeben und nicht an fremde Server geschickt; es gibt kein Tracking und keine Auswertung über Spieler hinweg. Die Telemetrie-Passphrase liest das Tool aus deinem Spielprofil (nur im Arbeitsspeicher) oder du trägst sie selbst ein. Eine eigene Passphrase steht im Klartext lokal in `%APPDATA%\BlackHalo\data\core\settings.json`; sie steht nie im Log und geht nie an Handy oder Tablet. Löschen: in den Einstellungen auf „Löschen“ oder das Tool deinstallieren und den Ordner `%APPDATA%\BlackHalo` entfernen.
+- **Support und Datenschutz:** Fragen, Fehler und Anliegen zum Datenschutz bitte über die [GitHub-Issues](https://github.com/Miroxx80/BlackHaloEnterpriseCompanion/issues) des Projekts. Bitte dort keine Passphrase, Logs mit persönlichen Daten oder andere vertrauliche Angaben posten.
 
 ## Installieren
 
@@ -31,8 +41,8 @@ Die Versionen 0.1.0 und 0.2.0 haben noch keinen Update-Knopf. Von dort einmal de
 
 ## Sicherheit und Spielregeln
 
-- Das Tool liest **keinen Spielspeicher**, schleust nichts ins Spiel ein und ändert keine Spieldateien. Es sieht nur den Bildschirm, wie ein Screenshot.
-- **Nur anzeigen, nie steuern:** Ein Knopfdruck ist genau eine Tastenaktion. Es gibt keine Automatik und keine Verbindung zwischen Texterkennung und Tastendrücken.
+- Das Tool liest **keinen Spielspeicher**, schleust nichts ins Spiel ein und ändert keine Spieldateien. Es sieht nur den Bildschirm, wie ein Screenshot, und unter PTU die offizielle Telemetrie-Schnittstelle des Spiels.
+- **Nur anzeigen, nie steuern:** Ein Knopfdruck ist genau eine Tastenaktion bzw. ein Befehl. Es gibt keine Automatik und keine Verbindung zwischen Texterkennung oder Telemetrie und Tastendrücken.
 - Tasten gehen nur an Star Citizen. Ist das Spiel nicht im Vordergrund, wird nichts gesendet.
 - Alles läuft lokal auf deinem PC. Es werden keine Daten an fremde Server geschickt, außer der Update-Abfrage bei GitHub.
 
@@ -43,9 +53,11 @@ Die Versionen 0.1.0 und 0.2.0 haben noch keinen Update-Knopf. Von dort einmal de
 
 ## Hinweise
 
-Black Halo ist ein inoffizielles Fanprojekt und steht in keiner Verbindung zur Cloud-Imperium-Unternehmensgruppe. Star Citizen®, Roberts Space Industries® und Cloud Imperium® sind Marken der Cloud Imperium Rights LLC. Spieldaten und Screenshots aus dem Spiel gehören ihren jeweiligen Eigentümern. Das Tool ist kostenlos und nicht kommerziell.
+Black Halo ist ein inoffizielles Fanprojekt und steht in keiner Verbindung zur Cloud-Imperium-Unternehmensgruppe. This project is unofficial and independent. It is neither endorsed nor supported by Roberts Space Industries or Cloud Imperium Games. (Dieses Projekt ist inoffiziell und unabhängig. Es wird weder von Roberts Space Industries noch von Cloud Imperium Games empfohlen oder unterstützt.) Star Citizen®, Roberts Space Industries® und Cloud Imperium® sind Marken der Cloud Imperium Rights LLC. Spieldaten und Screenshots aus dem Spiel gehören ihren jeweiligen Eigentümern. Das Tool ist kostenlos und nicht kommerziell.
 
 **Lizenz:** Alle Rechte vorbehalten. Der Code ist nur zum Ansehen veröffentlicht. Das Tool darf jeder kostenlos privat nutzen, Kopieren, Ändern und Weitergeben des Codes sind nicht erlaubt. Details in [LICENSE](LICENSE). Pull Requests von außen werden nicht angenommen.
+
+**Telemetrie-Schema von Cloud Imperium Games:** Die mitgelieferten Dateien in `src/modules/controls/data/proto/` (`api.proto`, `types.proto` aus dem offiziellen [Star Citizen SDK](https://github.com/cig-oss/starcitizen-sdk) 0.2.0, Spielversion 5.0.0, unverändert) fallen nicht unter „Alle Rechte vorbehalten“. Für sie gilt die Star Citizen Developer Terms and Licence von Cloud Imperium Games; Lizenz, Hinweise und Quelle liegen daneben (`LICENSE`, `NOTICE`, `TRADEMARKS.md`, `QUELLEN.md`).
 
 **Datenquellen und Dank:**
 - Spieldaten (Star Citizen 4.10.3) über [scunpacked-data](https://github.com/StarCitizenWiki/scunpacked-data) (StarCitizenWiki, ScDataDumper von octfx). Spieldaten © Cloud Imperium Games.

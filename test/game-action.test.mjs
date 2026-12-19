@@ -1,14 +1,17 @@
 // Treiber game-action, feste Sperrliste, Button-Feld "action", PTU-Standard.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startApp } from './helpers/startApp.mjs';
 import { BLOCKED_ACTIONS, isBlockedAction } from '../dist/modules/controls/input/blocklist.js';
 import { ActionError, createGameActionDriver } from '../dist/modules/controls/input/gameActionDriver.js';
 import { parseCombo } from '../dist/modules/controls/input/keys.js';
-import { startFakeGame, copyProto } from './helpers/fakeGame.mjs';
+import { createGrpcActionTransport } from '../dist/modules/controls/input/actionTransport.js';
+import { createGameClient } from '../dist/modules/controls/game/client.js';
+import { allButtons, readLayout } from '../dist/modules/controls/layout.js';
+import { startFakeGame, copyProto, FIXTURE_PROTO, OFFICIAL_ACTIONS } from './helpers/fakeGame.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const silentLog = { debug() {}, info() {}, warn() {}, error() {} };
@@ -103,7 +106,7 @@ test('game-action gegen lokales Testspiel: Befehl, hold nur mit hold, Verfügbar
 
 test('Rückgabecodes -> deutsche Meldungen und HTTP-Status', async () => {
   const table = [['UNKNOWN_ACTION', 409, /kennt die Aktion „v_toggle_landing_system“ nicht/], ['MAP_INACTIVE', 409, /nicht aktiv/], ['RATE_LIMITED', 429, /Zu schnell/],
-    ['FAILED', 409, /nicht ausführen/], ['HOLD_NOT_ALLOWED', 409, /nicht halten/], ['FILTERED', 409, /von außen nicht zu/], ['UNSPECIFIED', 409, /Unbekannte Antwort/]];
+    ['FAILED', 409, /nicht ausführen/], ['HOLD_NOT_ALLOWED', 409, /nicht halten/], ['FILTERED', 409, /blockiert die Aktion gerade \(z\. B\. Menü offen\)/], ['UNSPECIFIED', 409, /Unbekannte Antwort/]];
   let i = 0;
   const game = await startFakeGame({ trigger: () => ({ status: `TRIGGER_GAME_ACTION_STATUS_${table[i++ % table.length][0]}` }) });
   const dataRoot = root();
@@ -142,7 +145,7 @@ test('OK liefert WS controls:pressed', async () => {
 
 test('Aufladen: Beginn beim Absenden, Abbruch bei Fehler, ohne Aktion nichts', async () => {
   let answer = 'OK';
-  const game = await startFakeGame({ trigger: () => ({ status: `TRIGGER_GAME_ACTION_STATUS_${answer}` }) });
+  const game = await startFakeGame({ actions: [{ action_name: 'v_invoke_ping', category: 'x', holdable: true }], trigger: () => ({ status: `TRIGGER_GAME_ACTION_STATUS_${answer}` }) });
   const dataRoot = root();
   copyProto(dataRoot);
   const cfg = gameControls(game.port);
@@ -151,6 +154,7 @@ test('Aufladen: Beginn beim Absenden, Abbruch bei Fehler, ohne Aktion nichts', a
     await withApp(opts(dataRoot, cfg), async (app) => {
       const ws = listen(app);
       await ws.ready;
+      await until(async () => (await buttons(app)).available.ping === true); // Aktionsliste ist da
       const seen = () => ws.msgs.filter((m) => ['controls:charge', 'controls:pressed'].includes(m.type))
         .map((m) => (m.type === 'controls:charge' ? m.payload : `pressed ${m.payload.id}`));
 
@@ -220,7 +224,8 @@ test('Treiber direkt: gesperrte Aktion wird nie gesendet', async () => {
 
 test('Treiber direkt: Beginn wird vor dem Absenden gemeldet, ein Fehler dabei hält den Befehl nicht auf', async () => {
   const log = [];
-  const d = createGameActionDriver({ log: silentLog, transport: { list: async () => [], trigger: async (n, ms) => (log.push(`${n} ${ms}`), { status: 'OK' }) } });
+  const d = createGameActionDriver({ log: silentLog, transport: { list: async () => [{ name: 'v_lights', holdable: true }], trigger: async (n, ms) => (log.push(`${n} ${ms}`), { status: 'OK' }) } });
+  await until(() => d.availability());
   const onDown = () => {
     log.push('begonnen');
     throw new Error('Anzeige kaputt');
@@ -243,5 +248,188 @@ test('Treiber: gesperrte Namen sind nie verfügbar, nach UNKNOWN_ACTION sofort n
   const before = lists;
   await assert.rejects(d.press(parseCombo('y'), undefined, 'v_lights'), (e) => e instanceof ActionError && e.status === 409);
   await until(() => lists > before);
+  await d.stop();
+});
+
+test('Passphrase: Aktionsliste und Befehl senden "authorization: Bearer <passphrase>"', async () => {
+  const game = await startFakeGame({ passphrase: 'Pass-Wort-1', actions: [{ action_name: 'v_lights', category: 'x', holdable: true }] });
+  const client = createGameClient({ protoDir: FIXTURE_PROTO, host: '127.0.0.1', port: game.port, passphrase: () => 'Pass-Wort-1' });
+  try {
+    const t = createGrpcActionTransport(client);
+    assert.deepEqual(await t.list(), [{ name: 'v_lights', holdable: true }]);
+    assert.deepEqual(await t.trigger('v_lights', 300), { status: 'OK', message: undefined });
+    assert.deepEqual(game.calls.map((c) => [c.method, c.authorization]), [
+      ['ListTriggerableActions', 'Bearer Pass-Wort-1'], ['TriggerGameAction', 'Bearer Pass-Wort-1']]);
+  } finally { client.close(); await game.close(); }
+});
+
+test('Passphrase falsch -> 409 mit Hinweis, Aktionsliste wartet lange statt Schleife', async () => {
+  const game = await startFakeGame({ passphrase: 'richtig' });
+  const client = createGameClient({ protoDir: FIXTURE_PROTO, host: '127.0.0.1', port: game.port, passphrase: 'falsch' });
+  const asked = [];
+  const d = createGameActionDriver({ log: silentLog, transport: createGrpcActionTransport(client), backoff: (n) => { asked.push(n); return n === 5 ? 60000 : 10; } });
+  try {
+    await assert.rejects(d.press(parseCombo('y'), undefined, 'v_lights'),
+      (e) => e instanceof ActionError && e.status === 409 && e.message === 'Passphrase fehlt oder ist falsch (im Spiel: Optionen > Comms)');
+    await sleep(300);
+    assert.deepEqual(asked, [5]);
+    assert.equal(game.calls.filter((c) => c.method === 'ListTriggerableActions').length, 1);
+    assert.equal(game.triggers.length, 0);
+  } finally { await d.stop(); client.close(); await game.close(); }
+});
+
+test('RESOURCE_EXHAUSTED -> 429 mit Wartehinweis, Aktionsliste frühestens nach 1 s erneut', async () => {
+  const game = await startFakeGame({ failWith: 8 });
+  const client = createGameClient({ protoDir: FIXTURE_PROTO, host: '127.0.0.1', port: game.port });
+  const d = createGameActionDriver({ log: silentLog, transport: createGrpcActionTransport(client), backoff: () => 10 });
+  try {
+    await assert.rejects(d.press(parseCombo('y'), undefined, 'v_lights'), (e) => e instanceof ActionError && e.status === 429 && /mindestens 1 s warten/.test(e.message));
+    await sleep(700);
+    assert.equal(game.calls.filter((c) => c.method === 'ListTriggerableActions').length, 1);
+    await until(() => game.calls.filter((c) => c.method === 'ListTriggerableActions').length >= 2, 3000);
+  } finally { await d.stop(); client.close(); await game.close(); }
+});
+
+test('Spiel nicht erreichbar: Hinweis auf fehlende Passphrase im Spiel', async () => {
+  const d = createGameActionDriver({
+    log: silentLog, refreshMs: 100000,
+    transport: { list: async () => [], trigger: async () => { throw Object.assign(new Error('14 UNAVAILABLE'), { code: 14 }); } },
+  });
+  await assert.rejects(d.press(parseCombo('y'), undefined, 'v_lights'), (e) => e instanceof ActionError && /Spiel nicht erreichbar.*noch keine Passphrase/.test(e.message));
+  await d.stop();
+});
+
+test('App: Spiel verlangt Passphrase, keine gesendet -> 409 mit Passphrase-Hinweis', async () => {
+  const game = await startFakeGame({ passphrase: 'nur-im-spiel' });
+  const dataRoot = root();
+  try {
+    await withApp(opts(dataRoot, gameControls(game.port)), async (app) => {
+      const r = await post(app, '/press/gear');
+      assert.equal(r.status, 409);
+      const body = await r.text();
+      assert.match(body, /Passphrase fehlt oder ist falsch/);
+      assert.ok(!body.includes('nur-im-spiel'));
+    });
+  } finally { await game.close(); }
+});
+
+// ---- Halten nur bei haltbaren Aktionen ----
+const ptuFile = (p) => JSON.parse(readFileSync(new URL(`../src/modules/controls/data/${p}`, import.meta.url), 'utf8'));
+
+/** Treiber mit festen Antworten auf trigger (der Reihe nach, letzte bleibt). list: Aktionsliste oder Fehler. */
+function scripted(list, answers) {
+  const sent = [];
+  const transport = {
+    list: async () => { if (list instanceof Error) throw list; return list; },
+    trigger: async (n, ms) => {
+      sent.push(ms === undefined ? n : `${n} ${ms}`);
+      const a = answers.length > 1 ? answers.shift() : answers[0];
+      if (a instanceof Error) throw a;
+      return { status: a };
+    },
+  };
+  const d = createGameActionDriver({ log: silentLog, transport, refreshMs: 100000, backoff: () => 100000 });
+  let begun = 0;
+  return { d, sent, begun: () => begun, press: (ms, action = 'v_x') => d.press(parseCombo('y'), ms, action, () => begun++) };
+}
+
+test('PTU-Knöpfe mit hold: nur haltbare Aktionen senden hold_ms, alle kommen beim Spiel an', async () => {
+  const templates = readdirSync(new URL('../src/modules/controls/data/templates/ptu/', import.meta.url)).map((f) => ptuFile(`templates/ptu/${f}`));
+  const held = [ptuFile('layouts/ptu.json'), ...templates].flatMap(({ name, ...layout }) => allButtons(readLayout(layout))).filter((b) => b.hold);
+  assert.ok(held.some((b) => b.action === 'v_master_mode_cycle') && held.some((b) => b.action === 'v_invoke_ping'));
+  const holdable = new Set(OFFICIAL_ACTIONS.filter((a) => a.holdable).map((a) => a.action_name));
+  const game = await startFakeGame({ actions: OFFICIAL_ACTIONS });
+  const client = createGameClient({ protoDir: FIXTURE_PROTO, host: '127.0.0.1', port: game.port });
+  const d = createGameActionDriver({ log: silentLog, transport: createGrpcActionTransport(client) });
+  try {
+    await until(() => d.availability());
+    for (const b of held) {
+      game.triggers.length = 0;
+      let begun = 0;
+      await d.press(b.combo, b.hold, b.action, () => begun++);
+      const hold = holdable.has(b.action);
+      assert.deepEqual(game.triggers, [hold ? { action_name: b.action, hold_ms: b.hold } : { action_name: b.action }], b.id);
+      assert.equal(begun, hold ? 1 : 0, `${b.id}: Aufladen`);
+    }
+  } finally { await d.stop(); client.close(); await game.close(); }
+});
+
+test('App: SCM / NAV mit hold wird angetippt, ohne Aufladen-Anzeige; Ping hält weiter', async () => {
+  const game = await startFakeGame({ actions: OFFICIAL_ACTIONS });
+  const dataRoot = root();
+  const cfg = gameControls(game.port);
+  cfg.buttons.push({ id: 'mode', label: 'SCM / NAV', key: 'b', action: 'v_master_mode_cycle', hold: 500 });
+  try {
+    await withApp(opts(dataRoot, cfg), async (app) => {
+      const ws = listen(app);
+      await ws.ready;
+      await until(async () => (await buttons(app)).available.mode === true);
+      assert.equal((await post(app, '/press/mode')).status, 200);
+      assert.equal((await post(app, '/press/ping')).status, 200);
+      assert.deepEqual(game.triggers, [{ action_name: 'v_master_mode_cycle' }, { action_name: 'v_invoke_ping', hold_ms: 500 }]);
+      await until(() => ws.msgs.filter((m) => m.type === 'controls:pressed').length === 2);
+      assert.deepEqual(ws.msgs.filter((m) => m.type === 'controls:charge').map((m) => m.payload), [{ preset: 'standard', id: 'ping', ms: 500 }]);
+      ws.close();
+    });
+  } finally { await game.close(); }
+});
+
+test('Aktionsliste fehlt: Halten versuchen, nur nach HOLD_NOT_ALLOWED einmal antippen, danach gemerkt', async () => {
+  const s = scripted(new Error('keine Liste'), ['HOLD_NOT_ALLOWED', 'OK']);
+  await s.press(500);
+  assert.deepEqual(s.sent, ['v_x 500', 'v_x']);
+  await s.press(500);
+  assert.deepEqual(s.sent, ['v_x 500', 'v_x', 'v_x']);
+  assert.equal(s.begun(), 0);
+  await s.d.stop();
+
+  const ok = scripted(new Error('keine Liste'), ['OK']);
+  await ok.press(500);
+  assert.equal(ok.begun(), 0, 'noch unklar, ob gehalten wird');
+  await ok.press(500);
+  assert.equal(ok.begun(), 1);
+  assert.deepEqual(ok.sent, ['v_x 500', 'v_x 500']);
+  await ok.d.stop();
+});
+
+test('Aktionsliste fehlt: nach jedem anderen oder unklaren Ausgang kein zweiter Versuch', async () => {
+  const grpcError = (code) => Object.assign(new Error('gRPC'), { code });
+  for (const answer of ['MAP_INACTIVE', 'RATE_LIMITED', 'FAILED', 'FILTERED', 'UNKNOWN_ACTION', 'UNSPECIFIED', 'UNBEKANNT_9', grpcError(4), grpcError(14), grpcError(13)]) {
+    const s = scripted(new Error('keine Liste'), [answer, 'OK']);
+    await assert.rejects(s.press(500), ActionError);
+    assert.deepEqual(s.sent, ['v_x 500'], String(answer.code ?? answer));
+    await s.d.stop();
+  }
+  // Auch der Versuch ohne Halten wird nicht wiederholt
+  const s = scripted(new Error('keine Liste'), ['HOLD_NOT_ALLOWED', grpcError(4), 'OK']);
+  await assert.rejects(s.press(500), ActionError);
+  assert.deepEqual(s.sent, ['v_x 500', 'v_x']);
+  await s.d.stop();
+});
+
+test('Liste sagt haltbar, Spiel lehnt ab: Meldung ohne zweiten Versuch, der nächste Druck tippt', async () => {
+  const s = scripted([{ name: 'v_x', holdable: true }], ['HOLD_NOT_ALLOWED', 'OK']);
+  await until(() => s.d.availability());
+  await assert.rejects(s.press(500), (e) => e instanceof ActionError && /nicht halten/.test(e.message));
+  await s.press(500);
+  assert.deepEqual(s.sent, ['v_x 500', 'v_x']);
+  await s.d.stop();
+});
+
+test('Aktionsliste fällt später aus: Haltbarkeit bleibt bekannt', async () => {
+  let fail = false;
+  const sent = [];
+  const d = createGameActionDriver({
+    log: silentLog, refreshMs: 20, backoff: () => 100000,
+    transport: {
+      list: async () => { if (fail) throw new Error('weg'); return [{ name: 'v_x', holdable: false }]; },
+      trigger: async (n, ms) => (sent.push([n, ms]), { status: 'OK' }),
+    },
+  });
+  await until(() => d.availability());
+  fail = true;
+  await until(() => d.availability() === null);
+  await d.press(parseCombo('y'), 500, 'v_x');
+  assert.deepEqual(sent, [['v_x', undefined]]);
   await d.stop();
 });

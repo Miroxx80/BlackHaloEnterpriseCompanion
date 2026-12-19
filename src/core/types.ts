@@ -129,10 +129,34 @@ export type ControlsDriver = 'game-action' | 'keys';
 export type TelemetrySourceKind = 'off' | 'grpc';
 /** Standard-Port der gRPC-Telemetrie im Spiel (einzige Stelle für diesen Wert). */
 export const DEFAULT_GRPC_PORT = 2942;
-export type TelemetryStatus = 'off' | 'searching' | 'connected' | 'idle' | 'error';
+/** idle: seit 2 s kein Bild; stale: Bilder kommen, aber die Bildnummer steht seit 5 s (nur im Spiel ohne Menü). */
+export type TelemetryStatus = 'off' | 'searching' | 'connected' | 'idle' | 'stale' | 'error';
+/** Standard-Ordner des PTU-Kanals (Standardinstallation); darunter liegt das Spielprofil mit der Telemetrie-Passphrase. */
+export const DEFAULT_PTU_GAME_DIR = 'C:\\Program Files\\Roberts Space Industries\\StarCitizen\\PTU';
+/** gRPC-Telemetrie eines Profils, wie sie gilt (Standardwerte mit Nutzerwerten überlagert). */
+export interface GrpcSettings {
+  port: number;
+  /** Eigene Telemetrie-Passphrase (im Spiel unter Optionen > Comms). Geheim: nie in API-Antworten oder Logs. */
+  passphrase?: string;
+  /** Passphrase automatisch aus dem Spielprofil lesen, wenn keine eigene gesetzt ist. */
+  passphraseAuto: boolean;
+  /** Ordner des Spielkanals (z. B. ...\StarCitizen\PTU), darunter USER\Client\<id>\Profiles\default\attributes.xml. */
+  gameDir: string;
+}
 export interface TelemetrySettings {
   source: TelemetrySourceKind;
-  grpc?: { port: number };
+  grpc?: GrpcSettings;
+}
+/** gRPC-Telemetrie für die API: statt der Passphrase nur, ob eine gesetzt ist. */
+export interface GrpcSettingsView {
+  port: number;
+  passphraseSet: boolean;
+  passphraseAuto: boolean;
+  gameDir: string;
+}
+export interface TelemetrySettingsView {
+  source: TelemetrySourceKind;
+  grpc?: GrpcSettingsView;
 }
 export type ShipSizeClass = 'snub' | 'small' | 'medium' | 'large' | 'capital';
 /** Erkanntes Schiff samt Bild (eigener Umriss je Größenklasse oder Bild aus data/ships/index.json). */
@@ -206,7 +230,7 @@ export interface ProfileView {
   drivers: ControlsDriver[];
   telemetrySources: TelemetrySourceKind[];
   modules: {
-    controls: { driver: ControlsDriver; telemetry: TelemetrySettings };
+    controls: { driver: ControlsDriver; telemetry: TelemetrySettingsView };
   };
 }
 /** Ein Modul-Schalter, wie er gilt: local.json ("local") vor settings.json ("settings"). */
@@ -228,7 +252,13 @@ export interface SettingsView {
 }
 export interface ProfilePatch {
   languagePack?: unknown;
-  modules?: { controls?: { driver?: unknown; telemetry?: { source?: unknown; grpc?: { port?: unknown } } } };
+  modules?: {
+    controls?: {
+      driver?: unknown;
+      /** grpc.passphrase: Text setzt, null oder "" löscht. grpc.gameDir: null oder "" setzt auf den Standard zurück. */
+      telemetry?: { source?: unknown; grpc?: { port?: unknown; passphrase?: unknown; passphraseAuto?: unknown; gameDir?: unknown } };
+    };
+  };
 }
 export interface GeneralPatch {
   modules?: Record<string, { enabled?: unknown }>;

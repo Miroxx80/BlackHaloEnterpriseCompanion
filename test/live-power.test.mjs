@@ -7,11 +7,21 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { startApp } from './helpers/startApp.mjs';
+import { pretendGameInFront, startApp } from './helpers/startApp.mjs';
 import { ScanScheduler } from '../dist/modules/mining/livePacing.js';
 import { LiveScanVoter, PAIR_HOLD_MS } from '../dist/modules/mining/liveScan.js';
 import { fieldValue } from '../dist/modules/mining/ocr/witness.js';
 import { loadStones, matchesTruth, shotRead } from '../scripts/ocr-witness-eval.mjs';
+
+// Mining liest nur, wenn das Spiel vorn ist; im Test immer, egal welches Fenster gerade vorn ist
+await pretendGameInFront();
+
+/** Wartet höchstens ms auf p; sonst rot statt hängen. */
+const within = (p, ms, what) => {
+  let timer;
+  const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`${what}: nach ${ms} ms nicht passiert`)), ms)));
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
+};
 
 // ---------- Sparmodus-Fix (beide Modi) ----------
 /** Warme Lesungen (CPU ms) aus einem echten App-Lauf (Testrechner, BlackHaloOCR, ohne Radar, Stein alle ~30 s). */
@@ -660,7 +670,7 @@ async function liveApp(dataRoot, screen, mining = {}) {
   const ws = new WebSocket(`ws://127.0.0.1:${app.port}/ws`);
   const inbox = [];
   ws.onmessage = (e) => inbox.push({ at: Date.now(), ...JSON.parse(e.data) });
-  await new Promise((r) => (ws.onopen = r));
+  await within(new Promise((r) => (ws.onopen = r)), 10000, 'WebSocket offen');
   const waitFor = async (pred, ms = 40000) => {
     for (const end = Date.now() + ms; Date.now() < end; ) {
       const m = inbox.find(pred);

@@ -2,14 +2,27 @@
 import { isObject } from '../../../core/json.js';
 
 interface Warning { name: string; level: 'minor' | 'major'; flashing: boolean }
-type StateValue = string | number | boolean | Warning[];
+/** Warnlampen der Proto (VehicleAnnunciator), in deren Reihenfolge. */
+export const ANNUNCIATOR_LAMPS = ['pwr', 'wpn', 'thr', 'shld', 'cool', 'qdrv', 'radr', 'prox', 'hit', 'misl'] as const;
+export type AnnunciatorLamp = (typeof ANNUNCIATOR_LAMPS)[number];
+export type LampState = 'nominal' | 'off' | 'minorFlashing' | 'minorOn' | 'majorFlashing' | 'majorOn';
+/** Zustand je Lampe. Fehlt eine Lampe, hat das Spiel keinen Zustand gesendet (UNSPECIFIED). */
+export type Annunciators = Partial<Record<AnnunciatorLamp, LampState>>;
+type StateValue = string | number | boolean | Warning[] | Annunciators;
 
 const STATE_FIELDS = [
   'actor.locomotion', 'vehicle.name', 'vehicle.className', 'vehicle.manufacturer', 'vehicle.type',
   'vehicle.lights', 'vehicle.landed', 'vehicle.gear', 'vehicle.vtol', 'vehicle.doors', 'vehicle.doorsLocked',
   'vehicle.masterMode', 'vehicle.spooled', 'vehicle.speed', 'vehicle.verticalSpeed', 'vehicle.altitude',
   'vehicle.radarAltitude', 'vehicle.hydrogenFuel', 'vehicle.quantumFuel', 'vehicle.health', 'vehicle.shields',
-  'vehicle.boost', 'vehicle.power', 'vehicle.warnings',
+  'vehicle.boost', 'vehicle.power', 'vehicle.warnings', 'vehicle.annunciators',
+  // frame.sequence ist intern (Erkennung "eingefroren" im Hub) und wird nicht an Clients gesendet.
+  'frame.sequence', 'game.state', 'game.menuOpen',
+  'vehicle.ifcs.decoupled', 'vehicle.ifcs.esp', 'vehicle.ifcs.gravityComp', 'vehicle.ifcs.gSafe', 'vehicle.ifcs.cruise',
+  'vehicle.ifcs.speedLimiter', 'vehicle.ifcs.proximityAssist', 'vehicle.ifcs.stability', 'vehicle.ifcs.core',
+  'vehicle.power.engines', 'vehicle.power.weapons', 'vehicle.power.shields', 'vehicle.power.coolers',
+  'vehicle.power.lifeSupport', 'vehicle.power.gravity', 'vehicle.power.sensors',
+  'vehicle.quantum', 'actor.crewRole', 'actor.operatorMode', 'weapons.gimbalsLocked',
 ] as const;
 export type StateField = (typeof STATE_FIELDS)[number];
 
@@ -17,6 +30,17 @@ export type StateField = (typeof STATE_FIELDS)[number];
 export const BUTTON_STATE_FIELDS: readonly StateField[] = [
   'vehicle.lights', 'vehicle.landed', 'vehicle.gear', 'vehicle.vtol', 'vehicle.doors', 'vehicle.doorsLocked',
   'vehicle.masterMode', 'vehicle.spooled', 'vehicle.boost', 'vehicle.power',
+  'vehicle.ifcs.decoupled', 'vehicle.ifcs.esp', 'vehicle.ifcs.gravityComp', 'vehicle.ifcs.gSafe', 'vehicle.ifcs.cruise',
+  'vehicle.ifcs.speedLimiter', 'vehicle.ifcs.proximityAssist', 'vehicle.ifcs.stability', 'vehicle.ifcs.core',
+  'vehicle.power.engines', 'vehicle.power.weapons', 'vehicle.power.shields', 'vehicle.power.coolers',
+  'vehicle.power.lifeSupport', 'vehicle.power.gravity', 'vehicle.power.sensors',
+  'vehicle.quantum', 'actor.crewRole', 'actor.operatorMode', 'weapons.gimbalsLocked',
+];
+
+/** Erlaubt im Feld "field" einer Anzeige (gauge): nur Zahlen. Treibstoff, Hülle und Schilde sind Anteile von 0 bis 1. */
+export const GAUGE_FIELDS: readonly StateField[] = [
+  'vehicle.speed', 'vehicle.verticalSpeed', 'vehicle.altitude', 'vehicle.radarAltitude',
+  'vehicle.hydrogenFuel', 'vehicle.quantumFuel', 'vehicle.health', 'vehicle.shields',
 ];
 
 const DEPLOY = ['retracted', 'deploying', 'deployed', 'retracting'] as const;
@@ -28,15 +52,21 @@ const ENUM_VALUES: Partial<Record<StateField, readonly string[]>> = {
   'vehicle.doors': ['open', 'closed'],
   'vehicle.doorsLocked': ['locked', 'unlocked'],
   'vehicle.masterMode': ['nav', 'scm', 'stealth'],
+  'game.state': ['frontEnd', 'loading', 'inGame'],
+  'vehicle.quantum': ['off', 'idle', 'aligning', 'traveling', 'cooldown'],
+  'actor.crewRole': ['pilot', 'gunner', 'crew'],
+  'actor.operatorMode': ['inactive', 'flight', 'combat', 'turret', 'missile', 'scanning', 'mining', 'quantumNav', 'refuel', 'salvage'],
 };
 
 export type ShipState = Partial<Record<StateField, StateValue>>;
 
 interface FieldSpec {
-  type: 'string' | 'number' | 'bool' | 'enum' | 'annunciators';
+  type: 'string' | 'number' | 'bool' | 'enum' | 'annunciators' | 'lamps' | 'availability';
   paths: string[];
   implicit?: string | number | boolean;
   values?: Record<string, string>;
+  /** Nur availability: an/aus tauschen (z. B. "entkoppelt" aus ifcs_coupled). */
+  invert?: boolean;
 }
 export type FieldMap = Partial<Record<StateField, FieldSpec>>;
 
@@ -46,7 +76,7 @@ export const DEFAULT_THRESHOLDS: Partial<Record<StateField, number>> = {
 };
 
 const FIELD_SET: ReadonlySet<string> = new Set(STATE_FIELDS);
-const TYPES = ['string', 'number', 'bool', 'enum', 'annunciators'];
+const TYPES = ['string', 'number', 'bool', 'enum', 'annunciators', 'lamps', 'availability'];
 
 export function parseFieldmap(raw: unknown, warn: (msg: string) => void = () => {}): FieldMap {
   const out: FieldMap = {};
@@ -64,6 +94,10 @@ export function parseFieldmap(raw: unknown, warn: (msg: string) => void = () => 
     if (paths.length === 0) { warn(`Fieldmap: Feld "${key}" hat keine Pfade.`); continue; }
     const spec: FieldSpec = { type: val.type as FieldSpec['type'], paths };
     if (typeof val.implicit === 'string' || typeof val.implicit === 'number' || typeof val.implicit === 'boolean') spec.implicit = val.implicit;
+    if (val.invert !== undefined) {
+      if (spec.type !== 'availability' || typeof val.invert !== 'boolean') { warn(`Fieldmap: Feld "${key}" hat ungültiges "invert".`); continue; }
+      if (val.invert) spec.invert = true;
+    }
     if (spec.type === 'enum') {
       const allowed = ENUM_VALUES[field];
       const values: Record<string, string> = {};
@@ -97,8 +131,10 @@ function lookup(raw: unknown, path: string): Lookup {
 const ANNUNCIATOR_NAMES: Record<string, [Warning['level'], boolean]> = {
   MINOR_ON: ['minor', false], MINOR_FLASHING: ['minor', true], MAJOR_ON: ['major', false], MAJOR_FLASHING: ['major', true],
 };
+// Zahlenwerte laut offizieller Proto (VehicleAnnunciator.AnnunciatorState, SDK 0.2.0 / SC 5.0.0):
+// 1 NOMINAL, 2 OFF, 3 MINOR_FLASHING, 4 MINOR_ON, 5 MAJOR_FLASHING, 6 MAJOR_ON.
 const ANNUNCIATOR_NUMBERS: Record<number, [Warning['level'], boolean]> = {
-  3: ['minor', false], 4: ['minor', true], 5: ['major', false], 6: ['major', true],
+  3: ['minor', true], 4: ['minor', false], 5: ['major', true], 6: ['major', false],
 };
 
 function annunciators(v: unknown): Warning[] | undefined {
@@ -118,6 +154,28 @@ function annunciators(v: unknown): Warning[] | undefined {
   return [...major, ...minor];
 }
 
+const LAMP_STATES: Record<number, LampState> = { 1: 'nominal', 2: 'off', 3: 'minorFlashing', 4: 'minorOn', 5: 'majorFlashing', 6: 'majorOn' };
+const LAMP_NAMES: Record<string, LampState> = {
+  NOMINAL: 'nominal', OFF: 'off', MINOR_FLASHING: 'minorFlashing', MINOR_ON: 'minorOn', MAJOR_FLASHING: 'majorFlashing', MAJOR_ON: 'majorOn',
+};
+
+/** Alle Lampen mit Zustand (auch NOMINAL und OFF), in fester Reihenfolge. Unbekannte Lampen und Werte fallen weg. */
+function lamps(v: unknown): Annunciators | undefined {
+  if (!isObject(v)) return undefined;
+  const out: Annunciators = {};
+  for (const lamp of ANNUNCIATOR_LAMPS) {
+    const val = v[lamp];
+    let hit: LampState | undefined;
+    if (typeof val === 'number') hit = LAMP_STATES[val];
+    else if (typeof val === 'string') {
+      const m = /(?:^|_)(NOMINAL|OFF|MINOR_FLASHING|MINOR_ON|MAJOR_FLASHING|MAJOR_ON)$/.exec(val);
+      if (m) hit = LAMP_NAMES[m[1]];
+    }
+    if (hit) out[lamp] = hit;
+  }
+  return out;
+}
+
 function convert(spec: FieldSpec, leaf: unknown): StateValue | undefined {
   switch (spec.type) {
     case 'string': return typeof leaf === 'string' ? leaf : undefined;
@@ -127,6 +185,13 @@ function convert(spec: FieldSpec, leaf: unknown): StateValue | undefined {
       if (typeof leaf !== 'string' && typeof leaf !== 'number') return undefined;
       return spec.values && Object.prototype.hasOwnProperty.call(spec.values, String(leaf)) ? spec.values[String(leaf)] : undefined;
     case 'annunciators': return annunciators(leaf);
+    case 'lamps': return lamps(leaf);
+    case 'availability': {
+      // proto3 ohne Standardwerte: fehlendes enabled/active heißt false. enabled=false: im Schiff nicht vorhanden.
+      if (!isObject(leaf)) return undefined;
+      if (leaf.enabled !== true) return 'unavailable';
+      return (leaf.active === true) !== (spec.invert === true) ? 'on' : 'off';
+    }
   }
 }
 
@@ -157,7 +222,8 @@ function same(a: StateValue, b: StateValue, threshold: number | undefined): bool
   if (typeof a === 'number' && typeof b === 'number') {
     return threshold === undefined ? a === b : Math.abs(a - b) < threshold;
   }
-  if (Array.isArray(a) || Array.isArray(b)) return JSON.stringify(a) === JSON.stringify(b);
+  // Listen und Lampen-Objekte werden in fester Reihenfolge gebaut: Vergleich über JSON genügt.
+  if (typeof a === 'object' || typeof b === 'object') return JSON.stringify(a) === JSON.stringify(b);
   return a === b;
 }
 

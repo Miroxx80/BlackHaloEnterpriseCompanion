@@ -437,3 +437,43 @@ test('bootId: stabil innerhalb eines Starts, neu bei jedem Start', async () => {
     assert.notEqual((await (await send(app, 'GET', '')).json()).bootId, first);
   });
 });
+
+test('REST: Telemetrie-Passphrase nie in GET/PATCH/WS, nur passphraseSet; Löschen geht', async () => {
+  const dataRoot = newRoot();
+  const SECRET = 'pilot-vanguard-missile';
+  const pass = (grpc) => ({ modules: { controls: { telemetry: { grpc } } } });
+  const ptuGrpc = (v) => v.profiles.find((p) => p.id === 'ptu').modules.controls.telemetry.grpc;
+  await withApp(opts(dataRoot), async (app) => {
+    const ws = await openWs(app.port);
+    await ws.next('core:hello');
+    const res = await send(app, 'PATCH', '/profiles/ptu', pass({ passphrase: SECRET }));
+    assert.equal(res.status, 200);
+    const text = await res.text();
+    assert.equal(text.includes(SECRET), false, 'PATCH-Antwort ohne Wert');
+    assert.equal(ptuGrpc(JSON.parse(text)).passphraseSet, true);
+    const msg = await ws.next('settings:changed');
+    assert.equal(JSON.stringify(msg).includes(SECRET), false, 'WS ohne Wert');
+    ws.close();
+
+    const got = await (await send(app, 'GET', '')).text();
+    assert.equal(got.includes(SECRET), false, 'GET ohne Wert');
+    assert.deepEqual(Object.keys(ptuGrpc(JSON.parse(got))).sort(), ['gameDir', 'passphraseAuto', 'passphraseSet', 'port']);
+    const file = join(dataRoot, 'core', 'settings.json');
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).profiles.ptu.modules.controls.telemetry.grpc.passphrase, SECRET, 'gespeichert in settings.json');
+
+    // ungültig: 400, Meldung ohne den Wert, Datei unverändert
+    const before = readFileSync(file, 'utf8');
+    for (const v of [' geheim-rand', 'x'.repeat(129), 'geheim-ümlaut', 5]) {
+      const r = await send(app, 'PATCH', '/profiles/ptu', pass({ passphrase: v }));
+      assert.equal(r.status, 400, JSON.stringify(v));
+      const body = await r.text();
+      assert.equal(body.includes('geheim'), false, 'Wert nicht in der Fehlermeldung');
+      assert.equal(readFileSync(file, 'utf8'), before);
+    }
+    assert.equal((await send(app, 'PATCH', '/profiles/live', pass({ passphrase: SECRET }))).status, 400, 'unter LIVE nicht');
+
+    const del = await (await send(app, 'PATCH', '/profiles/ptu', pass({ passphrase: null }))).json();
+    assert.equal(ptuGrpc(del).passphraseSet, false);
+    assert.equal(readFileSync(file, 'utf8').includes(SECRET), false, 'gelöscht');
+  });
+});

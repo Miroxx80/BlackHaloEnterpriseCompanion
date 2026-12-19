@@ -1,0 +1,185 @@
+// Passphrase-Verdrahtung in Controls: Einstellungen (grpc.passphrase / passphraseAuto / gameDir) -> gRPC-Metadaten.
+// Echter Weg über settings.json, Modul-Config und das lokale Testspiel. Die Passphrase darf nirgends hinausgehen.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { format } from 'node:util';
+import { startApp } from './helpers/startApp.mjs';
+import { startFakeGame } from './helpers/fakeGame.mjs';
+import { parseTelemetryConfig } from '../dist/modules/controls/telemetry/config.js';
+
+const FIX = fileURLToPath(new URL('./fixtures/passphrase/', import.meta.url));
+/** Passphrase in test/fixtures/passphrase/valid.xml. */
+const PROFILE_SECRET = 'fixture-pass-0001';
+const OWN_SECRET = 'eigene-Passphrase-42';
+const WRONG_SECRET = 'falsche-Passphrase-99';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, ms = 8000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await fn();
+    if (v) return v;
+    if (Date.now() > end) throw new Error('until: Zeit abgelaufen');
+    await sleep(50);
+  }
+}
+
+/** Kanalordner wie beim Spiel: USER\Client\0\Profiles\default\attributes.xml (Inhalt aus einer Fixture). */
+function gameDirWith(fixture) {
+  const root = mkdtempSync(join(tmpdir(), 'bh-pwire-game-'));
+  const dir = join(root, 'USER', 'Client', '0', 'Profiles', 'default');
+  mkdirSync(dir, { recursive: true });
+  copyFileSync(join(FIX, fixture), join(dir, 'attributes.xml'));
+  return root;
+}
+
+/** Datenordner mit aktivem PTU-Profil; grpc: Werte unter telemetry.grpc in settings.json (wie aus den Einstellungen). */
+function ptuRoot(grpc) {
+  const dataRoot = mkdtempSync(join(tmpdir(), 'bh-pwire-'));
+  mkdirSync(join(dataRoot, 'core'), { recursive: true });
+  const controls = { driver: 'keys', telemetry: { grpc } };
+  writeFileSync(join(dataRoot, 'core', 'settings.json'), JSON.stringify({
+    version: 2, activeProfile: 'ptu', profiles: { ptu: { modules: { controls } } }, general: { modules: { controls: { enabled: true } } },
+  }));
+  return dataRoot;
+}
+
+/** Alles, was nach außen geht: Logzeilen, REST-Antworten, WS-Nachrichten. */
+async function capture(fn) {
+  const logged = [];
+  const orig = { log: console.log, warn: console.warn, error: console.error };
+  console.log = console.warn = console.error = (...a) => logged.push(format(...a));
+  try {
+    await fn(logged);
+  } finally {
+    Object.assign(console, orig);
+  }
+  return logged;
+}
+
+async function withApp(dataRoot, game, fn) {
+  const app = await startApp({
+    // Port nur hier (Testspiel), Passphrase und Spielordner kommen aus settings.json
+    overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock', telemetry: { grpc: { port: game.port } } } } },
+    dataRoot,
+    localConfigPath: join(dataRoot, 'local.json'),
+  });
+  try { await fn(app); } finally { await app.stop(); }
+}
+
+const api = (app, path) => fetch(`http://127.0.0.1:${app.port}/api${path}`);
+const telemetry = async (app) => (await api(app, '/controls/telemetry')).json();
+
+function listen(app, ms) {
+  return new Promise((resolve, reject) => {
+    const msgs = [];
+    const ws = new WebSocket(`ws://127.0.0.1:${app.port}/ws`);
+    ws.onmessage = (e) => msgs.push(String(e.data));
+    ws.onerror = () => reject(new Error('WS-Fehler'));
+    setTimeout(() => { ws.close(); resolve(msgs); }, ms);
+  });
+}
+
+/** Texte aller Antworten, in denen Konfiguration oder Status stehen könnte. */
+async function outward(app) {
+  const texts = [];
+  for (const p of ['/modules', '/settings', '/controls/telemetry', '/controls/layout']) texts.push(await (await api(app, p)).text());
+  texts.push(...(await listen(app, 400)));
+  return texts;
+}
+
+function assertNoSecret(texts, secrets) {
+  for (const t of texts) for (const s of secrets) assert.equal(t.includes(s), false, `Passphrase ausgegeben in: ${t.slice(0, 200)}`);
+}
+
+async function withGame(passphrase, fn) {
+  const game = await startFakeGame({ passphrase });
+  try { await fn(game); } finally { await game.close(); }
+}
+
+test('Config: grpc.passphrase, passphraseAuto (Standard an) und gameDir werden übernommen', () => {
+  assert.deepEqual(parseTelemetryConfig({ grpc: {} }), { source: 'off', grpc: { host: '127.0.0.1', port: 2942 }, uiHz: 5, passphraseAuto: true });
+  const c = parseTelemetryConfig({ source: 'grpc', grpc: { port: 5000, passphrase: ` ${OWN_SECRET} `, passphraseAuto: false, gameDir: 'D:\\SC\\PTU' } });
+  assert.equal(c.passphrase, OWN_SECRET);
+  assert.equal(c.passphraseAuto, false);
+  assert.equal(c.gameDir, 'D:\\SC\\PTU');
+  assert.equal(c.grpc.port, 5000);
+  // Eintrag aus den Einstellungen geht vor dem früheren telemetry.passphrase
+  assert.equal(parseTelemetryConfig({ passphrase: 'alt', grpc: { passphrase: 'neu' } }).passphrase, 'neu');
+  assert.equal(parseTelemetryConfig({ passphrase: 'alt', grpc: { passphrase: '  ' } }).passphrase, 'alt');
+  assert.equal(parseTelemetryConfig({ grpc: { passphrase: null, gameDir: '' } }).gameDir, undefined);
+  // Fehlermeldungen nennen nie den Wert
+  assert.throws(() => parseTelemetryConfig({ grpc: { passphrase: 42 } }), /^Error: telemetry\.grpc\.passphrase muss ein Text sein$/);
+  assert.throws(() => parseTelemetryConfig({ grpc: { passphraseAuto: 'ja' } }), /passphraseAuto muss true oder false sein/);
+  assert.throws(() => parseTelemetryConfig({ grpc: { gameDir: 7 } }), /gameDir muss ein Text sein/);
+  for (const gameDir of ['\\\\server\\PTU', '//server/PTU', '\\/server/PTU', '\\\\?\\C:\\SC', '\\\\.\\C:\\SC', 'relativ']) {
+    assert.throws(() => parseTelemetryConfig({ grpc: { gameDir } }), /telemetry\.grpc\.gameDir muss ein Ordner auf einem lokalen Laufwerk sein/, gameDir);
+  }
+});
+
+test('(a) eigene Passphrase aus den Einstellungen -> verbindet, Wert geht nicht hinaus', async () => {
+  // Spielordner mit anderer Passphrase: die eigene Eingabe muss vorgehen
+  const dataRoot = ptuRoot({ passphrase: OWN_SECRET, gameDir: gameDirWith('valid.xml') });
+  await withGame(OWN_SECRET, async (game) => {
+    const logged = await capture(() => withApp(dataRoot, game, async (app) => {
+      const snap = await until(async () => {
+        const s = await telemetry(app);
+        return s.status === 'connected' ? s : null;
+      });
+      assert.equal(snap.source, 'grpc');
+      assertNoSecret(await outward(app), [OWN_SECRET, PROFILE_SECRET]);
+    }));
+    assert.ok(game.calls.some((c) => c.authorization === `Bearer ${OWN_SECRET}`));
+    assert.equal(game.calls.some((c) => c.authorization === `Bearer ${PROFILE_SECRET}`), false, 'Profil-Passphrase nicht benutzt');
+    assertNoSecret(logged, [OWN_SECRET, PROFILE_SECRET]);
+  });
+});
+
+test('(b) keine eigene Passphrase, gameDir mit attributes.xml -> liest das Spielprofil und verbindet', async () => {
+  const dataRoot = ptuRoot({ gameDir: gameDirWith('valid.xml') });
+  await withGame(PROFILE_SECRET, async (game) => {
+    const logged = await capture(() => withApp(dataRoot, game, async (app) => {
+      await until(async () => (await telemetry(app)).status === 'connected');
+      assertNoSecret(await outward(app), [PROFILE_SECRET]);
+    }));
+    assert.ok(game.calls.length > 0);
+    assert.ok(game.calls.every((c) => c.authorization === `Bearer ${PROFILE_SECRET}`));
+    assertNoSecret(logged, [PROFILE_SECRET]);
+  });
+});
+
+test('(c) falsche eigene Passphrase -> Status error mit Passphrase-Hinweis, Wert weder in Status noch Log', async () => {
+  const dataRoot = ptuRoot({ passphrase: WRONG_SECRET, gameDir: gameDirWith('valid.xml') });
+  await withGame(PROFILE_SECRET, async (game) => {
+    const logged = await capture(() => withApp(dataRoot, game, async (app) => {
+      const snap = await until(async () => {
+        const s = await telemetry(app);
+        return s.status === 'error' ? s : null;
+      });
+      assert.match(snap.reason, /Passphrase fehlt oder ist falsch/);
+      assertNoSecret(await outward(app), [WRONG_SECRET, PROFILE_SECRET]);
+    }));
+    assert.ok(game.calls.some((c) => c.authorization === `Bearer ${WRONG_SECRET}`), 'eigene (falsche) Passphrase gesendet');
+    assert.ok(logged.some((l) => /Passphrase fehlt oder ist falsch/.test(l)), 'Hinweis im Log');
+    assertNoSecret(logged, [WRONG_SECRET, PROFILE_SECRET]);
+  });
+});
+
+test('(d) passphraseAuto aus -> Spielprofil wird nicht gelesen, Status error', async () => {
+  const dataRoot = ptuRoot({ passphraseAuto: false, gameDir: gameDirWith('valid.xml') });
+  await withGame(PROFILE_SECRET, async (game) => {
+    await capture(() => withApp(dataRoot, game, async (app) => {
+      const snap = await until(async () => {
+        const s = await telemetry(app);
+        return s.status === 'error' ? s : null;
+      });
+      assert.match(snap.reason, /Passphrase fehlt oder ist falsch/);
+    }));
+    assert.ok(game.calls.length > 0);
+    assert.ok(game.calls.every((c) => c.authorization === null), 'ohne Passphrase gesendet');
+  });
+});

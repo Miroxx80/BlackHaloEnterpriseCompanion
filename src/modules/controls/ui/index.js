@@ -1,11 +1,13 @@
 import { el, chip, pageHead, button } from '/ui.js';
-import { applyMessage, buttonState } from './telemetryView.js';
-import { confirmDialog, closeDialog, nameDialog } from './dialogs.js';
+import { applyMessage, buttonState, isLive } from './telemetryView.js';
+import { confirmDialog, closeDialog, nameDialog, autoSwitchDialog } from './dialogs.js';
+import { SITUATIONS, situationOf, pickLayout, createSwitcher, readAutoSwitch, storeAutoSwitch } from './autoSwitch.js';
 import { createPressLock } from './pressLock.js';
 import { createUnloadGuard } from './unloadGuard.js';
 import { createFeedback } from './feedback.js';
 import { createTelemetryPanels } from './telemetryPanels.js';
 import { createCanvas } from './canvas.js';
+import { gaugeNode } from './gauge.js';
 import { createEditor } from './editor.js';
 import { keyButton, keyMeta, tool, withGuard } from './tiles.js';
 import { createCharge } from './charge.js';
@@ -28,13 +30,13 @@ export async function mount(root, api) {
   // ---- Grundgerüst ----
   const editBtn = button('Bearbeiten', { iconName: 'wrench', onclick: startEdit });
   const layoutsBtn = button('Layouts', { iconName: 'module', onclick: openLayouts });
-  const layoutSel = el('select', { class: 'select layout-select', 'aria-label': 'Gezeigtes Layout', onchange: () => switchTo(layoutSel.value) });
+  const layoutSel = el('select', { class: 'select layout-select', 'aria-label': 'Gezeigtes Layout', onchange: () => switchByHand(layoutSel.value) });
   layoutSel.hidden = layoutsBtn.hidden = editBtn.hidden = true;
   const head = pageHead(api, { title: 'Controls', actions: [layoutSel, layoutsBtn, editBtn] });
   const meta = el('div', { class: 'page-meta' });
 
   const feedback = createFeedback({ onUncover: () => pressLock.release() });
-  const { alertEl, logEl, add: log, showAlert, showError, hideAlert } = feedback;
+  const { alertEl, logEl, add: log, showAlert, showError, hideAlert, isSticky } = feedback;
 
   const emptyEl = el('p', { class: 'empty', hidden: true }, 'Keine Knöpfe. Über „Bearbeiten“ Ordner und Knöpfe anlegen.');
   // Fläche und Bearbeiten, beide entstehen mit dem ersten Layout
@@ -60,6 +62,7 @@ export async function mount(root, api) {
   let snapshot = null; // Telemetrie-Stand, nur bei telemetry !== 'off'
   let telemetryOn = false;
   const stateEls = new Map(); // id -> .key-state
+  const gauges = new Map(); // id -> update(snapshot) der gezeigten Anzeige
   const availability = new Map(); // id -> true | false | null
 
   root.append(head, alertEl, emptyEl);
@@ -161,6 +164,7 @@ export async function mount(root, api) {
     const showSnapshot = () => {
       panels.update(snapshot);
       for (const id of stateEls.keys()) showState(id);
+      for (const update of gauges.values()) update(snapshot);
     };
 
     try {
@@ -172,8 +176,49 @@ export async function mount(root, api) {
     api.on('telemetry', (msg) => {
       snapshot = applyMessage(snapshot, msg);
       showSnapshot();
+      autoStep();
     });
     return panels;
+  }
+
+  // ---- Automatisch wechseln: nur die Ansicht. Führt nur über switchTo, nie zu press() oder zum Treiber ----
+  const switcher = createSwitcher();
+  let auto = { enabled: false, map: {} }; // nach dem Laden aus readAutoSwitch
+  let autoTimer = null;
+
+  function autoStep() {
+    clearTimeout(autoTimer);
+    timers.delete(autoTimer);
+    autoTimer = null;
+    if (!auto.enabled || !telemetryOn || !loaded || !canvas || left) return;
+    const now = performance.now();
+    const blocked = isEditing() || saving || Boolean(editor?.dirty()) || Boolean(switching) || Boolean(document.querySelector('dialog[open]'));
+    const situation = switcher.step({ situation: situationOf(snapshot), live: isLive(snapshot), blocked, now });
+    if (situation) autoSwitchTo(situation);
+    const wait = switcher.wait(now);
+    if (wait !== null) autoTimer = later(autoStep, wait);
+  }
+
+  async function autoSwitchTo(situation) {
+    const id = pickLayout(situation, auto.map, presets);
+    if (!id || id === preset) return;
+    // Eine Meldung, die stehen bleiben soll, hat der Nutzer vielleicht noch nicht gelesen: Der Hinweis entfällt dann
+    if (await switchTo(id, { auto: true }) && !left && preset === id && !isSticky()) showAlert(`Layout: ${presetName} (automatisch)`, { info: true });
+  }
+
+  /** Von Hand gewählt: bleibt, bis sich die Situation ändert. */
+  function switchByHand(id) {
+    switcher.manual();
+    return switchTo(id);
+  }
+
+  async function openAutoSwitch() {
+    const result = await autoSwitchDialog({ situations: SITUATIONS, presets, settings: auto });
+    if (!result || left) return;
+    if (result.enabled && !auto.enabled) switcher.reset(); // gleich zur jetzigen Situation wechseln
+    auto = result;
+    storeAutoSwitch(profile, auto);
+    autoStep();
   }
 
   const pressLock = createPressLock({ isEditing });
@@ -251,6 +296,19 @@ export async function mount(root, api) {
         tool('trash', `${b.label} löschen`, () => editor.remove({ type: 'button', id: b.id }))))
       : key;
     return withGuard(b, node);
+  }
+
+  /** Anzeige: nur Wert, kein Weg zu press(). Ohne Telemetrie bleibt snapshot null, sie zeigt dann „–“. */
+  function gaugeEl(g) {
+    const editing = isEditing();
+    const { node, update } = gaugeNode(g, { editing, onEdit: () => editor.openGauge(g.id) });
+    gauges.set(g.id, update);
+    update(snapshot);
+    return editing
+      ? el('div', { class: 'k-edit' }, node, el('span', { class: 'k-tools' },
+        tool('wrench', `${g.label} ändern`, () => editor.openGauge(g.id)),
+        tool('trash', `${g.label} löschen`, () => editor.remove({ type: 'gauge', id: g.id }))))
+      : node;
   }
 
   const folderTools = ({ id, label }) => [
@@ -379,6 +437,7 @@ export async function mount(root, api) {
       charge.clear();
       els.clear();
       stateEls.clear();
+      gauges.clear();
       pressLock.release();
       if (canvas.el.contains(document.activeElement)) document.activeElement.blur(); // sonst bekäme ein Knopf mit derselben ID den Fokus
     }
@@ -470,8 +529,8 @@ export async function mount(root, api) {
     sync();
   });
 
-  async function switchTo(id) {
-    hideAlert();
+  async function switchTo(id, { auto: byItself = false } = {}) {
+    if (!byItself || !isSticky()) hideAlert();
     const mine = (switching = {});
     const ok = await fetchLayout(id, 'Layout nicht gewechselt', () => switching === mine);
     if (switching !== mine) return ok;
@@ -512,9 +571,10 @@ export async function mount(root, api) {
       api,
       state: () => (left ? null : { presets, preset, width: canvas.width() }),
       setPresets,
-      switchTo,
+      switchTo: switchByHand,
       create: createLayout,
       showError,
+      autoSwitch: telemetryOn ? openAutoSwitch : undefined,
     });
   }
 
@@ -560,8 +620,9 @@ export async function mount(root, api) {
       profile,
       preset: () => preset,
       telemetry: () => telemetryOn,
-      panels: { log: logEl, instruments: tm?.instrumentsEl, ship: tm?.shipEl },
+      panels: { log: logEl, instruments: tm?.instrumentsEl, ship: tm?.shipEl, warnings: tm?.warningsEl },
       buttonNode: keyEl,
+      gaugeNode: gaugeEl,
       folderTools,
       panelTools,
     });
@@ -591,6 +652,10 @@ export async function mount(root, api) {
       showAlert('Das zuletzt gezeigte Layout gibt es nicht mehr. Gezeigt wird jetzt „Standard“.', { autoHide: false });
     } else if (isGone()) sync();
     tellLostDraft();
+    if (telemetryOn) {
+      auto = readAutoSwitch(profile, presets);
+      autoStep();
+    }
   } catch (err) {
     loaded = true;
     showError(err, 'Fehler'); // ohne Layout ist die Seite leer
