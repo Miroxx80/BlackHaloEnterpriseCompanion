@@ -73,16 +73,12 @@ test('Zeichenbreiten stimmen mit der Schriftdatei überein', () => {
   assert.ok(advance('漢') >= 1 && advance('🚀') > 1, 'fremde Zeichen großzügig');
 });
 
-/** Jedes Symbol, das die freigegebene Kachelliste braucht (Aktionen, Ordner, "Zurück"). Dazu alle aus fertigen Deck-Vorlagen. */
+/** Jedes Symbol, das die freigegebene Kachelliste braucht (Aktionen, Ordner, "Zurück"). Dazu alle aus der Deck-Vorlage. */
 const NEEDED = `dot back ping atc cargo hail exit fuel eject lockopen boom ready turret up2 down2 wipe mobi star torch helmet bag mic micpin swap cam head center
   vr screen vrc dock can slid jett scan gimbal reset modl modr mods frac disint sout sin axis tin tout fplus fminus hand fist person fun`.split(/\s+/);
 test('Symbole: alle vorhanden, nur Striche im 24er Raster', () => {
   const used = new Set(NEEDED);
-  for (const profile of ['ptu', 'live']) {
-    const dir = `src/modules/controls/data/templates/${profile}`;
-    if (!readdirSync(at(dir)).includes('deck.json')) continue;
-    for (const tile of Object.values(JSON.parse(read(`${dir}/deck.json`)).tiles ?? {})) if (tile.icon) used.add(tile.icon);
-  }
+  for (const tile of Object.values(JSON.parse(read('src/modules/controls/data/templates/deck.json')).tiles)) if (tile.icon) used.add(tile.icon);
   for (const id of used) assert.ok(Object.hasOwn(ICONS, id), `Symbol "${id}" fehlt`);
   for (const [id, svg] of Object.entries(ICONS)) {
     assert.match(svg, /^(<(path|circle|ellipse)( [a-z]+="[^"<>]*")+\/>)+$/, id);
@@ -102,7 +98,7 @@ test('Lizenz: Hinweis und beide Lizenztexte liegen im Paket', () => {
 
 test('Name der Vorlage nur in den Lizenzhinweisen, keine Bilder oder fremden Schriften', () => {
   for (const file of readdirSync(at(DECK))) {
-    assert.match(file, /\.js$/, 'nur Quelltext');
+    assert.match(file, /\.(js|d\.ts)$/, 'nur Quelltext');
     assert.doesNotMatch(read(`${DECK}/${file}`), /star\s?deck/i, file);
   }
   for (const file of readdirSync(at('web/fonts'))) assert.match(file, /^(barlow-condensed|jetbrains-mono|SairaCondensed|OFL-)/, file);

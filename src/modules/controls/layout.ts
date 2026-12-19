@@ -82,8 +82,8 @@ export function text(raw: unknown, name: string, max: number): string {
   return raw;
 }
 
-function ident(raw: unknown): string {
-  if (typeof raw !== 'string' || !ID.test(raw)) throw new Error('id muss aus 1 bis 40 Zeichen A-Z, a-z, 0-9, _ und - bestehen');
+export function ident(raw: unknown, name = 'id'): string {
+  if (typeof raw !== 'string' || !ID.test(raw)) throw new Error(`${name} muss aus 1 bis 40 Zeichen A-Z, a-z, 0-9, _ und - bestehen`);
   return raw;
 }
 

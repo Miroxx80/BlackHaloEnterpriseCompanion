@@ -14,6 +14,8 @@ import { hasIcon } from '../web/icons.js';
 
 const STANDARD = { id: 'standard', name: 'Standard' };
 const TEMPLATES = ['kampf', 'mining', 'salvage'];
+/** Dazu das Deck (Version 3, Inhalt in controls-deck-template.test.mjs). */
+const ALL_TEMPLATES = ['deck', ...TEMPLATES];
 /** Immer dieselbe Knopf-ID, damit nur das Layout über die Taste entscheidet. */
 const L = (key, more = {}) => ({ version: 2, items: [{ type: 'button', id: 'a', label: 'A', ...more, key }] });
 const json = (file) => JSON.parse(readFileSync(file, 'utf8'));
@@ -482,14 +484,14 @@ const KEY_BUTTONS = {
 const shipped = () => Object.entries({ standard: json(STANDARD_FILE), ...Object.fromEntries(TEMPLATES.map((t) => [t, templateFile(t)])) })
   .map(([id, { name, ...layout }]) => [id, layout]);
 
-test('Vorlagen über die API: LIVE und PTU liefern dieselben (Standard und drei weitere), jede lässt sich anlegen', async () => {
+test('Vorlagen über die API: LIVE und PTU liefern dieselben (Standard und vier weitere), jede lässt sich anlegen', async () => {
   for (const profile of ['live', 'ptu']) {
     await withApp(async ({ api, create }) => {
       const shown = (await api('GET', '/layout')).body;
       assert.deepEqual([shown.profile, shown.layout], [profile, json(STANDARD_FILE)]);
       const { status, body } = await api('GET', '/layouts/templates');
       assert.equal(status, 200);
-      assert.deepEqual(body.templates, TEMPLATES.map((id) => {
+      assert.deepEqual(body.templates, ALL_TEMPLATES.map((id) => {
         const { name, ...layout } = templateFile(id);
         return { id, name, layout };
       }), profile);
@@ -501,7 +503,7 @@ test('Vorlagen über die API: LIVE und PTU liefern dieselben (Standard und drei 
 test('Vorlagen liegen nicht je Profil, auch nicht im Build', () => {
   for (const base of ['src', 'dist']) {
     assert.deepEqual(readdirSync(`${base}/modules/controls/data/layouts`), ['standard.json'], base);
-    assert.deepEqual(readdirSync(`${base}/modules/controls/data/templates`).sort(), TEMPLATES.map((t) => `${t}.json`), base);
+    assert.deepEqual(readdirSync(`${base}/modules/controls/data/templates`).sort(), ALL_TEMPLATES.map((t) => `${t}.json`), base);
   }
 });
 
@@ -542,7 +544,7 @@ test('Mitgelieferte Layouts: gültig, Aktion offiziell und nicht gesperrt, jeder
     // Im Standard teilen sich Fahrwerk/Auto-Landung (tippen/halten) und Mining-/Salvage-Modus eine Taste
     if (id !== 'standard') assert.equal(new Set(buttons.map((b) => b.combo.spec)).size, buttons.length, `${id}: Taste doppelt`);
   }
-  const names = ['standard', ...TEMPLATES.map((t) => templateFile(t).name.toLowerCase())];
+  const names = ['standard', ...ALL_TEMPLATES.map((t) => templateFile(t).name.toLowerCase())];
   assert.equal(new Set(names).size, names.length);
 });
 

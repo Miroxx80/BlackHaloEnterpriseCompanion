@@ -2,7 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { Logger, ProfileId } from '../../core/types.js';
-import { layoutToJson, parseLayout, type Layout } from './layout.js';
+import { anyToJson, isDeck, parseAnyLayout } from './deckLayout.js';
+import { layoutToJson, type Layout } from './layout.js';
 import { createLayoutStore, parseName } from './layoutStore.js';
 
 /** ID des Layouts in layout-<profil>.json. Es ist immer da. */
@@ -56,8 +57,9 @@ export function createPresetStore(opts: { dataDir: string; profile: ProfileId; t
     standard,
     get: (id: unknown) => stores.get(id as string),
     all: () => [...stores],
-    list(): { id: string; name: string }[] {
-      const [first, ...rest] = [...stores].map(([id, store]) => ({ id, name: nameOf(store) }));
+    /** kind steht nur bei einem Deck. */
+    list(): { id: string; name: string; kind?: 'deck' }[] {
+      const [first, ...rest] = [...stores].map(([id, store]) => ({ id, name: nameOf(store), ...(isDeck(store.get()) ? { kind: 'deck' as const } : {}) }));
       return [first, ...rest.sort((a, b) => a.name.localeCompare(b.name, 'de'))];
     },
     /** Legt ein Layout an, ohne raw aus der Vorlage für „Standard“, und gibt die neue ID zurück. */
@@ -96,7 +98,7 @@ export function loadTemplates(moduleDir: string, log: Logger): { id: string; nam
   return readdirSync(dir).filter((f) => f.endsWith('.json')).sort().flatMap((f) => {
     try {
       const raw = JSON.parse(readFileSync(join(dir, f), 'utf8'));
-      return [{ id: basename(f, '.json'), layout: layoutToJson(parseLayout(raw)), name: parseName(raw.name) }];
+      return [{ id: basename(f, '.json'), layout: anyToJson(parseAnyLayout(raw)), name: parseName(raw.name) }];
     } catch (err) {
       log.warn(`Vorlage ${join(dir, f)} ist ungültig (${(err as Error).message}).`);
       return [];

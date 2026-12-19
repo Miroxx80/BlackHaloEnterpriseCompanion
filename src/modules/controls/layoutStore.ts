@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Logger } from '../../core/types.js';
-import { layoutToJson, LayoutError, parseLayout, readLayout, text, type Layout } from './layout.js';
+import { anyToJson, isDeck, parseAnyLayout, readAnyLayout, type AnyLayout } from './deckLayout.js';
+import { LayoutError, readLayout, text, type Layout } from './layout.js';
 
 export class LayoutConflictError extends Error {}
 
@@ -28,9 +29,14 @@ export function createLayoutStore(opts: { file: string; template: Layout; log: L
   const v1 = `${file}.v1`;
   const json = (f: string) => JSON.parse(readFileSync(f, 'utf8'));
   let name = opts.name ?? undefined;
-  const read = (f: string): { layout: Layout; name?: string } => {
+  /** „Standard“ bleibt eine freie Fläche: Ältere Programmversionen könnten ein Deck dort nicht lesen. */
+  function checkStandard(layout: AnyLayout): void {
+    if (opts.name === undefined && isDeck(layout)) throw new LayoutError('„Standard“ kann kein Deck sein. Bitte ein eigenes Layout anlegen.');
+  }
+  const read = (f: string): { layout: AnyLayout; name?: string } => {
     const raw = json(f);
-    const layout = readLayout(raw);
+    const layout = readAnyLayout(raw);
+    checkStandard(layout);
     return opts.name === undefined ? { layout } : { layout, name: parseName(raw.name) };
   };
   /** Über eine Zwischendatei: Ein Abbruch hinterlässt nie eine halbe Sicherung. */
@@ -39,14 +45,14 @@ export function createLayoutStore(opts: { file: string; template: Layout; log: L
     renameSync(`${to}.tmp`, to);
   }
 
-  function write(next: Layout, nextName: string | undefined): void {
-    const data = layoutToJson(next) as object;
-    writeFileSync(`${file}.tmp`, JSON.stringify(nextName === undefined ? data : { version: 2, name: nextName, ...data }, null, 2));
+  function write(next: AnyLayout, nextName: string | undefined): void {
+    const data = anyToJson(next);
+    writeFileSync(`${file}.tmp`, JSON.stringify(nextName === undefined ? data : { version: next.version, name: nextName, ...data }, null, 2));
     renameSync(`${file}.tmp`, file);
   }
 
   /** Gespeichertes Layout; ist die Datei kaputt, gilt die Sicherung. Ohne Datei (auch nach dem Zurücksetzen) die Vorlage. */
-  function load(): Layout {
+  function load(): AnyLayout {
     if (!existsSync(file)) return template;
     for (const f of [file, bak]) {
       if (!existsSync(f)) continue;
@@ -101,7 +107,10 @@ export function createLayoutStore(opts: { file: string; template: Layout; log: L
     rev: () => rev,
     name: () => name,
     save(raw: unknown, baseRev: unknown) {
-      const next = parseLayout(raw);
+      const next = parseAnyLayout(raw);
+      checkStandard(next);
+      // Vor dem ersten Speichern steht hier nur die Vorlage
+      if (existsSync(file) && isDeck(next) !== isDeck(layout)) throw new LayoutError('Deck und freie Fläche lassen sich nicht ineinander umwandeln. Bitte ein neues Layout anlegen.');
       if (baseRev !== rev) throw new LayoutConflictError('Layout wurde auf einem anderen Gerät geändert');
       mkdirSync(dirname(file), { recursive: true });
       keepV1();

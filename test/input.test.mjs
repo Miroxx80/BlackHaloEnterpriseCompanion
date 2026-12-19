@@ -247,7 +247,7 @@ async function withModule(broadcast, fn) {
     log: { debug() {}, info() {}, warn() {}, error: (...a) => errors.push(a.join(' ')) },
     services: { get: () => undefined, provide() {} },
     http: { get() {}, put() {}, patch() {}, delete() {}, post: keep },
-    ws: { on() {}, broadcast, clientCount: () => 0 },
+    ws: { on() {}, broadcast, clientCount: () => 0, onDisconnect() {} },
   });
   const press = async (id) => {
     let status = 200;

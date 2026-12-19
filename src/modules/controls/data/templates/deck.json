@@ -1,0 +1,330 @@
+{
+  "version": 3,
+  "kind": "deck",
+  "name": "Deck",
+  "tiles": {
+    "nav-pilot": { "type": "page", "label": "PILOT", "page": "pilot", "arrow": true },
+    "nav-ship": { "type": "page", "label": "SHIP", "page": "ship", "arrow": true },
+    "nav-self": { "type": "page", "label": "SELF", "page": "self", "arrow": true },
+    "nav-social": { "type": "page", "label": "SOCIAL", "page": "social", "arrow": true },
+    "boost": { "type": "boost", "label": "BOOST" },
+    "speed": { "type": "gauge", "label": "SPEED", "field": "vehicle.speed" },
+    "shields": { "type": "gauge", "label": "SHIELDS", "field": "vehicle.shields" },
+    "hull": { "type": "gauge", "label": "HULL", "field": "vehicle.health" },
+    "h2-fuel": { "type": "gauge", "label": "H2 FUEL", "field": "vehicle.hydrogenFuel" },
+    "q-fuel": { "type": "gauge", "label": "Q FUEL", "field": "vehicle.quantumFuel" },
+    "master": { "type": "master", "label": "MASTR", "action": "v_master_mode_set_nav", "actionNav": "v_master_mode_set_scm", "key": "b", "hold": 500 },
+    "lamp-hit": { "type": "lamp", "label": "HIT", "lamp": "hit" },
+    "lamp-prox": { "type": "lamp", "label": "PROX", "lamp": "prox" },
+    "lamp-shld": { "type": "lamp", "label": "SHLD", "lamp": "shld" },
+    "lamp-wpn": { "type": "lamp", "label": "WPN", "lamp": "wpn" },
+    "lamp-misl": { "type": "lamp", "label": "MISL", "lamp": "misl" },
+    "lamp-radr": { "type": "lamp", "label": "RADR", "lamp": "radr" },
+    "operator": { "type": "operator", "label": "OPER", "action": "v_operator_mode_cycle_forward" },
+    "gear": { "type": "toggle", "label": "GEAR", "field": "vehicle.gear", "action": "v_toggle_landing_system", "key": "n" },
+    "vtol": { "type": "toggle", "label": "VTOL", "field": "vehicle.vtol", "action": "v_vtol_toggle", "key": "k" },
+    "lights": { "type": "toggle", "label": "LIGHTS", "field": "vehicle.lights", "action": "v_lights", "key": "l" },
+    "lamp": { "type": "toggle", "label": "LAMP", "field": "vehicle.lightAmp", "action": "v_light_amplification_toggle" },
+    "decouple": { "type": "toggle", "label": "DECOUPLE", "field": "vehicle.ifcs.decoupled", "action": "v_ifcs_vector_decoupling_toggle", "key": "c" },
+    "cruise": { "type": "toggle", "label": "CRUISE", "field": "vehicle.ifcs.cruise", "action": "v_ifcs_throttle_swap_mode", "key": "lalt+c" },
+    "qdrive": { "type": "quantum", "label": "QDRIVE", "action": "v_toggle_qdrive_engagement" },
+    "pwr-all": { "type": "toggle", "label": "PWR ALL", "field": "vehicle.powerAll", "action": "v_power_toggle", "key": "u" },
+    "ping": { "type": "action", "label": "PING", "icon": "ping", "tint": "radar", "action": "v_invoke_ping", "key": "tab", "hold": 1000 },
+    "atc": { "type": "action", "label": "ATC", "icon": "atc", "tint": "movement", "action": "v_atc_request", "key": "lalt+n" },
+    "atc-crgo": { "type": "action", "label": "ATC CRGO", "icon": "cargo", "tint": "movement", "action": "v_atc_loading_area_request" },
+    "hail": { "type": "action", "label": "HAIL", "icon": "hail", "tint": "target_hailing", "action": "v_target_hail" },
+    "locked-exit-seat": { "type": "locked", "label": "EXT SEAT", "icon": "exit", "tint": "seat_general" },
+    "status": { "type": "status", "label": "STATUS" },
+    "speed-line": { "type": "gauge", "label": "SPEED", "field": "vehicle.speed", "view": "line" },
+    "go-ship": { "type": "page", "label": "SHIP", "page": "ship" },
+    "go-wep": { "type": "page", "label": "WEP", "page": "wep" },
+    "go-ifcs": { "type": "page", "label": "IFCS", "page": "ifcs" },
+    "power-engines": { "type": "toggle", "label": "ENG", "field": "vehicle.power.engines", "action": "v_power_toggle_thrusters", "key": "i" },
+    "power-weapons": { "type": "toggle", "label": "WPN", "field": "vehicle.power.weapons", "action": "v_power_toggle_weapons", "key": "p" },
+    "doors": { "type": "toggle", "label": "DOORS", "field": "vehicle.doors", "action": "v_toggle_all_doors", "key": "ralt+o" },
+    "doorlck": { "type": "toggle", "label": "DOORLCK", "field": "vehicle.doorsLocked", "action": "v_toggle_all_doorlocks" },
+    "refuel": { "type": "action", "label": "REFUEL", "icon": "fuel", "tint": "seat_general", "action": "v_set_refuel_mode" },
+    "locked-eject": { "type": "locked", "label": "EJECT", "icon": "eject", "tint": "seat_general" },
+    "prt-lock": { "type": "action", "label": "PRT LOCK", "icon": "lockopen", "tint": "seat_general", "action": "v_toggle_all_portlocks", "key": "ralt+k" },
+    "locked-destruct": { "type": "locked", "label": "DESTRUCT", "icon": "boom", "tint": "general" },
+    "flt-rdy": { "type": "action", "label": "FLT RDY", "icon": "ready", "tint": "general", "action": "v_flightready", "key": "ralt+r" },
+    "turret-1": { "type": "action", "label": "TURRET 1", "icon": "turret", "tint": "seat_general", "action": "v_enter_remote_turret_1" },
+    "turret-2": { "type": "action", "label": "TURRET 2", "icon": "turret", "tint": "seat_general", "action": "v_enter_remote_turret_2" },
+    "turret-3": { "type": "action", "label": "TURRET 3", "icon": "turret", "tint": "seat_general", "action": "v_enter_remote_turret_3" },
+    "power-shields": { "type": "toggle", "label": "SHLD", "field": "vehicle.power.shields", "action": "v_power_toggle_shields", "key": "o" },
+    "go-pilot": { "type": "page", "label": "PILOT", "page": "pilot" },
+    "lamp-thr": { "type": "lamp", "label": "THR", "lamp": "thr" },
+    "weapon-gimbal": { "type": "toggle", "label": "GIMBAL", "field": "weapons.gimbalsLocked", "invert": true, "action": "v_weapon_gimbals_state_toggle", "key": "g" },
+    "stagger": { "type": "toggle", "label": "STAGGER", "field": "weapons.staggered", "action": "v_weapon_staggered_fire_toggle" },
+    "prec-ln": { "type": "toggle", "label": "PREC LN", "field": "weapons.precisionLines", "action": "v_weapon_pip_prec_line_toggle" },
+    "pip-mode": { "type": "toggle", "label": "PIP MODE", "field": "weapons.singlePip", "action": "v_weapon_pip_combination_type_toggle" },
+    "lead-lag": { "type": "toggle", "label": "LEAD/LAG", "field": "weapons.lagPip", "action": "v_weapon_pip_toggle_lead_lag" },
+    "pip-fade": { "type": "toggle", "label": "PIP FADE", "field": "weapons.pipFade", "action": "v_weapon_pip_fade_toggle" },
+    "magnify": { "type": "toggle", "label": "MAGNIFY", "field": "weapons.magnified", "action": "v_weapon_ui_scale_toggle" },
+    "lim-up": { "type": "action", "label": "LIM UP", "icon": "up2", "tint": "movement", "action": "v_ifcs_speed_limiter_up", "press": "held" },
+    "g-meter": { "type": "gauge", "label": "G METER", "field": "vehicle.gForce", "action": "v_ifcs_reset_gmeter_max" },
+    "density": { "type": "gauge", "label": "DENS", "field": "vehicle.airDensity" },
+    "prox-lnd": { "type": "gauge", "label": "PROX LND", "field": "vehicle.ifcs.proximityLanding" },
+    "gsf-bst": { "type": "gauge", "label": "GSF BST", "field": "vehicle.ifcs.gSafeOffInBoost" },
+    "brk-bst": { "type": "gauge", "label": "BRK BST", "field": "vehicle.ifcs.brakeBoost" },
+    "lim-dn": { "type": "action", "label": "LIM DN", "icon": "down2", "tint": "movement", "action": "v_ifcs_speed_limiter_down", "press": "held" },
+    "g-safe": { "type": "toggle", "label": "G-SAFE", "field": "vehicle.ifcs.gSafe", "action": "v_ifcs_toggle_gforce_safety" },
+    "esp": { "type": "toggle", "label": "ESP", "field": "vehicle.ifcs.esp", "action": "v_ifcs_toggle_esp" },
+    "proximity-assist": { "type": "toggle", "label": "PROX", "field": "vehicle.ifcs.proximityAssist", "action": "v_ifcs_proximity_assist_toggle" },
+    "gravcomp": { "type": "toggle", "label": "GRAVCOMP", "field": "vehicle.ifcs.gravityComp", "action": "v_ifcs_gravity_compensation_toggle" },
+    "spd-lim": { "type": "toggle", "label": "SPD LIM", "field": "vehicle.ifcs.speedLimiter", "action": "v_ifcs_speed_limiter_toggle" },
+    "core": { "type": "toggle", "label": "CORE", "field": "vehicle.ifcs.core", "action": "v_ifcs_core_toggle" },
+    "surfaces": { "type": "toggle", "label": "SURFACES", "field": "vehicle.ifcs.surfaces", "action": "v_ifcs_command_toggle" },
+    "stab": { "type": "toggle", "label": "STAB", "field": "vehicle.ifcs.stability", "action": "v_ifcs_stability_toggle" },
+    "windcomp": { "type": "toggle", "label": "WINDCOMP", "field": "vehicle.ifcs.windComp", "action": "v_ifcs_wind_compensation_toggle" },
+    "health": { "type": "gauge", "label": "HEALTH", "field": "actor.health" },
+    "heart-rate": { "type": "gauge", "label": "HEART RATE", "field": "actor.heartRate" },
+    "oxygen": { "type": "gauge", "label": "OXYGEN", "field": "actor.oxygen" },
+    "bodytmp": { "type": "gauge", "label": "BODYTMP", "field": "actor.bodyTemp" },
+    "drug": { "type": "gauge", "label": "DRUG", "field": "actor.intoxication" },
+    "hunger": { "type": "gauge", "label": "HUNGER", "field": "actor.hunger" },
+    "thirst": { "type": "gauge", "label": "THIRST", "field": "actor.thirst" },
+    "grav": { "type": "gauge", "label": "GRAV", "field": "actor.gravity" },
+    "rad": { "type": "gauge", "label": "RAD", "field": "environment.radiation" },
+    "breath": { "type": "gauge", "label": "BREATH", "field": "environment.breathable" },
+    "ext-tmp": { "type": "gauge", "label": "EXT TMP", "field": "environment.temperature" },
+    "press": { "type": "gauge", "label": "PRESS", "field": "actor.pressure" },
+    "crimestat": { "type": "gauge", "label": "CRIMESTAT", "field": "actor.crimeStat" },
+    "mission": { "type": "mission", "label": "MISSION" },
+    "loco": { "type": "gauge", "label": "LOCO", "field": "actor.locomotion" },
+    "role": { "type": "gauge", "label": "ROLE", "field": "actor.crewRole" },
+    "uec": { "type": "gauge", "label": "UEC", "field": "actor.balance" },
+    "wipe": { "type": "action", "label": "WIPE", "icon": "wipe", "tint": "player", "action": "visor_wipe" },
+    "mobiglas": { "type": "action", "label": "MOBIGLAS", "icon": "mobi", "tint": "player", "action": "mobiglas" },
+    "starmap": { "type": "action", "label": "STARMAP", "icon": "star", "tint": "player", "action": "v_starmap" },
+    "flashlt": { "type": "action", "label": "FLASHLT", "icon": "torch", "tint": "player", "action": "toggle_flashlight" },
+    "helmet": { "type": "action", "label": "HELMET", "icon": "helmet", "tint": "player", "action": "toggleEquipHelmet" },
+    "inventry": { "type": "action", "label": "INVENTRY", "icon": "bag", "tint": "player_choice", "action": "pc_pit_inventory" },
+    "go-social": { "type": "page", "label": "SOCIAL", "page": "social" },
+    "go-comms": { "type": "page", "label": "COMMS", "page": "social" },
+    "folder-signal": { "type": "folder", "label": "SIGNAL", "page": "signal", "icon": "hand" },
+    "folder-happy": { "type": "folder", "label": "HAPPY", "page": "happy", "icon": "fun" },
+    "folder-hostile": { "type": "folder", "label": "HOSTILE", "page": "hostile", "icon": "fist" },
+    "folder-mood": { "type": "folder", "label": "MOOD", "page": "mood", "icon": "person" },
+    "ptt": { "type": "action", "label": "PTT", "icon": "mic", "tint": "optical_tracking", "action": "foip_pushtotalk", "press": "held" },
+    "ptt-prox": { "type": "action", "label": "PTT PROX", "icon": "micpin", "tint": "optical_tracking", "action": "foip_pushtotalk_proximity", "press": "held" },
+    "channel": { "type": "action", "label": "CHANNEL", "icon": "swap", "tint": "optical_tracking", "action": "foip_cyclechannel" },
+    "self-cam": { "type": "action", "label": "SELF CAM", "icon": "cam", "tint": "optical_tracking", "action": "foip_viewownplayer", "press": "held" },
+    "headtrk": { "type": "action", "label": "HEADTRK", "icon": "head", "tint": "optical_tracking", "action": "headtrack_enabled" },
+    "ht-rectr": { "type": "action", "label": "HT RECTR", "icon": "center", "tint": "optical_tracking", "action": "headtrack_recenter_device" },
+    "vr-on": { "type": "action", "label": "VR ON", "icon": "vr", "tint": "optical_tracking", "action": "hmd_toggle" },
+    "theater": { "type": "action", "label": "THEATER", "icon": "screen", "tint": "optical_tracking", "action": "hmd_theater_mode_toggle" },
+    "vr-rectr": { "type": "action", "label": "VR RECTR", "icon": "vrc", "tint": "optical_tracking", "action": "hmd_recenter" },
+    "docking": { "type": "action", "label": "DOCKING", "icon": "dock", "tint": "docking", "action": "v_toggle_docking_request" },
+    "emote-agree": { "type": "action", "label": "AGREE", "icon": "hand", "tint": "player_emotes", "action": "emote_agree" },
+    "emote-angry": { "type": "action", "label": "ANGRY", "icon": "fist", "tint": "player_emotes", "action": "emote_angry" },
+    "emote-atease": { "type": "action", "label": "AT EASE", "icon": "hand", "tint": "player_emotes", "action": "emote_atease" },
+    "emote-attention": { "type": "action", "label": "ATTENTN", "icon": "hand", "tint": "player_emotes", "action": "emote_attention" },
+    "emote-blah": { "type": "action", "label": "BLAH", "icon": "fist", "tint": "player_emotes", "action": "emote_blah" },
+    "emote-bored": { "type": "action", "label": "BORED", "icon": "person", "tint": "player_emotes", "action": "emote_bored" },
+    "emote-bow": { "type": "action", "label": "BOW", "icon": "hand", "tint": "player_emotes", "action": "emote_bow" },
+    "emote-burp": { "type": "action", "label": "BURP", "icon": "person", "tint": "player_emotes", "action": "emote_burp" },
+    "emote-cheer": { "type": "action", "label": "CHEER", "icon": "fun", "tint": "player_emotes", "action": "emote_cheer" },
+    "emote-chicken": { "type": "action", "label": "CHICKEN", "icon": "fist", "tint": "player_emotes", "action": "emote_chicken" },
+    "emote-clap": { "type": "action", "label": "CLAP", "icon": "fun", "tint": "player_emotes", "action": "emote_clap" },
+    "emote-come": { "type": "action", "label": "COME", "icon": "hand", "tint": "player_emotes", "action": "emote_come" },
+    "emote-cry": { "type": "action", "label": "CRY", "icon": "person", "tint": "player_emotes", "action": "emote_cry" },
+    "go-self": { "type": "page", "label": "SELF", "page": "self" },
+    "module-1": { "type": "action", "label": "MODULE 1", "icon": "can", "tint": "mining", "action": "v_mining_use_consumable1", "key": "lalt+1" },
+    "module-2": { "type": "action", "label": "MODULE 2", "icon": "can", "tint": "mining", "action": "v_mining_use_consumable2", "key": "lalt+2" },
+    "module-3": { "type": "action", "label": "MODULE 3", "icon": "can", "tint": "mining", "action": "v_mining_use_consumable3", "key": "lalt+3" },
+    "perm-mod": { "type": "action", "label": "PERM MOD", "icon": "slid", "tint": "mining", "action": "v_mining_use_permanent_modifier" },
+    "locked-jettison": { "type": "locked", "label": "JETTISON", "icon": "jett", "tint": "mining" },
+    "scan-pulse": { "type": "action", "label": "SCAN", "icon": "scan", "tint": "scanning", "action": "v_scanning_trigger_scan", "press": "held" },
+    "slv-gmbl": { "type": "action", "label": "SLV GMBL", "icon": "gimbal", "tint": "salvage", "action": "v_salvage_toggle_gimbal_mode", "key": "g" },
+    "mod-l": { "type": "action", "label": "MOD L", "icon": "modl", "tint": "salvage", "action": "v_salvage_cycle_modifiers_left" },
+    "mod-r": { "type": "action", "label": "MOD R", "icon": "modr", "tint": "salvage", "action": "v_salvage_cycle_modifiers_right" },
+    "mod-str": { "type": "action", "label": "MOD STR", "icon": "mods", "tint": "salvage", "action": "v_salvage_cycle_modifiers_structural" },
+    "slv-frac": { "type": "action", "label": "SLV FRAC", "icon": "frac", "tint": "salvage", "action": "v_salvage_focus_fracture", "key": "lalt+w" },
+    "slv-dis": { "type": "action", "label": "SLV DIS", "icon": "disint", "tint": "salvage", "action": "v_salvage_focus_disintegrate" },
+    "space-minus": { "type": "action", "label": "SPACE -", "icon": "sin", "tint": "salvage", "action": "v_salvage_decrease_beam_spacing" },
+    "space-plus": { "type": "action", "label": "SPACE +", "icon": "sout", "tint": "salvage", "action": "v_salvage_increase_beam_spacing" },
+    "axis": { "type": "action", "label": "AXIS", "icon": "axis", "tint": "salvage", "action": "v_salvage_toggle_beam_spacing_axis" },
+    "trct-in": { "type": "action", "label": "TRCT IN", "icon": "tin", "tint": "salvage", "action": "tractor_beam_vehicle_decrease_distance" },
+    "trct-out": { "type": "action", "label": "TRCT OUT", "icon": "tout", "tint": "salvage", "action": "tractor_beam_vehicle_increase_distance" },
+    "gmb-rst": { "type": "action", "label": "GMB RST", "icon": "reset", "tint": "salvage", "action": "v_salvage_reset_gimbal", "key": "lalt+g" },
+    "focus-plus": { "type": "action", "label": "FOCUS +", "icon": "fplus", "tint": "scanning", "action": "v_inc_scan_focus_level" },
+    "focus-minus": { "type": "action", "label": "FOCUS -", "icon": "fminus", "tint": "scanning", "action": "v_dec_scan_focus_level" },
+    "emote-wave": { "type": "action", "label": "WAVE", "icon": "hand", "tint": "player_emotes", "action": "emote_wave" },
+    "emote-greet": { "type": "action", "label": "GREET", "icon": "hand", "tint": "player_emotes", "action": "emote_greet" },
+    "emote-salute": { "type": "action", "label": "SALUTE", "icon": "hand", "tint": "player_emotes", "action": "emote_salute" },
+    "emote-point": { "type": "action", "label": "POINT", "icon": "hand", "tint": "player_emotes", "action": "emote_point" },
+    "emote-wait": { "type": "action", "label": "WAIT", "icon": "hand", "tint": "player_emotes", "action": "emote_wait" },
+    "emote-disagree": { "type": "action", "label": "DISAGREE", "icon": "hand", "tint": "player_emotes", "action": "emote_disagree" },
+    "folder-back": { "type": "folder", "label": "SOCIAL", "page": "social", "back": true },
+    "emote-laugh": { "type": "action", "label": "LAUGH", "icon": "fun", "tint": "player_emotes", "action": "emote_laugh" },
+    "emote-dance": { "type": "action", "label": "DANCE", "icon": "fun", "tint": "player_emotes", "action": "emote_dance" },
+    "emote-flex": { "type": "action", "label": "FLEX", "icon": "fun", "tint": "player_emotes", "action": "emote_flex" },
+    "emote-gloat": { "type": "action", "label": "GLOAT", "icon": "fun", "tint": "player_emotes", "action": "emote_gloat" },
+    "emote-flirt": { "type": "action", "label": "FLIRT", "icon": "fun", "tint": "player_emotes", "action": "emote_flirt" },
+    "emote-whistle": { "type": "action", "label": "WHISTLE", "icon": "fun", "tint": "player_emotes", "action": "emote_whistle" },
+    "emote-launch": { "type": "action", "label": "LAUNCH", "icon": "fun", "tint": "player_emotes", "action": "emote_launch" },
+    "emote-rude": { "type": "action", "label": "RUDE", "icon": "fist", "tint": "player_emotes", "action": "emote_rude" },
+    "emote-taunt": { "type": "action", "label": "TAUNT", "icon": "fist", "tint": "player_emotes", "action": "emote_taunt" },
+    "emote-threaten": { "type": "action", "label": "THREATEN", "icon": "fist", "tint": "player_emotes", "action": "emote_threaten" },
+    "emote-failure": { "type": "action", "label": "FAILURE", "icon": "person", "tint": "player_emotes", "action": "emote_failure" },
+    "emote-gasp": { "type": "action", "label": "GASP", "icon": "person", "tint": "player_emotes", "action": "emote_gasp" },
+    "emote-sleep": { "type": "action", "label": "SLEEP", "icon": "person", "tint": "player_emotes", "action": "emote_sleep" },
+    "emote-sit": { "type": "action", "label": "SIT", "icon": "person", "tint": "player_emotes", "action": "emote_sit" },
+    "emote-smell": { "type": "action", "label": "SMELL", "icon": "person", "tint": "player_emotes", "action": "emote_smell" }
+  },
+  "pages": [
+    {
+      "id": "pilot", "label": "PILOT",
+      "xl": [
+        ["nav-pilot", 0, 0], ["boost", 1, 0], ["speed", 2, 0], ["shields", 3, 0], ["hull", 4, 0], ["h2-fuel", 5, 0], ["q-fuel", 6, 0], ["master", 7, 0],
+        ["nav-ship", 0, 1], ["lamp-hit", 1, 1], ["lamp-prox", 2, 1], ["lamp-shld", 3, 1], ["lamp-wpn", 4, 1], ["lamp-misl", 5, 1], ["lamp-radr", 6, 1], ["operator", 7, 1],
+        ["nav-self", 0, 2], ["gear", 1, 2], ["vtol", 2, 2], ["lights", 3, 2], ["lamp", 4, 2], ["decouple", 5, 2], ["cruise", 6, 2], ["qdrive", 7, 2],
+        ["nav-social", 0, 3], ["pwr-all", 1, 3], ["ping", 2, 3], ["atc", 3, 3], ["atc-crgo", 4, 3], ["hail", 5, 3], ["locked-exit-seat", 6, 3], ["status", 7, 3]
+      ],
+      "compact": [
+        ["boost", 0, 0], ["speed-line", 1, 0], ["shields", 2, 0], ["hull", 3, 0], ["master", 4, 0],
+        ["lamp-hit", 0, 1], ["lamp-prox", 1, 1], ["lamp-misl", 2, 1], ["qdrive", 3, 1], ["operator", 4, 1],
+        ["gear", 0, 2], ["decouple", 1, 2], ["ping", 2, 2], ["go-ship", 3, 2], ["status", 4, 2]
+      ]
+    },
+    {
+      "id": "ship", "label": "SHIP",
+      "xl": [
+        ["nav-pilot", 0, 0], ["go-wep", 1, 0], ["go-ifcs", 2, 0], ["operator", 7, 0],
+        ["nav-ship", 0, 1], ["pwr-all", 1, 1], ["power-engines", 2, 1], ["power-weapons", 3, 1], ["doors", 4, 1], ["doorlck", 5, 1], ["refuel", 6, 1], ["locked-eject", 7, 1],
+        ["nav-self", 0, 2], ["gear", 1, 2], ["vtol", 2, 2], ["lights", 3, 2], ["lamp", 4, 2], ["prt-lock", 5, 2], ["locked-destruct", 7, 2],
+        ["nav-social", 0, 3], ["flt-rdy", 1, 3], ["turret-1", 2, 3], ["turret-2", 3, 3], ["turret-3", 4, 3], ["locked-exit-seat", 6, 3], ["status", 7, 3]
+      ],
+      "compact": [
+        ["power-shields", 0, 0], ["power-engines", 1, 0], ["power-weapons", 2, 0], ["h2-fuel", 3, 0], ["q-fuel", 4, 0],
+        ["lights", 0, 1], ["doors", 1, 1], ["doorlck", 2, 1], ["gear", 3, 1], ["atc", 4, 1],
+        ["locked-eject", 0, 2], ["locked-destruct", 1, 2], ["locked-exit-seat", 2, 2], ["go-pilot", 3, 2], ["status", 4, 2]
+      ]
+    },
+    {
+      "id": "wep", "label": "WEP", "parent": "ship",
+      "xl": [
+        ["nav-pilot", 0, 0], ["go-wep", 1, 0], ["go-ifcs", 2, 0],
+        ["nav-ship", 0, 1], ["lamp-hit", 1, 1], ["lamp-prox", 2, 1], ["lamp-shld", 3, 1], ["lamp-wpn", 4, 1], ["lamp-misl", 5, 1], ["lamp-radr", 6, 1], ["lamp-thr", 7, 1],
+        ["nav-self", 0, 2], ["weapon-gimbal", 1, 2], ["stagger", 2, 2], ["prec-ln", 3, 2], ["pip-mode", 4, 2], ["lead-lag", 5, 2], ["pip-fade", 6, 2], ["magnify", 7, 2],
+        ["nav-social", 0, 3], ["turret-1", 2, 3], ["turret-2", 3, 3], ["turret-3", 4, 3], ["locked-exit-seat", 6, 3], ["status", 7, 3]
+      ]
+    },
+    {
+      "id": "ifcs", "label": "IFCS", "parent": "ship",
+      "xl": [
+        ["nav-pilot", 0, 0], ["go-wep", 1, 0], ["go-ifcs", 2, 0], ["lim-up", 7, 0],
+        ["nav-ship", 0, 1], ["g-meter", 1, 1], ["density", 2, 1], ["prox-lnd", 3, 1], ["gsf-bst", 4, 1], ["brk-bst", 5, 1], ["lim-dn", 7, 1],
+        ["nav-self", 0, 2], ["g-safe", 1, 2], ["esp", 2, 2], ["proximity-assist", 3, 2], ["gravcomp", 4, 2], ["decouple", 5, 2], ["cruise", 6, 2], ["spd-lim", 7, 2],
+        ["nav-social", 0, 3], ["core", 1, 3], ["surfaces", 2, 3], ["stab", 3, 3], ["windcomp", 4, 3], ["locked-exit-seat", 6, 3], ["status", 7, 3]
+      ]
+    },
+    {
+      "id": "self", "label": "SELF",
+      "xl": [
+        ["nav-pilot", 0, 0], ["health", 1, 0], ["heart-rate", 2, 0], ["oxygen", 3, 0], ["bodytmp", 4, 0], ["drug", 5, 0], ["hunger", 6, 0], ["thirst", 7, 0],
+        ["nav-ship", 0, 1], ["grav", 1, 1], ["rad", 2, 1], ["breath", 3, 1], ["ext-tmp", 4, 1], ["press", 5, 1], ["operator", 7, 1],
+        ["nav-self", 0, 2], ["crimestat", 1, 2], ["mission", 2, 2], ["loco", 3, 2], ["role", 4, 2], ["uec", 5, 2], ["wipe", 7, 2],
+        ["nav-social", 0, 3], ["mobiglas", 1, 3], ["starmap", 2, 3], ["flashlt", 3, 3], ["helmet", 4, 3], ["inventry", 5, 3], ["locked-exit-seat", 6, 3], ["status", 7, 3]
+      ],
+      "compact": [
+        ["health", 0, 0], ["heart-rate", 1, 0], ["oxygen", 2, 0], ["breath", 3, 0], ["rad", 4, 0],
+        ["crimestat", 0, 1], ["mission", 1, 1], ["loco", 2, 1], ["operator", 3, 1],
+        ["mobiglas", 0, 2], ["starmap", 1, 2], ["flashlt", 2, 2], ["go-social", 3, 2], ["status", 4, 2]
+      ]
+    },
+    {
+      "id": "social", "label": "SOCIAL",
+      "xl": [
+        ["nav-pilot", 0, 0], ["go-comms", 1, 0], ["folder-signal", 2, 0], ["folder-happy", 3, 0], ["folder-hostile", 4, 0], ["folder-mood", 5, 0],
+        ["nav-ship", 0, 1], ["ptt", 1, 1], ["ptt-prox", 2, 1], ["channel", 3, 1], ["self-cam", 4, 1],
+        ["nav-self", 0, 2], ["headtrk", 1, 2], ["ht-rectr", 2, 2], ["vr-on", 3, 2], ["theater", 4, 2], ["vr-rectr", 5, 2],
+        ["nav-social", 0, 3], ["ping", 1, 3], ["atc", 2, 3], ["atc-crgo", 3, 3], ["hail", 4, 3], ["docking", 5, 3], ["locked-exit-seat", 6, 3], ["status", 7, 3]
+      ],
+      "compact": [
+        ["emote-agree", 0, 0], ["emote-angry", 1, 0], ["emote-atease", 2, 0], ["emote-attention", 3, 0], ["emote-blah", 4, 0],
+        ["emote-bored", 0, 1], ["emote-bow", 1, 1], ["emote-burp", 2, 1], ["emote-cheer", 3, 1], ["emote-chicken", 4, 1],
+        ["emote-clap", 0, 2], ["emote-come", 1, 2], ["emote-cry", 2, 2], ["go-self", 3, 2], ["status", 4, 2]
+      ]
+    },
+    {
+      "id": "mine", "label": "MINE", "parent": "pilot",
+      "xl": [
+        ["nav-pilot", 0, 0], ["master", 7, 0],
+        ["nav-ship", 0, 1], ["lamp-hit", 1, 1], ["lamp-prox", 2, 1], ["lamp-shld", 3, 1], ["lamp-wpn", 4, 1], ["lamp-misl", 5, 1], ["lamp-radr", 6, 1], ["operator", 7, 1],
+        ["nav-self", 0, 2], ["module-1", 1, 2], ["module-2", 2, 2], ["module-3", 3, 2], ["perm-mod", 4, 2], ["gear", 5, 2], ["lights", 6, 2], ["qdrive", 7, 2],
+        ["nav-social", 0, 3], ["locked-jettison", 1, 3], ["ping", 3, 3], ["atc", 4, 3], ["scan-pulse", 5, 3], ["status", 7, 3]
+      ],
+      "compact": [
+        ["module-1", 2, 0], ["module-2", 3, 0], ["module-3", 4, 0],
+        ["lamp-hit", 0, 1], ["lamp-prox", 1, 1], ["perm-mod", 2, 1], ["scan-pulse", 3, 1], ["operator", 4, 1],
+        ["locked-jettison", 0, 2], ["ping", 2, 2], ["go-ship", 3, 2], ["status", 4, 2]
+      ]
+    },
+    {
+      "id": "salv", "label": "SALV", "parent": "pilot",
+      "xl": [
+        ["nav-pilot", 0, 0], ["slv-gmbl", 1, 0], ["mod-l", 2, 0], ["mod-r", 3, 0], ["mod-str", 4, 0], ["slv-frac", 5, 0], ["slv-dis", 6, 0], ["master", 7, 0],
+        ["nav-ship", 0, 1], ["lamp-hit", 1, 1], ["lamp-prox", 2, 1], ["lamp-shld", 3, 1], ["lamp-wpn", 4, 1], ["lamp-misl", 5, 1], ["lamp-radr", 6, 1], ["operator", 7, 1],
+        ["nav-self", 0, 2], ["space-minus", 3, 2], ["space-plus", 4, 2], ["axis", 5, 2], ["gear", 6, 2], ["qdrive", 7, 2],
+        ["nav-social", 0, 3], ["trct-in", 1, 3], ["trct-out", 2, 3], ["ping", 3, 3], ["atc", 4, 3], ["scan-pulse", 5, 3], ["status", 7, 3]
+      ],
+      "compact": [
+        ["slv-gmbl", 0, 0], ["gmb-rst", 1, 0], ["mod-l", 2, 0], ["mod-r", 3, 0], ["mod-str", 4, 0],
+        ["lamp-hit", 0, 1], ["lamp-prox", 1, 1], ["axis", 3, 1], ["operator", 4, 1],
+        ["space-minus", 0, 2], ["space-plus", 1, 2], ["scan-pulse", 2, 2], ["go-ship", 3, 2], ["status", 4, 2]
+      ]
+    },
+    {
+      "id": "scan", "label": "SCAN", "parent": "pilot",
+      "xl": [
+        ["nav-pilot", 0, 0], ["boost", 1, 0], ["speed", 2, 0], ["shields", 3, 0], ["hull", 4, 0], ["h2-fuel", 5, 0], ["q-fuel", 6, 0], ["master", 7, 0],
+        ["nav-ship", 0, 1], ["lamp-hit", 1, 1], ["lamp-prox", 2, 1], ["lamp-shld", 3, 1], ["lamp-wpn", 4, 1], ["lamp-misl", 5, 1], ["lamp-radr", 6, 1], ["operator", 7, 1],
+        ["nav-self", 0, 2], ["gear", 1, 2], ["vtol", 2, 2], ["lights", 3, 2], ["lamp", 4, 2], ["decouple", 5, 2], ["cruise", 6, 2], ["qdrive", 7, 2],
+        ["nav-social", 0, 3], ["ping", 1, 3], ["scan-pulse", 2, 3], ["focus-plus", 3, 3], ["focus-minus", 4, 3], ["atc", 5, 3], ["mission", 6, 3], ["status", 7, 3]
+      ],
+      "compact": [
+        ["boost", 0, 0], ["speed-line", 1, 0], ["shields", 2, 0], ["hull", 3, 0], ["master", 4, 0],
+        ["lamp-hit", 0, 1], ["lamp-prox", 1, 1], ["ping", 2, 1], ["qdrive", 3, 1], ["operator", 4, 1],
+        ["scan-pulse", 0, 2], ["focus-minus", 1, 2], ["focus-plus", 2, 2], ["go-ship", 3, 2], ["status", 4, 2]
+      ]
+    },
+    {
+      "id": "signal", "label": "SIGNAL", "parent": "social", "folder": true,
+      "xl": [
+        ["folder-back", 0, 0], ["emote-wave", 1, 0], ["emote-greet", 2, 0], ["emote-salute", 3, 0], ["emote-bow", 4, 0], ["emote-attention", 5, 0], ["emote-atease", 6, 0],
+        ["nav-ship", 0, 1], ["emote-point", 1, 1], ["emote-come", 2, 1], ["emote-wait", 3, 1], ["emote-agree", 4, 1], ["emote-disagree", 5, 1],
+        ["nav-self", 0, 2],
+        ["nav-social", 0, 3], ["status", 7, 3]
+      ]
+    },
+    {
+      "id": "happy", "label": "HAPPY", "parent": "social", "folder": true,
+      "xl": [
+        ["folder-back", 0, 0], ["emote-cheer", 1, 0], ["emote-clap", 2, 0], ["emote-laugh", 3, 0], ["emote-dance", 4, 0], ["emote-flex", 5, 0], ["emote-gloat", 6, 0], ["emote-flirt", 7, 0],
+        ["nav-ship", 0, 1], ["emote-whistle", 1, 1], ["emote-launch", 2, 1],
+        ["nav-self", 0, 2],
+        ["nav-social", 0, 3], ["status", 7, 3]
+      ]
+    },
+    {
+      "id": "hostile", "label": "HOSTILE", "parent": "social", "folder": true,
+      "xl": [
+        ["folder-back", 0, 0], ["emote-angry", 1, 0], ["emote-rude", 2, 0], ["emote-taunt", 3, 0], ["emote-threaten", 4, 0], ["emote-chicken", 5, 0], ["emote-blah", 6, 0],
+        ["nav-ship", 0, 1],
+        ["nav-self", 0, 2],
+        ["nav-social", 0, 3], ["status", 7, 3]
+      ]
+    },
+    {
+      "id": "mood", "label": "MOOD", "parent": "social", "folder": true,
+      "xl": [
+        ["folder-back", 0, 0], ["emote-bored", 1, 0], ["emote-cry", 2, 0], ["emote-failure", 3, 0], ["emote-gasp", 4, 0], ["emote-sleep", 5, 0], ["emote-sit", 6, 0], ["emote-burp", 7, 0],
+        ["nav-ship", 0, 1], ["emote-smell", 1, 1],
+        ["nav-self", 0, 2],
+        ["nav-social", 0, 3], ["status", 7, 3]
+      ]
+    }
+  ]
+}

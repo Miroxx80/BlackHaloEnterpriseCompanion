@@ -338,7 +338,7 @@ function scripted(list, answers) {
 }
 
 test('Vorlagen-Knöpfe mit Aktion und hold: nur haltbare Aktionen senden hold_ms, alle kommen beim Spiel an', async () => {
-  const templates = readdirSync(new URL('../src/modules/controls/data/templates/', import.meta.url)).map((f) => dataFile(`templates/${f}`));
+  const templates = readdirSync(new URL('../src/modules/controls/data/templates/', import.meta.url)).map((f) => dataFile(`templates/${f}`)).filter((t) => t.version === 2);
   const held = [dataFile('layouts/standard.json'), ...templates].flatMap(({ name, ...layout }) => allButtons(readLayout(layout))).filter((b) => b.action && b.hold);
   assert.ok(held.some((b) => b.action === 'v_master_mode_cycle') && held.some((b) => b.action === 'v_invoke_ping'));
   const holdable = new Set(OFFICIAL_ACTIONS.filter((a) => a.holdable).map((a) => a.action_name));

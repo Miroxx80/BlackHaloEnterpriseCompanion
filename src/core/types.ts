@@ -45,6 +45,8 @@ export interface WsApi {
   /** Sendet "<modulId>:<name>" an alle verbundenen Clients. */
   broadcast(name: string, payload?: unknown): void;
   clientCount(): number;
+  /** Meldet jedes Verbindungsende, auch von Clients, die dem Modul nie etwas geschickt haben. */
+  onDisconnect(handler: (clientId: string) => void): void;
 }
 
 export interface EventBus {
@@ -170,6 +172,11 @@ export interface TelemetrySnapshot {
   reason?: string;
   /** Hinweis zusätzlich zum Status, z. B. welcher Schalter für Befehle im Spiel fehlt. */
   notice?: string;
+  /**
+   * Persönliche Werte (Kontostand, CrimeStat, Auftrag): true = freigegeben, false = gesperrt, weil kein Gerät sie gerade zeigt;
+   * fehlt = freigegeben, aber ohne Verbindung noch unbekannt, oder Telemetrie aus.
+   */
+  personalAvailable?: boolean;
   /** Normfelder aus controls/telemetry/model.ts, fehlend = unbekannt. */
   state: Record<string, unknown>;
   /** Alter des letzten Frames beim Erstellen der Nachricht. */

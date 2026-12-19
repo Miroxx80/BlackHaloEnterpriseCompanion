@@ -33,6 +33,7 @@ export interface WsHub {
 export function createWsHub(log: Logger): WsHub {
   const clients = new Map<string, ClientEntry>();
   const handlers = new Map<string, { moduleId: string; fn: RawHandler }>();
+  const closers = new Set<{ moduleId: string; fn: (clientId: string) => void }>();
 
   function rawBroadcast(type: string, payload?: unknown) {
     const msg = JSON.stringify({ type, payload });
@@ -80,7 +81,15 @@ export function createWsHub(log: Logger): WsHub {
       });
 
       const cleanup = () => {
-        if (clients.delete(entry.id)) log.info(`Client getrennt (${clients.size} aktiv)`);
+        if (!clients.delete(entry.id)) return;
+        log.info(`Client getrennt (${clients.size} aktiv)`);
+        for (const { moduleId, fn } of closers) {
+          try {
+            fn(entry.id);
+          } catch (err) {
+            log.error(`Verbindungsende in "${moduleId}" fehlgeschlagen:`, err);
+          }
+        }
       };
       socket.on('close', cleanup);
       socket.on('error', cleanup);
@@ -105,11 +114,13 @@ export function createWsHub(log: Logger): WsHub {
         },
         broadcast: (name, payload) => rawBroadcast(prefix + name, payload),
         clientCount: () => clients.size,
+        onDisconnect: (fn) => void closers.add({ moduleId, fn }),
       };
     },
 
     dropModule(moduleId) {
       for (const [type, h] of handlers) if (h.moduleId === moduleId) handlers.delete(type);
+      for (const c of closers) if (c.moduleId === moduleId) closers.delete(c);
     },
   };
 }

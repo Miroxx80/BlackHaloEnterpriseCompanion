@@ -13,7 +13,8 @@ import { createMockDriver } from './input/mockDriver.js';
 import { createRoutedDriver } from './input/routedDriver.js';
 import { DEFAULT_TIMING } from './input/sequence.js';
 import { createWindowsDriver } from './input/windowsDriver.js';
-import { allButtons, LayoutError, layoutToJson, num, type LayoutButton } from './layout.js';
+import { anyToJson, buttonsOf, isDeck, lockedLabel, showsPersonal, withHold, type DeckButton } from './deckLayout.js';
+import { allButtons, LayoutError, num, type LayoutButton } from './layout.js';
 import { LayoutConflictError, loadTemplate } from './layoutStore.js';
 import { createPresetStore, loadTemplates, PresetError, STANDARD } from './presetStore.js';
 import { parseTelemetryConfig } from './telemetry/config.js';
@@ -22,6 +23,7 @@ import { createTelemetryHub } from './telemetry/hub.js';
 import { loadShipIndex, resolveShip } from './telemetry/ships.js';
 import { parseFieldmap, type FieldMap } from './telemetry/model.js';
 import type { TelemetrySource } from './telemetry/source.js';
+import type { GridId } from './ui/deck/model.js';
 
 /** Verfügbare Eingabe-Treiber. "auto" wählt unter Windows "windows", sonst "mock". */
 const drivers: Record<string, DriverFactory> = {
@@ -222,6 +224,8 @@ const mod: BhModule = {
     const shipIndex = telemetry.source === 'off'
       ? null
       : loadShipIndex(join(ctx.dir, 'data', 'ships', 'index.json'), join(ctx.dir, 'ui', 'ships'), (m) => ctx.log.warn(m));
+    /** Deck-Seite, die ein Gerät gerade zeigt (Client-ID -> Seite). Nur für die Freigabe der persönlichen Werte. */
+    const deckViews = new Map<string, { preset: string; page: string; grid: GridId }>();
     const hub = createTelemetryHub({
       kind: telemetry.source,
       source,
@@ -230,6 +234,11 @@ const mod: BhModule = {
       resolveShip: shipIndex ? (st) => resolveShip(st, shipIndex) : undefined,
       send: (msg) => ctx.ws.broadcast('telemetry', msg),
       clientCount: () => ctx.ws.clientCount(),
+      // Jedes Mal am aktuellen Layout geprüft: Verschwindet die Kachel oder das Deck, endet auch die Freigabe
+      wantsPersonal: () => [...deckViews.values()].some(({ preset, page, grid }) => {
+        const store = presets.get(preset);
+        return store !== undefined && showsPersonal(store.get(), page, grid);
+      }),
       log: ctx.log,
     });
     // Übergabe an andere Module; bisher nutzt noch kein Modul diesen Service.
@@ -243,11 +252,12 @@ const mod: BhModule = {
       return avail[action] === true;
     }
     type Store = typeof presets.standard;
-    const availableMap = (store: Store) => Object.fromEntries(allButtons(store.get()).map((b) => [b.id, availableOf(b.action)]));
-    const view = (preset: string, store: Store) => ({ preset, rev: store.rev(), layout: layoutToJson(store.get()), available: availableMap(store) });
+    const availableMap = (store: Store) => Object.fromEntries(buttonsOf(store.get()).map((b) => [b.id, availableOf(b.action)]));
+    const view = (preset: string, store: Store) => ({ preset, rev: store.rev(), layout: anyToJson(store.get()), available: availableMap(store) });
     const publish = (preset: string, store: Store) => {
       const v = view(preset, store);
       ctx.ws.broadcast('layout', v);
+      hub.personalChanged();
       return v;
     };
     const publishList = () => {
@@ -256,11 +266,18 @@ const mod: BhModule = {
       return v;
     };
     /** Ohne Angabe gilt Standard (alte Tabs). Ein unbekanntes Layout ergibt nichts, nie ersatzweise Standard: Dort kann dieselbe ID eine andere Taste haben. */
-    function find(id: unknown, preset: unknown = STANDARD): { preset: string; button: LayoutButton } | { error: string } {
+    function find(id: unknown, preset: unknown = STANDARD, ms?: unknown): { preset: string; button: DeckButton } | { status: number; error: string; id?: string } {
       const store = presets.get(preset);
-      if (!store) return { error: 'Unbekanntes Layout' };
-      const button = allButtons(store.get()).find((b) => b.id === id);
-      return button ? { preset: preset as string, button } : { error: 'Unbekannter Button' };
+      if (!store) return { status: 404, error: 'Unbekanntes Layout' };
+      const locked = lockedLabel(store.get(), id);
+      if (locked !== null) return { status: 409, id: id as string, error: `„${locked}“ ist gesperrt: Das Tool löst diese Aktion nie aus.` };
+      const button = buttonsOf(store.get()).find((b) => b.id === id);
+      if (!button) return { status: 404, error: 'Unbekannter Button' };
+      try {
+        return { preset: preset as string, button: withHold(button, ms) };
+      } catch (err) {
+        return { status: 400, id: button.id, error: (err as Error).message };
+      }
     }
     const offAvailability = driver.onAvailability?.(() => {
       hub.setNotice(driver.notice?.() ?? null);
@@ -347,27 +364,40 @@ const mod: BhModule = {
     ctx.http.delete<{ Params: { id: string } }>('/layouts/:id', async (req, reply) => {
       try {
         presets.remove(req.params.id);
+        hub.personalChanged();
         return publishList();
       } catch (err) {
         return presetFailed(reply, err, 'gelöscht');
       }
     });
 
-    ctx.http.post<{ Params: { id: string } } & PresetQuery>('/press/:id', async (req, reply) => {
-      // Taste und Aktion nur aus dem Layout des Servers, nie vom Client
-      const found = find(req.params.id, req.query.preset);
-      if ('error' in found) return reply.code(404).send(found);
+    ctx.http.post<{ Params: { id: string }; Querystring: { preset?: unknown; ms?: unknown } }>('/press/:id', async (req, reply) => {
+      // Taste und Aktion nur aus dem Layout des Servers, nie vom Client. ms gilt nur bei Kacheln mit press "held"
+      const { preset, ms } = req.query;
+      const found = find(req.params.id, preset, typeof ms === 'string' && /^\d{1,9}$/.test(ms) ? Number(ms) : ms);
+      if ('error' in found) return reply.code(found.status).send({ error: found.error });
       const failed = await press(found.preset, found.button);
       if (failed) return reply.code(failed.status).send({ error: failed.message });
       return { ok: true };
     });
 
     ctx.ws.on('press', async (payload, client) => {
-      const { id, preset = STANDARD } = (payload ?? {}) as { id?: unknown; preset?: unknown };
-      const found = find(id, preset);
-      if ('error' in found) return client.send('error', { preset, message: found.error });
+      const { id, preset = STANDARD, ms } = (payload ?? {}) as { id?: unknown; preset?: unknown; ms?: unknown };
+      const found = find(id, preset, ms);
+      if ('error' in found) return client.send('error', { preset, ...(found.id === undefined ? {} : { id: found.id }), message: found.error });
       const failed = await press(found.preset, found.button);
       if (failed) client.send('error', { preset, id: found.button.id, message: failed.message });
+    });
+
+    // Gezeigte Deck-Seite { preset, page, grid }; null (und alles Ungültige) meldet ab. Entscheidet nur über persönliche Werte.
+    ctx.ws.on('deck-view', (payload, client) => {
+      const { preset, page, grid } = (payload ?? {}) as { preset?: unknown; page?: unknown; grid?: unknown };
+      if (typeof preset === 'string' && typeof page === 'string' && (grid === 'xl' || grid === 'compact')) deckViews.set(client.id, { preset, page, grid });
+      else deckViews.delete(client.id);
+      hub.personalChanged();
+    });
+    ctx.ws.onDisconnect((id) => {
+      if (deckViews.delete(id)) hub.personalChanged();
     });
 
     running = {
@@ -380,7 +410,9 @@ const mod: BhModule = {
     };
     hub.start();
 
-    ctx.log.info(`${allButtons(presets.standard.get()).length} Knöpfe, ${presets.standard.get().items.filter((i) => i.type === 'folder').length} Ordner (Layout ${profile}), ${presets.all().length - 1} eigene Layouts, Treiber: ${driver.name}, Telemetrie: ${telemetry.source}`);
+    const shown = presets.standard.get();
+    const folders = isDeck(shown) ? 0 : shown.items.filter((i) => i.type === 'folder').length;
+    ctx.log.info(`${buttonsOf(shown).length} Knöpfe, ${folders} Ordner (Layout ${profile}), ${presets.all().length - 1} eigene Layouts, Treiber: ${driver.name}, Telemetrie: ${telemetry.source}`);
   },
 
   async stop() {
