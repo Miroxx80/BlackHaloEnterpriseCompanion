@@ -76,8 +76,8 @@ test('gauge: kein Knopf, nicht in allButtons', () => {
 });
 
 test('Alte Layouts ohne Anzeige bleiben bytegleich, Vorlagen enthalten keine', () => {
-  for (const p of ['live', 'ptu']) {
-    const raw = JSON.parse(readFileSync(`src/modules/controls/data/layouts/${p}.json`, 'utf8'));
+  for (const p of ['src/modules/controls/data/layouts/standard.json', 'test/fixtures/controls/layout-v1.json']) {
+    const raw = JSON.parse(readFileSync(p, 'utf8'));
     const out = layoutToJson(readLayout(raw));
     assert.equal(JSON.stringify(out).includes('gauge'), false, p);
     if (raw.version === 2) assert.deepEqual(out, raw, p);

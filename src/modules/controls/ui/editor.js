@@ -21,7 +21,7 @@ const KEYS_INFO = ' Tastatur: Pfeile verschieben, mit Strg ändern sie die Grö�
  * Bearbeiten der Fläche: Entwurf, Leiste, Dialogabläufe, Ziehen und Tastatur. Gespeichert und gezeichnet wird in index.js,
  * onChange() meldet jeden neuen Stand. onOwnLayout() legt aus dem Entwurf ein Layout für diesen Bildschirm an, canReset(): gibt es „Auf Standard zurücksetzen“?
  */
-export function createEditor({ canvas, feedback, telemetry, withAction, usesActions, templateKeys, canReset, onChange, onSave, onCancel, onReset, onResolve, onOwnLayout }) {
+export function createEditor({ canvas, feedback, telemetry, usesActions, templateKeys, canReset, onChange, onSave, onCancel, onReset, onResolve, onOwnLayout }) {
   let draft = null; // Entwurf, null: es wird nicht bearbeitet
   let loaded = null; // Stand, mit dem der Entwurf verglichen wird
   let session = null; // laufende Folge von Pfeiltasten, siehe keyMove.js
@@ -208,7 +208,6 @@ export function createEditor({ canvas, feedback, telemetry, withAction, usesActi
       folderId: found ? (found.folder?.id ?? null) : folderId,
       size: isStacked() ? null : { w, h },
       templateKey: Object.hasOwn(keys, item.id) ? keys[item.id] : undefined,
-      withAction: withAction(),
       usesActions: usesActions(),
       isNew,
       problem: (r) => problem(changed(r)),

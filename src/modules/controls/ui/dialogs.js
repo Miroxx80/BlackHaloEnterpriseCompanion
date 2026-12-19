@@ -60,6 +60,12 @@ function relabel(btn, text) {
 const filled = (input) => check(input, input.value.trim() !== '');
 /** Format wie in layout.ts; ob die Aktion gesperrt ist, prüft der Server beim Speichern. */
 const ACTION = /^[a-z][a-z0-9_]{1,63}$/;
+const ACTION_INFO = 'dlg-action-info';
+/** Hinweis am Feld „Spiel-Aktion“ je nach Treiber. */
+const ACTION_TEXT = {
+  actions: 'Mit Aktion geht der Befehl über die Schnittstelle des Spiels, ohne Aktion wird die Taste gesendet.',
+  keys: 'Beim Treiber „Tasten“ wird immer die Taste gesendet. Die Aktion zählt nur beim Treiber „Spielaktion“.',
+};
 
 /** Haltedauer in Sekunden. */
 const HOLD = { min: 0.1, max: 10 };
@@ -90,12 +96,12 @@ function buttonPreview(b, action) {
 
 /**
  * Knopf ändern/anlegen. templateKey: Taste der Vorlage (null = keine), undefined wenn der Knopf nicht in der Vorlage steht.
- * withAction: Feld „Spiel-Aktion“ zeigen (PTU); ohne bleibt ein vorhandener Wert erhalten. size: null blendet die Maße aus.
- * usesActions: Der Treiber sendet Aktionen, die Vorschau zeigt dann wie die Seite den Aktionsnamen statt der Taste.
+ * size: null blendet die Maße aus.
+ * usesActions: Der Treiber sendet Aktionen, die Vorschau zeigt dann wie die Seite den Aktionsnamen statt der Taste. Bestimmt auch den Hinweis am Feld „Spiel-Aktion“.
  * problem(ergebnis) liefert eine Meldung, wenn das so nicht geht: Der Dialog bleibt dann offen.
  * Ergebnis: null | { remove: true } | { button, folderId, size, styleAll }, styleAll: Aussehen für alle Knöpfe in folderId.
  */
-export function buttonDialog({ button: b, folders, folderId, size, templateKey, withAction, usesActions, isNew, problem = () => null }) {
+export function buttonDialog({ button: b, folders, folderId, size, templateKey, usesActions, isNew, problem = () => null }) {
   return openDialog({ idx: 'KN', title: isNew ? 'Knopf anlegen' : 'Knopf ändern' }, (finish, dlg) => {
     const name = nameInput(b.label);
 
@@ -142,10 +148,10 @@ export function buttonDialog({ button: b, folders, folderId, size, templateKey, 
     // Der Klick auf „Abbrechen“ nimmt dem Feld den Fokus nicht, sonst startet er die Aufnahme neu
     recBtn.addEventListener('mousedown', (e) => e.preventDefault());
 
-    // Spiel-Aktion (nur PTU)
-    const actionInput = el('input', { class: 'input', value: b.action ?? '', placeholder: 'keine Aktion', maxlength: 64, 'aria-label': 'Spiel-Aktion', autocapitalize: 'off', autocomplete: 'off', spellcheck: 'false' });
+    // Spiel-Aktion: in jedem Profil, welche Eingabe zählt, bestimmt der Treiber
+    const actionInput = el('input', { class: 'input', value: b.action ?? '', placeholder: 'keine Aktion', maxlength: 64, 'aria-label': 'Spiel-Aktion', 'aria-describedby': ACTION_INFO, autocapitalize: 'off', autocomplete: 'off', spellcheck: 'false' });
     const actionHint = el('p', { class: 'opt-msg', role: 'status' });
-    const actionName = () => (withAction ? actionInput.value.trim() || undefined : b.action);
+    const actionName = () => actionInput.value.trim() || undefined;
     /** Leer ist erlaubt (keine Aktion). */
     function actionOk() {
       const value = actionInput.value.trim();
@@ -221,7 +227,7 @@ export function buttonDialog({ button: b, folders, folderId, size, templateKey, 
     const apply = () => {
       if (held) stopRec(prev); // laufende Aufnahme: bisherige Taste behalten statt sie zu leeren
       if (!filled(name) || (mode === 'hold' && !holdOk())) return;
-      if (withAction && !actionOk()) return;
+      if (!actionOk()) return;
       if (size && !sizeOk()) return;
       const { id, state, guarded, note } = b;
       const key = keyInput.value.trim() || undefined;
@@ -239,7 +245,7 @@ export function buttonDialog({ button: b, folders, folderId, size, templateKey, 
       body: [
         field('Name', null, name),
         field('Taste', templateKey !== undefined ? el('small', {}, `Standard: ${templateKey ?? 'keine'}`) : null, el('div', { class: 'dlg-two' }, keyInput, recBtn), keyHint),
-        withAction ? field('Spiel-Aktion', el('small', {}, 'Optional, nötig für Treiber „game-action“'), actionInput, actionHint) : null,
+        field('Spiel-Aktion', el('small', {}, 'Optional'), actionInput, el('p', { class: 'look-hint', id: ACTION_INFO }, usesActions ? ACTION_TEXT.actions : ACTION_TEXT.keys), actionHint),
         field('Auslösen', el('small', {}, 'Halten: 0,1–10 s'), seg, holdWrap, holdHint),
         field('Symbol', null, icons),
         field('Ordner', null, folderSel),

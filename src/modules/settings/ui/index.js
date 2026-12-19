@@ -35,6 +35,7 @@ const STYLE = `
 const PROFILE_NAMES = { live: 'PU (LIVE)', ptu: 'PTU' };
 const PACK_NAMES = { standard: 'Standard', starstrings: 'StarStrings' };
 const DRIVER_NAMES = { 'game-action': 'Spielaktion', keys: 'Tasten' };
+const DRIVER_TEXT = 'Wie Controls Eingaben an das Spiel sendet. Beim Treiber „Spielaktion“ gilt: Knöpfe ohne Spiel-Aktion senden ihre Taste.';
 const SOURCE_NAMES = { off: 'Aus', grpc: 'gRPC' };
 const PACK_REASONS = { starstrings: 'StarStrings gibt es nur für LIVE' };
 /** Erklärung je Modul-Schalter (Namen kommen vom Server). */
@@ -93,9 +94,9 @@ export function mount(root, api) {
     return el('li', { class: 'opt-row' }, el('div', {}, el('h3', {}, title), text ? el('p', {}, text) : null), el('div', {}, control, reason ? el('span', { class: 'st-reason' }, reason) : null));
   }
 
-  /** "LIVE nutzt die Daten 4.10, PTU die Daten 5.0" aus den Werten des Servers. */
-  function dataVersions() {
-    return view.profiles.map((p, i) => `${p.label}${i === 0 ? ' nutzt' : ''} die Daten ${p.dataVersion}`).join(', ');
+  /** "LIVE: Spielversion 5.0, PTU: Spielversion 5.0" aus den Werten des Servers (dataVersion = Version des Spielkanals, nicht der Spieldaten). */
+  function gameVersions() {
+    return view.profiles.map((p) => `${p.label}: Spielversion ${p.dataVersion}`).join(', ');
   }
 
   function profilePanel() {
@@ -117,7 +118,7 @@ export function mount(root, api) {
       el(
         'div',
         { class: 'panel-body' },
-        el('ul', { class: 'opt-list' }, row('Spielkanal', `${dataVersions()}. Sprachpaket, Controls-Treiber und Telemetrie hängen vom Profil ab.`, control)),
+        el('ul', { class: 'opt-list' }, row('Spielkanal', `${gameVersions()}. Sprachpaket, Controls-Treiber und Telemetrie hängen vom Profil ab.`, control)),
         el('p', { class: `st-hint${waiting || view.active !== view.running ? ' is-warn' : ''}`, role: 'status', 'aria-live': 'polite' }, note),
       ),
     );
@@ -262,7 +263,7 @@ export function mount(root, api) {
       rows.push(
         row(
           'Controls-Treiber',
-          'Wie Controls Eingaben an das Spiel sendet.',
+          DRIVER_TEXT,
           seg(
             `Treiber ${PROFILE_NAMES[p.id]}`,
             p.drivers.map((v) => ({ value: v, label: DRIVER_NAMES[v] ?? v })),
@@ -326,7 +327,7 @@ export function mount(root, api) {
           { id: headId },
           el('span', { class: 'idx' }, p.id === 'live' ? '03' : '04'),
           PROFILE_NAMES[p.id],
-          el('span', { class: 'tag' }, `Daten ${p.dataVersion}`),
+          el('span', { class: 'tag' }, `Spielversion ${p.dataVersion}`),
         ),
         p.id === view.active ? el('span', { class: 'chip st-active' }, el('span', { class: 'dot' }), 'aktiv') : null,
         el('span', { class: 'st-chev', 'aria-hidden': 'true' }),

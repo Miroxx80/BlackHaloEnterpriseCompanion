@@ -7,9 +7,10 @@ import { createGameClient, type GameClient } from './game/client.js';
 import { createPassphraseSource, GAME_LOCATOR_SERVICE, systemLocator, type GameLocator } from './game/gameDir.js';
 import { createGrpcActionTransport } from './input/actionTransport.js';
 import { ActionError, createGameActionDriver } from './input/gameActionDriver.js';
-import type { DriverFactory, DriverOptions, InputDriver } from './input/driver.js';
+import { KEYS_DRIVER_SERVICE, type DriverFactory, type DriverOptions, type InputDriver } from './input/driver.js';
 import { DEFAULT_FOREGROUND, TargetError } from './input/foreground.js';
 import { createMockDriver } from './input/mockDriver.js';
+import { createRoutedDriver } from './input/routedDriver.js';
 import { DEFAULT_TIMING } from './input/sequence.js';
 import { createWindowsDriver } from './input/windowsDriver.js';
 import { allButtons, LayoutError, layoutToJson, num, type LayoutButton } from './layout.js';
@@ -73,12 +74,14 @@ async function createDriver(
   log: Logger,
   options: DriverOptions,
   makeGameAction: () => InputDriver,
+  customKeys: DriverFactory | undefined,
 ): Promise<InputDriver> {
   const wanted = String(cfg.driver ?? 'auto');
-  // Kein automatisches Ausweichen: game-action bleibt game-action, auch wenn das Spiel nicht erreichbar ist
-  if (wanted === 'game-action') return makeGameAction();
-  const name = wanted === 'auto' || wanted === 'keys' ? (process.platform === 'win32' ? 'windows' : 'mock') : wanted;
-  const factory = drivers[name];
+  // Kein automatisches Ausweichen: Knöpfe mit Spiel-Aktion gehen nur ans Spiel, auch wenn es nicht erreichbar ist
+  if (wanted === 'game-action') return createRoutedDriver(makeGameAction(), () => (customKeys ?? createWindowsDriver)(log, options));
+  const isKeys = wanted === 'auto' || wanted === 'keys';
+  const name = isKeys ? (process.platform === 'win32' ? 'windows' : 'mock') : wanted;
+  const factory = customKeys && (isKeys || name === 'windows') ? customKeys : drivers[name];
   if (!factory) {
     throw new Error(`Unbekannter Treiber "${wanted}" (verfügbar: auto, keys, game-action, ${Object.keys(drivers).join(', ')})`);
   }
@@ -125,11 +128,11 @@ const mod: BhModule = {
     const presets = createPresetStore({
       dataDir: ctx.dataDir,
       profile,
-      template: loadTemplate(ctx.dir, profile, ctx.config.buttons),
+      template: loadTemplate(ctx.dir, ctx.config.buttons),
       log: ctx.log,
     });
     const templateKeys = Object.fromEntries(allButtons(presets.standard.template).map((b) => [b.id, b.combo?.spec ?? null]));
-    const templates = loadTemplates(ctx.dir, profile, ctx.log);
+    const templates = loadTemplates(ctx.dir, ctx.log);
     const options = parseOptions(ctx.config, ctx.log);
     const telemetry = parseTelemetryConfig(ctx.config.telemetry);
 
@@ -146,8 +149,12 @@ const mod: BhModule = {
         log: ctx.log,
       });
     }
-    const driver = await createDriver(ctx.config, ctx.log, options, () =>
-      createGameActionDriver({ log: ctx.log, transport: createGrpcActionTransport(client!) }),
+    const driver = await createDriver(
+      ctx.config,
+      ctx.log,
+      options,
+      () => createGameActionDriver({ log: ctx.log, transport: createGrpcActionTransport(client!) }),
+      ctx.services.get<DriverFactory>(KEYS_DRIVER_SERVICE),
     );
 
     /** Anzeige „Aufladen“ auf allen Geräten: ms > 0 = Taste ist jetzt unten, 0 = abgebrochen. Wirft nie, die Taste ist dabei unten. */
@@ -161,7 +168,7 @@ const mod: BhModule = {
 
     /** Löst den Knopf beim Treiber aus und meldet bei einer Haltezeit den Beginn, nach einem Fehler auch den Abbruch. */
     async function drive(preset: string, { id, combo, hold, action }: LayoutButton): Promise<void> {
-      // ohne Taste nur bei game-action, das die Taste nicht nutzt
+      // ohne Taste nur bei game-action mit Aktion, dort zählt die Taste nicht (siehe press)
       if (!hold) return driver.press(combo!, hold, action);
       let begun = false;
       try {
@@ -188,8 +195,14 @@ const mod: BhModule = {
 
     /** Führt einen Button aus. Gibt eine Fehlermeldung für den Nutzer zurück oder null bei Erfolg. */
     async function press(preset: string, button: LayoutButton): Promise<{ status: number; message: string } | null> {
-      if (!button.combo && driver.name !== 'game-action') {
-        return { status: 409, message: 'Für diesen Knopf ist keine Taste hinterlegt. Im Bearbeitungsmodus eine Taste festlegen.' };
+      const usesActions = driver.name === 'game-action';
+      if (!button.combo && !(usesActions && button.action)) {
+        return {
+          status: 409,
+          message: usesActions
+            ? 'Für diesen Knopf ist weder eine Spiel-Aktion noch eine Taste hinterlegt. Im Bearbeitungsmodus eine davon festlegen.'
+            : 'Für diesen Knopf ist keine Taste hinterlegt. Im Bearbeitungsmodus eine Taste festlegen.',
+        };
       }
       try {
         await enqueue(preset, button);

@@ -630,7 +630,6 @@ export async function mount(root, api) {
       canvas,
       feedback,
       telemetry: () => telemetryOn,
-      withAction: () => profile === 'ptu',
       usesActions,
       templateKeys: () => templateKeys,
       canReset: () => preset === STANDARD,

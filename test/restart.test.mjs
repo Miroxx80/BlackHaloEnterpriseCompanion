@@ -5,15 +5,16 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRunner } from '../dist/core/runner.js';
+import { protectGame } from './helpers/startApp.mjs';
 
 const newRunner = (hooks) => {
   const dataRoot = mkdtempSync(join(tmpdir(), 'bh-restart-'));
   return createRunner(
-    {
+    protectGame({
       overrides: { server: { host: '127.0.0.1', port: 0 }, modules: { controls: { driver: 'mock' } } },
       dataRoot,
       localConfigPath: join(dataRoot, 'local.json'),
-    },
+    }),
     hooks,
   );
 };

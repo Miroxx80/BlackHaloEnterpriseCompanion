@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { startApp } from './helpers/startApp.mjs';
+import { createKeysMock } from './helpers/keysMock.mjs';
 import { createTelemetryHub } from '../dist/modules/controls/telemetry/hub.js';
 import { parseTelemetryConfig } from '../dist/modules/controls/telemetry/config.js';
 import { parseFieldmap } from '../dist/modules/controls/telemetry/model.js';
@@ -224,9 +225,35 @@ test('Regel: Telemetrie löst nie einen Druck aus', async () => {
   for (const f of readdirSync('src/modules/controls/telemetry')) assert.doesNotMatch(readFileSync(join('src/modules/controls/telemetry', f), 'utf8'), /from ['"]\.\.\/input\//);
 });
 
-test('LIVE: Controls per local.json an -> wie heute, keine Telemetrie', async () => {
+test('LIVE mit Standardwerten: verbindet sich mit der Telemetrie wie PTU', () => withGame(async (game) => {
   const dataRoot = mkdtempSync(join(tmpdir(), 'bh-ctel-'));
-  writeFileSync(join(dataRoot, 'local.json'), JSON.stringify({ modules: { controls: { enabled: true, driver: 'mock' } } }));
+  await withApp(opts(dataRoot, { enabled: true, telemetry: { grpc: { port: game.port } } }), async (app) => {
+    await until(async () => (await get(app, '/telemetry')).status === 'connected');
+    const b = await get(app, '/layout');
+    assert.deepEqual([b.profile, b.driver, b.telemetry], ['live', 'game-action', 'grpc']);
+  });
+}));
+
+test('LIVE: Adresse außerhalb dieses PCs abgelehnt, weder Telemetrie noch Befehl noch Taste', async () => {
+  const dataRoot = mkdtempSync(join(tmpdir(), 'bh-ctel-'));
+  const keys = createKeysMock();
+  const o = opts(dataRoot, { enabled: true, telemetry: { grpc: { host: '192.168.0.10' } }, buttons: [{ id: 'licht', label: 'Licht', key: 'l', action: 'v_lights' }] });
+  await withApp({ ...o, services: { 'controls.keysDriver': keys.factory } }, async (app) => {
+    const snap = await until(async () => {
+      const s = await get(app, '/telemetry');
+      return s.status === 'error' ? s : null;
+    });
+    assert.match(snap.reason, /Nur lokale Adressen/);
+    const r = await fetch(`http://127.0.0.1:${app.port}/api/controls/press/licht`, { method: 'POST' });
+    assert.equal(r.status, 409);
+    assert.match((await r.json()).error, /Nur lokale Adressen/);
+    assert.deepEqual(keys.log, []);
+  });
+});
+
+test('LIVE mit Telemetrie aus: Controls läuft, keine Telemetrie', async () => {
+  const dataRoot = mkdtempSync(join(tmpdir(), 'bh-ctel-'));
+  writeFileSync(join(dataRoot, 'local.json'), JSON.stringify({ modules: { controls: { enabled: true, driver: 'mock', telemetry: { source: 'off' } } } }));
   await withApp({ overrides: { server: { host: '127.0.0.1', port: 0 } }, dataRoot, localConfigPath: join(dataRoot, 'local.json') }, async (app) => {
     assert.equal((await status(app)).state, 'running');
     const snap = await get(app, '/telemetry');

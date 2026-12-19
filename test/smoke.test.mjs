@@ -5,7 +5,8 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startApp as startReal } from '../dist/core/app.js';
-import { BLOCKED_PORTS, pretendGameInFront, startApp } from './helpers/startApp.mjs';
+import { BLOCKED_PORTS, DEAD_PORT, pretendGameInFront, protectGame, startApp } from './helpers/startApp.mjs';
+import { createKeysMock } from './helpers/keysMock.mjs';
 import { tmpPaths } from './helpers/tmpApp.mjs';
 import { lanInterfaces } from '../dist/core/net.js';
 import { createSettingsStore } from '../dist/desktop/settings.js';
@@ -268,6 +269,63 @@ test('Testhelfer startApp: gesperrter Port -> beendet und neu gestartet', async 
   const always = async () => (running++, { port: 6667, stop: async () => void running-- });
   await assert.rejects(startApp({}, { startOnce: always }), /gesperrter Port/);
   assert.equal(running, 0);
+});
+
+test('Testhelfer startApp: ohne Port gilt ein toter Port, Tasten gehen an den Mock, auch mit Spielschnittstelle als Standard', async () => {
+  const buttons = [{ id: 'licht', label: 'Licht', key: 'l', action: 'v_lights' }, { id: 'taste', label: 'Taste', key: 'k' }];
+  const base = { server: { host: '127.0.0.1', port: 0 } };
+  // Treiber und Telemetrie kommen allein aus den Standardwerten des Profils
+  for (const profile of ['live', 'ptu']) {
+    const keys = createKeysMock();
+    const paths = tmpPaths();
+    mkdirSync(join(paths.dataRoot, 'core'), { recursive: true });
+    writeFileSync(join(paths.dataRoot, 'core', 'settings.json'), JSON.stringify({ version: 2, activeProfile: profile, general: { modules: { controls: { enabled: true } } } }));
+    const app = await startApp({ overrides: { ...base, modules: { controls: { buttons } } }, ...paths, services: { 'controls.keysDriver': keys.factory } });
+    try {
+      const { driver, telemetry } = app.config.modules.controls;
+      assert.deepEqual([driver, telemetry.source, telemetry.grpc.port], ['game-action', 'grpc', DEAD_PORT], profile);
+      const press = async (id) => (await fetch(`http://127.0.0.1:${app.port}/api/controls/press/${id}`, { method: 'POST' })).status;
+      assert.equal(await press('licht'), 409, 'Spiel nicht erreichbar');
+      assert.deepEqual(keys.log, []);
+      assert.equal(await press('taste'), 200);
+      assert.deepEqual(keys.log, ['down k', 'up k']);
+    } finally {
+      await app.stop();
+    }
+  }
+
+  // Ohne eigene Angabe ist ein Mock dabei, auch beim Treiber „Tasten“
+  for (const driver of ['auto', 'keys', 'windows']) {
+    const app = await startApp({ overrides: { ...base, modules: { controls: { enabled: true, driver } } }, ...tmpPaths() });
+    try {
+      assert.equal((await (await fetch(`http://127.0.0.1:${app.port}/api/controls/layout`)).json()).driver, 'tasten-mock', driver);
+    } finally {
+      await app.stop();
+    }
+  }
+});
+
+test('Testhelfer protectGame: genannte Ports bleiben, der des echten Spiels und der echte Tasten-Treiber sind gesperrt', () => {
+  const grpc = (port) => ({ modules: { controls: { telemetry: { grpc: { port } } } } });
+  const portOf = (o) => o.overrides.modules.controls.telemetry.grpc.port;
+  const paths = tmpPaths();
+  const saved = (activeProfile, port) => {
+    mkdirSync(join(paths.dataRoot, 'core'), { recursive: true });
+    writeFileSync(join(paths.dataRoot, 'core', 'settings.json'), JSON.stringify({ version: 2, activeProfile, profiles: { [activeProfile]: grpc(port) } }));
+  };
+  assert.equal(portOf(protectGame()), DEAD_PORT);
+  assert.equal(portOf(protectGame(paths)), DEAD_PORT);
+  saved('live', 4001);
+  assert.equal(portOf(protectGame(paths)), 4001);
+  writeFileSync(paths.localConfigPath, JSON.stringify(grpc(4002)));
+  assert.equal(portOf(protectGame(paths)), 4002);
+  assert.equal(portOf(protectGame({ ...paths, overrides: grpc(4003) })), 4003);
+
+  assert.throws(() => protectGame({ overrides: grpc(2942) }), /echte Spiel/);
+  writeFileSync(paths.localConfigPath, '{}');
+  saved('ptu', 2942);
+  assert.throws(() => protectGame(paths), /echte Spiel/);
+  if (process.platform === 'win32') assert.throws(() => protectGame({ services: { 'controls.keysDriver': undefined } }), /Tasten-Treiber/);
 });
 
 test('Testhelfer pretendGameInFront: wirkt der Patch nicht auf weitere Aufrufe, klarer Fehler', { skip: process.platform !== 'win32' }, async () => {

@@ -19,12 +19,15 @@ const seed = (obj) => {
 
 // Allgemeine Modul-Schalter (außer Controls), wie sie im Standard bei den Modulen ankommen
 const SWITCHES = (over = {}) => ({ mining: { enabled: true }, navigation: { enabled: true }, pairing: { enabled: true }, status: { enabled: true }, dev: { enabled: false }, ...over });
-const LIVE_DEFAULT_MODULES = { controls: { enabled: false, telemetry: { source: 'off' } }, ...SWITCHES() };
+// Standardwerte von Controls, für LIVE und PTU gleich
+const GRPC = (over = {}) => ({ port: 2942, passphraseAuto: true, ...over });
+const CONTROLS = (over = {}) => ({ enabled: false, driver: 'game-action', telemetry: { source: 'grpc', grpc: GRPC() }, ...over });
+const DEFAULT_MODULES = { controls: CONTROLS(), ...SWITCHES() };
 
 test('Standard ohne Datei: live, Controls und Dev aus, übrige Module an, nichts geschrieben', () => {
   const { service, moduleLayer } = make();
-  assert.deepEqual(service.get(), { profile: 'live', label: 'LIVE', dataVersion: '4.10', languagePack: 'standard' });
-  assert.deepEqual(moduleLayer(), LIVE_DEFAULT_MODULES);
+  assert.deepEqual(service.get(), { profile: 'live', label: 'LIVE', dataVersion: '5.0', languagePack: 'standard' });
+  assert.deepEqual(moduleLayer(), DEFAULT_MODULES);
   const general = service.profiles().general.modules;
   assert.deepEqual(Object.keys(general), ['controls', 'mining', 'navigation', 'pairing', 'status', 'dev'], 'jedes Modul außer den Einstellungen');
   assert.deepEqual(general.controls, { label: 'Controls', enabled: false, enabledSource: 'settings' });
@@ -39,10 +42,8 @@ test('kaputte Datei -> Standard, Datei bleibt unverändert', () => {
   assert.equal(readFileSync(file, 'utf8'), '{kaputt');
 });
 
-// Standardwerte von PTU, wie sie bei den Modulen ankommen (Einstellungs-Schicht der Config). Controls an: Datei aus
-// Version 1 mit aktivem Profil PTU, dort war Controls im Standard an (übernommen)
-const PTU_GRPC = (over = {}) => ({ port: 2942, passphraseAuto: true, ...over });
-const PTU_DEFAULT_MODULES = { controls: { enabled: true, driver: 'game-action', telemetry: { source: 'grpc', grpc: PTU_GRPC() } }, ...SWITCHES() };
+// Controls an: Datei aus Version 1 mit aktivem Profil PTU, dort war Controls im Standard an (übernommen)
+const PTU_DEFAULT_MODULES = { controls: CONTROLS({ enabled: true }), ...SWITCHES() };
 
 test('ungültige Werte feldweise auf Standard', () => {
   seed({
@@ -60,7 +61,7 @@ test('ungültige Werte feldweise auf Standard', () => {
   const { service, moduleLayer } = make({ log: { ...log, warn: (m) => warned.push(m) } });
   assert.equal(service.get().profile, 'ptu');
   assert.deepEqual(moduleLayer(), PTU_DEFAULT_MODULES, 'die frühere Testquelle "mock" gibt es nicht mehr: Standard grpc');
-  assert.ok(warned.some((m) => /mock/.test(m) && /game-action/.test(m)), 'Hinweis im Log: frühere Testquelle, Befehle gehen wieder ans Spiel');
+  assert.ok(warned.some((m) => /mock/.test(m) && /game-action/.test(m) && !/PTU/.test(m)), 'Hinweis im Log: frühere Testquelle, Befehle gehen wieder ans Spiel');
   const [live, ptu] = service.profiles().profiles;
   assert.equal(ptu.languagePack, 'standard');
   assert.equal(live.languagePack, 'starstrings');
@@ -72,7 +73,7 @@ test('Datei mit anderer Version, kein Objekt oder unbekanntes Profil -> Standard
     seed(raw);
     const { service, moduleLayer } = make();
     assert.equal(service.get().profile, 'live', JSON.stringify(raw));
-    assert.deepEqual(moduleLayer(), LIVE_DEFAULT_MODULES, JSON.stringify(raw));
+    assert.deepEqual(moduleLayer(), DEFAULT_MODULES, JSON.stringify(raw));
   }
 });
 
@@ -102,9 +103,10 @@ test('update: Port/Treiber/unbekannte Schlüssel geprüft', () => {
     { modules: { controls: { telemetry: { grpc: { port: 'abc' } } } } },
     { foo: 1 },
   ]) assert.throws(() => service.update('ptu', patch), SettingsError);
-  assert.throws(() => service.update('live', { modules: { controls: { driver: 'game-action' } } }), SettingsError);
-  assert.throws(() => service.update('live', { modules: { controls: { telemetry: { source: 'grpc' } } } }), SettingsError);
-  assert.throws(() => service.update('ptu', { modules: { controls: { telemetry: { source: 'mock' } } } }), SettingsError, 'keine Testquelle mehr');
+  for (const id of ['live', 'ptu']) {
+    assert.throws(() => service.update(id, { modules: { controls: { driver: 'windows' } } }), SettingsError);
+    assert.throws(() => service.update(id, { modules: { controls: { telemetry: { source: 'mock' } } } }), SettingsError, 'keine Testquelle mehr');
+  }
   // Modul-Schalter sind allgemein, nicht mehr je Profil (Dev seit 0.3.4, Controls seit 0.3.8)
   assert.throws(() => service.update('live', { modules: { dev: { enabled: true } } }), SettingsError);
   assert.throws(() => service.update('ptu', { modules: { dev: { enabled: false } } }), SettingsError);
@@ -167,7 +169,7 @@ test('laufendes Profil aus Datei: ptu', () => {
   const { service, moduleLayer } = make();
   assert.equal(service.get().profile, 'ptu');
   // Version 2 ohne Schalter: Controls aus (Standard), Treiber und Telemetrie aus dem Profil
-  assert.deepEqual(moduleLayer(), { controls: { enabled: false, driver: 'game-action', telemetry: { source: 'grpc', grpc: PTU_GRPC({ port: 3000 }) } }, ...SWITCHES() });
+  assert.deepEqual(moduleLayer(), { controls: CONTROLS({ telemetry: { source: 'grpc', grpc: GRPC({ port: 3000 }) } }), ...SWITCHES() });
 });
 
 test('local.json-Schalter: Herkunft local, nicht mehr je Profil', () => {
@@ -176,7 +178,7 @@ test('local.json-Schalter: Herkunft local, nicht mehr je Profil', () => {
   assert.deepEqual(view.general.modules.controls, { label: 'Controls', enabled: true, enabledSource: 'local' });
   assert.deepEqual(view.general.modules.mining, { label: 'Mining', enabled: false, enabledSource: 'local' });
   assert.deepEqual(view.general.modules.dev, { label: 'Dev', enabled: false, enabledSource: 'settings' });
-  assert.deepEqual(view.profiles[0].modules.controls, { driver: 'keys', telemetry: { source: 'off' } }, 'Controls je Profil nur noch Treiber und Telemetrie');
+  assert.deepEqual(view.profiles[0].modules.controls, { driver: 'game-action', telemetry: { source: 'grpc', grpc: { port: 2942, passphraseSet: false, passphraseAuto: true, gameDir: null } } }, 'Controls je Profil nur noch Treiber und Telemetrie');
   assert.equal('dev' in view.profiles[0].modules, false);
 });
 
@@ -190,7 +192,7 @@ test('Modul-Schalter (allgemein): speichert nur Nutzerwerte, Neustart nur bei Ä
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { version: 2, activeProfile: 'live', profiles: { live: {}, ptu: {} }, general: { modules: { dev: { enabled: false } } } });
   // mehrere auf einmal; ein geänderter Wert reicht für den Neustart (die Modul-Schicht liest erst der neue Start)
   assert.equal(service.updateGeneral({ modules: { dev: { enabled: true }, controls: { enabled: true }, mining: { enabled: false } } }).restart, true);
-  assert.deepEqual(moduleLayer(), { controls: { enabled: true, telemetry: { source: 'off' } }, ...SWITCHES({ dev: { enabled: true }, mining: { enabled: false } }) });
+  assert.deepEqual(moduleLayer(), { controls: CONTROLS({ enabled: true }), ...SWITCHES({ dev: { enabled: true }, mining: { enabled: false } }) });
   assert.deepEqual(service.profiles().general.modules.mining, { label: 'Mining', enabled: false, enabledSource: 'settings' });
   assert.deepEqual(seen, ['live', 'live'], 'Listener bekommen den neuen Stand');
   const saved = JSON.parse(readFileSync(file, 'utf8'));
@@ -326,7 +328,50 @@ test('Hub: Standard, Änderungen abgelehnt, Datei nicht gelesen', () => {
   assert.throws(() => service.updateGeneral({ modules: { dev: { enabled: true } } }), SettingsError);
 });
 
-// --- Telemetrie-Passphrase (PTU, gRPC) ---
+// --- LIVE auf 5.0 ---
+test('LIVE und PTU: gleiche Spielversion, Treiber und Quellen; StarStrings nur unter LIVE', () => {
+  const [live, ptu] = make().service.profiles().profiles;
+  const pick = ({ dataVersion, drivers, telemetrySources, modules }) => ({ dataVersion, drivers, telemetrySources, modules });
+  assert.deepEqual(pick(live), pick(ptu));
+  assert.deepEqual([live.dataVersion, live.drivers, live.telemetrySources], ['5.0', ['game-action', 'keys'], ['off', 'grpc']]);
+  assert.deepEqual([live.languagePacks, ptu.languagePacks], [['standard', 'starstrings'], ['standard']]);
+});
+
+test('LIVE: gespeicherte Tasten und ausgeschaltete Telemetrie bleiben, Lesen schreibt nichts', () => {
+  const text = JSON.stringify({ version: 2, activeProfile: 'live', profiles: { live: { modules: { controls: { driver: 'keys', telemetry: { source: 'off' } } } }, ptu: {} }, general: { modules: { controls: { enabled: true } } } });
+  seed(text);
+  const { service, moduleLayer } = make();
+  assert.deepEqual(moduleLayer().controls, { enabled: true, driver: 'keys', telemetry: { source: 'off', grpc: GRPC() } });
+  assert.equal(readFileSync(file, 'utf8'), text);
+  service.update('live', { languagePack: 'starstrings' });
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).profiles.live, { languagePack: 'starstrings', modules: { controls: { driver: 'keys', telemetry: { source: 'off' } } } });
+  // nur eines von beidem gespeichert: Das andere bekommt den neuen Standard
+  service.update('ptu', { modules: { controls: { driver: 'keys' } } });
+  assert.deepEqual(service.profiles().profiles[1].modules.controls.telemetry.source, 'grpc');
+});
+
+test('Datei mit aktivem PTU, StarStrings und PTU-Passphrase bleibt erhalten; die Passphrase kommt nicht nach LIVE', () => {
+  const raw = {
+    version: 2, activeProfile: 'ptu',
+    profiles: { live: { languagePack: 'starstrings' }, ptu: { modules: { controls: { telemetry: { grpc: { passphrase: 'pilot-vanguard-missile' } } } } } },
+    general: { modules: { controls: { enabled: true } } },
+  };
+  seed(raw);
+  const { service, moduleLayer } = make();
+  assert.equal(service.get().profile, 'ptu');
+  assert.equal(moduleLayer().controls.telemetry.grpc.passphrase, 'pilot-vanguard-missile');
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), raw);
+  const set = () => service.profiles().profiles.map((p) => p.modules.controls.telemetry.grpc.passphraseSet);
+  assert.deepEqual(set(), [false, true]);
+  // auch nach Speichern und Wechsel auf LIVE
+  service.switchProfile('live');
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { ...raw, activeProfile: 'live' });
+  const again = make();
+  assert.deepEqual([again.service.get().profile, again.service.get().languagePack], ['live', 'starstrings']);
+  assert.deepEqual(again.moduleLayer().controls.telemetry.grpc, GRPC());
+});
+
+// --- Telemetrie-Passphrase (gRPC) ---
 const SECRET = 'pilot-vanguard-missile';
 const passPatch = (grpc) => ({ modules: { controls: { telemetry: { grpc } } } });
 
@@ -341,10 +386,9 @@ test('isValidPassphrase: 1 bis 128 druckbare ASCII-Zeichen, kein Leerzeichen am 
 
 test('Passphrase: Standard nicht gesetzt, automatisch an; Ansicht nennt nur passphraseSet', () => {
   const { service } = make();
-  const ptu = service.profiles().profiles.find((p) => p.id === 'ptu');
-  assert.deepEqual(ptu.modules.controls.telemetry, { source: 'grpc', grpc: { port: 2942, passphraseSet: false, passphraseAuto: true, gameDir: null } });
-  const live = service.profiles().profiles.find((p) => p.id === 'live');
-  assert.deepEqual(live.modules.controls.telemetry, { source: 'off' }, 'LIVE hat keine gRPC-Einstellungen');
+  for (const p of service.profiles().profiles) {
+    assert.deepEqual(p.modules.controls.telemetry, { source: 'grpc', grpc: { port: 2942, passphraseSet: false, passphraseAuto: true, gameDir: null } }, p.id);
+  }
 });
 
 test('Passphrase setzen: gespeichert in settings.json, bei Controls aufgelöst, nie in der Ansicht', () => {
@@ -353,7 +397,7 @@ test('Passphrase setzen: gespeichert in settings.json, bei Controls aufgelöst, 
   service.update('ptu', passPatch({ passphrase: SECRET, passphraseAuto: false }));
   const saved = JSON.parse(readFileSync(file, 'utf8'));
   assert.deepEqual(saved.profiles.ptu, { modules: { controls: { telemetry: { grpc: { passphrase: SECRET, passphraseAuto: false } } } } });
-  assert.deepEqual(moduleLayer().controls.telemetry.grpc, PTU_GRPC({ passphrase: SECRET, passphraseAuto: false }));
+  assert.deepEqual(moduleLayer().controls.telemetry.grpc, GRPC({ passphrase: SECRET, passphraseAuto: false }));
   const view = service.profiles();
   assert.equal(JSON.stringify(view).includes(SECRET), false, 'Wert nie in der Ansicht');
   const grpc = view.profiles.find((p) => p.id === 'ptu').modules.controls.telemetry.grpc;
@@ -392,10 +436,6 @@ test('Passphrase ungültig: abgelehnt, nichts gespeichert, Wert nicht in der Mel
   assert.throws(() => service.update('ptu', passPatch({ gameDir: 'C:\\SC\\PTU ' })), SettingsError);
   assert.throws(() => service.update('ptu', passPatch({ gameDir: 7 })), SettingsError);
   assert.throws(() => service.update('ptu', passPatch({ geheim: 1 })), SettingsError);
-  // unter LIVE gibt es kein gRPC
-  for (const g of [{ passphrase: SECRET }, { passphraseAuto: false }, { gameDir: 'C:\\SC\\LIVE' }]) {
-    assert.throws(() => service.update('live', passPatch(g)), SettingsError, JSON.stringify(g));
-  }
   assert.equal(existsSync(file), false);
 });
 
@@ -459,7 +499,7 @@ test('Passphrase am laufenden Profil geändert: Neustart wie bei der Telemetrie'
 test('Passphrase: ungültige Werte in der Datei fallen weg; kaputtes JSON nicht im Log', () => {
   seed({ version: 2, activeProfile: 'ptu', profiles: { ptu: { modules: { controls: { telemetry: { grpc: { passphrase: ' rand ', passphraseAuto: 'ja', gameDir: 'relativ' } } } } } } });
   const { moduleLayer } = make();
-  assert.deepEqual(moduleLayer().controls.telemetry.grpc, PTU_GRPC());
+  assert.deepEqual(moduleLayer().controls.telemetry.grpc, GRPC());
   rmSync(join(file, '..'), { recursive: true, force: true });
   // Anführungszeichen vergessen: JSON.parse zitiert in der Meldung einen Ausschnitt um die Fehlerstelle
   seed(`{"version":2,"profiles":{"ptu":{"modules":{"controls":{"telemetry":{"grpc":{"passphrase":${SECRET}}}}}}}}`);

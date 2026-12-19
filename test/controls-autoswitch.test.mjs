@@ -202,7 +202,8 @@ test('Übergang: wait() meldet, wann nachzusehen ist', () => {
 });
 
 // ---- Lizenz: Der Wechsel ändert nur die Ansicht ----
-const src = (name) => readFileSync(new URL(`../src/modules/controls/ui/${name}`, import.meta.url), 'utf8');
+// Ohne CR: Git legt Textdateien unter Windows je nach Einstellung mit CRLF ab
+const src = (name) => readFileSync(new URL(`../src/modules/controls/ui/${name}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 test('Kein Weg zu press() oder Treiber: autoSwitch.js importiert nichts und sendet nichts', () => {
   const code = src('autoSwitch.js').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');

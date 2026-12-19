@@ -9,6 +9,7 @@ import {
   type CoreSettingsService,
   type GeneralPatch,
   type GeneralSettings,
+  type GrpcSettings,
   type LanguagePack,
   type Logger,
   type ProfileId,
@@ -26,13 +27,13 @@ import {
   SWITCHABLE_MODULES,
 } from './types.js';
 
-const CHANNELS: Record<
-  ProfileId,
-  { label: string; dataVersion: string; languagePacks: LanguagePack[]; drivers: ControlsDriver[]; telemetrySources: TelemetrySourceKind[] }
-> = {
-  live: { label: 'LIVE', dataVersion: '4.10', languagePacks: ['standard', 'starstrings'], drivers: ['keys'], telemetrySources: ['off'] },
-  ptu: { label: 'PTU', dataVersion: '5.0', languagePacks: ['standard'], drivers: ['game-action', 'keys'], telemetrySources: ['off', 'grpc'] },
+const CHANNELS: Record<ProfileId, { label: string; dataVersion: string; languagePacks: LanguagePack[] }> = {
+  live: { label: 'LIVE', dataVersion: '5.0', languagePacks: ['standard', 'starstrings'] },
+  ptu: { label: 'PTU', dataVersion: '5.0', languagePacks: ['standard'] },
 };
+/** Treiber und Telemetrie-Quellen, in jedem Profil wählbar. */
+const DRIVERS: ControlsDriver[] = ['game-action', 'keys'];
+const TELEMETRY_SOURCES: TelemetrySourceKind[] = ['off', 'grpc'];
 
 const PROFILE_IDS = Object.keys(CHANNELS) as ProfileId[];
 
@@ -40,32 +41,27 @@ const PROFILE_IDS = Object.keys(CHANNELS) as ProfileId[];
  * Version der Datei. 1 (bis 0.3.7): Controls an/aus je Profil. 2 (ab 0.3.8): alle Modul-Schalter allgemein unter
  * general.modules. Eine Datei mit Version 1 wird gelesen und beim nächsten Speichern als Version 2 geschrieben.
  * Ab 0.3.9 optional general.experimental.enabled (fehlt es, gilt aus; deshalb weiter Version 2).
- * Unter PTU optional modules.controls.telemetry.grpc.passphrase / passphraseAuto / gameDir (fehlen sie, gilt der
+ * Je Profil optional modules.controls.telemetry.grpc.passphrase / passphraseAuto / gameDir (fehlen sie, gilt der
  * Standard; deshalb weiter Version 2). Die Passphrase steht im Klartext in der Datei (wie bei StarDeck).
  */
 const SETTINGS_VERSION = 2;
 
+/** Standardwerte eines Profils, für LIVE und PTU gleich. */
+const DEFAULT_PROFILE = {
+  languagePack: 'standard',
+  modules: { controls: { driver: 'game-action', telemetry: { source: 'grpc', grpc: { port: DEFAULT_GRPC_PORT, passphraseAuto: true } } } },
+} satisfies ProfileSettings;
+
 /**
  * Standardwerte. Auf dem Companion die einzige Quelle für diese Werte: Die Einstellungs-Schicht liegt in loadConfig
  * über config/default.json, deshalb stehen die Modul-Schalter, telemetry.source und der Port dort nicht.
- * Allgemein (für alle Profile gleich): alle Module an, außer Controls (sendet Tasten ans Spiel, erst bewusst
- * einschalten; wie bisher unter dem Standardprofil LIVE) und Dev (nur für Entwickler).
+ * Allgemein (für alle Profile gleich): alle Module an, außer Controls (steuert das Spiel, erst bewusst
+ * einschalten) und Dev (nur für Entwickler).
  */
 const DEFAULT_SETTINGS: SettingsFile = {
   version: SETTINGS_VERSION,
   activeProfile: 'live',
-  profiles: {
-    live: { languagePack: 'standard', modules: { controls: { telemetry: { source: 'off' } } } },
-    ptu: {
-      languagePack: 'standard',
-      modules: {
-        controls: {
-          driver: 'game-action',
-          telemetry: { source: 'grpc', grpc: { port: DEFAULT_GRPC_PORT, passphraseAuto: true } },
-        },
-      },
-    },
-  },
+  profiles: { live: DEFAULT_PROFILE, ptu: DEFAULT_PROFILE },
   general: {
     modules: {
       controls: { enabled: false },
@@ -173,10 +169,10 @@ function pickUser(id: ProfileId, raw: unknown): UserValues {
   if (typeof raw.languagePack === 'string' && (ch.languagePacks as string[]).includes(raw.languagePack)) out.languagePack = raw.languagePack as LanguagePack;
   const modules = isObject(raw.modules) ? raw.modules : {};
   const controls = isObject(modules.controls) ? modules.controls : {};
-  if (typeof controls.driver === 'string' && (ch.drivers as string[]).includes(controls.driver)) out.driver = controls.driver as ControlsDriver;
+  if (typeof controls.driver === 'string' && (DRIVERS as string[]).includes(controls.driver)) out.driver = controls.driver as ControlsDriver;
   const tel = isObject(controls.telemetry) ? controls.telemetry : {};
-  if (typeof tel.source === 'string' && (ch.telemetrySources as string[]).includes(tel.source)) out.source = tel.source as TelemetrySourceKind;
-  if (DEFAULT_SETTINGS.profiles[id].modules.controls.telemetry.grpc && isObject(tel.grpc)) {
+  if (typeof tel.source === 'string' && (TELEMETRY_SOURCES as string[]).includes(tel.source)) out.source = tel.source as TelemetrySourceKind;
+  if (isObject(tel.grpc)) {
     const g = tel.grpc;
     if (isPort(g.port)) out.port = g.port;
     if (isValidPassphrase(g.passphrase)) out.passphrase = g.passphrase;
@@ -248,19 +244,15 @@ function parseFile(raw: unknown): State & { migrated: Migrated } {
 }
 
 /** Standardwerte des Profils mit den Nutzerwerten überlagert. */
-function resolveProfile(id: ProfileId, u: UserValues): ProfileSettings {
-  const def = DEFAULT_SETTINGS.profiles[id].modules.controls;
-  const telemetry: TelemetrySettings = { source: u.source ?? def.telemetry.source };
-  if (def.telemetry.grpc) {
-    const g = def.telemetry.grpc;
-    telemetry.grpc = { port: u.port ?? g.port, passphraseAuto: u.passphraseAuto ?? g.passphraseAuto };
-    if (u.gameDir !== undefined) telemetry.grpc.gameDir = u.gameDir;
-    if (u.passphrase !== undefined) telemetry.grpc.passphrase = u.passphrase;
-  }
-  const controls: ProfileSettings['modules']['controls'] = { telemetry };
-  const driver = u.driver ?? def.driver;
-  if (driver) controls.driver = driver;
-  return { languagePack: u.languagePack ?? DEFAULT_SETTINGS.profiles[id].languagePack, modules: { controls } };
+function resolveProfile(u: UserValues): ProfileSettings {
+  const def = DEFAULT_PROFILE.modules.controls;
+  const grpc: GrpcSettings = { port: u.port ?? def.telemetry.grpc.port, passphraseAuto: u.passphraseAuto ?? def.telemetry.grpc.passphraseAuto };
+  if (u.gameDir !== undefined) grpc.gameDir = u.gameDir;
+  if (u.passphrase !== undefined) grpc.passphrase = u.passphrase;
+  return {
+    languagePack: u.languagePack ?? DEFAULT_PROFILE.languagePack,
+    modules: { controls: { driver: u.driver ?? def.driver, telemetry: { source: u.source ?? def.telemetry.source, grpc } } },
+  };
 }
 
 /** Telemetrie für die API: die Passphrase selbst geht nie hinaus, nur ob eine gesetzt ist. */
@@ -280,7 +272,7 @@ function resolveAll(s: State): SettingsFile {
   return {
     version: SETTINGS_VERSION,
     activeProfile: s.activeProfile,
-    profiles: { live: resolveProfile('live', s.user.live), ptu: resolveProfile('ptu', s.user.ptu) },
+    profiles: { live: resolveProfile(s.user.live), ptu: resolveProfile(s.user.ptu) },
     general: resolveGeneral(s.general),
   };
 }
@@ -332,7 +324,7 @@ function validatePatch(id: ProfileId, patch: unknown): PatchValues {
       if ('enabled' in c) throw new SettingsError('Controls gilt für alle Profile: unter „Allgemein“ ein- oder ausschalten');
       checkKeys(c, ['driver', 'telemetry'], 'modules.controls');
       if ('driver' in c) {
-        if (typeof c.driver !== 'string' || !(ch.drivers as string[]).includes(c.driver)) throw new SettingsError(`Treiber "${String(c.driver)}" ist unter ${ch.label} nicht erlaubt`);
+        if (typeof c.driver !== 'string' || !(DRIVERS as string[]).includes(c.driver)) throw new SettingsError(`Treiber "${String(c.driver)}" ist nicht erlaubt`);
         out.driver = c.driver as ControlsDriver;
       }
       if ('telemetry' in c) {
@@ -340,14 +332,13 @@ function validatePatch(id: ProfileId, patch: unknown): PatchValues {
         if (!isObject(t)) throw new SettingsError('telemetry muss ein Objekt sein');
         checkKeys(t, ['source', 'grpc'], 'telemetry');
         if ('source' in t) {
-          if (typeof t.source !== 'string' || !(ch.telemetrySources as string[]).includes(t.source)) throw new SettingsError(`Telemetrie-Quelle "${String(t.source)}" ist unter ${ch.label} nicht erlaubt`);
+          if (typeof t.source !== 'string' || !(TELEMETRY_SOURCES as string[]).includes(t.source)) throw new SettingsError(`Telemetrie-Quelle "${String(t.source)}" ist nicht erlaubt`);
           out.source = t.source as TelemetrySourceKind;
         }
         if ('grpc' in t) {
           const g = t.grpc;
           if (!isObject(g)) throw new SettingsError('grpc muss ein Objekt sein');
           checkKeys(g, ['port', 'passphrase', 'passphraseAuto', 'gameDir'], 'grpc');
-          if (Object.keys(g).length && !ch.telemetrySources.includes('grpc')) throw new SettingsError(`gRPC-Einstellungen gibt es unter ${ch.label} nicht`);
           if ('port' in g) {
             if (!isPort(g.port)) throw new SettingsError('Port muss eine ganze Zahl von 1 bis 65535 sein');
             out.port = g.port;
@@ -442,7 +433,7 @@ export function createCoreSettings(opts: {
       }
       // Bis 0.3.3 gab es unter PTU die Telemetrie-Quelle "mock" ("Test", Tasten nur im Protokoll). Sie ist entfernt;
       // gespeichert fällt sie auf den Standard zurück (gRPC, mit Treiber game-action gehen Befehle wieder ans Spiel).
-      if (legacyMockSource(raw)) log.warn('Telemetrie-Quelle "Test" (mock) gibt es nicht mehr: unter PTU gilt wieder der Standard (gRPC); Befehle mit dem Treiber "game-action" gehen ans Spiel.');
+      if (legacyMockSource(raw)) log.warn('Telemetrie-Quelle "Test" (mock) gibt es nicht mehr: Es gilt wieder der Standard (gRPC); Befehle mit dem Treiber "game-action" gehen ans Spiel.');
     } catch (err) {
       // Ohne die Meldung von JSON.parse: Sie zitiert einen Ausschnitt der Datei, darin kann die Passphrase stehen
       log.warn(`${file} ist kein gültiges JSON, Einstellungen auf Standard`);
@@ -483,7 +474,7 @@ export function createCoreSettings(opts: {
   };
 
   function get(): ResolvedProfile {
-    const p = resolveProfile(running, state.user[running]);
+    const p = resolveProfile(state.user[running]);
     const ch = CHANNELS[running];
     return { profile: running, label: ch.label, dataVersion: ch.dataVersion, languagePack: p.languagePack };
   }
@@ -545,11 +536,11 @@ export function createCoreSettings(opts: {
           dataVersion: ch.dataVersion,
           languagePack: p.languagePack,
           languagePacks: [...ch.languagePacks],
-          drivers: [...ch.drivers],
-          telemetrySources: [...ch.telemetrySources],
+          drivers: [...DRIVERS],
+          telemetrySources: [...TELEMETRY_SOURCES],
           modules: {
             controls: {
-              driver: p.modules.controls.driver ?? 'keys',
+              driver: p.modules.controls.driver,
               telemetry: telemetryView(p.modules.controls.telemetry),
             },
           },
@@ -569,7 +560,7 @@ export function createCoreSettings(opts: {
       requireCompanion();
       const id = parseId(profileId);
       const values = validatePatch(id, patch);
-      const before = resolveProfile(id, state.user[id]);
+      const before = resolveProfile(state.user[id]);
       const user: UserProfiles = { live: { ...state.user.live }, ptu: { ...state.user.ptu } };
       const { passphrase, gameDir, ...rest } = values;
       const next: UserValues = { ...user[id], ...rest };
@@ -578,7 +569,7 @@ export function createCoreSettings(opts: {
       if (gameDir === null) delete next.gameDir;
       else if (gameDir !== undefined) next.gameDir = gameDir;
       user[id] = next;
-      const after = resolveProfile(id, user[id]);
+      const after = resolveProfile(user[id]);
       commit({ ...state, user });
       const needed = id === running && changedKeys(before, after).some((k) => RESTART_REQUIRED[k]);
       return { restart: needed && scheduleRestart() };
@@ -630,7 +621,7 @@ export function createCoreSettings(opts: {
       const general = resolveGeneral(state.general).modules;
       const layer: Record<string, Record<string, unknown>> = {};
       for (const id of SWITCHABLE_MODULES) layer[id] = { enabled: general[id].enabled };
-      layer.controls = { ...structuredClone(resolveProfile(running, state.user[running]).modules.controls), ...layer.controls };
+      layer.controls = { ...structuredClone(resolveProfile(state.user[running]).modules.controls), ...layer.controls };
       return layer;
     },
   };

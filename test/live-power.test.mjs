@@ -743,6 +743,7 @@ test('API2 Power mit Stein A und B: Werte nach der ersten Lesung (gelb, eigene K
   try {
     await a.post('/scan/live/mode', { mode: 'power' });
     a.ws.send(JSON.stringify({ type: 'mining:scan-watch', payload: { on: true } }));
+    const startedAt = Date.now();
     await a.post('/scan/live', { on: true });
     const first = await a.waitFor((m) => m.type === 'mining:scan' && m.payload.origin === 'ocr-live');
     const pre = first.payload.scan;
@@ -758,7 +759,8 @@ test('API2 Power mit Stein A und B: Werte nach der ersten Lesung (gelb, eigene K
     for (const end = Date.now() + 40000; Date.now() < end && nSeen() < 1; ) await sleep(50);
     assert.equal(nSeen(), 1, 'übernommen');
     const adoptedAt = Date.now();
-    assert.ok(adoptedAt - first.at >= 2000, `grün erst nach dem Paar (${adoptedAt - first.at} ms nach der Vorschau)`);
+    // PAIR_HOLD_MS zählt ab Beginn der ersten Lesung. Ab der Vorschau (deren Ende) gemessen hinge der Wert von der Last ab
+    assert.ok(adoptedAt - startedAt >= PAIR_HOLD_MS, `grün erst nach dem Paar (${adoptedAt - startedAt} ms nach dem Einschalten)`);
     const scan = (await a.get('/scan')).scan;
     assert.equal(scan.ocrSample, pre.ocrSample, 'Übernahme behält die Kennung der Vorschau');
     const adopted = { at: adoptedAt };

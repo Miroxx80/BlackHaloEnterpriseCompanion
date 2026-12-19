@@ -1,15 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { Logger, ProfileId } from '../../core/types.js';
+import type { Logger } from '../../core/types.js';
 import { layoutToJson, LayoutError, parseLayout, readLayout, text, type Layout } from './layout.js';
 
 export class LayoutConflictError extends Error {}
 
-/** Vorlage des Profils; eine alte `buttons`-Liste aus der Config ersetzt sie. Fehler werden geworfen. */
-export function loadTemplate(moduleDir: string, profile: ProfileId, legacyButtons: unknown): Layout {
+/** Vorlage für „Standard“, für alle Profile gleich; eine alte `buttons`-Liste aus der Config ersetzt sie. Fehler werden geworfen. */
+export function loadTemplate(moduleDir: string, legacyButtons: unknown): Layout {
   if (legacyButtons !== undefined) return readLayout({ version: 1, groups: [{ id: 'main', label: 'Knöpfe', code: 'KN', buttons: legacyButtons }] });
-  return readLayout(JSON.parse(readFileSync(join(moduleDir, 'data', 'layouts', `${profile}.json`), 'utf8')));
+  return readLayout(JSON.parse(readFileSync(join(moduleDir, 'data', 'layouts', 'standard.json'), 'utf8')));
 }
 
 /** Name eines eigenen Layouts, ohne Leerraum am Rand. */
