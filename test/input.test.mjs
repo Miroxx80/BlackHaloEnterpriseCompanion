@@ -247,7 +247,7 @@ async function withModule(broadcast, fn) {
     log: { debug() {}, info() {}, warn() {}, error: (...a) => errors.push(a.join(' ')) },
     services: { get: () => undefined, provide() {} },
     http: { get() {}, put() {}, patch() {}, delete() {}, post: keep },
-    ws: { on() {}, broadcast, clientCount: () => 0 },
+    ws: { on() {}, broadcast, clientCount: () => 0, onDisconnect() {} },
   });
   const press = async (id) => {
     let status = 200;
@@ -308,7 +308,7 @@ test('controls: Tippfehler in der Config -> Modul fällt aus, Meldung nennt den 
 });
 
 test('controls: Treiber "windows" außerhalb von Windows -> klare Meldung', { skip: process.platform === 'win32' }, async () => {
-  const app = await startApp({ overrides: { ...LOCAL, modules: { controls: { enabled: true, driver: 'windows' } } }, ...tmpPaths() });
+  const app = await startApp({ overrides: { ...LOCAL, modules: { controls: { enabled: true, driver: 'windows' } } }, services: { 'controls.keysDriver': undefined }, ...tmpPaths() });
   try {
     const mods = await (await fetch(`http://127.0.0.1:${app.port}/api/modules`)).json();
     assert.match(mods.modules.find((m) => m.id === 'controls').error, /nur unter Windows/);

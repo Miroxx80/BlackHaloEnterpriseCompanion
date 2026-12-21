@@ -81,7 +81,7 @@ function placeAll(layout, width, telemetry, cap) {
     const buttons = flow(folder.buttons, w - FOLDER.left - FOLDER.right, cap);
     putInColumn({ ...folder, buttons }, folderMin(buttons).h);
   }
-  const loose = layout.items.filter((i) => i.type === 'button');
+  const loose = layout.items.filter((i) => i.type === 'button' || i.type === 'gauge');
   if (loose.length) {
     const top = below();
     flow(loose, width, cap).forEach((b) => put(b, { y: top + b.y }));
@@ -120,7 +120,7 @@ function stackItems(layout, telemetry) {
   const ordered = (list) => (isPlaced(layout) ? [...list].sort(byPosition) : list);
   const isWide = (button) => buttonSize(button).w >= WIDE_FROM;
   return ordered(visibleItems(layout, telemetry)).map((item) => {
-    if (item.type === 'button') return { item, wide: isWide(item) };
+    if (item.type === 'button' || item.type === 'gauge') return { item, wide: isWide(item) };
     if (item.type === 'panel') return { item, wide: true };
     return { item, wide: true, buttons: ordered(item.buttons).map((button) => ({ button, wide: isWide(button) })) };
   });

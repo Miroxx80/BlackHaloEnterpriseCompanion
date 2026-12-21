@@ -14,6 +14,9 @@ import { createWsHub, type RawSocket } from './ws.js';
 import { CORE_SETTINGS_SERVICE, type AppConfig, type ResolvedProfile } from './types.js';
 import { EXPERIMENTAL_SERVICE, type ExperimentalView } from './experimental.js';
 
+/** So lange haben Geräte beim Beenden Zeit, das Schließen ihres WebSockets zu bestätigen (ws selbst wartet 30 s). */
+const WS_CLOSE_MS = 1000;
+
 export interface BhApp {
   config: AppConfig;
   /** Tatsächlich genutzter Port (wichtig bei port: 0). */
@@ -116,7 +119,8 @@ export async function startApp(options: CreateAppOptions = {}): Promise<BhApp> {
   const coreWs = ws.forModule('core');
   const offExperimental = settings.experimental.onChange(() => coreWs.broadcast('experimental', experimental()));
 
-  const app = Fastify({ logger: false });
+  // Browser öffnen Verbindungen auf Vorrat. Ohne Anfrage gelten sie nicht als „idle“ und hielten das Beenden sonst auf
+  const app = Fastify({ logger: false, forceCloseConnections: true });
   await app.register(fastifyWebsocket, { options: { maxPayload: 64 * 1024 } });
 
   // Optionaler Zugriffsschutz: Token als Header "x-bh-token" oder Query "?token=".
@@ -175,7 +179,15 @@ export async function startApp(options: CreateAppOptions = {}): Promise<BhApp> {
     async stop() {
       offExperimental();
       await result.stopAll();
-      await app.close();
+      // Ein Handy im Standby bestätigt das Schließen nicht mehr: Verbindung dann hart trennen
+      const stuck = setTimeout(() => {
+        for (const client of app.websocketServer.clients) client.terminate();
+      }, WS_CLOSE_MS);
+      try {
+        await app.close();
+      } finally {
+        clearTimeout(stuck);
+      }
     },
   };
 }

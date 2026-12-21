@@ -1,0 +1,2 @@
+# Offizielle CIG-Proto unverändert halten (keine Zeilenend-Umwandlung)
+src/modules/controls/data/proto/** -text

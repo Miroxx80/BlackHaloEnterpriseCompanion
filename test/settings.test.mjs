@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import * as nodeModule from 'node:module';
 import { startApp } from './helpers/startApp.mjs';
 
 const opts = (dataRoot, extra = {}) => ({
@@ -67,9 +68,9 @@ test('Profil ptu: Werte kommen bei Controls an (Treiber keys -> läuft)', async 
     assert.equal(controls(mods).state, 'running');
     assert.equal(mods.profile.profile, 'ptu');
     const b = await (await fetch(`http://127.0.0.1:${app.port}/api/controls/layout`)).json();
-    // "keys" heißt unter Windows echter Tasten-Treiber, sonst Protokoll-Treiber. Hier wird nichts gedrückt.
-    assert.equal(b.driver, process.platform === 'win32' ? 'windows' : 'mock');
-    assert.equal(b.testMode, process.platform !== 'win32');
+    // Der Testhelfer ersetzt den Tasten-Treiber durch einen Mock
+    assert.equal(b.driver, 'tasten-mock');
+    assert.equal(b.testMode, false);
     assert.equal(b.profile, 'ptu');
     assert.equal(b.telemetry, 'off');
   });
@@ -217,7 +218,8 @@ test('REST: lesen, ändern, ungültige Eingaben abgelehnt, WS settings:changed',
       ['PATCH', '/profiles/ptu', { modules: { controls: { telemetry: { grpc: { port: 0 } } } } }],
       ['PATCH', '/profiles/ptu', { modules: { controls: { telemetry: { grpc: { port: 70000 } } } } }],
       ['PATCH', '/profiles/ptu', { modules: { controls: { telemetry: { grpc: { port: 'abc' } } } } }],
-      ['PATCH', '/profiles/live', { modules: { controls: { driver: 'game-action' } } }],
+      ['PATCH', '/profiles/live', { modules: { controls: { driver: 'windows' } } }],
+      ['PATCH', '/profiles/live', { modules: { controls: { telemetry: { grpc: { port: 0 } } } } }],
       ['PATCH', '/profiles/ptu', { modules: { controls: { telemetry: { source: 'mock' } } } }],
       ['PATCH', '/profiles/live', { modules: { dev: { enabled: true } } }],
       ['PATCH', '/profiles/live', { modules: { controls: { enabled: true } } }],
@@ -436,4 +438,93 @@ test('bootId: stabil innerhalb eines Starts, neu bei jedem Start', async () => {
   await withApp(opts(dataRoot), async (app) => {
     assert.notEqual((await (await send(app, 'GET', '')).json()).bootId, first);
   });
+});
+
+test('REST: Telemetrie-Passphrase nie in GET/PATCH/WS, nur passphraseSet; Löschen geht', async () => {
+  const dataRoot = newRoot();
+  const SECRET = 'pilot-vanguard-missile';
+  const pass = (grpc) => ({ modules: { controls: { telemetry: { grpc } } } });
+  for (const id of ['live', 'ptu']) {
+    const grpcOf = (v) => v.profiles.find((p) => p.id === id).modules.controls.telemetry.grpc;
+    await withApp(opts(dataRoot), async (app) => {
+      const ws = await openWs(app.port);
+      await ws.next('core:hello');
+      const res = await send(app, 'PATCH', `/profiles/${id}`, pass({ passphrase: SECRET }));
+      assert.equal(res.status, 200);
+      const text = await res.text();
+      assert.equal(text.includes(SECRET), false, 'PATCH-Antwort ohne Wert');
+      assert.equal(grpcOf(JSON.parse(text)).passphraseSet, true);
+      const msg = await ws.next('settings:changed');
+      assert.equal(JSON.stringify(msg).includes(SECRET), false, 'WS ohne Wert');
+      ws.close();
+
+      const got = await (await send(app, 'GET', '')).text();
+      assert.equal(got.includes(SECRET), false, 'GET ohne Wert');
+      assert.deepEqual(Object.keys(grpcOf(JSON.parse(got))).sort(), ['gameDir', 'passphraseAuto', 'passphraseSet', 'port']);
+      const file = join(dataRoot, 'core', 'settings.json');
+      assert.equal(JSON.parse(readFileSync(file, 'utf8')).profiles[id].modules.controls.telemetry.grpc.passphrase, SECRET, 'gespeichert in settings.json');
+
+      // ungültig: 400, Meldung ohne den Wert, Datei unverändert
+      const before = readFileSync(file, 'utf8');
+      for (const v of [' geheim-rand', 'x'.repeat(129), 'geheim-ümlaut', 5]) {
+        const r = await send(app, 'PATCH', `/profiles/${id}`, pass({ passphrase: v }));
+        assert.equal(r.status, 400, JSON.stringify(v));
+        const body = await r.text();
+        assert.equal(body.includes('geheim'), false, 'Wert nicht in der Fehlermeldung');
+        assert.equal(readFileSync(file, 'utf8'), before);
+      }
+
+      const del = await (await send(app, 'PATCH', `/profiles/${id}`, pass({ passphrase: null }))).json();
+      assert.equal(grpcOf(del).passphraseSet, false);
+      assert.equal(readFileSync(file, 'utf8').includes(SECRET), false, 'gelöscht');
+    });
+  }
+});
+
+// ---- Seite „Einstellungen“ ohne Browser: /ui.js durch einfache Objekte ersetzt ----
+const { registerHooks } = nodeModule; // fehlt in älteren Node-Versionen
+const FAKE_UI = `data:text/javascript,${encodeURIComponent(`
+  export const el = (tag, attrs, ...children) => ({
+    tag, attrs: attrs ?? {}, children: children.flat(Infinity), classList: { add() {} }, addEventListener() {},
+    append(...c) { this.children.push(...c); }, replaceChildren(...c) { this.children = c.flat(Infinity); }, contains: () => false,
+  });
+  export const panel = (_head, ...children) => el('section', {}, ...children);
+  export const pageHead = () => el('header');
+  export const notice = (_tone, text) => el('p', {}, text);
+`)}`;
+
+test('Seite: Port, Passphrase, Auto-Lesen und Spielordner bei Telemetrie gRPC oder Treiber Spielaktion', { skip: registerHooks ? false : 'node:module ohne registerHooks' }, async () => {
+  registerHooks({ resolve: (specifier, context, next) => (specifier === '/ui.js' ? { url: FAKE_UI, shortCircuit: true } : next(specifier, context)) });
+  const { mount } = await import('../dist/modules/settings/ui/index.js');
+  const { el } = await import(FAKE_UI);
+  let data;
+  await withApp(opts(newRoot()), async (app) => { data = await (await fetch(`http://127.0.0.1:${app.port}/api/settings`)).json(); });
+
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', { value: { getElementById: () => null, head: el('head'), activeElement: null }, configurable: true, writable: true });
+  const walk = (n) => (n && typeof n === 'object' ? [n, ...n.children.flatMap(walk)] : [n]);
+  try {
+    for (const [source, driver, shown] of [['grpc', 'keys', true], ['grpc', 'game-action', true], ['off', 'game-action', true], ['off', 'keys', false]]) {
+      const view = structuredClone(data);
+      for (const p of view.profiles) {
+        p.modules.controls.driver = driver;
+        p.modules.controls.telemetry.source = source;
+      }
+      const root = el('main');
+      const unmount = mount(root, { get: async () => view, on() {} });
+      await new Promise((r) => setImmediate(r));
+      const nodes = walk(root);
+      const labels = nodes.map((n) => n?.attrs?.['aria-label']);
+      assert.ok(labels.includes('Treiber PTU'), 'Seite gezeichnet');
+      for (const name of ['PU (LIVE)', 'PTU']) {
+        for (const label of ['Port', 'Telemetrie-Passphrase', 'Passphrase automatisch lesen', 'Spielordner']) {
+          assert.equal(labels.includes(`${label} ${name}`), shown, `${label} ${name} bei ${source}/${driver}`);
+        }
+      }
+      assert.ok(nodes.includes('Fernbedienung: Buttons am Handy oder Tablet, die Befehle oder Tasten an Star Citizen senden.'));
+      unmount();
+    }
+  } finally {
+    before ? Object.defineProperty(globalThis, 'document', before) : delete globalThis.document;
+  }
 });

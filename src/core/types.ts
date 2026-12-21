@@ -45,6 +45,8 @@ export interface WsApi {
   /** Sendet "<modulId>:<name>" an alle verbundenen Clients. */
   broadcast(name: string, payload?: unknown): void;
   clientCount(): number;
+  /** Meldet jedes Verbindungsende, auch von Clients, die dem Modul nie etwas geschickt haben. */
+  onDisconnect(handler: (clientId: string) => void): void;
 }
 
 export interface EventBus {
@@ -129,10 +131,36 @@ export type ControlsDriver = 'game-action' | 'keys';
 export type TelemetrySourceKind = 'off' | 'grpc';
 /** Standard-Port der gRPC-Telemetrie im Spiel (einzige Stelle für diesen Wert). */
 export const DEFAULT_GRPC_PORT = 2942;
-export type TelemetryStatus = 'off' | 'searching' | 'connected' | 'idle' | 'error';
+/** idle: seit 2 s kein Bild; stale: Bilder kommen, aber die Bildnummer steht seit 5 s (nur im Spiel ohne Menü). */
+export type TelemetryStatus = 'off' | 'searching' | 'connected' | 'idle' | 'stale' | 'error';
+/** gRPC-Telemetrie eines Profils, wie sie gilt (Standardwerte mit Nutzerwerten überlagert). */
+export interface GrpcSettings {
+  port: number;
+  /** Eigene Telemetrie-Passphrase (im Spiel unter Optionen > Comms). Geheim: nie in API-Antworten oder Logs. */
+  passphrase?: string;
+  /** Passphrase automatisch aus dem Spielprofil lesen, wenn eine eigene fehlt oder das Spiel sie ablehnt. */
+  passphraseAuto: boolean;
+  /**
+   * Vom Nutzer gesetzter Ordner des Spielkanals (z. B. ...\StarCitizen\LIVE), darunter
+   * USER\Client\<id>\Profiles\default\attributes.xml. Fehlt er, sucht ihn das Tool selbst.
+   */
+  gameDir?: string;
+}
 export interface TelemetrySettings {
   source: TelemetrySourceKind;
-  grpc?: { port: number };
+  grpc?: GrpcSettings;
+}
+/** gRPC-Telemetrie für die API: statt der Passphrase nur, ob eine gesetzt ist. */
+export interface GrpcSettingsView {
+  port: number;
+  passphraseSet: boolean;
+  passphraseAuto: boolean;
+  /** null: automatisch suchen. */
+  gameDir: string | null;
+}
+export interface TelemetrySettingsView {
+  source: TelemetrySourceKind;
+  grpc?: GrpcSettingsView;
 }
 export type ShipSizeClass = 'snub' | 'small' | 'medium' | 'large' | 'capital';
 /** Erkanntes Schiff samt Bild (eigener Umriss je Größenklasse oder Bild aus data/ships/index.json). */
@@ -142,6 +170,13 @@ export interface TelemetrySnapshot {
   source: TelemetrySourceKind;
   status: TelemetryStatus;
   reason?: string;
+  /** Hinweis zusätzlich zum Status, z. B. welcher Schalter für Befehle im Spiel fehlt. */
+  notice?: string;
+  /**
+   * Persönliche Werte (Kontostand, CrimeStat, Auftrag): true = freigegeben, false = gesperrt, weil kein Gerät sie gerade zeigt;
+   * fehlt = freigegeben, aber ohne Verbindung noch unbekannt, oder Telemetrie aus.
+   */
+  personalAvailable?: boolean;
   /** Normfelder aus controls/telemetry/model.ts, fehlend = unbekannt. */
   state: Record<string, unknown>;
   /** Alter des letzten Frames beim Erstellen der Nachricht. */
@@ -164,7 +199,7 @@ export interface ControlsTelemetryService {
 export const CONTROLS_TELEMETRY_SERVICE = 'controls.telemetry';
 /** Controls je Profil: Treiber und Telemetrie. An/aus ist allgemein (GeneralSettings.modules.controls). */
 export interface ControlsProfile {
-  driver?: ControlsDriver;
+  driver: ControlsDriver;
   telemetry: TelemetrySettings;
 }
 export interface ProfileSettings {
@@ -194,19 +229,21 @@ export interface SettingsFile {
 export interface ResolvedProfile {
   profile: ProfileId;
   label: string;
+  /** Spielversion des Kanals (z. B. "5.0"), nicht der Stand der mitgelieferten Spieldaten. */
   dataVersion: string;
   languagePack: LanguagePack;
 }
 export interface ProfileView {
   id: ProfileId;
   label: string;
+  /** Wie ResolvedProfile.dataVersion. */
   dataVersion: string;
   languagePack: LanguagePack;
   languagePacks: LanguagePack[];
   drivers: ControlsDriver[];
   telemetrySources: TelemetrySourceKind[];
   modules: {
-    controls: { driver: ControlsDriver; telemetry: TelemetrySettings };
+    controls: { driver: ControlsDriver; telemetry: TelemetrySettingsView };
   };
 }
 /** Ein Modul-Schalter, wie er gilt: local.json ("local") vor settings.json ("settings"). */
@@ -228,7 +265,13 @@ export interface SettingsView {
 }
 export interface ProfilePatch {
   languagePack?: unknown;
-  modules?: { controls?: { driver?: unknown; telemetry?: { source?: unknown; grpc?: { port?: unknown } } } };
+  modules?: {
+    controls?: {
+      driver?: unknown;
+      /** grpc.passphrase: Text setzt, null oder "" löscht. grpc.gameDir: null oder "" heißt automatisch suchen. */
+      telemetry?: { source?: unknown; grpc?: { port?: unknown; passphrase?: unknown; passphraseAuto?: unknown; gameDir?: unknown } };
+    };
+  };
 }
 export interface GeneralPatch {
   modules?: Record<string, { enabled?: unknown }>;

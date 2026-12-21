@@ -21,6 +21,18 @@ src/modules/navigation/data/dataset.json), which belong to their authors,
 and the npm packages (see their package licences). Star Citizen game data
 and screenshots belong to Cloud Imperium Games.
 
+Drittkomponenten / Third-party components:
+- src/modules/controls/data/proto/ (Star Citizen telemetry schema
+  sc.game.telemetry.v1, api.proto and types.proto from the official
+  Star Citizen SDK, github.com/cig-oss/starcitizen-sdk, unmodified):
+  Copyright Cloud Imperium Games. These files are NOT covered by the
+  "All rights reserved" notice above; they are licensed under the Star
+  Citizen Developer Terms and Licence (LicenseRef-StarCitizen-Developer-
+  Terms), see src/modules/controls/data/proto/sc/game/telemetry/v1/LICENSE,
+  NOTICE, TRADEMARKS.md and QUELLEN.md (source, version, commit).
+  This project is unofficial and independent. It is neither endorsed nor
+  supported by Roberts Space Industries or Cloud Imperium Games.
+
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM,
 DAMAGES OR OTHER LIABILITY ARISING FROM THE USE OF THE SOFTWARE.

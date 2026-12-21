@@ -140,7 +140,7 @@ test('gesperrte Variante in der Config -> Start scheitert mit Buttonname; Treibe
 test('gRPC UNIMPLEMENTED -> 409 mit user.cfg-Hinweis, andere Codes -> 409 mit Code', async () => {
   const mk = (code) => createGameActionDriver({
     log: silentLog, refreshMs: 100000,
-    transport: { list: async () => [], trigger: async () => { throw Object.assign(new Error(`${code} X`), { code }); }, close() {} },
+    transport: { list: async () => [{ name: 'v_lights', holdable: false }], trigger: async () => { throw Object.assign(new Error(`${code} X`), { code }); }, close() {} },
   });
   const d1 = mk(12);
   await assert.rejects(d1.press(parseCombo('y'), undefined, 'v_lights'), (e) => e instanceof ActionError && e.status === 409 && /user\.cfg/.test(e.message) && /telemetry\.enabled/.test(e.message));

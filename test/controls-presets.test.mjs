@@ -9,10 +9,13 @@ import { startApp } from './helpers/startApp.mjs';
 import { startFakeGame, copyProto } from './helpers/fakeGame.mjs';
 import { createPresetStore, loadTemplates } from '../dist/modules/controls/presetStore.js';
 import { allButtons, layoutToJson, parseLayout, readLayout } from '../dist/modules/controls/layout.js';
+import { isBlockedAction } from '../dist/modules/controls/input/blocklist.js';
 import { hasIcon } from '../web/icons.js';
 
 const STANDARD = { id: 'standard', name: 'Standard' };
 const TEMPLATES = ['kampf', 'mining', 'salvage'];
+/** Dazu das Deck (Version 3, Inhalt in controls-deck-template.test.mjs). */
+const ALL_TEMPLATES = ['deck', ...TEMPLATES];
 /** Immer dieselbe Knopf-ID, damit nur das Layout über die Taste entscheidet. */
 const L = (key, more = {}) => ({ version: 2, items: [{ type: 'button', id: 'a', label: 'A', ...more, key }] });
 const json = (file) => JSON.parse(readFileSync(file, 'utf8'));
@@ -443,52 +446,146 @@ test('game-action: Verfügbarkeit und Aktion gelten je Layout, Änderungen gehen
   }
 });
 
-// ---- Mitgelieferte Vorlagen ----
-const TEMPLATE_DIR = 'src/modules/controls/data/templates/live';
-const templateFile = (id) => json(`${TEMPLATE_DIR}/${id}.json`);
+test('Gespeicherte Layouts beider Profile gelten weiter und bleiben beim Start bytegleich, auch mit alten IDs aus den früheren Vorlagen', async () => {
+  const root = newRoot();
+  const dir = join(root, 'controls');
+  const old = (key) => `{"version":2, "items":[{"type":"button","id":"power-weapons","label":"Energie Waffen +","key":"${key}"}]}\r\n`;
+  const files = {
+    'layout-live.json': readFileSync('test/fixtures/controls/layout-v1.json', 'utf8'), 'layout-live.json.bak': old('f9'), 'layout-ptu.json': old('f6'),
+    'presets-live/aaaaaaaa.json': old('f5').replace('{', '{"name":"Alt", '), 'presets-ptu/bbbbbbbb.json': old('f7').replace('{', '{"name":"Alt", '),
+  };
+  for (const d of ['presets-live', 'presets-ptu']) mkdirSync(join(dir, d), { recursive: true });
+  for (const [f, text] of Object.entries(files)) writeFileSync(join(dir, f), text);
+  const before = snapshot(dir);
+  for (const [profile, id, key, folders] of [['live', 'aaaaaaaa', 'f5', 5], ['ptu', 'bbbbbbbb', 'f7', 0]]) {
+    await withApp(async ({ api, pressed }) => {
+      const { body } = await api('GET', '/layout');
+      assert.deepEqual([body.profile, body.layout.items.filter((i) => i.type === 'folder').length], [profile, folders]);
+      assert.equal((await api('POST', `/press/power-weapons?preset=${id}`)).status, 200);
+      assert.deepEqual(pressed(), [key]);
+    }, { root, profile });
+    assert.deepEqual(snapshot(dir), before, profile);
+  }
+});
 
-test('Vorlagen LIVE: gültig, jeder Knopf mit Taste und vorhandenem Symbol, keine Plätze, eindeutige Namen', () => {
-  assert.deepEqual(readdirSync(TEMPLATE_DIR).sort(), TEMPLATES.map((t) => `${t}.json`));
-  for (const id of TEMPLATES) {
-    const { name, ...layout } = templateFile(id);
+// ---- Mitgelieferte Vorlagen ----
+const TEMPLATE_DIR = 'src/modules/controls/data/templates';
+const STANDARD_FILE = 'src/modules/controls/data/layouts/standard.json';
+const templateFile = (id) => json(`${TEMPLATE_DIR}/${id}.json`);
+/** Knöpfe ohne offizielle Spiel-Aktion: Sie senden auch beim Treiber game-action ihre Taste. */
+const KEY_BUTTONS = {
+  standard: ['auto-land', 'exit-seat', 'decoy'],
+  kampf: ['next-hostile', 'next-attacker', 'target-in-view', 'pin-target', 'lock-pin', 'unlock-target', 'decoy', 'noise', 'missile-mode',
+    'energy-weapons', 'energy-engines', 'energy-shields', 'energy-reset'],
+  mining: ['laser-level'],
+  salvage: ['beam-left', 'beam-right', 'fracture', 'disintegrate'],
+};
+/** Alle mitgelieferten Layouts ohne Namen: Standard und die Vorlagen. */
+const shipped = () => Object.entries({ standard: json(STANDARD_FILE), ...Object.fromEntries(TEMPLATES.map((t) => [t, templateFile(t)])) })
+  .map(([id, { name, ...layout }]) => [id, layout]);
+
+test('Vorlagen über die API: LIVE und PTU liefern dieselben (Standard und vier weitere), jede lässt sich anlegen', async () => {
+  for (const profile of ['live', 'ptu']) {
+    await withApp(async ({ api, create }) => {
+      const shown = (await api('GET', '/layout')).body;
+      assert.deepEqual([shown.profile, shown.layout], [profile, json(STANDARD_FILE)]);
+      const { status, body } = await api('GET', '/layouts/templates');
+      assert.equal(status, 200);
+      assert.deepEqual(body.templates, ALL_TEMPLATES.map((id) => {
+        const { name, ...layout } = templateFile(id);
+        return { id, name, layout };
+      }), profile);
+      for (const { name, layout } of body.templates) assert.deepEqual((await create(name, layout)).layout, layout, `${profile}/${name}`);
+    }, { profile });
+  }
+});
+
+test('Vorlagen liegen nicht je Profil, auch nicht im Build', () => {
+  for (const base of ['src', 'dist']) {
+    assert.deepEqual(readdirSync(`${base}/modules/controls/data/layouts`), ['standard.json'], base);
+    assert.deepEqual(readdirSync(`${base}/modules/controls/data/templates`).sort(), ALL_TEMPLATES.map((t) => `${t}.json`), base);
+  }
+});
+
+// ---- Offizielle Spiel-Aktionen ----
+/** Namen aus actions.toml von cig-oss/sc-stardeck-plugin. */
+const OFFICIAL_FILE = json('test/fixtures/controls/official-actions.json');
+const OFFICIAL = new Set(OFFICIAL_FILE.actions);
+/** Gesperrt über die Sperrliste hinaus: Fracht abwerfen ist unwiderruflich. */
+const isForbidden = (action) => isBlockedAction(action) || action === 'v_jettison_volatile_cargo';
+
+test('Fixture offizielle Aktionen: plausibel und enthält die Gesperrten (sonst prüft der Test unten nichts)', () => {
+  assert.ok(OFFICIAL.size > 100);
+  for (const a of ['v_lights', 'v_eject', 'v_self_destruct', 'v_jettison_volatile_cargo']) assert.ok(OFFICIAL.has(a), a);
+  assert.equal(isForbidden('v_jettison_volatile_cargo'), true);
+  for (const a of OFFICIAL_FILE.holdable) assert.ok(OFFICIAL.has(a), a);
+  assert.ok(OFFICIAL_FILE.holdable.includes('v_invoke_ping'));
+  assert.equal(OFFICIAL_FILE.holdable.includes('v_master_mode_cycle'), false);
+});
+
+test('Mitgelieferte Layouts: gültig, Aktion offiziell und nicht gesperrt, jeder Knopf mit Taste und Symbol, IDs und Namen eindeutig', () => {
+  for (const [id, layout] of shipped()) {
+    assert.equal(layout.version, 2, id);
     assert.deepEqual(layoutToJson(parseLayout(layout)), layout, `${id}: wird unverändert übernommen`);
     const buttons = allButtons(readLayout(layout));
     assert.ok(buttons.length > 0);
     for (const b of buttons) {
       assert.ok(b.combo?.keys.length, `${id}/${b.id}: keine Taste`);
       assert.ok(b.icon && hasIcon(b.icon), `${id}/${b.id}: Symbol ${b.icon}`);
+      if (b.action === undefined) continue;
+      assert.ok(OFFICIAL.has(b.action), `${id}/${b.id}: Aktion ${b.action} ist nicht offiziell`);
+      assert.equal(isForbidden(b.action), false, `${id}/${b.id}: Aktion ${b.action} gesperrt`);
     }
+    assert.deepEqual(buttons.filter((b) => !b.action).map((b) => b.id), KEY_BUTTONS[id], `${id}: Knöpfe, die ihre Taste senden`);
     for (const item of layout.items.flatMap((i) => [i, ...(i.buttons ?? [])])) {
       for (const k of ['x', 'y', 'w', 'h']) assert.equal(k in item, false, `${id}/${item.id}: ${k}`);
     }
     for (const what of ['id', 'label']) assert.equal(new Set(buttons.map((b) => b[what])).size, buttons.length, `${id}: ${what} doppelt`);
-    assert.equal(new Set(buttons.map((b) => b.combo.spec)).size, buttons.length, `${id}: Taste doppelt`);
+    // Im Standard teilen sich Fahrwerk/Auto-Landung (tippen/halten) und Mining-/Salvage-Modus eine Taste
+    if (id !== 'standard') assert.equal(new Set(buttons.map((b) => b.combo.spec)).size, buttons.length, `${id}: Taste doppelt`);
   }
-  const names = ['standard', ...TEMPLATES.map((t) => templateFile(t).name.toLowerCase())];
+  const names = ['standard', ...ALL_TEMPLATES.map((t) => templateFile(t).name.toLowerCase())];
   assert.equal(new Set(names).size, names.length);
 });
 
-test('Vorlagen über die API: LIVE liefert alle drei, jede lässt sich anlegen; PTU liefert keine', async () => {
-  await withApp(async ({ api, create }) => {
-    const { status, body } = await api('GET', '/layouts/templates');
-    assert.equal(status, 200);
-    assert.deepEqual(body.templates, TEMPLATES.map((id) => {
-      const { name, ...layout } = templateFile(id);
-      return { id, name, layout };
-    }));
-    for (const { name, layout } of body.templates) assert.deepEqual((await create(name, layout)).layout, layout);
-  });
-  await withApp(async ({ api }) => assert.deepEqual(await api('GET', '/layouts/templates'), { status: 200, body: { templates: [] } }), { profile: 'ptu' });
+test('Mitgelieferte Layouts: gleiche ID heißt überall dieselbe Taste und dieselbe Beschriftung', () => {
+  const seen = new Map();
+  for (const [id, layout] of shipped()) {
+    for (const b of allButtons(readLayout(layout))) {
+      const what = `${b.label} ${b.combo.spec}`;
+      assert.equal(seen.get(b.id) ?? what, what, `${id}/${b.id}`);
+      seen.set(b.id, what);
+    }
+  }
 });
 
 test('loadTemplates: nach Dateiname sortiert, ungültige werden mit Warnung übersprungen', () => {
   const root = newRoot();
-  const dir = join(root, 'data', 'templates', 'live');
+  const dir = join(root, 'data', 'templates');
   mkdirSync(dir, { recursive: true });
   const files = { '2-b.json': JSON.stringify({ name: 'B', ...L('b') }), '1-a.json': JSON.stringify({ name: 'A', ...L('a') }), '0.json': '{', '3.json': JSON.stringify(L('c')), 'x.txt': '' };
   for (const [f, text] of Object.entries(files)) writeFileSync(join(dir, f), text);
   const warns = [];
-  assert.deepEqual(loadTemplates(root, 'live', { warn: (m) => warns.push(m) }), [{ id: '1-a', name: 'A', layout: L('a') }, { id: '2-b', name: 'B', layout: L('b') }]);
+  assert.deepEqual(loadTemplates(root, { warn: (m) => warns.push(m) }), [{ id: '1-a', name: 'A', layout: L('a') }, { id: '2-b', name: 'B', layout: L('b') }]);
   assert.deepEqual(warns.map((w) => /(\d)\.json ist ungültig/.exec(w)?.[1]), ['0', '3']);
-  assert.deepEqual(loadTemplates(root, 'ptu', {}), []);
+  assert.deepEqual(loadTemplates(newRoot(), {}), []);
+});
+
+test('Zustandsfelder an den Knöpfen (Standard und Vorlagen) aus der Telemetrie', () => {
+  const states = (layout) => Object.fromEntries(allButtons(readLayout(layout)).filter((b) => b.state).map((b) => [b.id, b.state]));
+  const std = states(json(STANDARD_FILE));
+  assert.equal(std.decoupled, 'vehicle.ifcs.decoupled');
+  assert.equal(std.engines, 'vehicle.power.engines');
+  assert.equal(std.cruise, 'vehicle.ifcs.cruise');
+  for (const id of ['scan-mode', 'mining-mode', 'salvage-mode']) assert.equal(std[id], 'actor.operatorMode', id);
+  const tpl = (id) => { const { name, ...layout } = templateFile(id); return states(layout); };
+  const kampf = tpl('kampf');
+  assert.equal(kampf['power-weapons'], 'vehicle.power.weapons');
+  assert.equal(kampf['power-shields'], 'vehicle.power.shields');
+  assert.equal(kampf['power-engines'], 'vehicle.power.engines');
+  assert.equal(kampf.gimbal, 'weapons.gimbalsLocked');
+  for (const id of TEMPLATES) assert.equal(tpl(id).decoupled, 'vehicle.ifcs.decoupled', id);
+  assert.equal(tpl('mining')['mining-mode'], 'actor.operatorMode');
+  assert.equal(tpl('salvage')['salvage-mode'], 'actor.operatorMode');
+  assert.equal(tpl('salvage').gimbal, undefined, 'Salvage-Gimbal ist kein Waffen-Gimbal');
 });

@@ -10,15 +10,16 @@ export const LIMITS = {
   button: { minW: 80, minH: 60, maxW: 800, maxH: 600 },
   folder: { minW: 200, minH: 140, maxW: 4000, maxH: 4000 },
   panel: { minW: 200, minH: 120, maxW: 4000, maxH: 2000 },
-  folders: 12, perFolder: 24, loose: 48, area: 10000,
+  gauge: { minW: 80, minH: 60, maxW: 800, maxH: 400 },
+  folders: 12, perFolder: 24, loose: 48, gauges: 24, area: 10000,
 };
 export const FOLDER = { left: 15, top: 65, right: 15, bottom: 15, head: 50 };
 export const SIZES = {
-  button: { w: 160, h: 130 }, guarded: { w: 330, h: 270 }, folder: { w: 360, h: 210 },
-  log: { w: 300, h: 210 }, instruments: { h: 310 }, ship: { h: 450 },
+  button: { w: 160, h: 130 }, guarded: { w: 330, h: 270 }, folder: { w: 360, h: 210 }, gauge: { w: 160, h: 100 },
+  log: { w: 300, h: 210 }, instruments: { h: 310 }, ship: { h: 450 }, warnings: { h: 170 },
 };
 /** Panels, die nur mit Telemetrie gezeigt werden. */
-export const TELEMETRY_PANELS = ['instruments', 'ship'];
+export const TELEMETRY_PANELS = ['instruments', 'ship', 'warnings'];
 
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 /** Reihenfolge von oben nach unten, dann von links nach rechts. */
@@ -86,8 +87,9 @@ export function folderMin(buttons) {
   };
 }
 
+/** Auch für Anzeigen (type 'gauge'): Sie liegen wie lose Knöpfe auf der Fläche. */
 export function buttonSize(button) {
-  const standard = button.guarded ? SIZES.guarded : SIZES.button;
+  const standard = button.type === 'gauge' ? SIZES.gauge : button.guarded ? SIZES.guarded : SIZES.button;
   return { w: button.w ?? standard.w, h: button.h ?? standard.h };
 }
 

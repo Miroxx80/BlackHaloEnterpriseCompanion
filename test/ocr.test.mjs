@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
-import { startApp } from './helpers/startApp.mjs';
+import { pretendGameInFront, startApp } from './helpers/startApp.mjs';
 import { loadScreen, crop, textColor, blockArtifacts } from '../dist/modules/mining/ocr/image.js';
 import { PROSPECTOR_1080 } from '../dist/modules/mining/ocr/layout.js';
 import { cleanNumber, impossibleLeadingZero, leadingZeroAsEight, matchOre, resolvePercents, zeroEightVariants, massScuPlausible } from '../dist/modules/mining/ocr/parse.js';
@@ -21,6 +21,9 @@ import { buildLexicon, ctcLogLik, differByOne1, digitNeighbours, freeCovers, LEX
 import { findPin } from '../dist/modules/mining/ocr/pin.js';
 import { layoutValue, loadTagFont, locateTag, RATIO_TIE, readTag, trainTagFont } from '../dist/modules/mining/ocr/tagfont.js';
 import { knownSignatures, matchSignature } from '../dist/modules/mining/signature.js';
+
+// Mining liest nur, wenn das Spiel vorn ist; im Test immer, egal welches Fenster gerade vorn ist
+await pretendGameInFront();
 
 const fixture = (p) => readFileSync(new URL(`./fixtures/${p}`, import.meta.url));
 const data = JSON.parse(readFileSync(new URL('../src/modules/mining/data/dataset.json', import.meta.url), 'utf8'));

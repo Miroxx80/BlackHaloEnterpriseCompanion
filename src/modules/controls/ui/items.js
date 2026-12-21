@@ -175,6 +175,30 @@ export function styleFolderButtons(layout, folderId, style) {
   return next;
 }
 
+/** Anzeige (gauge) anlegen: nur auf der Fläche, nie im Ordner. */
+export function addGauge(layout, { id, label, field, style }, size, ctx) {
+  return insert(layout, gaugeItem({ id, label, field, style }), null, size ?? SIZES.gauge, ctx);
+}
+
+/** Inhalt einer Anzeige ersetzen, Platz bleibt; size null lässt auch die Größe. */
+export function updateGauge(layout, { id, label, field, style }, size, ctx) {
+  const ref = { type: 'gauge', id };
+  const found = find(layout, ref);
+  if (!found) return structuredClone(layout);
+  const next = structuredClone(layout);
+  const list = next.items;
+  const at = list.findIndex((i) => i.type === 'gauge' && i.id === id);
+  list[at] = { ...gaugeItem({ id, label, field, style }), ...boxOf(list[at]) };
+  return size ? setBox(next, ref, { ...boxOf(found.item), ...size }, ctx) : next;
+}
+
+/** Ohne Stil gilt "number", gespeichert wird dann nichts. */
+const gaugeItem = ({ id, label, field, style }) => {
+  const item = { type: 'gauge', id, label, field };
+  if (style && style !== 'number') item.style = style;
+  return item;
+};
+
 export function addPanel(layout, id, ctx) {
   if (find(layout, { type: 'panel', id })) return structuredClone(layout);
   // Am Handy ist ctx.width kein echtes Maß: Ein Panel über 4000 px machte das Layout am PC unbrauchbar klein.
@@ -213,6 +237,7 @@ export function limitError(layout, { width, telemetry }) {
   if (folders.length > LIMITS.folders) return `Höchstens ${LIMITS.folders} Ordner möglich.`;
   if (folders.some((f) => f.buttons.length > LIMITS.perFolder)) return `Höchstens ${LIMITS.perFolder} Knöpfe je Ordner möglich.`;
   if (items.filter((i) => i.type === 'button').length > LIMITS.loose) return `Höchstens ${LIMITS.loose} Knöpfe ohne Ordner möglich.`;
+  if (items.filter((i) => i.type === 'gauge').length > LIMITS.gauges) return `Höchstens ${LIMITS.gauges} Anzeigen möglich.`;
   if (!isPlaced(layout)) return null;
   if (folders.some((f) => f.w > maxW || f.h > maxH)) return `Ein Ordner darf höchstens ${maxW} px breit und hoch sein.`;
   if (bounds(items).h > LIMITS.area) return `Unten ist kein Platz mehr (höchstens ${LIMITS.area} px).`;

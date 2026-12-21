@@ -1,6 +1,7 @@
-// Schema-Lader: liest die .proto-Dateien des Spiels aus dem Datenordner (wird nicht mitgeliefert).
+// Schema-Lader: nimmt die .proto-Dateien aus dem Datenordner (für neuere Patches), sonst die mitgelieferte offizielle Proto.
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 
@@ -23,6 +24,14 @@ export function findProtoFiles(protoDir: string): string[] {
   const out: string[] = [];
   walk(protoDir, '', out);
   return out.sort();
+}
+
+/** Mitgelieferte offizielle Proto des CIG-SDK (dist/modules/controls/data/proto, siehe QUELLEN.md dort). */
+export const BUNDLED_PROTO_DIR = fileURLToPath(new URL('../data/proto/', import.meta.url));
+
+/** Nutzer-Ordner, wenn er *.proto enthält (Überschreibung), sonst die mitgelieferte Proto. */
+export function resolveProtoDir(userDir: string, bundledDir: string = BUNDLED_PROTO_DIR): string {
+  return findProtoFiles(userDir).length > 0 ? userDir : bundledDir;
 }
 
 export function loadGameService(protoDir: string): grpc.ServiceClientConstructor {

@@ -66,7 +66,7 @@ Die Module bringen ihre Daten als `src/modules/<id>/data/dataset.json` mit. Erze
 - `node scripts/mining-data.mjs`: Mining (Laser, Module, Gadgets, Erze, Signaturen). Die Oberfläche holt den Datensatz über `GET /api/mining/data`; dort stehen auch `limits` (`powerBonus`, `maxParts`, `pctSum`: Grenzen, die die Oberfläche schon beim Tippen prüft, dieselben wie im Server, aus `calc.ts` und `scanState.ts`).
 - `node scripts/navigation-data.mjs`: Sprunghilfen (Orte in Stanton, Sternradius, Bänder des Aaron Halo). Das Skript prüft Namen, Quantum-Ziele und die Referenzroute ARC L1 -> CRU L4 gegen die Cornerstone-Karte und bricht bei Abweichungen ab. Die Monde von microTech liegen in scunpacked gespiegelt, das Skript korrigiert das.
 
-**Wichtig:** Passen die neuen Daten zu einer anderen Spielversion, `dataVersion` des Kanals LIVE (bzw. PTU) in `CHANNELS` in `src/core/settings.ts` mitziehen. Sonst zeigen Mining und Navigation den LIVE-Nutzern einen Hinweis, dass Daten und Profil nicht zusammenpassen.
+**Wichtig:** `dataVersion` in `CHANNELS` (`src/core/settings.ts`) ist die Spielversion des Kanals, nicht der Stand der Spieldaten. Sie ändert sich nur, wenn der Kanal eine neue Spielversion bekommt. Passt sie nicht zum Datenstand, zeigen Mining und Sprunghilfen einen Hinweis (`profileHints` in `web/profileHints.js`), zurzeit in beiden Profilen: Daten 4.10.3, Kanal 5.0. Das ist gewollt. `dataVersion` nie an den Datenstand anpassen, um den Hinweis loszuwerden; er verschwindet mit neuen Spieldaten.
 
 Referenzwerte für die Sprunghilfen: `test/fixtures/halo` (Abschrift der Cornerstone-Karten 3.16.1, siehe README dort).
 
@@ -132,10 +132,10 @@ Electron-Hauptprozess (main.ts)
 | Datei | Aufgabe |
 |---|---|
 | `moduleLoader.ts` | Findet Module, prüft sie, sortiert nach `dependsOn`, startet sie isoliert; `modules.<id>.enabled: false` = Status `disabled`, `setup()` läuft nicht (keine Routen, keine Oberfläche, nicht in der Navigation) |
-| `ws.ts` | WebSocket-Router mit Namensräumen pro Modul |
+| `ws.ts` | WebSocket-Router mit Namensräumen pro Modul. `ctx.ws.onDisconnect(fn)` meldet jedes Verbindungsende mit der Client-ID, auch von Clients, die dem Modul nie etwas geschickt haben |
 | `events.ts` | Event-Bus und Service-Registry für lose Kopplung zwischen Modulen |
 | `config.ts` | `config/default.json`, dann Einstellungen (Controls-Werte des Profils und allgemeine Modul-Schalter aus `data/core/settings.json`, nur Companion), dann `config/local.json`, dann Umgebungsvariablen, dann Overrides; `localModuleSwitches` liest Modul-Schalter aus `local.json`, `localExperimental` den Schalter `experimental.enabled` |
-| `settings.ts` | Zentrale Einstellungen mit Profilen LIVE/PTU (Service `core.settings`) und allgemeinen Werten für alle Profile: Modul-Schalter `general.modules.<id>.enabled` für jedes Modul außer `settings` (`SWITCHABLE_MODULES` in `types.ts`, Standard alle an außer `controls` und `dev`; `updateGeneral`, REST `PATCH /api/settings/general` mit `{ "modules": { "<id>": { "enabled": true } } }`, Neustart, wenn sich ein geltender Wert ändert). Je Profil nur Sprachpaket, Controls-Treiber und Telemetrie. Datei `version: 2`; eine Datei mit `version: 1` (bis 0.3.7) wird übernommen: Controls bekommt den Wert, der im aktiven Profil galt (Nutzerwert, sonst damaliger Standard LIVE aus/PTU an), Dev den aus `general.dev.enabled` bzw. je Profil. Dazu `general.experimental.enabled` (Standard aus, optional, deshalb weiter `version: 2`; `PATCH /api/settings/general` mit `{ "experimental": { "enabled": true } }`, kein Neustart). Die Datei speichert nur Nutzerwerte, Standardwerte stehen im Code |
+| `settings.ts` | Zentrale Einstellungen mit Profilen LIVE/PTU (Service `core.settings`) und allgemeinen Werten für alle Profile: Modul-Schalter `general.modules.<id>.enabled` für jedes Modul außer `settings` (`SWITCHABLE_MODULES` in `types.ts`, Standard alle an außer `controls` und `dev`; `updateGeneral`, REST `PATCH /api/settings/general` mit `{ "modules": { "<id>": { "enabled": true } } }`, Neustart, wenn sich ein geltender Wert ändert). Je Profil nur Sprachpaket, Controls-Treiber und Telemetrie, mit denselben Standardwerten für LIVE und PTU (`DEFAULT_PROFILE`; nur StarStrings ist auf LIVE beschränkt). Datei `version: 2`; eine Datei mit `version: 1` (bis 0.3.7) wird übernommen: Controls bekommt den Wert, der im aktiven Profil galt (Nutzerwert, sonst damaliger Standard LIVE aus/PTU an), Dev den aus `general.dev.enabled` bzw. je Profil. Dazu `general.experimental.enabled` (Standard aus, optional, deshalb weiter `version: 2`; `PATCH /api/settings/general` mit `{ "experimental": { "enabled": true } }`, kein Neustart). Die Datei speichert nur Nutzerwerte, Standardwerte stehen im Code |
 | `experimental.ts` | Registry der experimentellen Funktionen (`EXPERIMENTAL_FEATURES`) und Service `core.experimental`, siehe [Experimentelle Funktionen](#experimentelle-funktionen) |
 | `app.ts` | Server, Token-Schutz, statische Dateien; ignoriert `modules.settings.enabled: false` (Einstellungen nie abschaltbar) |
 | `runner.ts` | Hält die App und startet sie im selben Prozess neu (`npm start`: Profilwechsel); parallele Neustarts teilen sich einen |
@@ -158,7 +158,7 @@ Reihenfolge (spätere gewinnen, `src/core/config.ts`): `config/default.json` →
 | `security.token` | Zugangsschlüssel (Desktop-App: wird beim ersten Start erzeugt) |
 | `experimental.enabled` | legt den Schalter „Experimentelle Funktionen“ fest (nur `true`/`false`, sonst Warnung und ignoriert) |
 | `modules.<id>.enabled` | legt den Modul-Schalter fest (wie oben; `settings` lässt sich nicht abschalten) |
-| `modules.controls.*` | `buttons` (ersetzt die Vorlage, siehe [Layout](#layout-layoutts-layoutstorets)), `driver`, `telemetry.source`/`telemetry.grpc.host`/`telemetry.grpc.port`/`telemetry.uiHz` (1–20, Standard 5), `tapMs`, `comboGapMs`, `focusSettleMs`; `target.process` wird ignoriert |
+| `modules.controls.*` | `buttons` (ersetzt die Vorlage, siehe [Layout](#layout-layoutts-layoutstorets)), `driver`, `telemetry.source`/`telemetry.grpc.host`/`telemetry.grpc.port`/`telemetry.grpc.passphrase`/`telemetry.grpc.passphraseAuto`/`telemetry.grpc.gameDir`/`telemetry.uiHz` (1–20, Standard 5; `telemetry.passphrase` gilt nur, wenn `grpc.passphrase` fehlt), `tapMs`, `comboGapMs`, `focusSettleMs`; `target.process` wird ignoriert |
 | `modules.mining.*` | `ocr` (`false` = Texterkennung aus), `ocrEngine`, `blackHaloDir`, `gameProcess`, `signatureIntervalMs`, `signatureFastCapture`, `scanLiveCpuShare`, `scanLiveMode` (`sparsam`/`power`, Startwert ohne `scan-live.json`; `scanTimelineMaxLines` nur für Tests) |
 | `modules.dev.*` | Startwerte der Dev-Schalter (`saveOcrSamples`, `saveSignatureSamples`, `saveSignatureFrames`, `saveSignatureFramesDense`, `DEV_DEFAULTS`) |
 
@@ -171,7 +171,7 @@ Datenordner (`data/` bzw. `%APPDATA%\BlackHalo\data\`, je Modul `data/<id>/`):
 | `core/settings.json` | Profil, Optionen je Profil, Modul-Schalter, Experimentelle Funktionen (`version: 2`) |
 | `controls/layout-live.json`, `layout-ptu.json` | Controls-Layout „Standard“ je Profil (mit `.bak`, dazu `.v1` und `.kaputt`, siehe [Layout](#layout-layoutts-layoutstorets)) |
 | `controls/presets-live/<id>.json`, `presets-ptu/<id>.json` | eigene Controls-Layouts je Profil, mit Namen (Sicherungen wie oben, siehe [Mehrere Layouts](#mehrere-layouts-presetstorets)) |
-| `controls/proto/`, `controls/fieldmap.json` | Schema-Dateien des Spiels (legt der Nutzer ab), eigene Fieldmap (optional) |
+| `controls/proto/`, `controls/fieldmap.json` | eigene Schema-Dateien, nur als Überschreibung für neuere Patches (sonst gilt die mitgelieferte offizielle Proto), eigene Fieldmap (optional) |
 | `mining/loadouts.json`, `scan.json`, `ocr-engine.json`, `signature-location.json`, `scan-live.json` | Loadouts, aktueller Scan, gewählte Texterkennung, Ort fürs Live-Lesen, Leistung fürs Live lesen des Scans (`{ mode }`) |
 | `mining/ocr-samples/` (`confirmed/`, `witness/`), `signature-samples/`, `signature-frames/`, `signature-frames-dense/` | Dev-Beispiele (nur mit Dev-Modul und Schalter) |
 | `dev/settings.json` | Dev-Schalter |
@@ -184,7 +184,7 @@ Alle Pfade unter `/api/<modul>` (Token wie oben), WebSocket-Nachrichten `<modul>
 |---|---|---|
 | Kern | `GET /api/modules` (`role`, `version`, `profile`, `experimental`, `modules`) | `core:hello` (beim Verbinden, gleicher Inhalt), `core:experimental`, `core:error` |
 | `settings` | `GET /`, `PATCH /profiles/:id` (`languagePack`, `modules.controls.driver`/`telemetry`), `PATCH /general` (`modules`, `experimental`), `POST /active { profile }`; Antwort jeweils mit `restart` | `settings:changed` |
-| `controls` | `GET`/`PUT /layout?preset=<id>` (mit `rev`, 409 bei veraltetem Stand), `DELETE /layout` (nur Standard), `GET /layouts/templates`, `POST /layouts`, `PATCH`/`DELETE /layouts/:id`, `POST /press/:id?preset=<id>`, `GET /telemetry` | an alle: `layout { preset, rev, layout, available }`, `layouts { presets }`, `pressed { preset, id, label }`, `charge { preset, id, ms }` (Haltezeit beginnt, `ms: 0` = abgebrochen), `availability { preset, available }` (je Button: Aktion im Spiel verfügbar, `null` = unbekannt), `telemetry`; vom Gerät: `press { id, preset }` (Fehler als `controls:error` nur an dieses Gerät) |
+| `controls` | `GET`/`PUT /layout?preset=<id>` (mit `rev`, 409 bei veraltetem Stand), `DELETE /layout` (nur Standard), `GET /layouts/templates`, `POST /layouts`, `PATCH`/`DELETE /layouts/:id`, `POST /press/:id?preset=<id>&ms=<ms>`, `GET /telemetry` | an alle: `layout { preset, rev, layout, available }`, `layouts { presets }`, `pressed { preset, id, label }`, `charge { preset, id, ms }` (Haltezeit beginnt, `ms: 0` = abgebrochen), `availability { preset, available }` (je Button: Aktion im Spiel verfügbar, `null` = unbekannt), `telemetry`; vom Gerät: `press { id, preset, ms? }` (Fehler als `controls:error` nur an dieses Gerät), `deck-view { preset, page, grid }` oder `null` (gezeigte Deck-Seite) |
 | `mining` | `GET /data`, `GET /signature?value=…&location=…`, `GET`/`PUT /loadouts` (mit `revision`, 409 bei veraltetem Stand), `GET`/`POST /scan` (`{ ops, origin, base }`), `POST /calc`, `POST /ocr[?apply=1]` (Bild als Body), `POST /ocr/capture`, `GET /ocr`, `POST /ocr/engine`, `GET`/`POST /signature/live` (`{ on?, location? }`), `GET`/`POST /scan/live`, `POST /scan/live/mode` (`{ mode }`), `GET`/`POST /overlay` (`{ visible }`) | an alle: `scan`, `loadouts`, `ocr-engine`, `ocr-samples`, `ocr-witness`, `signatures`, `scan-live`, `overlay`; vom Gerät: `scan-watch { on }` |
 | `navigation` | `GET /data`, `GET /halo?from=…&to=…`, `GET /suggest?from=…&band=…&limit=…` | – |
 | `pairing` | `GET /` (Adressen mit QR-Code) | – |
@@ -218,7 +218,7 @@ const mod: BhModule = {
 export default mod;
 ```
 
-3. Optional `ui/index.js` mit `export function mount(root, api) { ... }` (optional eine Aufräum-Funktion zurückgeben). Die API bietet `get(path)`, `post(path, body)`, `put(path, body)`, `patch(path, body)`, `del(path)`, `send(name, payload)`, `on(name, handler)`, `onConnect(fn)` (bei jedem Verbindungsaufbau), `beforeLeave(fn)` (Nachfrage vor dem Seitenwechsel; `false` hält ihn auf, Beispiel: Controls, „Ungespeichertes“) und `meta` (Nummer, Name, Beschreibung für den Seitenkopf). Dazu `experimental(id)` und `onExperimental(fn)` (siehe [Experimentelle Funktionen](#experimentelle-funktionen)), `profile()` (aktives Profil `{ profile, label, dataVersion, ... }` oder `null` im Hub) und `onProfile(fn)` (Aufruf bei jeder Änderung; `profileLabel(p)` aus `/profileHints.js` liefert z. B. „PTU 5.0“). Die Navigation erscheint automatisch.
+3. Optional `ui/index.js` mit `export function mount(root, api) { ... }` (optional eine Aufräum-Funktion zurückgeben). Die API bietet `get(path)`, `post(path, body)`, `put(path, body)`, `patch(path, body)`, `del(path)`, `send(name, payload)`, `on(name, handler)`, `onConnect(fn)` (bei jedem Verbindungsaufbau), `onDisconnect(fn)` (bei jedem Abriss, auch nach einem gescheiterten Versuch), `beforeLeave(fn)` (Nachfrage vor dem Seitenwechsel; `false` hält ihn auf, Beispiel: Controls, „Ungespeichertes“) und `meta` (Nummer, Name, Beschreibung für den Seitenkopf). Dazu `experimental(id)` und `onExperimental(fn)` (siehe [Experimentelle Funktionen](#experimentelle-funktionen)), `profile()` (aktives Profil `{ profile, label, dataVersion, ... }` oder `null` im Hub) und `onProfile(fn)` (Aufruf bei jeder Änderung; `profileLabel(p)` aus `/profileHints.js` liefert z. B. „PTU 5.0“). Die Navigation erscheint automatisch.
    Für das Aussehen gibt es gemeinsame Bausteine: `import { el, icon, pageHead, panel, button, chip, notice } from '/ui.js'` und die Klassen in `web/shell.css` (Design „Industrial“: `.panel`, `.btn`, `.field`, `.input`, `.select`, `.seg`, `.note`, `.alert`, `.kv` ...). Keine Emojis, Icons kommen aus `web/icons.js`.
 4. Optional Einstellungen unter `modules.<id>` in der Config. Sie kommen als `ctx.config` an.
    Für eigene Dateien gibt es `ctx.dataDir` (`data/<id>/`). Der Ordner existiert schon, wenn `setup()` läuft.
@@ -244,14 +244,16 @@ Tests: `test/experimental.test.mjs`.
 
 ## Controls: Layout und Knöpfe
 
-Standard aus, für alle Profile gleich (Schalter unter Einstellungen → Allgemein, `general.modules.controls.enabled`; Treiber und Telemetrie je Profil, Standardwerte in `src/core/settings.ts`, `DEFAULT_SETTINGS`). Reihenfolge: `config/default.json`, dann Einstellungen, dann `local.json`. Ausgeschaltete Module zeigt die Shell nicht. Das Ziel der Tasten ist fest `StarCitizen.exe` (`TARGET_PROCESS` in `src/modules/controls/index.ts`); ein anderes `target.process` aus der Config wird mit einer Warnung im Log ignoriert. Bedienung: [Anleitung, Tasten anpassen](ANLEITUNG.md#tasten-anpassen). Entwurf und Entscheidungen: [Raster vom 2026-12-10](superpowers/specs/2026-12-10-controls-raster-design.md), [Aussehen und Aufladen vom 2026-12-11](superpowers/specs/2026-12-11-controls-aussehen-aufladen-design.md), Grundlage (Bearbeiten auf der Seite): [Design vom 2026-12-07](superpowers/specs/2026-12-07-controls-live-layout-design.md). In den Entwürfen gilt noch ein Layout je Profil für alle Geräte; das ist seit dem 2026-12-11 überholt (siehe [Entscheidungen](PROJEKT-BRIEFING.md#entscheidungen)).
+Standard aus, für alle Profile gleich (Schalter unter Einstellungen → Allgemein, `general.modules.controls.enabled`; Treiber und Telemetrie je Profil, Standardwerte in `src/core/settings.ts`, `DEFAULT_PROFILE`, für LIVE und PTU gleich). Reihenfolge: `config/default.json`, dann Einstellungen, dann `local.json`. Ausgeschaltete Module zeigt die Shell nicht. Das Ziel der Tasten ist fest `StarCitizen.exe` (`TARGET_PROCESS` in `src/modules/controls/index.ts`); ein anderes `target.process` aus der Config wird mit einer Warnung im Log ignoriert. Bedienung: [Anleitung, Tasten anpassen](ANLEITUNG.md#tasten-anpassen). Entwurf und Entscheidungen: [Raster vom 2026-12-10](superpowers/specs/2026-12-10-controls-raster-design.md), [Aussehen und Aufladen vom 2026-12-11](superpowers/specs/2026-12-11-controls-aussehen-aufladen-design.md), Grundlage (Bearbeiten auf der Seite): [Design vom 2026-12-07](superpowers/specs/2026-12-07-controls-live-layout-design.md). In den Entwürfen gilt noch ein Layout je Profil für alle Geräte; das ist seit dem 2026-12-11 überholt (siehe [Entscheidungen](PROJEKT-BRIEFING.md#entscheidungen)).
 
 ### Aufbau des Moduls (`src/modules/controls`)
 
 - `telemetry/`: lesen. `config.ts` (Config prüfen), `model.ts` (Normfelder, Fieldmap-Auswertung, Diff), `source.ts` (Schnittstelle einer Quelle, Status-Automat), `grpc.ts` (Quelle `grpc`; `off` = keine Quelle), `hub.ts` (Zustand, Status, WS `controls:telemetry`), `throttle.ts`, `ships.ts` (Schiff -> Bild).
-- `game/`: Verbindung zum Spiel. `client.ts` (gRPC-Client), `schema.ts` (sucht `<dataDir>/proto/**/*.proto`), `loopback.ts` (nur lokale Adressen), `backoff.ts`.
-- `input/`: drücken. Treiber `mock`, `windows`, `game-action` (`gameActionDriver.ts`, `actionTransport.ts`), `blocklist.ts` (feste Sperrliste der Aktionen), `sequence.ts`, `keys.ts` (Tastennamen, gesperrte System-Kombinationen). `press(combo, holdMs, action, onDown)`: `onDown` meldet den Beginn des Haltens, nur für die Anzeige. `windows` und `mock` rufen es auf, wenn alle Tasten unten sind, direkt vor der Haltezeit (`runCombo`), `game-action` direkt vor dem Absenden, weil das Spiel den Beginn nicht meldet. Es wird nicht abgewartet, und ein Fehler darin ändert am Druck nichts.
-- `layout.ts`: Layout-Modell (Version 2), die einzige Prüfung (`parseLayout`) und die Umwandlung von Version 1 (`readLayout`). `layoutStore.ts`: Speicher für eine Layout-Datei mit Revision und Sicherungen. `presetStore.ts`: alle Layouts eines Profils (Standard und eigene) und die mitgelieferten Vorlagen für neue.
+- `game/`: Verbindung zum Spiel. `client.ts` (gRPC-Client), `schema.ts` (nimmt `<dataDir>/proto/**/*.proto`, wenn dort welche liegen, sonst die mitgelieferte offizielle Proto aus `data/proto/`, `resolveProtoDir`), `passphrase.ts` (Passphrase aus dem Spielprofil; loggt nie), `gameDir.ts` (Kanalordner finden: eingestellt, laufendes Spiel, Standardinstallationen; liefert dem Client alle Passphrasen der Reihe nach, Prozess- und Laufwerksabfrage über den Service `controls.gameLocator` ersetzbar), `loopback.ts` (nur lokale Adressen), `backoff.ts`.
+- `input/`: drücken. Treiber `mock`, `windows`, `game-action` (`gameActionDriver.ts`, `actionTransport.ts`, `routedDriver.ts`), `blocklist.ts` (feste Sperrliste der Aktionen), `sequence.ts`, `keys.ts` (Tastennamen, gesperrte System-Kombinationen). `press(combo, holdMs, action, onDown)`: `onDown` meldet den Beginn des Haltens, nur für die Anzeige. `windows` und `mock` rufen es auf, wenn alle Tasten unten sind, direkt vor der Haltezeit (`runCombo`), `game-action` direkt vor dem Absenden, weil das Spiel den Beginn nicht meldet. Es wird nicht abgewartet, und ein Fehler darin ändert am Druck nichts.
+  - `routedDriver.ts` (`createRoutedDriver`): umhüllt `game-action`. Mit `action` geht der Druck nur an die Schnittstelle des Spiels, ohne nur an den Tasten-Treiber. Das entscheidet allein das gespeicherte Layout. Kein Ausweichen: Scheitert der Spielweg, bleibt es beim Fehler, es folgt nie eine Taste. Der Tasten-Treiber wird erst beim ersten Tastenknopf angelegt; Knöpfe mit Aktion gehen so auch dort, wo es ihn nicht gibt (z. B. Linux).
+  - Service `controls.keysDriver` (`KEYS_DRIVER_SERVICE` in `driver.ts`): eine `DriverFactory`, die den echten Tasten-Treiber ersetzt, bei `game-action` wie bei `keys`, `auto` und `windows`. Nur für Tests und nur als Service, nicht per Config.
+- `layout.ts`: Modell der freien Fläche (Version 2), ihre einzige Prüfung (`parseLayout`) und die Umwandlung von Version 1 (`readLayout`). `deckLayout.ts`: Prüfung des Decks (Version 3) und die Weiche zwischen beiden Arten, siehe [Deck](#deck-decklayoutts-uideck). `layoutStore.ts`: Speicher für eine Layout-Datei mit Revision und Sicherungen. `presetStore.ts`: alle Layouts eines Profils (Standard und eigene) und die mitgelieferten Vorlagen für neue.
 - `ui/` (* = ohne DOM, in Node testbar):
 
   | Datei | Aufgabe |
@@ -275,28 +277,36 @@ Standard aus, für alle Profile gleich (Schalter unter Einstellungen → Allgeme
   | `pressLock.js` * | Sperre für Zeiger, die beim Bearbeiten aufgesetzt wurden |
   | `unloadGuard.js` * | Nachfrage des Browsers beim Neuladen und Schließen (`beforeunload`) |
   | `feedback.js` | Meldungen und Panel „Rückmeldung“ |
-  | `telemetryPanels.js`, `shipView.js` | Statuszeile, Instrumente, Schiffsansicht |
+  | `telemetryPanels.js`, `shipView.js` | Statuszeile, Instrumente, Schiffsansicht, Warnlampen |
   | `telemetryView.js` * | Texte und Werte dafür |
+  | `gauge.js` | Element „Anzeige“ zeichnen |
+  | `autoSwitch.js` * | Situation aus der Telemetrie, passendes Layout und passende Deck-Seite, Wartezeit (`createSwitcher`) |
+  | `deck/` | Deck: Fläche, Kacheln, Bearbeiten, siehe [Deck](#deck-decklayoutts-uideck) |
   | `ships/` | Umrisse |
 
-  Das CSS dazu steht im Abschnitt „Controls“ in `web/shell.css`.
-- `data/`: `layouts/live.json` und `layouts/ptu.json` (Vorlage für „Standard“), `templates/<profil>/*.json` (Vorlagen für neue Layouts, bisher nur `live`), `fieldmap.json`, `ships/index.json`, `ships/QUELLEN.md`.
+  Das CSS dazu steht im Abschnitt „Controls“ in `web/shell.css`, für das Deck in `web/deck.css`.
+- `data/`: `layouts/standard.json` (Vorlage für „Standard“) und `templates/*.json` (Vorlagen für neue Layouts), beide für alle Profile gleich, `fieldmap.json`, `ships/index.json`, `ships/QUELLEN.md`.
 
 Regel: `input/**` importiert nichts aus `telemetry/**` und umgekehrt (Regeltest). Telemetrie löst nie einen Druck aus. `dataDir` von Controls ist `<dataRoot>/controls`. Eine Änderung an `controls.telemetry` braucht einen Neustart.
 
 ### Layout (`layout.ts`, `layoutStore.ts`)
+
+Das Folgende beschreibt die freie Fläche (Version 2). Datei, Revision und Sicherungen gelten auch für das [Deck](#deck-decklayoutts-uideck).
 
 ```json
 { "version": 2, "items": [
   { "type": "panel", "id": "log", "x": 0, "y": 0, "w": 300, "h": 210 },
   { "type": "folder", "id": "start", "label": "Start und Landung", "code": "ST", "x": 310, "y": 0, "w": 360, "h": 210, "buttons": [
     { "id": "auto-land", "label": "Auto-Landung", "key": "n", "hold": 500, "icon": "gear", "x": 0, "y": 0, "w": 160, "h": 130 } ] },
-  { "type": "button", "id": "lights", "label": "Lichter", "key": "l", "x": 680, "y": 0, "w": 160, "h": 130 } ] }
+  { "type": "button", "id": "lights", "label": "Lichter", "key": "l", "x": 680, "y": 0, "w": 160, "h": 130 },
+  { "type": "gauge", "id": "fuel", "label": "Wasserstoff", "field": "vehicle.hydrogenFuel", "style": "bar", "x": 850, "y": 0, "w": 160, "h": 100 } ] }
 ```
 
-- **Elemente** (`items`): `button` (loser Knopf), `folder` (Ordner mit `id`, `label`, `code`, `buttons`; Knöpfe darin ohne `type`) und `panel` (`id` ist `log`, `instruments` oder `ship`, jedes höchstens einmal).
+- **Elemente** (`items`): `button` (loser Knopf), `folder` (Ordner mit `id`, `label`, `code`, `buttons`; Knöpfe darin ohne `type`), `panel` (`id` ist `log`, `instruments`, `ship` oder `warnings`, jedes höchstens einmal) und `gauge` (Anzeige, nie in einem Ordner).
 - **Platz und Größe:** `x`, `y`, `w`, `h` in px, Vielfache von 5. Beim Ordner das Außenmaß auf der Fläche, beim Knopf im Ordner ab der linken oberen Ecke des Inhalts (15 px von links, 65 px von oben, `FOLDER` in `geometry.js`). Entweder haben alle Elemente alle vier Werte, auch die Knöpfe in Ordnern, oder keines: Dann ordnet jedes Gerät selbst an.
-- **Knopf:** Pflicht sind `id` und `label`. Optional `key`, `hold` (ms, 10–10000), `icon` (Name aus `web/icons.js`), `guarded` (größer, mit Warnrahmen, ohne Rückfrage), `note` (Hinweis am Knopf), `action` (Aktionsname für `game-action`), `state` (Feld aus `BUTTON_STATE_FIELDS`, nur Anzeige), `style` (Aussehen). `guarded`, `note` und `state` haben kein Feld im Dialog, bleiben beim Bearbeiten aber erhalten; ebenso `action` unter LIVE, wo „Spiel-Aktion“ nicht erscheint.
+- **Knopf:** Pflicht sind `id` und `label`. Optional `key`, `hold` (ms, 10–10000), `icon` (Name aus `web/icons.js`), `guarded` (größer, mit Warnrahmen, ohne Rückfrage), `note` (Hinweis am Knopf), `action` (Aktionsname des Spiels; beim Treiber `game-action` geht der Knopf damit ans Spiel statt als Taste), `state` (Feld aus `BUTTON_STATE_FIELDS`, nur Anzeige), `style` (Aussehen). `guarded`, `note` und `state` haben kein Feld im Dialog, bleiben beim Bearbeiten aber erhalten.
+- **Anzeige** (`gauge`): `id`, `label` und `field` sind Pflicht, `style` ist `number` (so auch ohne Angabe) oder `bar`. Erlaubt sind die Zahlenfelder aus `GAUGE_FIELDS` (`telemetry/model.ts`). Nur Anzeige: Sie steht nicht in `allButtons`, und ihre ID darf weder ein Knopf noch ein Ordner haben.
+- **Panel „Warnlampen“** (`warnings`): zeigt `vehicle.annunciators`, 10 Lampen (`ANNUNCIATOR_LAMPS`) mit den Zuständen `nominal`, `off`, `minorOn`, `minorFlashing`, `majorOn`, `majorFlashing`. Meldet das Spiel zu einer Lampe nichts, fehlt sie im Feld. `TELEMETRY_PANELS` in `geometry.js` nennt die Panels, die es nur mit Telemetrie gibt.
 - **Aussehen** (`style`, an Knopf und Ordner, alle Felder optional):
 
   ```json
@@ -306,34 +316,38 @@ Regel: `input/**` importiert nichts aus `telemetry/**` und umgekehrt (Regeltest)
   - `border`: `solid` (Standard), `dashed`, `striped`. `width`: `thin` (Standard), `medium`, `thick`; die Pixel je Randart stehen in `THICKNESS`. `edge`: Randfarbe. `glow`: Leuchten nach innen. `face`: Hintergrund. `charge`: Farbe beim Aufladen, nur am Knopf; ohne `hold` bleibt sie gespeichert und wirkungslos.
   - **Prüfung:** `parseStyle`, am Ordner `parseFolderStyle` (lehnt `charge` ab). Unbekannte Felder, andere Werte und Farben außer `#rrggbb` ergeben beim Speichern 400. Am Panel fällt `style` wie jedes fremde Feld weg.
   - **Normalform:** Reihenfolge wie im Beispiel, Farben klein geschrieben, ohne Standardwerte; bleibt nichts übrig, fehlt `style` ganz. Server (`layout.ts`) und Dialog (`styleForm.js`) erzeugen sie mit derselben Datei `ui/style.js`. `sameLayout` und der Abgleich mit dem Server vergleichen JSON-Text und verlassen sich darauf.
-- **Prüfung** (`parseLayout`, deutsche Meldungen mit Stelle): gilt gleich für Vorlage, Config-Liste, Datei und Speichern. Höchstens 12 Ordner mit je 24 Knöpfen und 48 lose Knöpfe. IDs eindeutig, für alle Knöpfe gemeinsam (gedrückt wird nur über die ID); ein Ordner darf so heißen wie ein Knopf, deshalb Verweise in der Oberfläche immer mit Typ (`folder:start`). Größen: Knopf 80×60 bis 800×600, Ordner 200×140 bis 4000×4000 und nie kleiner als der Inhalt, Panel 200×120 bis 4000×2000, alles innerhalb von 0 bis 10000 px. Die Grenzen stehen in `layout.ts` und `ui/geometry.js`, ein Test vergleicht sie. Überlappung lehnt der Server nicht ab, die Oberfläche löst sie auf. Tasten über `parseCombo` (gespeichert normalisiert, z. B. `alt+N` → `lalt+n`; sperrt System-Kombinationen), Aktionen gegen `blocklist.ts`.
-- **Version 1** (`{ "version": 1, "groups": [ … ] }`, so noch die Vorlagen in `data/layouts/` und die Config-Liste): `readLayout` wandelt beim Lesen um. Gruppen werden Ordner ohne Platz, die drei Panels kommen dazu, `x`/`y`/`w`/`h` und `style` aus Version 1 zählen nicht, also auch nicht in der Config-Liste. Lesen schreibt nichts. `PUT` nimmt nur Version 2; Version 1 (alter Tab) ergibt 400 „Diese Seite ist veraltet. …“.
-- **Vorlage** (`loadTemplate`): `data/layouts/<profil>.json`. Steht `modules.controls.buttons` in `local.json`, ersetzt die Liste sie als ein Ordner `main`; ein Fehler darin lässt das Modul beim Start scheitern.
+- **Prüfung** (`parseLayout`, deutsche Meldungen mit Stelle): gilt gleich für Vorlage, Config-Liste, Datei und Speichern. Höchstens 12 Ordner mit je 24 Knöpfen, 48 lose Knöpfe und 24 Anzeigen. IDs eindeutig, für alle Knöpfe gemeinsam (gedrückt wird nur über die ID); ein Ordner darf so heißen wie ein Knopf, deshalb Verweise in der Oberfläche immer mit Typ (`folder:start`). Größen: Knopf 80×60 bis 800×600, Ordner 200×140 bis 4000×4000 und nie kleiner als der Inhalt, Panel 200×120 bis 4000×2000, Anzeige 80×60 bis 800×400, alles innerhalb von 0 bis 10000 px. Die Grenzen stehen in `layout.ts` und `ui/geometry.js`, ein Test vergleicht sie. Überlappung lehnt der Server nicht ab, die Oberfläche löst sie auf. Tasten über `parseCombo` (gespeichert normalisiert, z. B. `alt+N` → `lalt+n`; sperrt System-Kombinationen), Aktionen gegen `blocklist.ts`.
+- **Version 1** (`{ "version": 1, "groups": [ … ] }`, so noch alte Dateien und intern die Config-Liste): `readLayout` wandelt beim Lesen um. Gruppen werden Ordner ohne Platz, die drei Panels kommen dazu, `x`/`y`/`w`/`h` und `style` aus Version 1 zählen nicht, also auch nicht in der Config-Liste. Lesen schreibt nichts. `PUT` nimmt nur Version 2 (und Decks in Version 3); Version 1 (alter Tab) ergibt 400 „Diese Seite ist veraltet. …“.
+- **Vorlage** (`loadTemplate`): `data/layouts/standard.json`, für alle Profile. Steht `modules.controls.buttons` in `local.json`, ersetzt die Liste sie als ein Ordner `main`; ein Fehler darin lässt das Modul beim Start scheitern.
 - **Datei** `<dataDir>/layout-<profil>.json`, atomar geschrieben (`.tmp`, umbenennen). Vor `save` und `reset` sichert der Speicher den vorigen Stand als `.bak`, aber nur, wenn er lesbar und gültig ist; ein unlesbarer kommt nach `.kaputt`. Davor legt er das letzte Layout in Version 1 (aus der Datei, sonst aus der `.bak`) einmalig als `.v1` ab; eine vorhandene `.v1` bleibt. Beim Start: ohne Datei die Vorlage (auch wenn eine `.bak` da ist, so nach dem Zurücksetzen), bei kaputter Datei (Warnung im Log) die `.bak`, ist auch die unbrauchbar, die Vorlage.
 - **Revision** (`rev`): zufällig, neu bei jedem Start und jeder Änderung. Speichern gegen eine alte `rev` ergibt 409, es geht nichts still verloren.
 - Dateien bis 0.3.10 (`buttons-<profil>.json`, `layouts/` samt der Sicherungen `layouts/*.json.v1` aus 0.3.10, `shapes.json`) liest das Modul nicht und fasst sie nicht an.
 
 ### Mehrere Layouts (`presetStore.ts`)
 
-- **Speicherorte:** Das Layout `standard` liegt in `<dataDir>/layout-<profil>.json` und ist immer da. Eigene liegen in `<dataDir>/presets-<profil>/<id>.json`, die ID sind 8 Hex-Zeichen vom Server. Die Datei ist ein Layout in Version 2 mit zusätzlichem `name`; jede hat eigene Revision und eigene Sicherungen (`createLayoutStore`). Sind Datei und `.bak` unlesbar, fehlt das Layout in der Liste, und die Datei bleibt liegen. IDs von außen sind nur Schlüssel einer Map, nie ein Pfad.
+- **Speicherorte:** Das Layout `standard` liegt in `<dataDir>/layout-<profil>.json` und ist immer da. Eigene liegen in `<dataDir>/presets-<profil>/<id>.json`, die ID sind 8 Hex-Zeichen vom Server. Die Datei ist ein Layout in Version 2 oder ein Deck in Version 3, mit zusätzlichem `name`; jede hat eigene Revision und eigene Sicherungen (`createLayoutStore`). Sind Datei und `.bak` unlesbar, fehlt das Layout in der Liste, und die Datei bleibt liegen. IDs von außen sind nur Schlüssel einer Map, nie ein Pfad.
 - **Grenzen:** höchstens 12 eigene je Profil (`MAX_PRESETS`), Name 1 bis 40 Zeichen und eindeutig ohne Groß- und Kleinschreibung. `standard` lässt sich weder umbenennen noch löschen, nur zurücksetzen.
 - **Eigenständig:** Ein neues Layout ist eine Kopie ohne Bezug zur Quelle. Dieselbe Knopf-ID kann in jedem Layout eine andere Taste haben.
 - **Regel beim Drücken:** Fehlt `preset`, gilt Standard (alte Tabs). Ein unbekanntes `preset` drückt nie, auch nicht ersatzweise aus Standard. Nur `GET /layout` antwortet bei unbekanntem `preset` mit Standard; welches Layout kam, steht in `preset` der Antwort.
-- **Vorlagen** (`loadTemplates`): `data/templates/<profil>/<id>.json`, Version 2 mit `name`. Eine neue Datei genügt, sie steht nach einem Neustart zur Wahl. Ungültige überspringt der Server mit einer Warnung im Log. Plätze sind nicht nötig, die Oberfläche ordnet beim Anlegen an.
+- **Vorlagen** (`loadTemplates`): `data/templates/<id>.json`, für alle Profile, Version 2 oder 3 mit `name`. Eine neue Datei genügt, sie steht nach einem Neustart zur Wahl. Ungültige überspringt der Server mit einer Warnung im Log. Plätze sind nicht nötig, die Oberfläche ordnet beim Anlegen an.
 - **Auswahl je Gerät:** `localStorage`, `bh-controls-preset-<profil>`, also je Browser und Adresse. Der Server kennt sie nicht und schickt jede Meldung an alle; die Seite beachtet die mit ihrem `preset`, von anderen zeigt sie nur eine Zeile unter „Rückmeldung“.
 
 **API** (Präfix `/api/controls`, `<id>` ist `standard` oder ein eigenes Layout, ohne `?preset` gilt `standard`):
 
-- `GET /layout?preset=<id>`: `{ driver, target, testMode, telemetry, profile, templateKeys, presets, preset, rev, layout, available }`. `presets`: alle Layouts als `{ id, name }`, Standard zuerst. `templateKeys`: Taste der Standard-Vorlage je Knopf-ID (`null` = keine). `available`: je Knopf, ob das Spiel die Aktion anbietet (`null` = unbekannt).
+- `GET /layout?preset=<id>`: `{ driver, target, testMode, telemetry, profile, templateKeys, presets, preset, rev, layout, available }`. `presets`: alle Layouts als `{ id, name, kind? }`, Standard zuerst; `kind: "deck"` steht nur bei einem Deck. `templateKeys`: Taste der Standard-Vorlage je Knopf-ID (`null` = keine). `available`: je Knopf, ob das Spiel die Aktion anbietet (`null` = unbekannt).
 - `PUT /layout?preset=<id>` mit `{ layout, rev }`: prüft, speichert, antwortet mit `{ preset, rev, layout, available }`. 400 bei Prüffehler oder kaputtem JSON, 404 bei unbekanntem Layout, 409 bei alter `rev` (mit aktuellem Stand), 413 über 128 KB. Kein Neustart.
 - `DELETE /layout`: Standard zurück zur Vorlage, Antwort wie `PUT`. Ein eigenes Layout als `?preset` ergibt 400, ein unbekanntes 404; es ändert sich dann nichts.
 - `GET /layouts/templates`: `{ templates: [{ id, name, layout }] }`.
 - `POST /layouts` mit `{ name, layout }`: legt ein Layout an, ohne `layout` aus der Standard-Vorlage. Antwort wie `GET /layout` für das neue. 400 bei Prüffehler, 409 bei vergebenem Namen oder wenn die Höchstzahl erreicht ist.
 - `PATCH /layouts/:id` mit `{ name }` und `DELETE /layouts/:id`: Antwort `{ presets }`. 400 bei `standard`, 404 bei unbekannter ID, beim Umbenennen 409 bei vergebenem Namen. Umbenennen ändert die `rev` nicht.
-- `POST /press/:id?preset=<id>` und WS `controls:press { id, preset }`: nehmen nur die IDs; Taste, Halten und Aktion kommen aus dem Layout des Servers. Unbekanntes Layout oder unbekannter Knopf: 404 bzw. `controls:error`, gesendet wird nichts. Ohne Taste 409 (außer bei `game-action`, dort zählt `action`).
-- `GET /telemetry`: aktueller Telemetrie-Stand.
+- `POST /press/:id?preset=<id>` und WS `controls:press { id, preset }`: nehmen nur die IDs; Taste, Halten und Aktion kommen aus dem Layout des Servers. Unbekanntes Layout oder unbekannter Knopf: 404 bzw. `controls:error`, gesendet wird nichts. Ohne Taste 409, außer bei `game-action` mit `action`.
+  - `ms` (optional, bei REST als `&ms=`): Haltezeit vom Client, nur für Deck-Kacheln mit `press: "held"`, vom Server auf 50 bis 10000 begrenzt (`HOLD_MS`). An jedem anderen Knopf und bei ungültigem Wert 400. Ohne `ms` ein kurzer Druck.
+  - Gesperrte Deck-Kachel (`locked`): 409 mit Grund, gesendet wird nichts.
+  - Die Deck-Kachel `master` hat zwei Aktionen: ID `master` außerhalb von NAV, `master:nav` (`NAV_SUFFIX`) im Modus NAV. Welche gilt, wählt die Oberfläche nach `vehicle.masterMode`; beide IDs stehen auch in `available`.
+- `GET /telemetry`: aktueller Telemetrie-Stand. `notice` (optional): Hinweis trotz laufender Telemetrie, z. B. wenn das Spiel keine Befehle annimmt. `personalAvailable` (optional): Freigabe der persönlichen Werte, siehe [Deck](#deck-decklayoutts-uideck).
+- WS vom Gerät `controls:deck-view { preset, page, grid }` (`grid`: `xl` oder `compact`): gezeigte Deck-Seite. `null` und alles Ungültige meldet ab, das Verbindungsende auch. Entscheidet nur über die persönlichen Werte.
 - WS an alle: `controls:layout` (`{ preset, rev, layout, available }`) nach `PUT` und `DELETE /layout`, `controls:layouts` (`{ presets }`) nach Anlegen, Umbenennen und Löschen, `controls:availability` (`{ preset, available }`, eine Meldung je Layout), `controls:pressed` (`{ preset, id, label }`), `controls:charge`, `controls:telemetry`. `controls:error` trägt ebenfalls `preset`.
-- `controls:charge { preset, id, ms }`, nur bei Knöpfen mit `hold`: `ms` = Haltezeit, sobald der Treiber `onDown` aufruft, also erst, wenn der Druck in der Warteschlange dran ist. Scheitert er danach, folgt `ms: 0`, sonst `controls:pressed`. Der Abbruch geht an alle, `controls:error` nur an das auslösende Gerät. Der Server merkt sich nichts: Ein später verbundenes Gerät sieht nur das Ende.
+- `controls:charge { preset, id, ms }`, nur bei Knöpfen mit `hold` (bei Spiel-Aktionen über `game-action` nur, wenn die Aktion laut Spiel sicher haltbar ist): `ms` = Haltezeit, sobald der Treiber `onDown` aufruft, also erst, wenn der Druck in der Warteschlange dran ist. Scheitert er danach, folgt `ms: 0`, sonst `controls:pressed`. Der Abbruch geht an alle, `controls:error` nur an das auslösende Gerät. Der Server merkt sich nichts: Ein später verbundenes Gerät sieht nur das Ende.
 
 **Oberfläche** (`ui/`):
 
@@ -360,11 +374,84 @@ Regel: `input/**` importiert nichts aus `telemetry/**` und umgekehrt (Regeltest)
   Beim Bearbeiten gelten 2 und 3 an Knöpfen mit `look` nicht, ihr Aussehen bleibt ganz sichtbar; die orangen Streifen bekommen dann nur Knöpfe ohne `look`. Die Reihenfolge hängt an der Reihenfolge der Regeln bei gleicher Spezifität. Zusätzliche Bedingungen deshalb in `:where(…)` schreiben: Ein normales `:not(.look)` würde „gedrückt“ überstimmen.
 - Bei jedem Verbindungsaufbau (`api.onConnect`) lädt die Seite das Layout neu, sonst könnte ein Gerät eine alte Taste anzeigen. Läuft inzwischen ein anderes Profil, lädt sich die Seite ganz neu und verwirft den Entwurf ohne Nachfrage; ein anderer Treiber oder eine andere Telemetrie-Quelle wartet, bis das Bearbeiten beendet ist.
 
-Tests: `test/controls-layout.test.mjs` (Prüfung, Umwandlung, Speicher, API), `controls-geometry` (`geometry.js`), `controls-arrange` (`arrange.js`), `controls-items` (`items.js`), `controls-presets` (mehrere Layouts: Speicher, API, WS, Vorlagen), `controls-presets-ui` (`presets.js`, Mitscrollen in `drag.js`; die Tests zu `presets.js` brauchen `registerHooks`), `controls-layout-ui` (`keyMove.js`, `keyCapture.js`), `controls-lock` (`pressLock.js`), `controls-unsaved` (Ungespeichertes: Vergleich und `unloadGuard.js`), `controls-style` (`style.js`), `controls-charge` (`charge.js`), `input` und `game-action` (Tastenfolge, Treiber, WS `charge`), `controls-windows-driver` (Treiber `windows` mit einer Attrappe statt `win32.ts`, sendet nie echte Tasten; braucht `registerHooks` aus `node:module`, sonst übersprungen), `controls-view` (`telemetryView.js`), `controls-telemetry` und `controls-fixwave` (Telemetrie, Treiber, Sperrliste). Zeichnen, Ziehen und Dialoge haben keinen automatischen Test im Repo, sie wurden im Browser geprüft.
+Tests: `test/controls-layout.test.mjs` (Prüfung, Umwandlung, Speicher, API), `controls-geometry` (`geometry.js`), `controls-arrange` (`arrange.js`), `controls-items` (`items.js`), `controls-presets` (mehrere Layouts: Speicher, API, WS, Vorlagen), `controls-presets-ui` (`presets.js`, Mitscrollen in `drag.js`; die Tests zu `presets.js` brauchen `registerHooks`), `controls-layout-ui` (`keyMove.js`, `keyCapture.js`), `controls-lock` (`pressLock.js`), `controls-unsaved` (Ungespeichertes: Vergleich und `unloadGuard.js`), `controls-style` (`style.js`), `controls-charge` (`charge.js`), `input` und `game-action` (Tastenfolge, Treiber, WS `charge`), `controls-routed-driver` (Aktion oder Taste je Knopf, nie eine Taste nach einem Fehler), `controls-windows-driver` (Treiber `windows` mit einer Attrappe statt `win32.ts`, sendet nie echte Tasten; braucht `registerHooks` aus `node:module`, sonst übersprungen), `controls-view` (`telemetryView.js`), `controls-telemetry` und `controls-fixwave` (Telemetrie, Treiber, Sperrliste). Zeichnen, Ziehen und Dialoge haben keinen automatischen Test im Repo, sie wurden im Browser geprüft.
+
+### Deck (`deckLayout.ts`, `ui/deck/`)
+
+Zweite Art von Layout neben der freien Fläche. Bedienung: [Anleitung, Deck](ANLEITUNG.md#deck). Herkunft und Lizenz: [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md); die Datei und der Lizenztext in `licenses/` müssen mit ausgeliefert werden (`after-pack.cjs` prüft beides). Nie Symbole, Logos oder Schriften der Vorlage übernehmen.
+
+**Format Version 3** (nur in `presets-<profil>/<id>.json`, Vorlage `data/templates/deck.json`):
+
+```json
+{ "version": 3, "kind": "deck", "name": "Deck",
+  "tiles": {
+    "gear": { "type": "toggle", "label": "GEAR", "field": "vehicle.gear", "action": "v_toggle_landing_system", "key": "n" },
+    "scan": { "type": "action", "label": "SCAN", "icon": "scan", "tint": "scanning", "action": "v_scanning_trigger_scan", "press": "held" },
+    "eject": { "type": "locked", "label": "EJECT", "icon": "eject" } },
+  "pages": [
+    { "id": "pilot", "label": "PILOT", "xl": [["gear", 1, 2], ["scan", 2, 3]], "compact": [["gear", 0, 2]] } ] }
+```
+
+- **Kacheln** stehen einmal in `tiles` und liegen beliebig oft auf Seiten, je Seite und Raster höchstens einmal. Der Schlüssel ist die ID für `press`.
+- **Raster** (`GRIDS`): `xl` 8 × 4, `compact` 5 × 3 fürs Handy. Ein Platz ist `[Kachel, Spalte, Reihe]` ab 0. Ohne `compact` zeigt das Handy die Kacheln aus `xl` untereinander. `parent`: Hauptseite, deren Kachel mitleuchtet, beim Ordner die Seite, zu der er gehört. `folder: true`: kein eigener Reiter.
+- **Arten** (`TILE_KEYS`, unbekannte Felder werden abgelehnt): `toggle`, `action`, `gauge`, `master`, `operator` und `quantum` können `action`, `key` und `hold` tragen, `action` dazu `press: "held"` (schließt `hold` aus), `master` dazu `actionNav`. Ohne Druck: `lamp`, `boost`, `mission`, `status`, `page`, `folder`, `locked`. Eine `locked`-Kachel mit Aktion oder Taste ist ungültig.
+- **Felder:** `TOGGLE_FIELDS` für Schalter, `TILE_GAUGE_FIELDS` für Anzeigen (gleich `FIELD_TILES` in `fields.js`, ein Test vergleicht sie).
+- **Prüfung** (`parseDeck`): höchstens 16 Seiten und 200 Kacheln, jeder Platz im Raster und nur einmal belegt, Ziele von `page` und `parent` vorhanden, Aktionen gegen `blocklist.ts`, Tasten über `parseCombo`.
+- **Weiche:** `parseAnyLayout`, `readAnyLayout`, `anyToJson` und `buttonsOf` nehmen beide Arten. „Standard“ kann kein Deck sein, und ein gespeichertes Layout wechselt nie die Art (400). Versionen vor dem Deck lesen Version 3 nicht: Das Layout fehlt dort in der Liste, die Datei bleibt liegen.
+
+**Module** (`ui/deck/`, * = ohne DOM, in Node testbar):
+
+| Datei | Aufgabe |
+|---|---|
+| `model.js` * (Typen: `model.d.ts`) | Aufbau, Raster, `NAV_SUFFIX`, `pageTiles`; auch der Server nutzt es |
+| `shape.js` * | Raster und Kachelgröße aus der Fläche (`pickShape`), Reiter, Plätze. Eine Ansicht ist die Seiten-ID, mit `+` dahinter der Rest einer Seite am Handy (COMMS) |
+| `view.js` * | Layout und Telemetrie → SVG, Name, Schleier; `blocked()` sagt, warum ein Druck nichts auslösen darf |
+| `draw.js` *, `tiles.js` *, `instruments.js` *, `fields.js` * | Zeichnen: Grundbausteine, einfache Kacheln, Instrumente, Anzeige je Feld. Daten rein, SVG-Text raus, Texte immer maskiert |
+| `history.js` * | Verlauf, Nachlauf, Beschleunigung, Sprungstrecke |
+| `hold.js` * | Halten, solange gedrückt (`createHold`) |
+| `edit.js` * | Änderungen am Deck (neues Deck statt Änderung am alten) |
+| `names.js` *, `icons.js` *, `tokens.js` *, `metrics.js` * | deutsche Namen und Zustände, Symbole, Farben und Maße, Zeichenbreiten |
+| `canvas.js` | Fläche: Reiter, Zeiger, Tastatur, Wischen, Neuzeichnen |
+| `editor.js` | Bearbeiten: Entwurf, Leiste, Dialoge (gleiche Schnittstelle wie `../editor.js`) |
+
+- **Farben** stehen in `web/deck.css` (`--deck-*`) und in `tokens.js`, immer an beiden Stellen ändern (Test `controls-deck-foundation`). Die Datei der Schrift Saira Condensed bleibt unverändert.
+- **Form:** Das große Raster gilt, solange seine Kacheln mindestens 96 px haben (`COMPACT_BELOW`), sonst `compact`; jeweils um 90° gedreht, wenn die Kacheln so größer werden. Kacheln sind 44 bis 200 px groß. Beim Bearbeiten bleibt das Raster eingefroren.
+- **Drücken:** nur über `press()` in `index.js`. Seitenwechsel, Anzeigen und Zeitgeber haben keinen Weg dorthin (Test `controls-display-only`). Eine Kachel wird nie ersetzt, solange ein Finger aufliegt. Nach Seitenwechsel oder Drehen 300 ms Sperre (`PAGE_LOCK_MS`).
+- **Halten, solange gedrückt:** Die Schnittstelle des Spiels kennt nur „drücken und nach n ms loslassen“. Der Client misst deshalb und schickt `ms` beim Loslassen. Wegrutschen, `pointercancel`, Fokusverlust, Seitenwechsel, Dialog und Verbindungsabriss verwerfen den Druck.
+- **Auto-Seite** (`pageSituation`, `pickPage` in `autoSwitch.js`): findet die Seiten an ihren IDs (`pilot`, `ship`, `wep`, `self`, `mine`, `salv`, `scan`). Ein in „Automatisch wechseln“ eingestelltes anderes Layout geht vor.
+
+**Persönliche Werte** (`PERSONAL_FIELDS`: `actor.balance`, `actor.crimeStat`, `actor.contract`): Der Hub gibt sie nur weiter, solange mindestens ein Client per `deck-view` eine Seite mit passender Kachel meldet (`wantsPersonal`, `showsPersonal`). Dann stehen alle drei in `controls:telemetry` an alle Clients, in `GET /telemetry` und im Service `controls.telemetry`. Der Entzug wirkt sofort, die Freigabe mit dem nächsten Bild. `personalAvailable` im vollen Stand: `true` freigegeben, `false` gesperrt (Kachel „HIDDEN“), fehlt = freigegeben, aber ohne Verbindung noch unbekannt, oder Telemetrie aus. Diese Werte nie loggen.
+
+**Speicher im Browser** (`localStorage`, wenn nichts anderes dasteht; je Browser und Adresse):
+
+| Schlüssel | Inhalt |
+|---|---|
+| `bh-controls-deck-<profil>-<preset>` | zuletzt gezeigte Ansicht |
+| `bh-controls-autopage-<profil>` | Auto-Seite: `1` oder `0`, ohne Eintrag an |
+| `bh-controls-deck-hint` | Hinweis auf das Deck geschlossen |
+| `bh-controls-deck-situation-<profil>-<preset>` (`sessionStorage`) | zuletzt umgesetzte Situation, damit Neuladen eine von Hand gewählte Seite nicht überblättert |
+
+**Body-Klassen:** `deck-open` (ein Deck wird gezeigt, die Seite füllt das Fenster), `deck-full` (Vollbild ohne Navigation), `deck-bar` (Handy quer: Kopfzeile eingeblendet). Beim Verlassen der Seite entfernt `index.js` alle drei.
+
+Tests: `controls-deck-foundation` (Farben, Schrift, Symbole, Lizenztexte), `controls-deck-layout` (Prüfung, Speicher, REST), `controls-deck-template` (Vorlage), `controls-deck-hold`, `controls-deck-personal`, `controls-deck-shape`, `controls-deck-tiles`, `controls-deck-instruments`, `controls-deck-view`, `telemetry-deck` (Felder gegen die mitgelieferte Proto). Helfer: `test/helpers/deckApp.mjs`, `test/controls-deck-svg.mjs`. `controls-deck-canvas` und `controls-page` (Bedienung). Nur `editor.js` hat keinen eigenen automatischen Test.
 
 ### Fieldmap aktualisieren
 
-`data/fieldmap.json` ordnet die Normfelder (`vehicle.gear`, `vehicle.speed` ...; Liste `STATE_FIELDS` in `telemetry/model.ts`) Pfaden im Telemetrie-Frame zu: `fields.<Normfeld>` mit `type` (`string`, `number`, `bool`, `enum`, `annunciators`), `paths` (Pfade im Frame, der erste vorhandene gilt), bei `enum` `values` (Name oder Zahl -> Normwert) und optional `implicit` (Wert, wenn nur das Elternobjekt fehlt, proto3-Standard). Eine eigene Datei `<dataDir>/fieldmap.json` überstimmt die mitgelieferte (ganz, nicht feldweise); ist sie unlesbar oder leer, gilt die mitgelieferte. Die Datei wird beim Start gelesen. Pfade stammen aus öffentlicher Community-Doku und sind im PTU nicht geprüft.
+`data/fieldmap.json` ordnet die Normfelder (`vehicle.gear`, `vehicle.speed` ...; Liste `STATE_FIELDS` in `telemetry/model.ts`) Pfaden im Telemetrie-Frame zu: `fields.<Normfeld>` mit `type` (`string`, `number`, `bool`, `enum`, `annunciators`, `lamps`, `availability`, `gauge`, `allTrue`, `firstPresent`, `contract`; nur bei `availability` optional `invert`), `paths` (Pfade im Frame, der erste vorhandene gilt), bei `enum` `values` (Name oder Zahl -> Normwert) und optional `implicit` (Wert, wenn nur das Elternobjekt fehlt, proto3-Standard). Eine eigene Datei `<dataDir>/fieldmap.json` überstimmt die mitgelieferte (ganz, nicht feldweise); ist sie unlesbar oder leer, gilt die mitgelieferte. Die Datei wird beim Start gelesen. Die Pfade sind gegen die mitgelieferte offizielle Proto geprüft (SDK 0.2.0 / SC 5.0.0); was am echten Spiel belegt ist, steht [unten](#stand-am-echten-spiel).
+
+- `gauge`: Nachricht `{ current, max }`. `scale: "ratio"` liefert `current / max` (0 bis 1), sonst `current`. Fehlt `current`, gilt 0; ohne `max` über 0 gibt es keinen Wert.
+- `allTrue`: Objekt, dessen Schalter aus `keys` alle an sein müssen (`vehicle.powerAll`). Fehlt das Objekt, gibt es keinen Wert.
+- `firstPresent`: Schalter aus der ersten vorhandenen Nachricht, auch wenn er dort fehlt (dann gilt `implicit`). Für `vehicle.lightAmp`: Geschütz vor Schiff.
+- `contract`: nur für `actor.contract`. Das Spiel schickt die Details nur einmal je `revision`; der Hub merkt sie sich (`createContractMemory`) und meldet bis dahin `{ updating: true }`. Übernommen werden nur Titel, Fortschritt und Ende, nicht Auftraggeber, Auftrags-ID und Zieltext.
+
+`actor.dead` steht nicht in der Fieldmap, es wird aus `actor.health` berechnet. Ab welcher Änderung ein Wert gesendet wird, steht in `DEFAULT_THRESHOLDS`.
+
+### Stand am echten Spiel
+
+2026-12-19, LIVE 5.0.205, nur lesend:
+
+- **Belegt:** Verbindung, Datenstrom mit rund 19 Bildern/s, Liste der Aktionen (191).
+- **Nicht belegt:** Wirkung eines Knopfdrucks, die 40 neuen Felder für das Deck (Werte und Maßstab), die Tasten unter 5.0.
 
 ### Schiffsbilder
 
@@ -373,12 +460,18 @@ Tests: `test/controls-layout.test.mjs` (Prüfung, Umwandlung, Speicher, API), `c
 ### Telemetrie ohne Spiel testen
 
 - Eine Test-Quelle im Produkt gibt es nicht mehr (`source` nur `off` oder `grpc`; die frühere Quelle `mock`, Anzeige „Test“, ist entfernt, `"mock"` in `local.json` lässt Controls beim Start scheitern, in `settings.json` fällt es auf den Standard zurück).
-- Testflug `test/helpers/mockFlight.mjs`: `mockFrame(t)` erzeugt Rohframes eines 60-s-Flugs wie die gRPC-Quelle (zu Fuß, Start, Quantum-Sprung, Landung) für Fieldmap-Tests, `gameFlight(i)` Frames für das Testspiel (nur Felder der Test-Proto).
-- Testspiel `test/helpers/fakeGame.mjs` (`startFakeGame`, `copyProto`): lokaler gRPC-Server nur auf Loopback, mit eigener Test-Proto unter `test/fixtures/telemetry/proto/`. Keine Community-Dateien im Repo. Frames, Verzögerung, Aktionsliste und Antwort auf `TriggerGameAction` sind einstellbar.
+- Testflug `test/helpers/mockFlight.mjs`: `mockFrame(t)` erzeugt Rohframes eines 60-s-Flugs wie die gRPC-Quelle (zu Fuß, Start, Quantum-Sprung, Landung) für Fieldmap-Tests, `gameFlight(i)` Frames für das Testspiel.
+- Testspiel `test/helpers/fakeGame.mjs` (`startFakeGame`, `copyProto`): lokaler gRPC-Server nur auf Loopback, mit der mitgelieferten offiziellen Proto (`src/modules/controls/data/proto/`). Keine Community-Dateien im Repo. Frames, Verzögerung, Aktionsliste, Antwort auf `TriggerGameAction`, erwartete Passphrase (`passphrase`), ein fester Fehlercode (`failWith`) und ausgeschaltete Telemetrie (`silent`: Stream offen, aber stumm) sind einstellbar.
 - `test/helpers/tmpApp.mjs` (`tmpPaths()`): eigener `dataRoot` und eigene `localConfigPath` je Test. Jeder `startApp`-Test muss das nutzen, sonst landen Daten im echten Nutzerordner.
 - `test/helpers/startApp.mjs` (`startApp`): Tests importieren `startApp` von hier, nicht aus `dist`. Vergibt Windows bei `port: 0` einen Port, den `fetch` sperrt („bad port“), startet der Helfer die App neu. `onRetry` leert dabei, was der Test schon mitgeschnitten hat.
+- **Schutz des echten Spiels** (`protectGame` in `test/helpers/startApp.mjs`, von `startApp` immer angewendet): Kein Test erreicht ein laufendes Star Citizen, egal welche Standardwerte ein Profil hat.
+  - Der Port der Spielschnittstelle steht immer fest in den Overrides. Nennt der Test keinen, gilt `DEAD_PORT`, auf dem nichts hört. Der Port des echten Spiels (2942) wirft einen Fehler.
+  - Tasten gehen an einen Mock (`test/helpers/keysMock.mjs`, `createKeysMock`) über den Service `controls.keysDriver`. Der echte Tasten-Treiber ist unter Windows nicht erlaubt.
+  - Der Service `controls.gameLocator` meldet kein laufendes Spiel und keine Laufwerke, damit nie ein echtes Spielprofil gelesen wird.
+  - Tests, die `startApp` umgehen (`createRunner`), rufen `protectGame` selbst auf.
+- **Deck-Fläche und Controls-Seite** testen `controls-deck-canvas` und `controls-page` mit `test/helpers/miniDom.mjs` (kleines DOM mit eigener Uhr, ohne CSS und Layout; ersetzt keine Sichtprüfung). Nach `destroy()` wirkt kein Aufruf der Deck-Fläche mehr; in `controls/ui/index.js` nach jedem `await` `left` prüfen.
 - Jede neue Testdatei einzeln ins `test`-Skript in `package.json` eintragen.
 
 ### Quellen der Recherche
 
-Öffentliche Community-Doku zur Spiel-Telemetrie (u. a. greenygh0st/sc-telemetry) für Dienstname `sc.game.telemetry.v1.GameTelemetryService` und Feldpfade; Details und Entscheidungen in `docs/superpowers/specs/2026-12-02-einstellungen-telemetrie-design.md`. Nichts davon ist im PTU geprüft.
+Seit 2026-12-18 maßgeblich: das offizielle Star Citizen SDK von Cloud Imperium Games ([cig-oss/starcitizen-sdk](https://github.com/cig-oss/starcitizen-sdk), SDK 0.2.0 / SC 5.0.0), Quelle und Commit in `src/modules/controls/data/proto/sc/game/telemetry/v1/QUELLEN.md`, Lizenz daneben. Vorher: öffentliche Community-Doku zur Spiel-Telemetrie (u. a. greenygh0st/sc-telemetry) für Dienstname `sc.game.telemetry.v1.GameTelemetryService` und Feldpfade; Details und Entscheidungen in `docs/superpowers/specs/2026-12-02-einstellungen-telemetrie-design.md`. Was am echten Spiel belegt ist: [Stand am echten Spiel](#stand-am-echten-spiel).

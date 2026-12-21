@@ -10,8 +10,9 @@ const CLICK_MS = 100; // so lange kann der Klick nach dem Loslassen eines Finger
 /**
  * Die Fläche der Controls-Seite. Wo etwas liegt, bestimmt arrange.js; hier entsteht nur das DOM.
  * preset() ist die ID des gezeigten Layouts, buttonNode(b, folderId) liefert den Inhalt einer Knopf-Kachel, folderTools(f) und panelTools(p) die Werkzeuge im Kopf beim Bearbeiten.
+ * gaugeNode(g) liefert den Inhalt einer Anzeige.
  */
-export function createCanvas({ profile, preset, telemetry, panels, buttonNode, folderTools, panelTools }) {
+export function createCanvas({ profile, preset, telemetry, panels, buttonNode, gaugeNode, folderTools, panelTools }) {
   const probe = el('div'); // misst die Breite: Die Höhe der Fläche ändert sich beim Zeichnen und würde den ResizeObserver erneut auslösen
   const ghost = el('div', { class: 'canvas-ghost', hidden: true });
   const area = el('div', { class: 'canvas-area' });
@@ -90,7 +91,11 @@ export function createCanvas({ profile, preset, telemetry, panels, buttonNode, f
     if (e.isPrimary) down.clear(); // Reste eines Zeigers, dessen Ende nie ankam
     if (e.button === 0) press(e.pointerId);
   });
-  listen(root, 'keydown', (e) => e.key === ' ' && press('space'));
+  listen(root, 'keydown', (e) => {
+    if (e.key === ' ') press('space');
+    // Der Browser klickt bei gehaltener Enter-Taste mit jeder Wiederholung
+    else if (e.key === 'Enter' && e.repeat && e.target.closest('button')) e.preventDefault();
+  });
   listen(window, 'pointerup', (e) => release(e.pointerId));
   listen(window, 'pointercancel', (e) => release(e.pointerId));
   listen(window, 'keyup', (e) => e.key === ' ' && release('space'));
@@ -124,6 +129,7 @@ export function createCanvas({ profile, preset, telemetry, panels, buttonNode, f
 
   function itemTile({ item, box, wide, buttons }) {
     if (item.type === 'button') return buttonTile({ button: item, box, wide }, null);
+    if (item.type === 'gauge') return tile(keyOf(item), { type: 'gauge', box, wide }, gaugeNode(item), movable() && sizer());
     if (item.type === 'panel') {
       const node = panels[item.id];
       setPanelTools(node, editing ? panelTools(item) : [], movable() ? keyOf(item) : null);

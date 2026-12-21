@@ -27,17 +27,20 @@ const STYLE = `
 .st-feat { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; font-size: var(--fs-s); color: var(--text-dim); }
 .st-feat li { padding-left: 12px; border-left: 2px solid var(--amber); }
 .st-feat b { color: var(--text); font-weight: 600; }
+.st-pass { display: flex; gap: 8px; }
+.st-pass .input { flex: 1; min-width: 0; }
 @media (prefers-reduced-motion: reduce) { .st-chev { transition: none; } }
 `;
 
 const PROFILE_NAMES = { live: 'PU (LIVE)', ptu: 'PTU' };
 const PACK_NAMES = { standard: 'Standard', starstrings: 'StarStrings' };
 const DRIVER_NAMES = { 'game-action': 'Spielaktion', keys: 'Tasten' };
+const DRIVER_TEXT = 'Wie Controls Eingaben an das Spiel sendet. Beim Treiber „Spielaktion“ gilt: Knöpfe ohne Spiel-Aktion senden ihre Taste.';
 const SOURCE_NAMES = { off: 'Aus', grpc: 'gRPC' };
 const PACK_REASONS = { starstrings: 'StarStrings gibt es nur für LIVE' };
 /** Erklärung je Modul-Schalter (Namen kommen vom Server). */
 const MODULE_TEXTS = {
-  controls: 'Fernbedienung: Buttons am Handy oder Tablet, die Tasten an Star Citizen senden.',
+  controls: 'Fernbedienung: Buttons am Handy oder Tablet, die Befehle oder Tasten an Star Citizen senden.',
   mining: 'Stein-Scan, Radar-Signaturen und Rechner.',
   navigation: 'Quantum-Routen und Aaron Halo.',
   pairing: 'Geräte per QR-Code koppeln. Aus: Neue Geräte lassen sich nicht mehr koppeln, gekoppelte bleiben verbunden.',
@@ -48,6 +51,10 @@ const LOCAL_REASON = 'festgelegt in local.json';
 const EXPERIMENTAL_TEXT = 'Achtung: Experimentelle Funktionen befinden sich in der Testphase und können unter Umständen Fehler enthalten.';
 
 const ALL_PACKS = ['standard', 'starstrings'];
+const PASSPHRASE_MAX = 128;
+const PASSPHRASE_HINT = 'Steht im Spiel unter Optionen > Comms. Eine eigene Eingabe geht vor; lehnt das Spiel sie ab, gilt die aus dem Spielprofil.';
+/** Wie im Server: 1 bis 128 druckbare ASCII-Zeichen (Rand-Leerzeichen entfernt die Seite vorher). */
+const validPassphrase = (v) => v.length >= 1 && v.length <= PASSPHRASE_MAX && /^[\x20-\x7e]+$/.test(v);
 
 export function mount(root, api) {
   if (!document.getElementById('st-style')) document.head.append(el('style', { id: 'st-style' }, STYLE));
@@ -87,9 +94,9 @@ export function mount(root, api) {
     return el('li', { class: 'opt-row' }, el('div', {}, el('h3', {}, title), text ? el('p', {}, text) : null), el('div', {}, control, reason ? el('span', { class: 'st-reason' }, reason) : null));
   }
 
-  /** "LIVE nutzt die Daten 4.10, PTU die Daten 5.0" aus den Werten des Servers. */
-  function dataVersions() {
-    return view.profiles.map((p, i) => `${p.label}${i === 0 ? ' nutzt' : ''} die Daten ${p.dataVersion}`).join(', ');
+  /** "LIVE: Spielversion 5.0, PTU: Spielversion 5.0" aus den Werten des Servers (dataVersion = Version des Spielkanals, nicht der Spieldaten). */
+  function gameVersions() {
+    return view.profiles.map((p) => `${p.label}: Spielversion ${p.dataVersion}`).join(', ');
   }
 
   function profilePanel() {
@@ -111,7 +118,7 @@ export function mount(root, api) {
       el(
         'div',
         { class: 'panel-body' },
-        el('ul', { class: 'opt-list' }, row('Spielkanal', `${dataVersions()}. Sprachpaket, Controls-Treiber und Telemetrie hängen vom Profil ab.`, control)),
+        el('ul', { class: 'opt-list' }, row('Spielkanal', `${gameVersions()}. Sprachpaket, Controls-Treiber und Telemetrie hängen vom Profil ab.`, control)),
         el('p', { class: `st-hint${waiting || view.active !== view.running ? ' is-warn' : ''}`, role: 'status', 'aria-live': 'polite' }, note),
       ),
     );
@@ -161,6 +168,74 @@ export function mount(root, api) {
     );
   }
 
+  /**
+   * Telemetrie-Passphrase (gilt auch für Befehle des Treibers „Spielaktion“): Der Server gibt den Wert nie heraus, nur passphraseSet. Das Feld ist deshalb nie
+   * vorbefüllt; eine Eingabe überschreibt, "Löschen" entfernt sie.
+   */
+  function passphraseRows(p, g, saveTo) {
+    const name = PROFILE_NAMES[p.id];
+    const savePass = (v) => saveTo({ modules: { controls: { telemetry: { grpc: { passphrase: v } } } } });
+    const input = el('input', {
+      class: 'input',
+      id: `st-pass-${p.id}`,
+      type: 'password',
+      autocomplete: 'off',
+      spellcheck: 'false',
+      maxlength: String(PASSPHRASE_MAX + 64),
+      placeholder: g.passphraseSet ? 'gesetzt' : 'nicht gesetzt',
+      'aria-label': `Telemetrie-Passphrase ${name}`,
+    });
+    input.addEventListener('change', () => {
+      const v = input.value.trim();
+      if (v === '') return;
+      if (!validPassphrase(v)) {
+        input.setAttribute('aria-invalid', 'true');
+        msg.textContent = `Nicht gespeichert: Die Passphrase muss 1 bis ${PASSPHRASE_MAX} druckbare ASCII-Zeichen haben (keine Umlaute).`;
+        return;
+      }
+      input.removeAttribute('aria-invalid');
+      input.value = '';
+      savePass(v);
+    });
+    const clear = el('button', { type: 'button', class: 'btn', disabled: g.passphraseSet ? null : true, 'aria-label': `Passphrase ${name} löschen` }, 'Löschen');
+    clear.addEventListener('click', () => {
+      input.value = '';
+      savePass(null);
+    });
+
+    const dir = el('input', {
+      class: 'input',
+      id: `st-gamedir-${p.id}`,
+      type: 'text',
+      spellcheck: 'false',
+      value: g.gameDir ?? '',
+      placeholder: 'automatisch',
+      'aria-label': `Spielordner ${name}`,
+    });
+    dir.addEventListener('change', () => {
+      const v = dir.value.trim();
+      saveTo({ modules: { controls: { telemetry: { grpc: { gameDir: v === '' ? null : v } } } } });
+    });
+
+    return [
+      row('Telemetrie-Passphrase', PASSPHRASE_HINT, el('div', { class: 'st-pass' }, input, clear)),
+      row(
+        'Automatisch aus dem Spielprofil lesen',
+        'Das Tool liest die Passphrase aus dem Spielprofil, wenn keine eigene eingetragen ist oder das Spiel sie ablehnt.',
+        seg(
+          `Passphrase automatisch lesen ${name}`,
+          [
+            { value: false, label: 'Aus' },
+            { value: true, label: 'An' },
+          ],
+          g.passphraseAuto,
+          (v) => saveTo({ modules: { controls: { telemetry: { grpc: { passphraseAuto: v } } } } }),
+        ),
+      ),
+      row('Spielordner', 'Ordner des Spielkanals (z. B. LIVE), darin liegt das Spielprofil. Leer: Das Tool findet ihn automatisch.', dir),
+    ];
+  }
+
   /** Ein Profil als ein- und aufklappbarer Kasten. Bearbeitbar, egal welches Profil gerade aktiv ist. */
   function profileSection(p) {
     const c = p.modules.controls;
@@ -188,7 +263,7 @@ export function mount(root, api) {
       rows.push(
         row(
           'Controls-Treiber',
-          'Wie Controls Eingaben an das Spiel sendet.',
+          DRIVER_TEXT,
           seg(
             `Treiber ${PROFILE_NAMES[p.id]}`,
             p.drivers.map((v) => ({ value: v, label: DRIVER_NAMES[v] ?? v })),
@@ -214,7 +289,8 @@ export function mount(root, api) {
       );
     }
 
-    if (c.telemetry.source === 'grpc') {
+    // Der Treiber „Spielaktion“ nutzt dieselbe Schnittstelle, auch bei Telemetrie „Aus“
+    if (c.telemetry.source === 'grpc' || c.driver === 'game-action') {
       const input = el('input', {
         class: 'input',
         id: `st-port-${p.id}`,
@@ -236,7 +312,8 @@ export function mount(root, api) {
         input.removeAttribute('aria-invalid');
         saveTo({ modules: { controls: { telemetry: { grpc: { port: n } } } } });
       });
-      rows.push(row('Port', 'gRPC-Port der Telemetrie im Spiel.', input));
+      rows.push(row('Port', 'gRPC-Port der Spiel-Schnittstelle (Telemetrie und Befehle).', input));
+      if (c.telemetry.grpc) rows.push(...passphraseRows(p, c.telemetry.grpc, saveTo));
     }
 
     const headId = `st-h-${p.id}`;
@@ -251,7 +328,7 @@ export function mount(root, api) {
           { id: headId },
           el('span', { class: 'idx' }, p.id === 'live' ? '03' : '04'),
           PROFILE_NAMES[p.id],
-          el('span', { class: 'tag' }, `Daten ${p.dataVersion}`),
+          el('span', { class: 'tag' }, `Spielversion ${p.dataVersion}`),
         ),
         p.id === view.active ? el('span', { class: 'chip st-active' }, el('span', { class: 'dot' }), 'aktiv') : null,
         el('span', { class: 'st-chev', 'aria-hidden': 'true' }),

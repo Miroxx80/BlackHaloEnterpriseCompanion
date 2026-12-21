@@ -29,6 +29,9 @@ export function createFeedback({ onUncover }) {
   const logEmpty = el('p', { class: 'panel-body empty' }, 'Noch keine Eingaben.');
   const logEl = panel({ idx: 'LOG', title: 'Rückmeldung', id: 'h-controls-log' }, logList, logEmpty);
 
+  /** Steht eine Meldung da, die nur der Nutzer schließt (autoHide: false)? */
+  const isSticky = () => !alertEl.hidden && timeLeft === null;
+
   function hideAlert() {
     clearTimeout(alertTimer);
     held.clear();
@@ -69,9 +72,11 @@ export function createFeedback({ onUncover }) {
   window.addEventListener('pointerup', onUp, { capture: true, signal: off.signal });
   window.addEventListener('pointercancel', onUp, { capture: true, signal: off.signal });
 
-  /** Fehlermeldung zeigen. title: optional fett davor (z. B. Button-Name). autoHide: nach ALERT_MS ausblenden. */
-  function showAlert(text, { title, autoHide = true } = {}) {
+  /** Fehlermeldung zeigen. title: optional fett davor (z. B. Button-Name). autoHide: nach ALERT_MS ausblenden. info: Hinweis statt Fehler. */
+  function showAlert(text, { title, autoHide = true, info = false } = {}) {
     alertText.replaceChildren(...(title ? [el('b', {}, title), ' '] : []), text);
+    alertEl.classList.toggle('is-info', info);
+    alertEl.setAttribute('role', info ? 'status' : 'alert');
     alertEl.hidden = false;
     timeLeft = autoHide ? ALERT_MS : null;
     startTimer();
@@ -112,5 +117,5 @@ export function createFeedback({ onUncover }) {
     off.abort();
   }
 
-  return { alertEl, logEl, add, showAlert, showError, hideAlert, dock, destroy };
+  return { alertEl, logEl, add, showAlert, showError, hideAlert, isSticky, dock, destroy };
 }

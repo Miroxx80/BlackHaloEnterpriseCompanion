@@ -4,14 +4,17 @@ import type { FastifyReply } from 'fastify';
 import { isObject } from '../../core/json.js';
 import { CONTROLS_TELEMETRY_SERVICE, CORE_SETTINGS_SERVICE, type BhModule, type ControlsTelemetryService, type CoreSettingsService, type Logger } from '../../core/types.js';
 import { createGameClient, type GameClient } from './game/client.js';
+import { createPassphraseSource, GAME_LOCATOR_SERVICE, systemLocator, type GameLocator } from './game/gameDir.js';
 import { createGrpcActionTransport } from './input/actionTransport.js';
 import { ActionError, createGameActionDriver } from './input/gameActionDriver.js';
-import type { DriverFactory, DriverOptions, InputDriver } from './input/driver.js';
+import { KEYS_DRIVER_SERVICE, type DriverFactory, type DriverOptions, type InputDriver } from './input/driver.js';
 import { DEFAULT_FOREGROUND, TargetError } from './input/foreground.js';
 import { createMockDriver } from './input/mockDriver.js';
+import { createRoutedDriver } from './input/routedDriver.js';
 import { DEFAULT_TIMING } from './input/sequence.js';
 import { createWindowsDriver } from './input/windowsDriver.js';
-import { allButtons, LayoutError, layoutToJson, num, type LayoutButton } from './layout.js';
+import { anyToJson, buttonsOf, isDeck, lockedLabel, showsPersonal, withHold, type DeckButton } from './deckLayout.js';
+import { allButtons, LayoutError, num, type LayoutButton } from './layout.js';
 import { LayoutConflictError, loadTemplate } from './layoutStore.js';
 import { createPresetStore, loadTemplates, PresetError, STANDARD } from './presetStore.js';
 import { parseTelemetryConfig } from './telemetry/config.js';
@@ -20,6 +23,7 @@ import { createTelemetryHub } from './telemetry/hub.js';
 import { loadShipIndex, resolveShip } from './telemetry/ships.js';
 import { parseFieldmap, type FieldMap } from './telemetry/model.js';
 import type { TelemetrySource } from './telemetry/source.js';
+import type { GridId } from './ui/deck/model.js';
 
 /** Verfügbare Eingabe-Treiber. "auto" wählt unter Windows "windows", sonst "mock". */
 const drivers: Record<string, DriverFactory> = {
@@ -72,12 +76,14 @@ async function createDriver(
   log: Logger,
   options: DriverOptions,
   makeGameAction: () => InputDriver,
+  customKeys: DriverFactory | undefined,
 ): Promise<InputDriver> {
   const wanted = String(cfg.driver ?? 'auto');
-  // Kein automatisches Ausweichen: game-action bleibt game-action, auch wenn das Spiel nicht erreichbar ist
-  if (wanted === 'game-action') return makeGameAction();
-  const name = wanted === 'auto' || wanted === 'keys' ? (process.platform === 'win32' ? 'windows' : 'mock') : wanted;
-  const factory = drivers[name];
+  // Kein automatisches Ausweichen: Knöpfe mit Spiel-Aktion gehen nur ans Spiel, auch wenn es nicht erreichbar ist
+  if (wanted === 'game-action') return createRoutedDriver(makeGameAction(), () => (customKeys ?? createWindowsDriver)(log, options));
+  const isKeys = wanted === 'auto' || wanted === 'keys';
+  const name = isKeys ? (process.platform === 'win32' ? 'windows' : 'mock') : wanted;
+  const factory = customKeys && (isKeys || name === 'windows') ? customKeys : drivers[name];
   if (!factory) {
     throw new Error(`Unbekannter Treiber "${wanted}" (verfügbar: auto, keys, game-action, ${Object.keys(drivers).join(', ')})`);
   }
@@ -112,7 +118,7 @@ const mod: BhModule = {
   manifest: {
     id: 'controls',
     name: 'Controls',
-    version: '0.10.0',
+    version: '0.11.0',
     roles: ['companion'],
     nav: { label: 'Controls', icon: 'controls', description: 'Fernbedienung' },
     ui: true,
@@ -124,11 +130,11 @@ const mod: BhModule = {
     const presets = createPresetStore({
       dataDir: ctx.dataDir,
       profile,
-      template: loadTemplate(ctx.dir, profile, ctx.config.buttons),
+      template: loadTemplate(ctx.dir, ctx.config.buttons),
       log: ctx.log,
     });
     const templateKeys = Object.fromEntries(allButtons(presets.standard.template).map((b) => [b.id, b.combo?.spec ?? null]));
-    const templates = loadTemplates(ctx.dir, profile, ctx.log);
+    const templates = loadTemplates(ctx.dir, ctx.log);
     const options = parseOptions(ctx.config, ctx.log);
     const telemetry = parseTelemetryConfig(ctx.config.telemetry);
 
@@ -136,10 +142,21 @@ const mod: BhModule = {
     let client: GameClient | undefined;
     const needClient = telemetry.source === 'grpc' || ctx.config.driver === 'game-action';
     if (needClient) {
-      client = createGameClient({ protoDir: join(ctx.dataDir, 'proto'), host: telemetry.grpc.host, port: telemetry.grpc.port });
+      const locator = ctx.services.get<GameLocator>(GAME_LOCATOR_SERVICE) ?? systemLocator(TARGET_PROCESS);
+      client = createGameClient({
+        protoDir: join(ctx.dataDir, 'proto'),
+        host: telemetry.grpc.host,
+        port: telemetry.grpc.port,
+        passphrase: createPassphraseSource(telemetry, locator, ctx.log),
+        log: ctx.log,
+      });
     }
-    const driver = await createDriver(ctx.config, ctx.log, options, () =>
-      createGameActionDriver({ log: ctx.log, transport: createGrpcActionTransport(client!) }),
+    const driver = await createDriver(
+      ctx.config,
+      ctx.log,
+      options,
+      () => createGameActionDriver({ log: ctx.log, transport: createGrpcActionTransport(client!) }),
+      ctx.services.get<DriverFactory>(KEYS_DRIVER_SERVICE),
     );
 
     /** Anzeige „Aufladen“ auf allen Geräten: ms > 0 = Taste ist jetzt unten, 0 = abgebrochen. Wirft nie, die Taste ist dabei unten. */
@@ -153,7 +170,7 @@ const mod: BhModule = {
 
     /** Löst den Knopf beim Treiber aus und meldet bei einer Haltezeit den Beginn, nach einem Fehler auch den Abbruch. */
     async function drive(preset: string, { id, combo, hold, action }: LayoutButton): Promise<void> {
-      // ohne Taste nur bei game-action, das die Taste nicht nutzt
+      // ohne Taste nur bei game-action mit Aktion, dort zählt die Taste nicht (siehe press)
       if (!hold) return driver.press(combo!, hold, action);
       let begun = false;
       try {
@@ -180,8 +197,14 @@ const mod: BhModule = {
 
     /** Führt einen Button aus. Gibt eine Fehlermeldung für den Nutzer zurück oder null bei Erfolg. */
     async function press(preset: string, button: LayoutButton): Promise<{ status: number; message: string } | null> {
-      if (!button.combo && driver.name !== 'game-action') {
-        return { status: 409, message: 'Für diesen Knopf ist keine Taste hinterlegt. Im Bearbeitungsmodus eine Taste festlegen.' };
+      const usesActions = driver.name === 'game-action';
+      if (!button.combo && !(usesActions && button.action)) {
+        return {
+          status: 409,
+          message: usesActions
+            ? 'Für diesen Knopf ist weder eine Spiel-Aktion noch eine Taste hinterlegt. Im Bearbeitungsmodus eine davon festlegen.'
+            : 'Für diesen Knopf ist keine Taste hinterlegt. Im Bearbeitungsmodus eine Taste festlegen.',
+        };
       }
       try {
         await enqueue(preset, button);
@@ -201,6 +224,8 @@ const mod: BhModule = {
     const shipIndex = telemetry.source === 'off'
       ? null
       : loadShipIndex(join(ctx.dir, 'data', 'ships', 'index.json'), join(ctx.dir, 'ui', 'ships'), (m) => ctx.log.warn(m));
+    /** Deck-Seite, die ein Gerät gerade zeigt (Client-ID -> Seite). Nur für die Freigabe der persönlichen Werte. */
+    const deckViews = new Map<string, { preset: string; page: string; grid: GridId }>();
     const hub = createTelemetryHub({
       kind: telemetry.source,
       source,
@@ -209,6 +234,11 @@ const mod: BhModule = {
       resolveShip: shipIndex ? (st) => resolveShip(st, shipIndex) : undefined,
       send: (msg) => ctx.ws.broadcast('telemetry', msg),
       clientCount: () => ctx.ws.clientCount(),
+      // Jedes Mal am aktuellen Layout geprüft: Verschwindet die Kachel oder das Deck, endet auch die Freigabe
+      wantsPersonal: () => [...deckViews.values()].some(({ preset, page, grid }) => {
+        const store = presets.get(preset);
+        return store !== undefined && showsPersonal(store.get(), page, grid);
+      }),
       log: ctx.log,
     });
     // Übergabe an andere Module; bisher nutzt noch kein Modul diesen Service.
@@ -222,26 +252,42 @@ const mod: BhModule = {
       return avail[action] === true;
     }
     type Store = typeof presets.standard;
-    const availableMap = (store: Store) => Object.fromEntries(allButtons(store.get()).map((b) => [b.id, availableOf(b.action)]));
-    const view = (preset: string, store: Store) => ({ preset, rev: store.rev(), layout: layoutToJson(store.get()), available: availableMap(store) });
+    const availableMap = (store: Store) => Object.fromEntries(buttonsOf(store.get()).map((b) => [b.id, availableOf(b.action)]));
+    const view = (preset: string, store: Store) => ({ preset, rev: store.rev(), layout: anyToJson(store.get()), available: availableMap(store) });
+    /** Hinweis des Treibers (Befehle im Spiel aus) nur, wenn ein Knopf in irgendeinem Layout eine Spiel-Aktion hat. */
+    const updateNotice = () => {
+      const usesActions = presets.all().some(([, store]) => buttonsOf(store.get()).some((b) => b.action));
+      hub.setNotice(usesActions ? driver.notice?.() ?? null : null);
+    };
     const publish = (preset: string, store: Store) => {
       const v = view(preset, store);
       ctx.ws.broadcast('layout', v);
+      hub.personalChanged();
+      updateNotice();
       return v;
     };
     const publishList = () => {
       const v = { presets: presets.list() };
       ctx.ws.broadcast('layouts', v);
+      updateNotice();
       return v;
     };
     /** Ohne Angabe gilt Standard (alte Tabs). Ein unbekanntes Layout ergibt nichts, nie ersatzweise Standard: Dort kann dieselbe ID eine andere Taste haben. */
-    function find(id: unknown, preset: unknown = STANDARD): { preset: string; button: LayoutButton } | { error: string } {
+    function find(id: unknown, preset: unknown = STANDARD, ms?: unknown): { preset: string; button: DeckButton } | { status: number; error: string; id?: string } {
       const store = presets.get(preset);
-      if (!store) return { error: 'Unbekanntes Layout' };
-      const button = allButtons(store.get()).find((b) => b.id === id);
-      return button ? { preset: preset as string, button } : { error: 'Unbekannter Button' };
+      if (!store) return { status: 404, error: 'Unbekanntes Layout' };
+      const locked = lockedLabel(store.get(), id);
+      if (locked !== null) return { status: 409, id: id as string, error: `„${locked}“ ist gesperrt: Das Tool löst diese Aktion nie aus.` };
+      const button = buttonsOf(store.get()).find((b) => b.id === id);
+      if (!button) return { status: 404, error: 'Unbekannter Button' };
+      try {
+        return { preset: preset as string, button: withHold(button, ms) };
+      } catch (err) {
+        return { status: 400, id: button.id, error: (err as Error).message };
+      }
     }
     const offAvailability = driver.onAvailability?.(() => {
+      updateNotice();
       for (const [preset, store] of presets.all()) ctx.ws.broadcast('availability', { preset, available: availableMap(store) });
     });
 
@@ -325,27 +371,40 @@ const mod: BhModule = {
     ctx.http.delete<{ Params: { id: string } }>('/layouts/:id', async (req, reply) => {
       try {
         presets.remove(req.params.id);
+        hub.personalChanged();
         return publishList();
       } catch (err) {
         return presetFailed(reply, err, 'gelöscht');
       }
     });
 
-    ctx.http.post<{ Params: { id: string } } & PresetQuery>('/press/:id', async (req, reply) => {
-      // Taste und Aktion nur aus dem Layout des Servers, nie vom Client
-      const found = find(req.params.id, req.query.preset);
-      if ('error' in found) return reply.code(404).send(found);
+    ctx.http.post<{ Params: { id: string }; Querystring: { preset?: unknown; ms?: unknown } }>('/press/:id', async (req, reply) => {
+      // Taste und Aktion nur aus dem Layout des Servers, nie vom Client. ms gilt nur bei Kacheln mit press "held"
+      const { preset, ms } = req.query;
+      const found = find(req.params.id, preset, typeof ms === 'string' && /^\d{1,9}$/.test(ms) ? Number(ms) : ms);
+      if ('error' in found) return reply.code(found.status).send({ error: found.error });
       const failed = await press(found.preset, found.button);
       if (failed) return reply.code(failed.status).send({ error: failed.message });
       return { ok: true };
     });
 
     ctx.ws.on('press', async (payload, client) => {
-      const { id, preset = STANDARD } = (payload ?? {}) as { id?: unknown; preset?: unknown };
-      const found = find(id, preset);
-      if ('error' in found) return client.send('error', { preset, message: found.error });
+      const { id, preset = STANDARD, ms } = (payload ?? {}) as { id?: unknown; preset?: unknown; ms?: unknown };
+      const found = find(id, preset, ms);
+      if ('error' in found) return client.send('error', { preset, ...(found.id === undefined ? {} : { id: found.id }), message: found.error });
       const failed = await press(found.preset, found.button);
       if (failed) client.send('error', { preset, id: found.button.id, message: failed.message });
+    });
+
+    // Gezeigte Deck-Seite { preset, page, grid }; null (und alles Ungültige) meldet ab. Entscheidet nur über persönliche Werte.
+    ctx.ws.on('deck-view', (payload, client) => {
+      const { preset, page, grid } = (payload ?? {}) as { preset?: unknown; page?: unknown; grid?: unknown };
+      if (typeof preset === 'string' && typeof page === 'string' && (grid === 'xl' || grid === 'compact')) deckViews.set(client.id, { preset, page, grid });
+      else deckViews.delete(client.id);
+      hub.personalChanged();
+    });
+    ctx.ws.onDisconnect((id) => {
+      if (deckViews.delete(id)) hub.personalChanged();
     });
 
     running = {
@@ -358,7 +417,9 @@ const mod: BhModule = {
     };
     hub.start();
 
-    ctx.log.info(`${allButtons(presets.standard.get()).length} Knöpfe, ${presets.standard.get().items.filter((i) => i.type === 'folder').length} Ordner (Layout ${profile}), ${presets.all().length - 1} eigene Layouts, Treiber: ${driver.name}, Telemetrie: ${telemetry.source}`);
+    const shown = presets.standard.get();
+    const folders = isDeck(shown) ? 0 : shown.items.filter((i) => i.type === 'folder').length;
+    ctx.log.info(`${buttonsOf(shown).length} Knöpfe, ${folders} Ordner (Layout ${profile}), ${presets.all().length - 1} eigene Layouts, Treiber: ${driver.name}, Telemetrie: ${telemetry.source}`);
   },
 
   async stop() {

@@ -7,6 +7,22 @@ const GEAR = {
   retracting: ['FÄHRT EIN', 'moving'],
 };
 const MODES = { nav: 'NAV', scm: 'SCM', stealth: 'STEALTH' };
+/** Schalter mit Feldtyp availability: on/off, unavailable = im Schiff nicht vorhanden. */
+const AVAILABILITY = { on: ['AN', 'on'], off: ['AUS', 'off'], unavailable: ['–', 'off'] };
+const QUANTUM = {
+  off: ['AUS', 'off'], idle: ['BEREIT', 'on'], aligning: ['AUSRICHTEN', 'moving'], traveling: ['SPRUNG', 'on'], cooldown: ['ABKÜHLEN', 'moving'],
+};
+const CREW_ROLES = { pilot: 'PILOT', gunner: 'SCHÜTZE', crew: 'CREW' };
+const OPERATOR_MODES = {
+  inactive: ['INAKTIV', 'off'], flight: ['FLUG', 'off'], combat: ['KAMPF', 'on'], turret: ['GESCHÜTZ', 'on'], missile: ['RAKETEN', 'on'],
+  scanning: ['SCAN', 'on'], mining: ['MINING', 'on'], quantumNav: ['QUANTUM', 'on'], refuel: ['TANKEN', 'on'], salvage: ['SALVAGE', 'on'],
+};
+/** Spiel-Aktion eines Knopfs -> Betriebsmodus, den er einschaltet. Nur passt der aktuelle Modus dazu, ist der Knopf an. */
+const MODE_ACTIONS = { v_set_scan_mode: 'scanning', v_set_mining_mode: 'mining', v_set_salvage_mode: 'salvage' };
+const pair = (table, value) => {
+  const p = Object.prototype.hasOwnProperty.call(table, value) ? table[value] : null;
+  return p ? { text: p[0], tone: p[1] } : null;
+};
 const UNKNOWN = { text: 'unbekannt', tone: 'unknown' };
 
 const nf = (d) => new Intl.NumberFormat('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -55,7 +71,16 @@ function describe(field, value, state = {}) {
       return value === 'nav' && state['vehicle.spooled'] === true ? { text: 'QT BEREIT', tone: 'on' } : { text: MODES[value], tone: 'off' };
     case 'vehicle.spooled':
       return typeof value === 'boolean' ? { text: value ? 'BEREIT' : '–', tone: value ? 'on' : 'off' } : null;
+    case 'vehicle.quantum':
+      return pair(QUANTUM, value);
+    case 'actor.crewRole':
+      return Object.prototype.hasOwnProperty.call(CREW_ROLES, value) ? { text: CREW_ROLES[value], tone: 'on' } : null;
+    case 'actor.operatorMode':
+      return pair(OPERATOR_MODES, value);
+    case 'weapons.gimbalsLocked':
+      return typeof value === 'boolean' ? { text: value ? 'FEST' : 'FREI', tone: value ? 'off' : 'on' } : null;
     default:
+      if (field.startsWith('vehicle.ifcs.')) return pair(AVAILABILITY, value);
       return typeof value === 'boolean' ? { text: value ? 'AN' : 'AUS', tone: value ? 'on' : 'off' } : null;
   }
 }
@@ -64,16 +89,42 @@ export function stateLabel(field, value, state) {
   return describe(field, value, state)?.text ?? null;
 }
 
+/** Knopf, der einen Betriebsmodus einschaltet: an nur in seinem Modus, sonst aus. Der Text bleibt der aktuelle Modus. */
+function forModeButton(button, value, d) {
+  const target = button.state === 'actor.operatorMode' && typeof button.action === 'string' && Object.hasOwn(MODE_ACTIONS, button.action)
+    ? MODE_ACTIONS[button.action] : null;
+  return d && target ? { text: d.text, tone: value === target ? 'on' : 'off' } : d;
+}
+
 export function buttonState(button, snapshot) {
   if (!button?.state || !snapshot || snapshot.source === 'off') return null;
+  const value = snapshot.state?.[button.state];
+  const d = forModeButton(button, value, describe(button.state, value, snapshot.state));
+  // Eingefroren: letzten Wert grau stehen lassen
+  if (snapshot.status === 'stale') return d ? { text: d.text, tone: 'stale' } : { ...UNKNOWN };
   if (!isLive(snapshot)) return { ...UNKNOWN };
-  return describe(button.state, snapshot.state?.[button.state], snapshot.state) ?? { ...UNKNOWN };
+  return d ?? { ...UNKNOWN };
+}
+
+/** Spielzustand für die Statuszeile: "Im Spiel", "Menü", "Lädt" oder null (unbekannt). */
+export function gameLabel(state = {}) {
+  const s = state['game.state'];
+  if (s === 'loading') return 'Lädt';
+  if (s === 'frontEnd' || (s === 'inGame' && state['game.menuOpen'] === true)) return 'Menü';
+  if (s === 'inGame') return 'Im Spiel';
+  return null;
 }
 
 export function statusLine(snapshot) {
   const reason = snapshot?.reason ?? 'unbekannt';
+  const game = gameLabel(snapshot?.state);
+  const withGame = (text) => (game ? `${text} · ${game}` : text);
   switch (snapshot?.status) {
-    case 'connected': return { text: `Telemetrie verbunden · ${NF0.format(snapshot.hz ?? 0)} Hz`, tone: 'ok' };
+    case 'connected': {
+      const text = withGame(`Telemetrie verbunden · ${NF0.format(snapshot.hz ?? 0)} Hz`);
+      return snapshot.notice ? { text: `${text} · ${snapshot.notice}`, tone: 'warn' } : { text, tone: 'ok' };
+    }
+    case 'stale': return { text: withGame(`Telemetrie eingefroren: ${reason}`), tone: 'warn' };
     case 'idle': return { text: `Telemetrie: ${reason}`, tone: 'warn' };
     case 'searching': return { text: `Telemetrie sucht: ${reason}`, tone: 'warn' };
     case 'error': return { text: `Telemetrie-Fehler: ${reason}`, tone: 'bad' };
@@ -160,5 +211,84 @@ export function shipFields(snapshot) {
   return FIELDS.map(([id, label, field]) => {
     const d = describe(field, state[field], state);
     return { id, label, text: d?.text ?? 'unbekannt', tone: d?.tone ?? 'unknown' };
+  });
+}
+
+// ---- Anzeigen (gauge) ----
+/** Schwellen für Anteile (Treibstoff, Hülle, Schilde): darunter gelb bzw. rot. */
+export const GAUGE_LEVELS = { low: 0.25, critical: 0.1 };
+/** Einheit und Format je Feld. percent: Anteil von 0 bis 1, als Balken darstellbar. */
+const GAUGE_FORMATS = {
+  'vehicle.speed': { fmt: meters('m/s', 0) },
+  'vehicle.verticalSpeed': { fmt: meters('m/s', 1, true) },
+  'vehicle.altitude': { fmt: meters('m', 0) },
+  'vehicle.radarAltitude': { fmt: meters('m', 0) },
+  'vehicle.hydrogenFuel': { fmt: pct, percent: true },
+  'vehicle.quantumFuel': { fmt: pct, percent: true },
+  'vehicle.health': { fmt: pct, percent: true },
+  'vehicle.shields': { fmt: pct, percent: true },
+};
+/** Auswahl im Dialog, gleiche Felder wie GAUGE_FIELDS in telemetry/model.ts (ein Test vergleicht sie). */
+export const GAUGE_FIELD_LABELS = {
+  'vehicle.speed': 'Geschwindigkeit', 'vehicle.verticalSpeed': 'Vertikal', 'vehicle.altitude': 'Höhe', 'vehicle.radarAltitude': 'Radarhöhe',
+  'vehicle.hydrogenFuel': 'Wasserstoff', 'vehicle.quantumFuel': 'Quantum-Treibstoff', 'vehicle.health': 'Hülle', 'vehicle.shields': 'Schilde',
+};
+const NO_VALUE = { text: '–', tone: 'unknown', ratio: null };
+
+/** Ist field ein Anteil (Balken möglich)? */
+export const isPercentField = (field) => Boolean(Object.hasOwn(GAUGE_FORMATS, field) && GAUGE_FORMATS[field].percent);
+
+/**
+ * Anzeige eines Werts: { text, tone, ratio }. ratio (0 bis 1) nur bei Stil "bar" und Anteilen, sonst null.
+ * tone: plain, warn (unter GAUGE_LEVELS.low), bad (unter critical), stale (eingefroren, letzter Wert) oder unknown ("–").
+ */
+export function gaugeView(gauge, snapshot) {
+  const spec = gauge && Object.hasOwn(GAUGE_FORMATS, gauge.field) ? GAUGE_FORMATS[gauge.field] : null;
+  if (!spec || !snapshot || snapshot.source === 'off' || (!isLive(snapshot) && snapshot.status !== 'stale')) return { ...NO_VALUE };
+  const value = snapshot.state?.[gauge.field];
+  const text = spec.fmt(value);
+  if (text === null) return { ...NO_VALUE };
+  const ratio = gauge.style === 'bar' && spec.percent ? value : null;
+  if (snapshot.status === 'stale') return { text, tone: 'stale', ratio };
+  let tone = 'plain';
+  if (spec.percent) {
+    // Schwelle auf den gezeigten, gerundeten Wert: "10 %" ist nie rot
+    const shown = Math.round(value * 100);
+    tone = shown < GAUGE_LEVELS.critical * 100 ? 'bad' : shown < GAUGE_LEVELS.low * 100 ? 'warn' : 'plain';
+  }
+  return { text, tone, ratio };
+}
+
+// ---- Warnlampen (vehicle.annunciators) ----
+/** Lampen in der Reihenfolge der Proto (VehicleAnnunciator), gleiche Liste wie ANNUNCIATOR_LAMPS in telemetry/model.ts (ein Test vergleicht sie). */
+export const WARNING_LAMPS = [
+  ['pwr', 'PWR', 'Energie'], ['wpn', 'WPN', 'Waffen'], ['thr', 'THR', 'Triebwerke'], ['shld', 'SHLD', 'Schilde'], ['cool', 'COOL', 'Kühlung'],
+  ['qdrv', 'QDRV', 'Quantum-Antrieb'], ['radr', 'RADR', 'Radar'], ['prox', 'PROX', 'Annäherung'], ['hit', 'HIT', 'Treffer'], ['misl', 'MISL', 'Rakete'],
+];
+/** Zustand -> [Text, Farbe, blinkt]. Farbe: off dunkel, nominal gedämpft grün, minor gelb, major rot. */
+const LAMP_STATES = {
+  off: ['AUS', 'off', false],
+  nominal: ['OK', 'nominal', false],
+  minorOn: ['WARNUNG', 'minor', false],
+  minorFlashing: ['WARNUNG', 'minor', true],
+  majorOn: ['ALARM', 'major', false],
+  majorFlashing: ['ALARM', 'major', true],
+};
+
+/**
+ * Alle Warnlampen: { id, label, title, text, tone, blink }.
+ * tone: off, nominal, minor, major, stale (eingefroren, letzter Wert grau, blinkt nie) oder unknown (ohne Telemetrie oder Wert: "–", dunkel).
+ */
+export function warningLamps(snapshot) {
+  const live = isLive(snapshot);
+  const usable = snapshot && snapshot.source !== 'off' && (live || snapshot.status === 'stale');
+  const lamps = usable ? snapshot.state?.['vehicle.annunciators'] : null;
+  const known = lamps && typeof lamps === 'object' && !Array.isArray(lamps) ? lamps : null;
+  return WARNING_LAMPS.map(([id, label, title]) => {
+    const value = known && Object.hasOwn(known, id) ? known[id] : undefined;
+    const s = typeof value === 'string' && Object.hasOwn(LAMP_STATES, value) ? LAMP_STATES[value] : null;
+    if (!s) return { id, label, title, text: '–', tone: 'unknown', blink: false };
+    if (!live) return { id, label, title, text: s[0], tone: 'stale', blink: false };
+    return { id, label, title, text: s[0], tone: s[1], blink: s[2] };
   });
 }

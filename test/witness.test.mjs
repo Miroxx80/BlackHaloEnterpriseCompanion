@@ -6,9 +6,19 @@ import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { startApp } from './helpers/startApp.mjs';
+import { pretendGameInFront, startApp } from './helpers/startApp.mjs';
 import { confirmByWitnesses, fieldValue, sameRock } from '../dist/modules/mining/ocr/witness.js';
 import { allOthers, crossRock, evaluate, loadStones, pairs, rotations } from '../scripts/ocr-witness-eval.mjs';
+
+// Mining liest nur, wenn das Spiel vorn ist; im Test immer, egal welches Fenster gerade vorn ist
+await pretendGameInFront();
+
+/** Wartet höchstens ms auf p; sonst rot statt hängen. */
+const within = (p, ms, what) => {
+  let timer;
+  const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`${what}: nach ${ms} ms nicht passiert`)), ms)));
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
+};
 
 const part = (pct, ore, quality) => ({ pct, ore, quality });
 const draft = (o = {}) => ({
@@ -190,7 +200,7 @@ async function startWithScreen(capture) {
   const ws = new WebSocket(`ws://127.0.0.1:${app.port}/ws`);
   const inbox = [];
   ws.onmessage = (e) => inbox.push(JSON.parse(e.data));
-  await new Promise((r) => (ws.onopen = r));
+  await within(new Promise((r) => (ws.onopen = r)), 10000, 'WebSocket offen');
   const waitFor = async (pred, ms = 30000) => {
     for (const end = Date.now() + ms; Date.now() < end; ) {
       const m = inbox.find(pred);

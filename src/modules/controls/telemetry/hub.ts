@@ -1,6 +1,6 @@
 // Telemetrie-Hub: verbindet Quelle, Status, Normalisierung und Drossel. Sendet nur, wenn Clients da sind.
 import type { Logger, ShipInfo, TelemetryMessage, TelemetrySnapshot, TelemetrySourceKind } from '../../../core/types.js';
-import { DEFAULT_THRESHOLDS, diff, normalize, type FieldMap, type ShipState } from './model.js';
+import { createContractMemory, DEFAULT_THRESHOLDS, diff, normalize, PERSONAL_FIELDS, type FieldMap, type ShipState } from './model.js';
 import { createStatusTracker, type TelemetrySource } from './source.js';
 import { createThrottle } from './throttle.js';
 
@@ -11,6 +11,10 @@ interface TelemetryHub {
   start(): void;
   stop(): Promise<void>;
   snapshot(): TelemetrySnapshot;
+  /** Hinweis zusätzlich zum Status (z. B. Befehle im Spiel aus), null = keiner. Geht sofort an die Clients. */
+  setNotice(text: string | null): void;
+  /** wantsPersonal() kann sich geändert haben. Ein Entzug wirkt sofort, eine Freigabe mit dem nächsten Bild. */
+  personalChanged(): void;
   onChange(fn: (s: TelemetrySnapshot) => void): () => void;
 }
 
@@ -22,6 +26,11 @@ export function createTelemetryHub(opts: {
   resolveShip?: (s: ShipState) => ShipInfo | null;
   send(msg: TelemetryMessage): void;
   clientCount(): number;
+  /**
+   * Zeigt gerade ein Client persönliche Werte (PERSONAL_FIELDS: Kontostand, CrimeStat, Auftrag)? Ohne diese Angabe nie:
+   * Dann stehen sie weder im Stand noch in Nachrichten.
+   */
+  wantsPersonal?(): boolean;
   log: Logger;
   now?: () => number;
 }): TelemetryHub {
@@ -30,6 +39,7 @@ export function createTelemetryHub(opts: {
   const off = kind === 'off' || source === null;
   const tracker = createStatusTracker();
   const throttle = createThrottle({ fullEveryMs: FULL_EVERY_MS, thresholds: DEFAULT_THRESHOLDS });
+  const contract = createContractMemory();
   const listeners = new Set<(s: TelemetrySnapshot) => void>();
   let state: ShipState = {};
   let ship: ShipInfo | null = null;
@@ -38,6 +48,9 @@ export function createTelemetryHub(opts: {
   let frames: number[] = [];
   let timer: NodeJS.Timeout | null = null;
   let stopped = false;
+  let notice: string | null = null;
+  /** Sind persönliche Werte freigegeben? undefined: ja, aber nach einem Abbruch kam noch kein neues Bild. */
+  let personal: boolean | undefined = false;
 
   function hz(t: number): number {
     frames = frames.filter((f) => t - f < 1000);
@@ -58,6 +71,8 @@ export function createTelemetryHub(opts: {
       ship,
     };
     if (info.reason !== undefined) snap.reason = info.reason;
+    if (notice !== null) snap.notice = notice;
+    if (personal !== undefined) snap.personalAvailable = personal;
     return snap;
   }
 
@@ -98,10 +113,20 @@ export function createTelemetryHub(opts: {
     emitChange();
   }
 
-  /** Nach jedem Statuswechsel: bei searching/error Stand leeren, dann sofort voller Stand. */
+  function withoutPersonal(from: ShipState): ShipState {
+    const out = { ...from };
+    for (const field of PERSONAL_FIELDS) delete out[field];
+    return out;
+  }
+
+  /** Nach jedem Statuswechsel: bei searching/error Stand leeren (idle/stale behalten ihn), dann sofort voller Stand. */
   function statusChanged(): void {
     const { status } = tracker.current();
-    if (status === 'searching' || status === 'error') setState({});
+    if (status === 'searching' || status === 'error') {
+      contract.clear();
+      if (personal) personal = undefined; // sonst hieße der leere Stand „kein Auftrag“
+      setState({});
+    }
     throttle.reset();
     flush();
   }
@@ -109,10 +134,23 @@ export function createTelemetryHub(opts: {
   function onFrame(raw: unknown): void {
     if (stopped) return;
     const t = now();
-    const changed = tracker.frame(t);
+    const all = normalize(raw, fieldmap, { personal: true });
+    // Auch merken, wenn gerade niemand den Auftrag zeigt: Das Spiel schickt die Details nicht noch einmal
+    contract.apply(all);
+    const allowed = opts.wantsPersonal?.() === true;
+    const next = allowed ? all : withoutPersonal(all);
+    if (allowed !== personal) {
+      personal = allowed;
+      throttle.reset(); // die Freigabe steht nur im vollen Stand
+    }
+    // Bildnummer nur für die Erkennung "eingefroren"; nicht in den Stand (sonst wäre jedes Bild eine Änderung)
+    const sequence = next['frame.sequence'];
+    delete next['frame.sequence'];
+    const inPlay = next['game.state'] === 'inGame' && next['game.menuOpen'] !== true;
+    const changed = tracker.frame(t, { sequence: typeof sequence === 'number' ? sequence : undefined, inPlay });
     frames.push(t);
     while (frames.length > 0 && t - frames[0] >= 1000) frames.shift();
-    setState(normalize(raw, fieldmap));
+    setState(next);
     if (changed) statusChanged();
   }
 
@@ -147,6 +185,19 @@ export function createTelemetryHub(opts: {
       try { await source?.stop(); } catch (err) { log.warn('Telemetrie-Quelle beenden fehlgeschlagen:', err); }
     },
     snapshot,
+    setNotice(text) {
+      if (off || stopped || text === notice) return;
+      notice = text;
+      throttle.reset();
+      flush();
+    },
+    personalChanged() {
+      if (off || stopped || personal === false || opts.wantsPersonal?.() === true) return;
+      personal = false;
+      setState(withoutPersonal(state));
+      throttle.reset();
+      flush();
+    },
     onChange(fn) {
       listeners.add(fn);
       return () => { listeners.delete(fn); };

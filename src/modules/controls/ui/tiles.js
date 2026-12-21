@@ -56,7 +56,7 @@ export function tile(ref, { type, box, wide }, ...children) {
 export function sizer(slim) {
   /** Ohne Ziehen wie ein Klick auf das Element. */
   function onclick(e) {
-    const target = e.target.parentElement.querySelector('.key, .panel-head');
+    const target = e.target.parentElement.querySelector('.key, .ctl-gauge, .panel-head');
     target.focus({ preventScroll: true });
     target.click();
   }

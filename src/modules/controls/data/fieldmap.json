@@ -1,26 +1,24 @@
 {
   "version": 1,
-  "note": "Pfade aus öffentlicher Community-Doku (greenygh0st/sc-telemetry), im PTU nicht geprüft",
+  "note": "Pfade geprüft gegen offizielle Proto (cig-oss/starcitizen-sdk, types.proto/api.proto), SDK 0.2.0 / SC 5.0.0; snake_case (keepCase) zuerst, camelCase als Alternative",
   "fields": {
     "actor.locomotion": {
       "type": "enum",
       "paths": [
-        "actor.state.locomotion",
         "actor.state.locomotion"
       ],
       "values": {
-        "ACTOR_LOCOMOTION_STATE_ON_FOOT": "onFoot",
         "1": "onFoot",
-        "ACTOR_LOCOMOTION_STATE_EVA": "eva",
         "2": "eva",
-        "ACTOR_LOCOMOTION_STATE_SEATED": "seated",
-        "3": "seated"
+        "3": "seated",
+        "ACTOR_LOCOMOTION_STATE_ON_FOOT": "onFoot",
+        "ACTOR_LOCOMOTION_STATE_EVA": "eva",
+        "ACTOR_LOCOMOTION_STATE_SEATED": "seated"
       }
     },
     "vehicle.name": {
       "type": "string",
       "paths": [
-        "vehicle.state.name",
         "vehicle.state.name"
       ]
     },
@@ -34,25 +32,23 @@
     "vehicle.manufacturer": {
       "type": "string",
       "paths": [
-        "vehicle.state.manufacturer",
         "vehicle.state.manufacturer"
       ]
     },
     "vehicle.type": {
       "type": "enum",
       "paths": [
-        "vehicle.state.type",
         "vehicle.state.type"
       ],
       "values": {
-        "VEHICLE_TYPE_SPACESHIP": "spaceship",
         "1": "spaceship",
-        "VEHICLE_TYPE_GROUND": "ground",
         "2": "ground",
-        "VEHICLE_TYPE_GRAVLEV": "gravlev",
         "3": "gravlev",
-        "VEHICLE_TYPE_BOAT": "boat",
-        "4": "boat"
+        "4": "boat",
+        "VEHICLE_TYPE_SPACESHIP": "spaceship",
+        "VEHICLE_TYPE_GROUND": "ground",
+        "VEHICLE_TYPE_GRAVLEV": "gravlev",
+        "VEHICLE_TYPE_BOAT": "boat"
       }
     },
     "vehicle.lights": {
@@ -74,35 +70,33 @@
     "vehicle.gear": {
       "type": "enum",
       "paths": [
-        "vehicle.state.flight.state.gear",
         "vehicle.state.flight.state.gear"
       ],
       "values": {
-        "VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTED": "retracted",
         "1": "retracted",
-        "VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYING": "deploying",
         "2": "deploying",
-        "VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYED": "deployed",
         "3": "deployed",
-        "VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTING": "retracting",
-        "4": "retracting"
+        "4": "retracting",
+        "VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTED": "retracted",
+        "VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYING": "deploying",
+        "VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYED": "deployed",
+        "VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTING": "retracting"
       }
     },
     "vehicle.vtol": {
       "type": "enum",
       "paths": [
-        "vehicle.state.flight.state.vtol",
         "vehicle.state.flight.state.vtol"
       ],
       "values": {
-        "VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTED": "retracted",
         "1": "retracted",
-        "VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYING": "deploying",
         "2": "deploying",
-        "VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYED": "deployed",
         "3": "deployed",
-        "VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTING": "retracting",
-        "4": "retracting"
+        "4": "retracting",
+        "VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTED": "retracted",
+        "VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYING": "deploying",
+        "VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYED": "deployed",
+        "VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTING": "retracting"
       }
     },
     "vehicle.doors": {
@@ -112,10 +106,10 @@
         "vehicle.state.doors.openState"
       ],
       "values": {
-        "DOOR_OPEN_STATE_OPENED": "open",
         "1": "open",
-        "DOOR_OPEN_STATE_CLOSED": "closed",
-        "2": "closed"
+        "2": "closed",
+        "DOOR_OPEN_STATE_OPENED": "open",
+        "DOOR_OPEN_STATE_CLOSED": "closed"
       }
     },
     "vehicle.doorsLocked": {
@@ -125,10 +119,10 @@
         "vehicle.state.doors.lockState"
       ],
       "values": {
-        "DOOR_LOCK_STATE_UNLOCKED": "unlocked",
         "1": "unlocked",
-        "DOOR_LOCK_STATE_LOCKED": "locked",
-        "2": "locked"
+        "2": "locked",
+        "DOOR_LOCK_STATE_UNLOCKED": "unlocked",
+        "DOOR_LOCK_STATE_LOCKED": "locked"
       }
     },
     "vehicle.masterMode": {
@@ -138,12 +132,12 @@
         "vehicle.state.masterMode.mode"
       ],
       "values": {
-        "VEHICLE_MASTER_MODE_NAVIGATION": "nav",
         "1": "nav",
-        "VEHICLE_MASTER_MODE_SCM": "scm",
         "2": "scm",
-        "VEHICLE_MASTER_MODE_STEALTH": "stealth",
-        "3": "stealth"
+        "3": "stealth",
+        "VEHICLE_MASTER_MODE_NAVIGATION": "nav",
+        "VEHICLE_MASTER_MODE_SCM": "scm",
+        "VEHICLE_MASTER_MODE_STEALTH": "stealth"
       }
     },
     "vehicle.spooled": {
@@ -157,7 +151,6 @@
     "vehicle.speed": {
       "type": "number",
       "paths": [
-        "vehicle.state.flight.instruments.speed",
         "vehicle.state.flight.instruments.speed"
       ],
       "implicit": 0
@@ -173,10 +166,8 @@
     "vehicle.altitude": {
       "type": "number",
       "paths": [
-        "vehicle.state.flight.instruments.altitude",
         "vehicle.state.flight.instruments.altitude"
-      ],
-      "implicit": 0
+      ]
     },
     "vehicle.radarAltitude": {
       "type": "number",
@@ -191,7 +182,8 @@
       "paths": [
         "vehicle.state.flight.instruments.hydrogen_fuel",
         "vehicle.state.flight.instruments.hydrogenFuel"
-      ]
+      ],
+      "implicit": 0
     },
     "vehicle.quantumFuel": {
       "type": "number",
@@ -203,21 +195,19 @@
     "vehicle.health": {
       "type": "number",
       "paths": [
-        "vehicle.state.health",
         "vehicle.state.health"
       ]
     },
     "vehicle.shields": {
       "type": "number",
       "paths": [
-        "vehicle.state.shields.level",
         "vehicle.state.shields.level"
-      ]
+      ],
+      "implicit": 0
     },
     "vehicle.boost": {
       "type": "bool",
       "paths": [
-        "vehicle.state.flight.instruments.boost.engaged",
         "vehicle.state.flight.instruments.boost.engaged"
       ],
       "implicit": false
@@ -225,7 +215,6 @@
     "vehicle.power": {
       "type": "bool",
       "paths": [
-        "vehicle.state.power.powerplants",
         "vehicle.state.power.powerplants"
       ],
       "implicit": false
@@ -233,9 +222,542 @@
     "vehicle.warnings": {
       "type": "annunciators",
       "paths": [
-        "vehicle.state.annunciators",
         "vehicle.state.annunciators"
       ]
+    },
+    "vehicle.annunciators": {
+      "type": "lamps",
+      "paths": [
+        "vehicle.state.annunciators"
+      ]
+    },
+    "frame.sequence": {
+      "type": "number",
+      "paths": [
+        "header.sequence"
+      ]
+    },
+    "game.state": {
+      "type": "enum",
+      "paths": [
+        "game.state"
+      ],
+      "values": {
+        "1": "frontEnd",
+        "2": "loading",
+        "3": "inGame",
+        "GAME_STATE_FRONT_END": "frontEnd",
+        "GAME_STATE_LOADING": "loading",
+        "GAME_STATE_IN_GAME": "inGame"
+      }
+    },
+    "game.menuOpen": {
+      "type": "bool",
+      "paths": [
+        "game.menu_open",
+        "game.menuOpen"
+      ],
+      "implicit": false
+    },
+    "vehicle.ifcs.decoupled": {
+      "type": "availability",
+      "paths": [
+        "vehicle.state.flight.settings.ifcs_coupled",
+        "vehicle.state.flight.settings.ifcsCoupled"
+      ],
+      "invert": true
+    },
+    "vehicle.ifcs.esp": {
+      "type": "availability",
+      "paths": [
+        "vehicle.state.flight.settings.ifcs_esp",
+        "vehicle.state.flight.settings.ifcsEsp"
+      ]
+    },
+    "vehicle.ifcs.gravityComp": {
+      "type": "availability",
+      "paths": [
+        "vehicle.state.flight.settings.ifcs_gravity_compensation",
+        "vehicle.state.flight.settings.ifcsGravityCompensation"
+      ]
+    },
+    "vehicle.ifcs.gSafe": {
+      "type": "availability",
+      "paths": [
+        "vehicle.state.flight.settings.ifcs_g_safe",
+        "vehicle.state.flight.settings.ifcsGSafe"
+      ]
+    },
+    "vehicle.ifcs.cruise": {
+      "type": "availability",
+      "paths": [
+        "vehicle.state.flight.settings.ifcs_cruise_mode",
+        "vehicle.state.flight.settings.ifcsCruiseMode"
+      ]
+    },
+    "vehicle.ifcs.speedLimiter": {
+      "type": "availability",
+      "paths": [
+        "vehicle.state.flight.settings.ifcs_speed_limiter",
+        "vehicle.state.flight.settings.ifcsSpeedLimiter"
+      ]
+    },
+    "vehicle.ifcs.proximityAssist": {
+      "type": "availability",
+      "paths": [
+        "vehicle.state.flight.settings.ifcs_proximity_assist",
+        "vehicle.state.flight.settings.ifcsProximityAssist"
+      ]
+    },
+    "vehicle.ifcs.stability": {
+      "type": "availability",
+      "paths": [
+        "vehicle.state.flight.settings.ifcs_stability",
+        "vehicle.state.flight.settings.ifcsStability"
+      ]
+    },
+    "vehicle.ifcs.core": {
+      "type": "availability",
+      "paths": [
+        "vehicle.state.flight.settings.ifcs_core",
+        "vehicle.state.flight.settings.ifcsCore"
+      ]
+    },
+    "vehicle.power.engines": {
+      "type": "bool",
+      "paths": [
+        "vehicle.state.power.engines"
+      ],
+      "implicit": false
+    },
+    "vehicle.power.weapons": {
+      "type": "bool",
+      "paths": [
+        "vehicle.state.power.weapons"
+      ],
+      "implicit": false
+    },
+    "vehicle.power.shields": {
+      "type": "bool",
+      "paths": [
+        "vehicle.state.power.shield_generators",
+        "vehicle.state.power.shieldGenerators"
+      ],
+      "implicit": false
+    },
+    "vehicle.power.coolers": {
+      "type": "bool",
+      "paths": [
+        "vehicle.state.power.coolers"
+      ],
+      "implicit": false
+    },
+    "vehicle.power.lifeSupport": {
+      "type": "bool",
+      "paths": [
+        "vehicle.state.power.life_support",
+        "vehicle.state.power.lifeSupport"
+      ],
+      "implicit": false
+    },
+    "vehicle.power.gravity": {
+      "type": "bool",
+      "paths": [
+        "vehicle.state.power.gravity_generators",
+        "vehicle.state.power.gravityGenerators"
+      ],
+      "implicit": false
+    },
+    "vehicle.power.sensors": {
+      "type": "bool",
+      "paths": [
+        "vehicle.state.power.sensors"
+      ],
+      "implicit": false
+    },
+    "vehicle.quantum": {
+      "type": "enum",
+      "paths": [
+        "vehicle.state.quantum_travel.state",
+        "vehicle.state.quantumTravel.state"
+      ],
+      "values": {
+        "1": "off",
+        "2": "idle",
+        "3": "aligning",
+        "4": "traveling",
+        "5": "cooldown",
+        "QUANTUM_TRAVEL_STATE_OFF": "off",
+        "QUANTUM_TRAVEL_STATE_IDLE": "idle",
+        "QUANTUM_TRAVEL_STATE_ALIGNING": "aligning",
+        "QUANTUM_TRAVEL_STATE_TRAVELING": "traveling",
+        "QUANTUM_TRAVEL_STATE_COOLDOWN": "cooldown"
+      }
+    },
+    "actor.crewRole": {
+      "type": "enum",
+      "paths": [
+        "actor.state.crew_role",
+        "actor.state.crewRole"
+      ],
+      "values": {
+        "1": "pilot",
+        "2": "gunner",
+        "3": "crew",
+        "ACTOR_CREW_ROLE_PILOT": "pilot",
+        "ACTOR_CREW_ROLE_GUNNER": "gunner",
+        "ACTOR_CREW_ROLE_CREW": "crew"
+      }
+    },
+    "actor.operatorMode": {
+      "type": "enum",
+      "paths": [
+        "actor.state.operator_mode",
+        "actor.state.operatorMode"
+      ],
+      "values": {
+        "1": "inactive",
+        "2": "flight",
+        "3": "combat",
+        "4": "turret",
+        "5": "missile",
+        "6": "scanning",
+        "7": "mining",
+        "8": "quantumNav",
+        "9": "refuel",
+        "11": "salvage",
+        "ACTOR_OPERATOR_MODE_INACTIVE": "inactive",
+        "ACTOR_OPERATOR_MODE_FLIGHT": "flight",
+        "ACTOR_OPERATOR_MODE_COMBAT": "combat",
+        "ACTOR_OPERATOR_MODE_TURRET": "turret",
+        "ACTOR_OPERATOR_MODE_MISSILE": "missile",
+        "ACTOR_OPERATOR_MODE_SCANNING": "scanning",
+        "ACTOR_OPERATOR_MODE_MINING": "mining",
+        "ACTOR_OPERATOR_MODE_QUANTUM_NAVIGATION": "quantumNav",
+        "ACTOR_OPERATOR_MODE_REFUEL": "refuel",
+        "ACTOR_OPERATOR_MODE_SALVAGE": "salvage"
+      }
+    },
+    "weapons.gimbalsLocked": {
+      "type": "bool",
+      "paths": [
+        "weapons.settings.gimbals_locked",
+        "weapons.settings.gimbalsLocked"
+      ],
+      "implicit": false
+    },
+    "vehicle.lightAmp": {
+      "type": "firstPresent",
+      "paths": [
+        "turret.light_amplification",
+        "turret.lightAmplification",
+        "vehicle.state.flight.settings.flight_light_amplification",
+        "vehicle.state.flight.settings.flightLightAmplification"
+      ],
+      "implicit": false
+    },
+    "vehicle.powerAll": {
+      "type": "allTrue",
+      "paths": [
+        "vehicle.state.power"
+      ],
+      "keys": [
+        "powerplants",
+        "engines",
+        "weapons",
+        "coolers",
+        "life_support",
+        "gravity_generators",
+        "sensors",
+        "shield_generators",
+        "shield_emitters"
+      ]
+    },
+    "vehicle.gForce": {
+      "type": "number",
+      "paths": [
+        "vehicle.state.flight.instruments.g_meter.current",
+        "vehicle.state.flight.instruments.gMeter.current"
+      ],
+      "implicit": 0
+    },
+    "vehicle.airDensity": {
+      "type": "number",
+      "paths": [
+        "vehicle.state.flight.instruments.atmospheric_density",
+        "vehicle.state.flight.instruments.atmosphericDensity"
+      ],
+      "implicit": 0
+    },
+    "vehicle.boostReserves": {
+      "type": "number",
+      "paths": [
+        "vehicle.state.flight.instruments.boost.reserves"
+      ],
+      "implicit": 0
+    },
+    "vehicle.boostOutput": {
+      "type": "number",
+      "paths": [
+        "vehicle.state.flight.instruments.boost.output"
+      ],
+      "implicit": 0
+    },
+    "vehicle.boostCritical": {
+      "type": "bool",
+      "paths": [
+        "vehicle.state.flight.instruments.boost.critical"
+      ],
+      "implicit": false
+    },
+    "vehicle.ifcs.proximityLanding": {
+      "type": "availability",
+      "paths": [
+        "vehicle.state.flight.settings.ifcs_proximity_assist_landing",
+        "vehicle.state.flight.settings.ifcsProximityAssistLanding"
+      ]
+    },
+    "vehicle.ifcs.gSafeOffInBoost": {
+      "type": "bool",
+      "paths": [
+        "vehicle.state.flight.settings.ifcs_g_safe_disabled_by_boost",
+        "vehicle.state.flight.settings.ifcsGSafeDisabledByBoost"
+      ],
+      "implicit": false
+    },
+    "vehicle.ifcs.brakeBoost": {
+      "type": "bool",
+      "paths": [
+        "vehicle.state.flight.settings.ifcs_spacebreak_enables_boost",
+        "vehicle.state.flight.settings.ifcsSpacebreakEnablesBoost"
+      ],
+      "implicit": false
+    },
+    "vehicle.ifcs.surfaces": {
+      "type": "availability",
+      "paths": [
+        "vehicle.state.flight.settings.ifcs_command_behaviour",
+        "vehicle.state.flight.settings.ifcsCommandBehaviour"
+      ]
+    },
+    "vehicle.ifcs.windComp": {
+      "type": "availability",
+      "paths": [
+        "vehicle.state.flight.settings.ifcs_wind_compensation",
+        "vehicle.state.flight.settings.ifcsWindCompensation"
+      ]
+    },
+    "vehicle.quantumSpool": {
+      "type": "number",
+      "paths": [
+        "vehicle.state.quantum_travel.spool_ratio",
+        "vehicle.state.quantumTravel.spoolRatio"
+      ],
+      "implicit": 0
+    },
+    "vehicle.quantumCalibration": {
+      "type": "number",
+      "paths": [
+        "vehicle.state.quantum_travel.calibration_ratio",
+        "vehicle.state.quantumTravel.calibrationRatio"
+      ],
+      "implicit": 0
+    },
+    "vehicle.quantumDestination": {
+      "type": "string",
+      "paths": [
+        "vehicle.state.quantum_travel.destination.display_name",
+        "vehicle.state.quantumTravel.destination.displayName"
+      ]
+    },
+    "vehicle.quantumEta": {
+      "type": "number",
+      "paths": [
+        "vehicle.state.quantum_travel.eta_seconds",
+        "vehicle.state.quantumTravel.etaSeconds"
+      ]
+    },
+    "vehicle.quantumDistance": {
+      "type": "number",
+      "paths": [
+        "vehicle.state.quantum_travel.remaining_distance_m",
+        "vehicle.state.quantumTravel.remainingDistanceM"
+      ]
+    },
+    "weapons.staggered": {
+      "type": "bool",
+      "paths": [
+        "weapons.settings.staggered_fire",
+        "weapons.settings.staggeredFire"
+      ],
+      "implicit": false
+    },
+    "weapons.precisionLines": {
+      "type": "bool",
+      "paths": [
+        "weapons.settings.precision_lines",
+        "weapons.settings.precisionLines"
+      ],
+      "implicit": false
+    },
+    "weapons.singlePip": {
+      "type": "bool",
+      "paths": [
+        "weapons.settings.use_single_pips",
+        "weapons.settings.useSinglePips"
+      ],
+      "implicit": false
+    },
+    "weapons.lagPip": {
+      "type": "bool",
+      "paths": [
+        "weapons.settings.use_lag_pips",
+        "weapons.settings.useLagPips"
+      ],
+      "implicit": false
+    },
+    "weapons.pipFade": {
+      "type": "bool",
+      "paths": [
+        "weapons.settings.use_fading_pips",
+        "weapons.settings.useFadingPips"
+      ],
+      "implicit": false
+    },
+    "weapons.magnified": {
+      "type": "bool",
+      "paths": [
+        "weapons.settings.magnified_ui",
+        "weapons.settings.magnifiedUi"
+      ],
+      "implicit": false
+    },
+    "actor.health": {
+      "type": "gauge",
+      "paths": [
+        "actor.vitals.health"
+      ],
+      "scale": "ratio"
+    },
+    "actor.oxygen": {
+      "type": "gauge",
+      "paths": [
+        "actor.vitals.oxygen"
+      ],
+      "scale": "ratio"
+    },
+    "actor.hunger": {
+      "type": "gauge",
+      "paths": [
+        "actor.vitals.hunger"
+      ],
+      "scale": "ratio"
+    },
+    "actor.thirst": {
+      "type": "gauge",
+      "paths": [
+        "actor.vitals.thirst"
+      ],
+      "scale": "ratio"
+    },
+    "actor.bodyTemp": {
+      "type": "gauge",
+      "paths": [
+        "actor.vitals.body_temperature",
+        "actor.vitals.bodyTemperature"
+      ],
+      "scale": "current"
+    },
+    "actor.heartRate": {
+      "type": "number",
+      "paths": [
+        "actor.vitals.heart_rate",
+        "actor.vitals.heartRate"
+      ],
+      "implicit": 0
+    },
+    "actor.intoxication": {
+      "type": "number",
+      "paths": [
+        "actor.vitals.intoxication_level",
+        "actor.vitals.intoxicationLevel"
+      ],
+      "implicit": 0
+    },
+    "actor.gravity": {
+      "type": "number",
+      "paths": [
+        "actor.vitals.gravity"
+      ],
+      "implicit": 0
+    },
+    "actor.pressure": {
+      "type": "number",
+      "paths": [
+        "actor.vitals.pressure"
+      ],
+      "implicit": 0
+    },
+    "environment.radiation": {
+      "type": "number",
+      "paths": [
+        "actor.environment.ambient_radiation_rate",
+        "actor.environment.ambientRadiationRate"
+      ],
+      "implicit": 0
+    },
+    "environment.breathable": {
+      "type": "bool",
+      "paths": [
+        "actor.environment.breathable_atmosphere",
+        "actor.environment.breathableAtmosphere"
+      ],
+      "implicit": false
+    },
+    "environment.temperature": {
+      "type": "number",
+      "paths": [
+        "actor.environment.external_temperature",
+        "actor.environment.externalTemperature"
+      ],
+      "implicit": 0
+    },
+    "actor.crimeStat": {
+      "type": "number",
+      "paths": [
+        "actor.state.crime_stat",
+        "actor.state.crimeStat"
+      ],
+      "implicit": 0
+    },
+    "actor.balance": {
+      "type": "number",
+      "paths": [
+        "actor.state.uec_balance",
+        "actor.state.uecBalance"
+      ],
+      "implicit": 0
+    },
+    "actor.contract": {
+      "type": "contract",
+      "paths": [
+        "actor.state.tracked_contract",
+        "actor.state.trackedContract"
+      ]
+    },
+    "game.fps": {
+      "type": "number",
+      "paths": [
+        "game.debug.fps"
+      ],
+      "implicit": 0
+    },
+    "game.serverFps": {
+      "type": "number",
+      "paths": [
+        "game.debug.server.fps"
+      ],
+      "implicit": 0
     }
   }
 }

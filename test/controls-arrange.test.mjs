@@ -85,7 +85,6 @@ test('Lose Knöpfe liegen unter allen Spalten, das Log darunter', () => {
   assert.deepEqual(autoLayout(layoutOf(), 900, true).items, []);
 });
 test('Vorlagen und größte Version-1-Layouts: nichts überlappt, der Server nimmt sie an', () => {
-  const template = (profile) => JSON.parse(readFileSync(`src/modules/controls/data/layouts/${profile}.json`, 'utf8'));
   const groups = (count, buttons, guarded) => ({
     version: 1,
     groups: Array.from({ length: count }, (_, g) => ({
@@ -94,7 +93,8 @@ test('Vorlagen und größte Version-1-Layouts: nichts überlappt, der Server nim
     })),
   });
   const cases = {
-    live: template('live'), ptu: template('ptu'), leer: groups(0, 0, () => false), 'leere Gruppen': groups(12, 0, () => false),
+    ...Object.fromEntries(['layouts/standard', 'templates/kampf', 'templates/mining', 'templates/salvage'].map((f) => [f, readJson(f)])),
+    leer: groups(0, 0, () => false), 'leere Gruppen': groups(12, 0, () => false),
     'eine Gruppe hervorgehoben': groups(1, 24, () => true),
     'alles normal': groups(12, 24, () => false), 'alles hervorgehoben': groups(12, 24, () => true), gemischt: groups(12, 24, (b) => b % 3 === 0),
   };
@@ -215,8 +215,8 @@ function fitCases() {
     return f;
   }), ...loose(LIMITS.loose, () => guarded).items);
   return {
-    ...Object.fromEntries(['live', 'ptu'].map((p) => [`Standard ${p}`, layoutToJson(readLayout(readJson(`layouts/${p}`)))])),
-    ...Object.fromEntries(['kampf', 'mining', 'salvage'].map((t) => [`Vorlage ${t}`, layoutToJson(parseLayout(readJson(`templates/live/${t}`)))])),
+    Standard: layoutToJson(readLayout(readJson('layouts/standard'))),
+    ...Object.fromEntries(['kampf', 'mining', 'salvage'].map((t) => [`Vorlage ${t}`, layoutToJson(parseLayout(readJson(`templates/${t}`)))])),
     'mit Plätzen für 1590': autoLayout(live(), 1590, true), 'eigene Größen': big, gemischt: mixed, 'gemischt 1590': autoLayout(mixed, 1590, false),
     'lose, jeder fünfte hervorgehoben': loose(14, (i) => i % 5 === 0), leer: layoutOf(), 'voll normal': full(false), 'voll hervorgehoben': full(true),
   };

@@ -1,0 +1,205 @@
+{
+  "version": 2,
+  "items": [
+    {
+      "type": "panel",
+      "id": "instruments"
+    },
+    {
+      "type": "panel",
+      "id": "ship"
+    },
+    {
+      "type": "folder",
+      "id": "start",
+      "label": "Start und Landung",
+      "code": "ST",
+      "buttons": [
+        {
+          "id": "flight-ready",
+          "label": "Flugbereit",
+          "key": "ralt+r",
+          "icon": "power",
+          "guarded": true,
+          "action": "v_flightready"
+        },
+        {
+          "id": "landing-gear",
+          "label": "Fahrwerk",
+          "key": "n",
+          "icon": "gear",
+          "action": "v_toggle_landing_system",
+          "state": "vehicle.gear"
+        },
+        {
+          "id": "vtol",
+          "label": "VTOL",
+          "key": "k",
+          "icon": "up",
+          "action": "v_vtol_toggle",
+          "state": "vehicle.vtol"
+        },
+        {
+          "id": "landing-request",
+          "label": "Landeanfrage",
+          "key": "lalt+n",
+          "icon": "target",
+          "action": "v_atc_request"
+        },
+        {
+          "id": "auto-land",
+          "label": "Auto-Landung",
+          "key": "n",
+          "icon": "gear",
+          "hold": 500
+        }
+      ]
+    },
+    {
+      "type": "folder",
+      "id": "flight",
+      "label": "Flug",
+      "code": "FL",
+      "buttons": [
+        {
+          "id": "scm-nav",
+          "label": "SCM / NAV",
+          "key": "b",
+          "hold": 500,
+          "icon": "quantum",
+          "action": "v_master_mode_cycle",
+          "state": "vehicle.masterMode"
+        },
+        {
+          "id": "decoupled",
+          "label": "Entkoppelt",
+          "key": "c",
+          "icon": "swap",
+          "action": "v_ifcs_vector_decoupling_toggle",
+          "state": "vehicle.ifcs.decoupled"
+        },
+        {
+          "id": "cruise",
+          "label": "Tempomat",
+          "key": "lalt+c",
+          "icon": "up",
+          "action": "v_ifcs_throttle_swap_mode",
+          "state": "vehicle.ifcs.cruise"
+        }
+      ]
+    },
+    {
+      "type": "folder",
+      "id": "ship",
+      "label": "Schiff",
+      "code": "SC",
+      "buttons": [
+        {
+          "id": "lights",
+          "label": "Lichter",
+          "key": "l",
+          "icon": "lights",
+          "action": "v_lights",
+          "state": "vehicle.lights"
+        },
+        {
+          "id": "doors",
+          "label": "Türen & Rampe",
+          "key": "ralt+o",
+          "icon": "door",
+          "note": "Im Spiel belegen",
+          "action": "v_toggle_all_doors",
+          "state": "vehicle.doors"
+        },
+        {
+          "id": "portlocks",
+          "label": "Halterungen",
+          "key": "ralt+k",
+          "icon": "gadget",
+          "action": "v_toggle_all_portlocks"
+        },
+        {
+          "id": "scan-mode",
+          "label": "Scan-Modus",
+          "key": "v",
+          "icon": "scan",
+          "action": "v_set_scan_mode",
+          "state": "actor.operatorMode"
+        },
+        {
+          "id": "scan-ping",
+          "label": "Scan-Ping",
+          "key": "tab",
+          "hold": 1000,
+          "icon": "target",
+          "action": "v_invoke_ping"
+        },
+        {
+          "id": "mining-mode",
+          "label": "Mining-Modus",
+          "key": "m",
+          "icon": "mine",
+          "action": "v_set_mining_mode",
+          "state": "actor.operatorMode"
+        },
+        {
+          "id": "salvage-mode",
+          "label": "Salvage-Modus",
+          "key": "m",
+          "icon": "wrench",
+          "action": "v_set_salvage_mode",
+          "state": "actor.operatorMode"
+        },
+        {
+          "id": "exit-seat",
+          "label": "Sitz verlassen",
+          "key": "y",
+          "icon": "exit",
+          "hold": 1000
+        }
+      ]
+    },
+    {
+      "type": "folder",
+      "id": "power",
+      "label": "Energie",
+      "code": "EN",
+      "buttons": [
+        {
+          "id": "ship-power",
+          "label": "Schiff an/aus",
+          "key": "u",
+          "icon": "power",
+          "action": "v_power_toggle",
+          "state": "vehicle.power"
+        },
+        {
+          "id": "engines",
+          "label": "Triebwerke",
+          "key": "i",
+          "icon": "bolt",
+          "action": "v_power_toggle_thrusters",
+          "state": "vehicle.power.engines"
+        }
+      ]
+    },
+    {
+      "type": "folder",
+      "id": "defense",
+      "label": "Abwehr",
+      "code": "AB",
+      "buttons": [
+        {
+          "id": "decoy",
+          "label": "Täuschkörper",
+          "key": "h",
+          "icon": "shieldUp"
+        }
+      ]
+    },
+    {
+      "type": "panel",
+      "id": "log"
+    }
+  ]
+}

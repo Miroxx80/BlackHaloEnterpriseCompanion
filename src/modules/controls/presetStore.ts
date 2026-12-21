@@ -2,7 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { Logger, ProfileId } from '../../core/types.js';
-import { layoutToJson, parseLayout, type Layout } from './layout.js';
+import { anyToJson, isDeck, parseAnyLayout } from './deckLayout.js';
+import { layoutToJson, type Layout } from './layout.js';
 import { createLayoutStore, parseName } from './layoutStore.js';
 
 /** ID des Layouts in layout-<profil>.json. Es ist immer da. */
@@ -56,11 +57,12 @@ export function createPresetStore(opts: { dataDir: string; profile: ProfileId; t
     standard,
     get: (id: unknown) => stores.get(id as string),
     all: () => [...stores],
-    list(): { id: string; name: string }[] {
-      const [first, ...rest] = [...stores].map(([id, store]) => ({ id, name: nameOf(store) }));
+    /** kind steht nur bei einem Deck. */
+    list(): { id: string; name: string; kind?: 'deck' }[] {
+      const [first, ...rest] = [...stores].map(([id, store]) => ({ id, name: nameOf(store), ...(isDeck(store.get()) ? { kind: 'deck' as const } : {}) }));
       return [first, ...rest.sort((a, b) => a.name.localeCompare(b.name, 'de'))];
     },
-    /** Legt ein Layout an, ohne raw aus der Vorlage des Profils, und gibt die neue ID zurück. */
+    /** Legt ein Layout an, ohne raw aus der Vorlage für „Standard“, und gibt die neue ID zurück. */
     create(rawName: unknown, raw: unknown = layoutToJson(template)): string {
       const name = freeName(rawName);
       if (stores.size > MAX_PRESETS) throw new PresetError(`Höchstens ${MAX_PRESETS} eigene Layouts erlaubt`, 409);
@@ -89,14 +91,14 @@ export function createPresetStore(opts: { dataDir: string; profile: ProfileId; t
   };
 }
 
-/** Mitgelieferte Vorlagen für neue Layouts (data/templates/<profil>/<id>.json). Ungültige werden übersprungen. */
-export function loadTemplates(moduleDir: string, profile: ProfileId, log: Logger): { id: string; name: string; layout: unknown }[] {
-  const dir = join(moduleDir, 'data', 'templates', profile);
+/** Mitgelieferte Vorlagen für neue Layouts (data/templates/<id>.json), für alle Profile gleich. Ungültige werden übersprungen. */
+export function loadTemplates(moduleDir: string, log: Logger): { id: string; name: string; layout: unknown }[] {
+  const dir = join(moduleDir, 'data', 'templates');
   if (!existsSync(dir)) return [];
   return readdirSync(dir).filter((f) => f.endsWith('.json')).sort().flatMap((f) => {
     try {
       const raw = JSON.parse(readFileSync(join(dir, f), 'utf8'));
-      return [{ id: basename(f, '.json'), layout: layoutToJson(parseLayout(raw)), name: parseName(raw.name) }];
+      return [{ id: basename(f, '.json'), layout: anyToJson(parseAnyLayout(raw)), name: parseName(raw.name) }];
     } catch (err) {
       log.warn(`Vorlage ${join(dir, f)} ist ungültig (${(err as Error).message}).`);
       return [];

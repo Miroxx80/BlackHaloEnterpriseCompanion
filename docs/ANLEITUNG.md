@@ -12,26 +12,28 @@ Einstellungen, Zugangsschlüssel und Loadouts liegen unter `%APPDATA%\BlackHalo`
 
 Controls ist im Standard **aus** (nicht im Menü, das Tool sendet keine Tasten). Einschalten unter **Einstellungen**, Abschnitt **Allgemein** (gilt für LIVE und PTU gleich); ein Eintrag in der lokalen Config (`"modules": { "controls": { "enabled": … } }`) überstimmt den Schalter. Tasten gehen immer nur an **StarCitizen.exe**; das Ziel ist fest und nicht einstellbar.
 
-In der mitgelieferten Vorlage liegen die Knöpfe in **Ordnern**. Solange du nichts änderst, gilt die Vorlage des Profils:
+In der mitgelieferten Vorlage liegen die Knöpfe in **Ordnern**. Solange du nichts änderst, gilt diese Vorlage, für LIVE und PTU dieselbe:
 
-| Profil | Ordner | Knöpfe |
+| Ordner | Knöpfe mit Spiel-Aktion (in Klammern die Taste für den Treiber „Tasten“) | Knöpfe, die immer eine Taste senden |
 |---|---|---|
-| LIVE | Start und Landung | Flugbereit `ralt+r`, Fahrwerk `n`, VTOL `k`, Landeanfrage `lalt+n`, Auto-Landung `n` (0,5 s halten) |
-| LIVE | Flug | SCM / NAV `b` (0,5 s halten), Entkoppelt `c`, Tempomat `lalt+c` |
-| LIVE | Schiff | Lichter `l`, Türen & Rampe `ralt+o`, Halterungen `ralt+k`, Scan-Modus `v`, Scan-Ping `tab`, Mining / Salvage `m`, Sitz verlassen `y` (1 s halten) |
-| LIVE | Energie | Schiff an/aus `u`, Triebwerke `i` |
-| LIVE | Abwehr | Täuschkörper `h` |
-| PTU | Steuerung | Fahrwerk `n`, Lichter `l`, NAV/SCM `b` (0,5 s halten), Scan-Modus `v`, jeweils mit Spiel-Aktion |
+| Start und Landung | Flugbereit (`ralt+r`), Fahrwerk (`n`), VTOL (`k`), Landeanfrage (`lalt+n`) | Auto-Landung `n` (0,5 s halten) |
+| Flug | SCM / NAV (`b`, 0,5 s halten), Entkoppelt (`c`), Tempomat (`lalt+c`) | – |
+| Schiff | Lichter (`l`), Türen & Rampe (`ralt+o`), Halterungen (`ralt+k`), Scan-Modus (`v`), Scan-Ping (`tab`, 1 s halten), Mining-Modus (`m`), Salvage-Modus (`m`) | Sitz verlassen `y` (1 s halten) |
+| Energie | Schiff an/aus (`u`), Triebwerke (`i`) | – |
+| Abwehr | – | Täuschkörper `h` |
 
-Im Spiel bestätigt sind bisher `v`, `tab` und `b` halten; die übrigen Tasten bitte im Spiel prüfen. „Türen & Rampe“ hat im Spiel keine Standardtaste (Hinweis „Im Spiel belegen“): Belege im Spiel `ralt+o` oder trage hier deine eigene Taste ein.
+**Spiel-Aktion oder Taste:** Im Standard (Treiber „Spielaktion“) gehen Knöpfe mit Spiel-Aktion über die Schnittstelle des Spiels; dafür muss sie im Spiel eingeschaltet sein (siehe [Telemetrie](#telemetrie-sc-50)). Knöpfe ohne Spiel-Aktion senden ihre Taste. Mehr dazu unter [Tasten, Treiber und Sperren](#tasten-treiber-und-sperren).
+
+**Tasten bitte im Spiel prüfen:** Die Tasten stammen aus Star Citizen 4.10 und sind unter 5.0 noch nicht geprüft. Unter 4.10 bestätigt waren `v`, `tab` und `b` halten. „Türen & Rampe“ hat im Spiel keine Standardtaste (Hinweis „Im Spiel belegen“). Das zählt nur, wenn der Knopf seine Taste sendet (Treiber „Tasten“ oder älteres Layout ohne Spiel-Aktion): Belege dann im Spiel `ralt+o` oder trage hier deine eigene Taste ein.
 
 ### Knöpfe, Ordner und Panels bearbeiten
 
-Auf der Seite liegen drei Arten von Elementen:
+Auf der Seite liegen diese Arten von Elementen:
 
 - **Knöpfe** lösen etwas im Spiel aus. Sie liegen in einem Ordner oder lose auf der Seite.
 - **Ordner** sind Rahmen mit Titel, nur zum Sortieren. Klickst du auf den Titel, klappt der Ordner zu oder wieder auf. Das merkt sich jedes Gerät für sich und je Layout; beim Bearbeiten sind alle Ordner offen.
-- **Panels** zeigen etwas an: **Rückmeldung** (die letzten Eingaben) und, nur unter PTU mit Telemetrie, **Instrumente** und **Schiff**.
+- **Panels** zeigen etwas an: **Rückmeldung** (die letzten Eingaben) und, nur mit Telemetrie, **Instrumente**, **Schiff** und **Warnlampen**.
+- **Anzeigen** (nur mit Telemetrie) zeigen einen einzelnen Wert, lose auf der Seite (siehe [Anzeigen und Warnlampen](#anzeigen-und-warnlampen)).
 
 Mit **Bearbeiten** (oben rechts auf der Controls-Seite) richtest du die Seite ein. Solange das läuft oder ein Dialog offen ist, geht **nichts** ans Spiel. Auch ein Finger, der beim Beenden noch auf dem Bildschirm liegt, löst nichts aus; nach dem Loslassen bleiben die Knöpfe noch gut eine halbe Sekunde gesperrt. Oben erscheint eine Leiste:
 
@@ -54,9 +56,9 @@ Meldet „Fertig“ „Keine Verbindung zum PC“, sind deine Änderungen noch d
 **Knopf ändern:** Knopf anklicken oder antippen (oder Schraubenschlüssel). Im Dialog:
 
 - **Name:** höchstens 40 Zeichen.
-- **Taste:** eintippen oder **Aufnehmen** und die Taste bzw. Kombination auf der Tastatur drücken. `Esc` bricht die Aufnahme ab, ein Klick daneben auch; die bisherige Taste bleibt dann. Daneben steht die Taste der Vorlage („Standard: …“). Ohne Taste zeigt der Knopf „Taste fehlt“ und sendet keine Taste.
-- **Spiel-Aktion:** nur unter PTU. Aktionsname des Spiels, z. B. `v_lights`, nötig für den Treiber `game-action` (siehe unten).
-- **Auslösen:** **Tippen** (kurzer Druck) oder **Halten** (0,1 bis 10 Sekunden), für Aktionen, die im Spiel langes Drücken verlangen. Auch bei „Halten“ genügt Antippen: Das Tool hält die Taste für dich, und der Knopf füllt sich dabei von unten nach oben, auf allen verbundenen Geräten. Voll ist er, wenn die eingestellte Zeit um ist. Läuft vorher noch eine andere Taste, füllt er sich erst, wenn er dran ist. Tippst du währenddessen noch einmal, hält das Tool die Taste danach ein weiteres Mal. Klappt der Druck nicht, verschwindet die Füllung, und eine Meldung nennt den Grund.
+- **Taste:** eintippen oder **Aufnehmen** und die Taste bzw. Kombination auf der Tastatur drücken. `Esc` bricht die Aufnahme ab, ein Klick daneben auch; die bisherige Taste bleibt dann. Daneben steht die Taste der Vorlage („Standard: …“). Ohne Taste lässt sich der Knopf nur mit Spiel-Aktion und dem Treiber „Spielaktion“ auslösen, sonst zeigt er „Taste fehlt“ und sendet nichts.
+- **Spiel-Aktion:** optional. Aktionsname des Spiels, z. B. `v_lights`. Mit Aktion geht der Knopf über die Schnittstelle des Spiels, ohne sendet er seine Taste. Beim Treiber „Tasten“ zählt immer die Taste (siehe [unten](#tasten-treiber-und-sperren)). Großbuchstaben sind erlaubt, wie in manchen offiziellen Aktionsnamen.
+- **Auslösen:** **Tippen** (kurzer Druck) oder **Halten** (0,1 bis 10 Sekunden), für Aktionen, die im Spiel langes Drücken verlangen. Auch bei „Halten“ genügt Antippen: Das Tool hält die Taste für dich, und der Knopf füllt sich dabei von unten nach oben, auf allen verbundenen Geräten. Voll ist er, wenn die eingestellte Zeit um ist. Läuft vorher noch eine andere Taste, füllt er sich erst, wenn er dran ist. Tippst du währenddessen noch einmal, hält das Tool die Taste danach ein weiteres Mal. Klappt der Druck nicht, verschwindet die Füllung, und eine Meldung nennt den Grund. Knöpfe mit Spiel-Aktion hält das Tool beim Treiber „Spielaktion“ nur, wenn das Spiel Halten bei dieser Aktion erlaubt. Alle anderen Aktionen, z. B. „SCM / NAV“, tippt es an, und der Knopf füllt sich nicht.
 - **Symbol:** das Bild auf dem Knopf.
 - **Ordner:** in welchem Ordner der Knopf liegt, oder „Kein Ordner“.
 - **Größe:** Breite und Höhe als Zahl (fehlt, solange alles untereinander steht).
@@ -66,7 +68,7 @@ Meldet „Fertig“ „Keine Verbindung zum PC“, sind deine Änderungen noch d
 
 **Kleine Knöpfe** haben beim Bearbeiten keinen Platz für Schraubenschlüssel und Papierkorb. Tippe oder klicke den Knopf dann einfach an: Im Dialog kannst du ihn ändern und mit „Löschen“ entfernen. Das betrifft Knöpfe unter 130 Pixel Breite oder 90 Pixel Höhe, auf Geräten mit Touchscreen schon unter 160 Pixel Breite. Auch in der normalen Ansicht zeigen sehr kleine Knöpfe weniger: Zusatzzeilen und Symbol fallen weg, Name und Taste bleiben.
 
-**Anlegen:** In der Leiste stehen **+ Knopf** (lose), **+ Ordner** und **+ Panel**. Das Neue kommt auf den ersten freien Platz. Das Plus in der Titelleiste eines Ordners legt einen Knopf in diesem Ordner an. „+ Panel“ holt ein gelöschtes Panel zurück; jedes gibt es nur einmal, sind alle da, ist der Knopf ausgegraut.
+**Anlegen:** In der Leiste stehen **+ Knopf** (lose), **+ Ordner**, **+ Panel** und, nur mit Telemetrie, **+ Anzeige**. Das Neue kommt auf den ersten freien Platz. Das Plus in der Titelleiste eines Ordners legt einen Knopf in diesem Ordner an. „+ Panel“ holt ein gelöschtes Panel zurück; jedes gibt es nur einmal, sind alle da, ist der Knopf ausgegraut.
 
 **Ordner ändern:** Der Schraubenschlüssel in der Titelleiste ändert **Name**, **Kürzel** (2 bis 3 Zeichen) und **Aussehen**.
 
@@ -99,6 +101,7 @@ Auch das Aussehen wird erst mit „Fertig“ gespeichert. Es gehört zum Layout 
 | Knopf | 24 je Ordner, 48 ohne Ordner | 80 × 60 bis 800 × 600 |
 | Ordner | 12 | 200 × 140 bis 4000 × 4000, mindestens so groß wie der Inhalt |
 | Panel | jedes einmal | 200 × 120 bis 4000 × 2000 |
+| Anzeige | 24, nie in einem Ordner | 80 × 60 bis 800 × 400 |
 
 Geht etwas nicht, sagt eine Meldung, warum.
 
@@ -128,7 +131,7 @@ Wird die Seite nur verkleinert gezeigt (z. B. auf manchen Tablets), fehlt der Kn
 Oben rechts auf der Controls-Seite öffnet **Layouts** die Liste. Gibt es mehr als eins, steht daneben eine Auswahl zum schnellen Wechseln. Beim Bearbeiten ist beides ausgeblendet.
 
 - **Wechseln:** Layout in der Liste antippen oder in der Auswahl wählen.
-- **Neues Layout:** **Name**, **Inhalt** (das aktuelle Layout kopieren, die Standard-Vorlage oder unter LIVE eine der Vorlagen unten) und **Bildschirmgröße** („Dieser Bildschirm“ oder Handy bzw. Tablet, hoch oder quer). Nach der Bildschirmgröße richten sich die Plätze. **Anlegen** wechselt gleich dorthin.
+- **Neues Layout:** **Name**, **Inhalt** (das aktuelle Layout kopieren, die Standard-Vorlage oder eine der Vorlagen [Kampf, Mining, Salvage](#vorlagen-kampf-mining-und-salvage) und [Deck](#deck)) und **Bildschirmgröße** („Dieser Bildschirm“ oder Handy bzw. Tablet, hoch oder quer). Nach der Bildschirmgröße richten sich die Plätze; beim Deck fehlt die Auswahl, es passt sich selbst an. **Anlegen** wechselt gleich dorthin.
 - **Umbenennen** (Schraubenschlüssel), **Duplizieren** (Kopie-Symbol) und **Löschen** (Papierkorb, mit Rückfrage) stehen neben jedem Layout. „Standard“ lässt sich nur duplizieren.
 - **Höchstens 12 eigene** je Profil, dazu „Standard“. Jeder Name geht nur einmal, höchstens 40 Zeichen.
 
@@ -139,14 +142,134 @@ Gut zu wissen:
 - **Beim Drehen wechselt das Layout nicht von selbst.** Lege für hoch und quer je eins an und wechsle über die Auswahl.
 - **Löschen gilt für alle Geräte** und lässt sich nicht rückgängig machen. Wer das Layout gerade zeigt, sieht danach „Standard“ und eine Meldung. Wer es gerade bearbeitet, behält seinen Entwurf; „Fertig“ legt es neu an.
 
-### Vorlagen Kampf, Mining und Salvage (nur LIVE)
+### Layout automatisch wechseln (mit Telemetrie)
 
-Unter **Layouts** → **Neues Layout** → **Inhalt** stehen „Vorlage Kampf“, „Vorlage Mining“ und „Vorlage Salvage“. Sie nutzen die Standardtasten von Star Citizen 4.10.
+Jedes Gerät kann sein Layout nach der Situation im Spiel wechseln. Im Standard ist das aus.
+
+1. **Layouts** → **Automatisch** antippen. Den Knopf gibt es nur mit Telemetrie.
+2. **Automatisch wechseln** einschalten.
+3. Je Situation ein Layout wählen: **Pilotensitz**, **Crew-Sitz**, **Geschützsitz**, **Zu Fuß**, **EVA**, **Mining-Modus**, **Salvage-Modus** und **Scan-Modus**.
+4. **Übernehmen** speichert die Einstellung, nur für dieses Gerät.
+
+Gut zu wissen:
+
+- **Vorbelegung:** Solange du auf dem Gerät noch nichts übernommen hast, sind Layouts mit passendem Namen schon eingetragen: „Mining“ beim Mining-Modus, „Salvage“ beim Salvage-Modus, „Kampf“ beim Geschützsitz.
+- **Vorrang:** Zu Fuß und EVA gehen vor dem Betriebsmodus (Mining, Salvage, Scan), dieser geht vor der Rolle im Sitz.
+- **Ohne eigene Zuordnung** („—“) gilt die nächstpassende: EVA → Zu Fuß, Geschützsitz → Crew-Sitz → Pilotensitz. Ist auch dort nichts gewählt, bleibt das gezeigte Layout. Das gilt auch für Pilotensitz, Zu Fuß und die drei Modi, die keinen Ersatz haben.
+- **Kurze Verzögerung:** Gewechselt wird erst, wenn die neue Situation 1 s lang stabil anliegt.
+- **Von Hand gewählt** bleibt ein Layout, bis sich die Situation das nächste Mal ändert.
+- **Beim Bearbeiten** wechselt nichts.
+- **Nur die Ansicht:** Der Wechsel ändert nur, was das Gerät zeigt. Er löst nie etwas im Spiel aus und ändert kein Layout.
+- **Mit offenem Deck** geht ein hier gewähltes anderes Layout vor. Sonst blättert das Deck selbst, siehe [Auto-Seite](#seiten-auto-seite-und-vollbild).
+
+### Vorlagen Kampf, Mining und Salvage
+
+Unter **Layouts** → **Neues Layout** → **Inhalt** stehen „Vorlage Kampf“, „Vorlage Mining“ und „Vorlage Salvage“, für LIVE und PTU dieselben. Wo das Spiel eine Aktion anbietet, hat der Knopf eine Spiel-Aktion. Diese Knöpfe haben keine und senden immer ihre Taste:
+
+| Vorlage | Knöpfe, die immer eine Taste senden |
+|---|---|
+| Kampf | Nächster Feind `5`, Nächster Angreifer `4`, Ziel im Blick `t`, Ziel anpinnen `lalt+1`, Pin 1 erfassen `1`, Ziel lösen `lalt+t`, Täuschkörper `h`, Störkörper `j`, Raketenmodus `ralt+m`, Energie Waffen + `f5`, Energie Triebwerke + `f6`, Energie Schilde + `f7`, Energie zurücksetzen `f8` |
+| Mining | Laser stark / schwach `lalt+4` |
+| Salvage | Strahl links `ralt+a`, Strahl rechts `ralt+d`, Fraktur `ralt+w`, Desintegration `ralt+s` |
 
 - **Tasten geändert?** Hast du im Spiel andere Tasten eingestellt, passe die Knöpfe an (Bearbeiten, Knopf antippen).
 - **„Raketenmodus“** (Kampf) hat im Spiel keine Standardtaste. Belege ihn dort mit rechte Alt + M (`ralt+m`) oder trage am Knopf deine eigene Taste ein.
 - **Maustasten und Mausrad** kann das Tool nicht drücken. Laser an, Laserleistung, Rakete starten und der Abstand beim Salvage fehlen deshalb und bleiben an der Maus.
-- **Noch nicht im Spiel getestet:** Bestätigt sind nur die oben genannten (`v`, `tab` und `b` halten). Probiere die übrigen Tasten aus, bevor du dich darauf verlässt.
+- **Noch nicht unter 5.0 geprüft:** Die Tasten sind die Standardtasten von Star Citizen 4.10. Probiere sie aus, bevor du dich darauf verlässt.
+
+### Deck
+
+Das Deck ist ein eigenes Layout aus quadratischen Kacheln auf festen Seiten. Es zeigt Zustände und Werte direkt auf der Kachel und passt sich PC, Tablet und Handy selbst an. Die Beschriftungen sind englisch und kurz, wie im Cockpit; am PC zeigt der Mauszeiger bei Schaltern, Anzeigen und Warnlampen den deutschen Namen. Im Spiel ist das Deck noch nicht geprüft.
+
+**Anlegen**, eins von beiden:
+
+- **Layouts** → **Neues Layout** → **Inhalt** „Vorlage Deck“ → **Anlegen**.
+- Im Hinweis „Neu: das Deck.“ auf der Controls-Seite auf **Deck anlegen**. Der Hinweis fehlt, wenn du ihn auf dem Gerät geschlossen hast oder es schon ein Deck gibt.
+
+Das Deck kommt zu deinen Layouts dazu, die übrigen bleiben, wie sie sind. Es zählt zu den höchstens 12 eigenen Layouts. Zurück wechselst du wie immer über die Auswahl oder **Layouts**. Voll nutzbar ist es mit Telemetrie und dem Treiber „Spielaktion“ (beides Standard, siehe [Telemetrie](#telemetrie-sc-50)).
+
+#### Seiten, Auto-Seite und Vollbild
+
+| Seite | Inhalt |
+|---|---|
+| PILOT | Boost, Tempo, Schilde, Hülle, Treibstoff, Warnlampen, Fahrwerk, Licht, Quantum |
+| SHIP | Energie, Türen, Fahrwerk, Geschütze |
+| WEP | Warnlampen, Waffen-Einstellungen |
+| IFCS | Flughilfen, G-Kraft, Tempobegrenzer |
+| SELF | Gesundheit, Umgebung, CrimeStat, Auftrag, Kontostand, mobiGlas, Helm |
+| SOCIAL | Funk, Headtracking, VR und die Ordner SIGNAL, HAPPY, HOSTILE, MOOD mit Emotes |
+| MINE, SALV, SCAN | Mining, Salvage, Scannen |
+
+- **Seite wechseln:** Reiter antippen, eine Seiten-Kachel (z. B. SHIP) drücken oder mit Finger bzw. Stift nach links oder rechts wischen. Mit der Tastatur wählen `1` bis `9` den Reiter, wenn das Deck den Fokus hat (vorher einen Reiter anklicken).
+- **Ordner** öffnen sich über ihre Kachel, „Zurück“ (Kachel mit „BACK“ oder Pfeil) schließt sie wieder.
+- **Nach einem Seitenwechsel** nimmt das Deck 0,3 s lang keinen Druck an. So trifft ein zweiter Tipp nicht die neue Kachel unter dem Finger.
+- **Am Handy** gibt es eine kompakte Ansicht mit eigener Auswahl (15 statt 32 Plätze), damit die Kacheln groß genug bleiben. WEP, IFCS und die Ordner haben keine eigene Handy-Fassung, dort stehen ihre Kacheln untereinander zum Scrollen. SOCIAL zeigt am Handy eine Auswahl der Emotes; Funk, Headtracking, VR und die Ordner liegen im zusätzlichen Reiter **COMMS**. Im Querformat stehen die Reiter links, und der Knopf mit den drei Punkten holt Layoutauswahl, Vollbild und Bearbeiten.
+- **Auto-Seite** (nur mit Telemetrie, Standard an): Das Deck blättert nach der Situation im Spiel, sobald sie 1 s lang anliegt: Pilotensitz → PILOT, Crew-Sitz → SHIP, Geschützsitz → WEP, zu Fuß und EVA → SELF, im Mining-, Salvage- und Scan-Modus → MINE, SALV, SCAN. Eine von Hand gewählte Seite bleibt, bis sich die Situation ändert. Im Menü, beim Laden, nach dem Tod, beim Bearbeiten und solange ein Finger aufliegt, blättert es nicht. Der Schalter gilt je Gerät und Profil. Blättern löst nie etwas im Spiel aus.
+- **Vollbild** blendet die Navigation aus, noch einmal drücken beendet es. Kann der Browser kein echtes Vollbild (z. B. auf dem iPhone), bleibt nur seine eigene Leiste stehen.
+- **Bildschirm wach halten** kann das Deck nur am PC selbst. Am Handy und Tablet erlaubt der Browser es über WLAN nicht: Stelle dort die Bildschirmsperre im Gerät länger ein.
+
+#### Was die Kacheln zeigen
+
+- **Schalter** (Tastenkappe mit Leuchte, z. B. GEAR): grün = an bzw. ausgefahren, graue Leuchte = aus. Gelb pulsierend heißt: fährt gerade aus oder ein, oder wartet nach deinem Druck höchstens 3 s auf die Antwort des Spiels. So lange sendet ein weiterer Druck nichts.
+- **Anzeigen und Warnlampen** senden in der Vorlage nichts. Ausnahme ist **G METER** auf der Seite IFCS: Ein Druck setzt den Höchstwert zurück. „—“ heißt: kein Wert, nie 0.
+- **MASTR** wechselt zwischen SCM und NAV (mit dem Treiber „Spielaktion“ nur, solange die Telemetrie den Modus meldet, sonst ist die Kachel gesperrt), **OPER** schaltet den Betriebsmodus weiter, **QDRIVE** zeigt und schaltet den Quantum-Antrieb.
+- **Kachel mit dem Zeichen** (rechts unten): zeigt den Spielzustand. Antippen wechselt zu den Bildern pro Sekunde von Spiel und Server und sendet nichts. „DEBUG OFF“ heißt, dass das Spiel diese Zahl nicht liefert.
+
+| Text auf der Kachel | Bedeutung |
+|---|---|
+| WARTET | Das Tool arbeitet noch einen anderen Druck ab oder hat noch keine Antwort. Drücke laufen nacheinander, warten schon 5, lehnt das Tool weitere ab. |
+| NO KEY | Beim gewählten Treiber ist nichts zum Senden hinterlegt, meist fehlt beim Treiber „Tasten“ die Taste. |
+| NO CMD | Das Spiel bietet diese Aktion gerade nicht an. Steht das überall, ist wahrscheinlich **Game Telemetry Actions** aus. |
+| NO DATA | Das Spiel meldet dazu keinen Wert. Ein Schalter sendet dann nichts, solange die Telemetrie läuft. |
+| N/A | Das gibt es in diesem Schiff nicht. |
+| INOP | Der letzte Druck hat nicht geklappt, die Meldung nennt den Grund. |
+| STALE | Vom Spiel kommen keine neuen Daten, gezeigt wird der letzte Wert. |
+| OFFLINE | Keine Verbindung zum Spiel oder zum PC. |
+| PASSPHRASE | Die Passphrase fehlt oder stimmt nicht (siehe [Telemetrie](#telemetrie-sc-50)). |
+| HIDDEN | Persönlicher Wert, gerade nicht freigegeben (siehe unten). |
+
+Ist deine Spielfigur gestorben, färbt sich das Deck rot, bis zum Respawn, höchstens 30 s. Auf kleinen Kacheln fehlen manche Nebentexte wie „NO DATA“; dann zeigt ein gestrichelter Rahmen, dass kein Wert da ist. Ist die Telemetrie ausgeschaltet, haben Schalter keine Leuchte, lassen sich aber drücken.
+
+#### Halten und gesperrte Kacheln
+
+**Halten, solange gedrückt:** LIM UP, LIM DN, PTT, PTT PROX, SELF CAM und SCAN (mit „HOLD“ oder einem kleinen Pfeil markiert) messen, wie lange du drückst. **Gesendet wird erst beim Loslassen**, dann genauso lange (0,05 bis 10 s).
+
+- **Echtes Sprechen geht mit PTT deshalb nicht:** Der Befehl kommt erst an, wenn du die Kachel loslässt. Nimm zum Sprechen die Taste am PC.
+- Rutscht der Finger von der Kachel, wechselt die Seite oder reißt die Verbindung ab, wird nichts gesendet.
+- Während das Tool eine Taste hält, warten alle anderen Kacheln. Erlaubt das Spiel bei einer Aktion kein Halten, tippt das Tool sie nur an.
+
+**Gesperrt** (grau mit Schloss) sind EJECT (Schleudersitz), DESTRUCT (Selbstzerstörung), EXT SEAT (Notausstieg) und JETTISON (Fracht-Abwurf). Sie lassen sich nicht rückgängig machen, das Tool löst sie nie aus. Das kannst du nicht umstellen, nur die Beschriftung ändern oder den Platz leeren.
+
+#### Kacheln ändern
+
+**Bearbeiten** antippen, dann die Kachel. Gespeichert wird erst mit **Fertig**, **Abbrechen** verwirft alles.
+
+- **Ändern:** Beschriftung, Taste, Spiel-Aktion und Auslösen (**Tippen**, **Feste Zeit** oder bei reinen Befehlen **Gedrückt**, also halten, solange gedrückt). Das gilt **auf allen Seiten** mit dieser Kachel. Warnlampen, Seiten und andere Kacheln, die nie etwas senden, haben nur die Beschriftung.
+- **Auf Vorlage zurücksetzen** steht im Dialog, wenn die Kachel von der Vorlage abweicht.
+- **Leeren** nimmt die Kachel **nur von dieser Seite**. Große und kompakte Ansicht haben dabei eigene Plätze: Am Handy geleert heißt nicht am PC geleert.
+- **Zurückholen:** Auf einem geleerten Platz steht beim Bearbeiten ein Plus. Antippen holt die Kachel der Vorlage an diesen Platz zurück.
+- **Seiten-Kacheln und Ordner** öffnest du beim Bearbeiten im Dialog mit **Seite öffnen**. Reiter und Wischen gehen auch.
+- **Nicht möglich:** Kacheln verschieben, in der Größe ändern, neu anlegen oder einfärben. Dafür gibt es die übrigen Layouts.
+
+**Treiber „Tasten“:** In der Vorlage haben nur 22 Kacheln eine Taste (z. B. GEAR, LIGHTS, ATC), alle anderen Befehle zeigen „NO KEY“. Trage eine Taste ein oder nimm den Treiber „Spielaktion“. Die Tasten stammen aus Star Citizen 4.10 und sind unter 5.0 nicht geprüft.
+
+#### Persönliche Werte
+
+**Kontostand** (UEC), **CrimeStat** und **Auftrag** (MISSION) überträgt der PC nur, solange mindestens ein Gerät eine Deck-Seite mit einer dieser Kacheln zeigt: in der Vorlage SELF, in der großen Ansicht auch SCAN. Dann gehen aber alle drei Werte an **alle verbundenen Geräte**, auch an die, die gerade etwas anderes zeigen. Das endet, sobald kein Gerät sie mehr zeigt, z. B. nach einem Seitenwechsel oder wenn der Bildschirm ausgeht. Verschwindet ein Gerät ohne Abmeldung aus dem WLAN, kann es etwas dauern, bis der PC das merkt. Willst du das nie, leere diese Kacheln auf SELF und SCAN, in der großen und in der kompakten Ansicht. Im Log stehen die Werte nicht.
+
+Die übrigen Werte, auch Gesundheit und Umgebung, gehen an alle verbundenen Geräte, sobald die Telemetrie läuft.
+
+**Ältere Programmversionen** zeigen das Deck nicht: Es fehlt dort in der Liste, die Datei bleibt liegen. Mit der neuen Version ist es wieder da.
+
+### Anzeigen und Warnlampen
+
+Beides gibt es nur mit Telemetrie, unter LIVE und PTU. Es zeigt nur an und löst **nie** etwas im Spiel aus.
+
+**Zustand am Knopf:** Viele Knöpfe der Vorlagen zeigen unter dem Namen, was im Spiel gerade gilt, z. B. Fahrwerk, Lichter, SCM/NAV, **IFCS-Schalter** (Entkoppelt, ESP, G-Safe, Tempomat …: AN oder AUS), **Strom je Gruppe** (Triebwerke, Waffen, Schilde …), **Quantum**, deine **Rolle im Sitz** und die **Waffen-Gimbals**. Die Knöpfe für Mining-, Salvage- und Scan-Modus leuchten nur, wenn genau dieser Betriebsmodus aktiv ist. Fehlt ein Wert, steht am Knopf „unbekannt“, nie „AUS“. Ein „–“ an einem IFCS-Schalter heißt, dass das Schiff diesen Schalter nicht hat.
+
+**Anzeige:** Beim Bearbeiten legt **+ Anzeige** ein neues Element an. Im Dialog wählst du **Name**, **Wert** (Geschwindigkeit, Vertikal, Höhe, Radarhöhe, Wasserstoff, Quantum-Treibstoff, Hülle, Schilde), **Darstellung** (**Zahl** oder **Balken**; Balken nur bei Prozentwerten) und die Größe. Prozentwerte werden unter 25 % gelb und unter 10 % rot. Ohne Telemetrie oder wenn der Wert fehlt, zeigt die Anzeige „–“.
+
+**Warnlampen:** Das Panel zeigt die Warnlampen des Schiffs: PWR (Energie), WPN (Waffen), THR (Triebwerke), SHLD (Schilde), COOL (Kühlung), QDRV (Quantum-Antrieb), RADR (Radar), PROX (Annäherung), HIT (Treffer), MISL (Rakete). Jede steht auf **OK**, **AUS**, **WARNUNG** (gelb) oder **ALARM** (rot); blinkt sie im Spiel, blinkt sie auch hier. Ist am Gerät „Bewegung reduzieren“ eingeschaltet, blinkt nichts, dafür bekommt die blinkende Lampe einen gestrichelten Rahmen. Liegt das Panel nicht auf der Seite, legst du es beim Bearbeiten mit „+ Panel“ an.
 
 ### Mehrere Geräte und Sicherungen
 
@@ -158,16 +281,27 @@ Gespeichert wird auf dem PC in `%APPDATA%\BlackHalo\data\controls\` (bei `npm st
 
 **Nach dem Update von 0.3.10 oder älter:** Eigene Buttons und Anordnungen von früher werden nicht übernommen, bitte neu anlegen. Die alten Dateien im selben Ordner (`buttons-live.json`, `buttons-ptu.json`, `layouts\`, `shapes.json`) benutzt das Tool nicht mehr; es ändert und löscht sie nicht.
 
+### Nach dem Update auf 0.4.0
+
+**Vor dem Update** das Tool beenden (Tray, „Beenden“) und den Ordner `%APPDATA%\BlackHalo\data` kopieren. 0.3.13 kann Layouts mit neuen Elementen (Anzeigen, Warnlampen) und das Deck nicht lesen. Willst du zurück, brauchst du diese Sicherung. Gib sie nicht weiter: Eine eigene Telemetrie-Passphrase steht darin im Klartext.
+
+- **„Standard“ unter LIVE nie geändert:** Du bekommst die neue Vorlage. Ihre Knöpfe mit Spiel-Aktion gehen über die Schnittstelle des Spiels, deshalb dort **Game Telemetry** und **Game Telemetry Actions** auf **Yes** stellen (siehe [Telemetrie](#telemetrie-sc-50)). Willst du das nicht, stelle den Treiber auf „Tasten“.
+- **Eigene Layouts und ein geändertes „Standard“ unter LIVE** bleiben, wie sie sind. Ihre Knöpfe haben keine Spiel-Aktion und senden weiter Tasten. Soll ein Knopf über die Schnittstelle gehen, trage die Spiel-Aktion im Dialog ein. Die neue Vorlage bekommst du mit „Auf Standard zurücksetzen“ (verwirft deine Änderungen an „Standard“) oder als neues Layout mit dem Inhalt „Standard-Vorlage“.
+- **Verbindung zum Spiel:** Ist Controls an, verbindet sich das Tool jetzt auch unter LIVE lokal mit dem Spiel und liest die Passphrase automatisch aus dem Spielprofil. Abschalten unter „Einstellungen“ im Kasten des Profils: Telemetrie-Quelle „Aus“ und Treiber „Tasten“.
+- **Geändertes „Standard“ unter PTU aus 0.3.13 oder älter:** „Scan-Modus“ und „NAV/SCM“ nutzen dort noch die nicht offiziellen Aktionen `v_toggle_scan_mode` und `v_master_mode_cycle_long`. Entweder „Auf Standard zurücksetzen“ oder im Knopf `v_set_scan_mode` bzw. `v_master_mode_cycle` eintragen. Das gilt auch für Layouts, die du daraus kopiert hast.
+
 ### Tasten, Treiber und Sperren
 
 - **Tastennamen:** eine Taste oder Kombination mit `+`, höchstens 4 Tasten. Namen wie in Star Citizens Keybinds (US-Layout): `a`–`z`, `0`–`9`, `f1`–`f24`, `lalt`/`ralt`, `lctrl`/`rctrl`, `lshift`/`rshift`, `space`, `enter`, `tab`, `escape`, `up`/`down`/`left`/`right`, `np_0`–`np_9`, `np_add` usw. (vollständige Liste in `src/modules/controls/input/keys.ts`). Kurzformen: `alt`, `ctrl`/`strg`, `shift`, `esc`.
 - **US-Layout heißt:** Es zählt die Position der Taste, nicht die Beschriftung. Auf einer deutschen Tastatur ist `z` die Taste mit dem „Y“ und umgekehrt. Genau so erwartet es das Spiel, und so trägt es auch „Aufnehmen“ ein.
 - **Gesperrte Kombinationen:** Alt+Tab, Alt+Esc, Alt+F4, Alt+Leertaste, Strg+Esc, Strg+Umschalt+Esc und Strg+Alt+Entf (auch mit rechter Alt-/Strg-Taste). Windows verarbeitet sie selbst statt Star Citizen. „Fertig“ meldet den Grund und speichert nicht.
-- **Treiber:** Unter LIVE sendet das Tool Tasten (`keys`). Unter PTU ist `game-action` der Standard: Befehle gehen über die Schnittstelle des Spiels, keine Tasten. Umschalten unter „Einstellungen“ im Kasten PTU. Es gibt **kein Ausweichen**: Ist das Spiel mit `game-action` nicht erreichbar, kommt eine Meldung, es werden nie ersatzweise Tasten gesendet. Ein Knopf ohne Spiel-Aktion lässt sich mit `game-action` nicht auslösen.
-- **Gesperrte Aktionen:** `v_eject`, `v_emergency_exit`, `v_self_destruct` und jeder Name, der `eject`, `self_destruct` oder `emergency_exit` enthält. Die Sperre ist fest im Programm und gilt für jeden Treiber; „Fertig“ meldet sie und speichert nicht.
-- **„nicht verfügbar“ am Knopf:** Das Spiel bietet die Aktion nicht an (Spielversion geändert oder Name falsch).
+- **Treiber:** je Profil unter „Einstellungen“ im Kasten des Profils:
+  - **Spielaktion** (`game-action`, Standard unter LIVE und PTU): Ein Knopf mit Spiel-Aktion geht über die Schnittstelle des Spiels, ein Knopf ohne sendet seine Taste. Was gilt, steht je Knopf fest. Es gibt **kein Ausweichen**: Ist das Spiel nicht erreichbar oder lehnt es die Aktion ab, kommt eine Meldung, und es wird nie ersatzweise die Taste gesendet.
+  - **Tasten** (`keys`): Jeder Knopf sendet seine Taste, auch wenn er eine Spiel-Aktion hat.
+- **Gesperrte Aktionen:** `v_eject`, `v_emergency_exit`, `v_self_destruct`, `v_jettison_volatile_cargo` (Fracht abwerfen, lässt sich nicht rückgängig machen) und jeder Name, der `eject`, `self_destruct`, `emergency_exit` oder `jettison_volatile_cargo` enthält, egal ob groß oder klein geschrieben. Die Sperre ist fest im Programm und gilt für jeden Treiber; „Fertig“ meldet sie und speichert nicht.
+- **„nicht verfügbar“ am Knopf:** Das Spiel bietet die Aktion nicht an (Spielversion geändert oder Name falsch). Bietet es gar keine an, sind Befehle im Spiel ausgeschaltet; dann nennt die Statuszeile den Schalter (siehe [Telemetrie](#telemetrie-sc-50)).
 
-**So kommt der Tastendruck an:** Vor jedem Druck prüft das Tool, ob Star Citizen im Vordergrund ist, und holt es notfalls nach vorn (auch aus der Minimierung). Gelingt das nicht oder läuft es nicht, wird **nichts** gesendet, und die Oberfläche zeigt eine Meldung. Tasten landen nie in einem anderen Fenster. Mehrere Drücke laufen strikt nacheinander. Mehr als 5 wartende werden abgelehnt.
+**So kommt der Tastendruck an:** Vor jeder Taste prüft das Tool, ob Star Citizen im Vordergrund ist, und holt es notfalls nach vorn (auch aus der Minimierung). Gelingt das nicht oder läuft es nicht, wird **nichts** gesendet, und die Oberfläche zeigt eine Meldung. Tasten landen nie in einem anderen Fenster. Mehrere Drücke laufen strikt nacheinander. Mehr als 5 wartende werden abgelehnt.
 
 **Wichtig:** Läuft Star Citizen bzw. der RSI Launcher **als Administrator**, lässt Windows Tastendrücke von normalen Programmen nicht durch (ohne Fehlermeldung). Dann das Spiel normal starten, nicht als Administrator.
 
@@ -192,12 +326,14 @@ Unter `modules.controls` in `%APPDATA%\BlackHalo\config\local.json`, wirkt nach 
   }
   ```
 
-  `hold` ist die Haltedauer in Millisekunden (10 bis 10000), `action` die Spiel-Aktion. `state` zeigt am Knopf einen Telemetrie-Wert (nur Anzeige, löst nie etwas aus); erlaubt sind die Felder aus `BUTTON_STATE_FIELDS` (`src/modules/controls/telemetry/model.ts`).
+  `hold` ist die Haltedauer in Millisekunden (10 bis 10000), `action` die Spiel-Aktion (ohne sie sendet der Knopf seine Taste). `state` zeigt am Knopf einen Telemetrie-Wert (nur Anzeige, löst nie etwas aus); erlaubt sind die Felder aus `BUTTON_STATE_FIELDS` (`src/modules/controls/telemetry/model.ts`).
 - **`driver`:** überstimmt die Einstellung. `game-action`, `keys`/`auto` (unter Windows echte Tasten, sonst `mock`), `windows` oder `mock` (nur protokollieren).
 - **`tapMs`** (Dauer eines kurzen Drucks, Standard 50), **`comboGapMs`** (Pause zwischen den Tasten einer Kombination), **`focusSettleMs`** (Wartezeit nach dem Wechsel ins Spiel): Feintuning, nur falls nötig.
 - Ein früher möglicher Eintrag `target.process` wird ignoriert, das Log meldet das beim Start als Warnung.
 
 ## Mining Companion
+
+**Stand unter Star Citizen 5.0:** Die Spieldaten sind noch die von 4.10.3, Werte können abweichen; darauf weist die Seite mit „Spieldaten 4.10, Profil LIVE 5.0 …“ hin. Texterkennung und Overlay sind unter 5.0 noch nicht geprüft.
 
 Rechner für die Prospector: Steinwerte eingeben (oder einlesen), Loadout wählen. Das Tool sagt, ob der Stein brechbar ist, mit wie viel Laserleistung, und auf welche Entfernung (z. B. „45 % bei 39 m“). Reicht der Laser nur mit Gadget, steht dort „Machbar mit Gadget“. Der aktuelle Scan ist zwischen PC, Handy und zweitem Bildschirm synchron.
 
@@ -298,13 +434,13 @@ Der Aaron Halo ist der Asteroidengürtel in Stanton (rund 19,7 bis 21,3 Gm vom S
 - Gelb markierte Werte sind knapp: Das Band ist dort schmaler als ein HUD-Schritt (0,1 Gm).
 - Unter 1 Gm vor dem Ziel zeigt das HUD keine Gm mehr. Bänder, die erst so kurz vor dem Ziel kommen (z. B. auf dem Weg zur Wikelo Emporium Selo Station, die selbst in Band 4 liegt), stehen in der Tabelle mit „–“ und den Bereich in Mm (1 Mm = 1.000 km).
 - Im Spiel bestätigt (4.10): MIC-L1 Shallow Frontier Station -> Hurston, Abbruch bei 13,2 Gm, sehr dichter Bereich.
-- Daten: Positionen aus den Spieldaten 4.10.3, Bänder aus der Vermessung von CaptSheppard / Cornerstone (Alpha 3.16.1).
+- Daten: Positionen aus den Spieldaten 4.10.3, Bänder aus der Vermessung von CaptSheppard / Cornerstone (Alpha 3.16.1). Unter 5.0 können die Werte abweichen, darauf weist die Seite hin.
 
 ## Einstellungen: Profil LIVE/PTU
 
-Unter „Einstellungen“ wählst du das Profil: **LIVE** (Spieldaten 4.10) oder **PTU** (Spieldaten 5.0). Welches läuft, zeigt der Kasten „LIVE 4.10“ bzw. „PTU 5.0“ oben in der Seitenleiste. Beim Wechsel startet das Tool kurz neu, die Seite verbindet sich danach von selbst wieder.
+Unter „Einstellungen“ wählst du das Profil: **LIVE** für das normale Spiel oder **PTU** für Testversionen. Beide sind für Star Citizen 5.0 und können dasselbe (nur StarStrings gibt es allein für LIVE). Jedes Profil hat eigene Controls-Layouts und eigene Einstellungen für Sprachpaket, Treiber und Telemetrie. Welches läuft, zeigt der Kasten „LIVE 5.0“ bzw. „PTU 5.0“ oben in der Seitenleiste. Die Zahl ist die Spielversion; die Spieldaten für Mining und Sprunghilfen sind noch die von 4.10.3. Beim Wechsel startet das Tool kurz neu, die Seite verbindet sich danach von selbst wieder.
 
-Unter **Allgemein** stehen Optionen, die für beide Profile gleich gelten: ein Schalter **An/Aus je Modul** (Controls, Mining, Sprunghilfen, Verbinden, Status, Dev). Ein ausgeschaltetes Modul wird gar nicht geladen und steht nicht im Menü. Standard: alle an, außer **Controls** (sendet Tasten ans Spiel, erst bewusst einschalten) und **Dev** (siehe Abschnitt Menü „Dev“). Die Einstellungen selbst lassen sich nicht abschalten, sonst käme man nicht mehr an die Schalter (auch `modules.settings.enabled` in `local.json` wird ignoriert). „Verbinden“ aus: neue Geräte lassen sich nicht koppeln, gekoppelte bleiben verbunden. „Status“ aus: kein Hinweis auf neue Versionen. Steht `modules.<id>.enabled` für ein Modul in `local.json`, ist sein Schalter hier gesperrt („festgelegt in local.json“). Nur `true` oder `false` zählen; ein anderer Wert (z. B. `"false"` in Anführungszeichen, `0`, `null`) wird mit Warnung im Log ignoriert, dann gilt der Schalter hier.
+Unter **Allgemein** stehen Optionen, die für beide Profile gleich gelten: ein Schalter **An/Aus je Modul** (Controls, Mining, Sprunghilfen, Verbinden, Status, Dev). Ein ausgeschaltetes Modul wird gar nicht geladen und steht nicht im Menü. Standard: alle an, außer **Controls** (steuert das Spiel, erst bewusst einschalten) und **Dev** (siehe Abschnitt Menü „Dev“). Die Einstellungen selbst lassen sich nicht abschalten, sonst käme man nicht mehr an die Schalter (auch `modules.settings.enabled` in `local.json` wird ignoriert). „Verbinden“ aus: neue Geräte lassen sich nicht koppeln, gekoppelte bleiben verbunden. „Status“ aus: kein Hinweis auf neue Versionen. Steht `modules.<id>.enabled` für ein Modul in `local.json`, ist sein Schalter hier gesperrt („festgelegt in local.json“). Nur `true` oder `false` zählen; ein anderer Wert (z. B. `"false"` in Anführungszeichen, `0`, `null`) wird mit Warnung im Log ignoriert, dann gilt der Schalter hier.
 
 **Experimentelle Funktionen** (unter Allgemein, unter den Modul-Schaltern, Standard **aus**): schaltet neue Funktionen frei, die noch getestet werden. So können mehr Leute sie ausprobieren, ohne dass es dafür eine eigene Version braucht. Welche Funktionen der Schalter gerade freischaltet, steht direkt darunter. **Zurzeit ist die Liste leer**, der Schalter bewirkt also nichts. Experimentelle Funktionen können sich von Version zu Version ändern oder wieder verschwinden; was man damit anlegt, ist nicht garantiert. Der Schalter gilt für alle Profile und wirkt **sofort auf allen verbundenen Geräten**, ohne Neustart. Mit `"experimental": { "enabled": true }` (oder `false`) in `local.json` ist er festgelegt und hier gesperrt („festgelegt in local.json“); ein anderer Wert als `true`/`false` wird mit Warnung im Log ignoriert.
 
@@ -313,25 +449,47 @@ Bis 0.3.7 stand der Controls-Schalter je Profil (Standard LIVE aus, PTU an). Bei
 Die Kästen **PU (LIVE)** und **PTU** enthalten die Optionen je Profil:
 
 - **Sprachpaket:** Standard oder StarStrings. StarStrings gibt es nur für LIVE, unter PTU ist es gesperrt.
-- **Controls-Treiber, Telemetrie-Quelle und Port:** erscheinen, wenn das Profil mehrere Möglichkeiten hat (PTU). Telemetrie-Quelle ist **Aus** oder **gRPC** (Standard unter PTU); den Port gibt es nur bei gRPC. Die frühere Quelle „Test“ gibt es nicht mehr, wer sie gewählt hatte, bekommt wieder den Standard (gRPC). **Achtung:** Mit dem Treiber „game-action“ gehen Befehle dann wieder ans Spiel statt nur ins Protokoll (das Log sagt es beim Start).
+- **Controls-Treiber, Telemetrie-Quelle und Port:** in beiden Profilen. Treiber ist **Spielaktion** (Standard) oder **Tasten** (siehe [Tasten, Treiber und Sperren](#tasten-treiber-und-sperren)). Telemetrie-Quelle ist **Aus** oder **gRPC** (Standard); den Port und die Felder **Telemetrie-Passphrase**, **Automatisch aus dem Spielprofil lesen** und **Spielordner** gibt es bei Quelle gRPC oder Treiber „Spielaktion“, denn Befehle nutzen dieselbe Verbindung (siehe [Telemetrie](#telemetrie-sc-50)). Die frühere Quelle „Test“ gibt es nicht mehr, wer sie gewählt hatte, bekommt wieder den Standard (gRPC). **Achtung:** Mit dem Treiber „Spielaktion“ gehen Befehle dann wieder ans Spiel statt nur ins Protokoll (das Log sagt es beim Start).
 
 Modul-Schalter, Treiber und Telemetrie wirken erst nach einem Neustart (der Schalter für experimentelle Funktionen nicht). Schaltet man ein Modul ein oder aus oder ändert Treiber oder Telemetrie am laufenden Profil, startet das Tool dafür kurz von selbst neu.
 
 Die Einstellungen gelten für alle Geräte und bleiben nach Neustart und Update erhalten (`data\core\settings.json`).
 
-## Telemetrie (PTU 5.0)
+## Telemetrie (SC 5.0)
 
-Unter PTU kann das Spiel seinen Zustand (Fahrwerk, Licht, Geschwindigkeit …) über eine lokale Schnittstelle melden. Das Tool zeigt diese Werte nur an, es steuert damit nichts.
+Ab Star Citizen 5.0 kann das Spiel seinen Zustand (Fahrwerk, Licht, Geschwindigkeit …) über eine lokale Schnittstelle melden, in jedem Kanal (LIVE, PTU, EPTU, HOTFIX). Das Tool zeigt diese Werte nur an, es steuert damit nichts. Die Telemetrie gibt es in beiden Profilen (LIVE und PTU), sobald Controls eingeschaltet ist. Über dieselbe Schnittstelle gehen auch die Knöpfe mit Spiel-Aktion.
 
-1. **Im Spiel einschalten:** Lege im PTU-Ordner eine Datei `user.cfg` an (oder ergänze sie) mit `server.game.telemetry.enabled = 1`. Für Befehle zusätzlich `server.game.telemetry.trigger.actions.enabled = 1` (die zweite Zeile nur, wenn du das willst). Starte das Spiel neu. Im `Game.log` steht dann `Local services server is running on 127.0.0.1:2942`.
-2. **Schema ablegen:** Das Tool liefert keine `.proto`-Dateien mit. Lege die Schema-Dateien des Spiels nach `%APPDATA%\BlackHalo\data\controls\proto\` (Unterordner sind erlaubt, z. B. `sc\game\telemetry\v1\…`). Bei `npm start` liegt der Ordner unter `data\controls\proto\`.
-3. **Statusmeldungen:**
-   - „Verbinde mit 127.0.0.1:2942 …“ / „Keine Verbindung zu …“: Das Tool sucht das Spiel und versucht es mit wachsenden Pausen (1, 2, 4, 8, 16, dann 30 s) erneut. Läuft Star Citizen (PTU) und ist die Telemetrie in der `user.cfg` eingeschaltet?
-   - „Keine Schema-Datei gefunden …“ oder „Schema passt nicht …“: Die Schema-Dateien fehlen oder enthalten den Dienst `sc.game.telemetry.v1.GameTelemetryService` nicht. Nach dem Ablegen genügt es zu warten, das Tool prüft von selbst erneut.
-   - „Telemetrie im Spiel nicht aktiv: user.cfg prüfen …“: Das Spiel läuft, bietet den Dienst aber nicht an.
+1. **Im Spiel einschalten:** Im Spiel **Optionen > Comms, FOIP, VR & Head Tracking** öffnen und ganz nach unten scrollen:
+   - **Game Telemetry** auf **Yes**: schaltet die Telemetrie ein. Wirkt sofort.
+   - **Game Telemetry Actions** auf **Yes**: nötig für Knöpfe mit Spiel-Aktion (Treiber „Spielaktion“, Standard). Knöpfe, die Tasten senden, brauchen es nicht.
+
+   Stattdessen geht auch die Datei `user.cfg` im Ordner des Spielkanals (z. B. `…\StarCitizen\LIVE`), anlegen oder ergänzen und das Spiel neu starten:
+
+   ```
+   server.game.telemetry.enabled = 1
+   server.game.telemetry.trigger.actions.enabled = 1
+   ```
+
+   Das Tool ändert selbst keine Spieldateien. Läuft die Schnittstelle, steht im `Game.log` `Local services server is running on 127.0.0.1:2942`.
+2. **Passphrase:** Ohne Passphrase lässt das Spiel keine Verbindung zu. Du findest sie im Spiel unter **Optionen > Comms, FOIP, VR & Head Tracking**, ganz unten. Normalerweise musst du nichts tun: Unter „Einstellungen“ im Kasten des Profils (bei Quelle gRPC oder Treiber „Spielaktion“) steht **Automatisch aus dem Spielprofil lesen** im Standard auf **An**. Das Tool findet den Spielordner selbst und liest die Passphrase aus `<Spielordner>\USER\Client\*\Profiles\default\attributes.xml` (Eintrag `GameTelemetryPassphrase`). Erzeugt das Spiel eine neue Passphrase, gilt sie nach wenigen Sekunden.
+   - **Telemetrie-Passphrase:** Hier kannst du sie selbst eintragen (1 bis 128 Zeichen, nur ASCII, keine Umlaute). Eine eigene Eingabe geht vor. Lehnt das Spiel sie ab (z. B. weil sie veraltet ist) und ist das automatische Lesen an, nimmt das Tool die aus dem Spielprofil. Das Feld zeigt sie nie an, nur „gesetzt“ oder „nicht gesetzt“. **Löschen** entfernt sie, dann gilt wieder das Spielprofil.
+   - **Spielordner:** Ordner des Spielkanals, in dem `USER\Client\…` liegt. Leer heißt **automatisch**: Das Tool nimmt den Ordner des laufenden Spiels, egal auf welchem Laufwerk und in welchem Kanal. Läuft das Spiel nicht, sucht es auf den fest eingebauten Laufwerken unter `\Program Files\Roberts Space Industries\StarCitizen\` und `\Roberts Space Industries\StarCitizen\` nach LIVE, PTU, EPTU und HOTFIX. Ein eigener Eintrag gilt zuerst; liegt dort kein Profil mit Passphrase, sucht das Tool trotzdem selbst. Spielstart und Kanalwechsel bemerkt es ohne Neustart. Den gefundenen Ordner nennt das Log („Spielprofil mit Passphrase gefunden: …“).
+   - **Speicherort:** Eine eigene Passphrase steht im Klartext in `%APPDATA%\BlackHalo\data\core\settings.json`. Das Tool schreibt sie nie ins Log und gibt sie über die Schnittstelle zu Handy und Tablet nie heraus.
+3. **Schema:** Das offizielle Telemetrie-Schema von Cloud Imperium Games (`sc.game.telemetry.v1` aus dem Star Citizen SDK 0.2.0, Spielversion 5.0.0) ist mitgeliefert, du musst nichts ablegen. Nur wenn ein neuerer Patch das Schema ändert und das Tool noch nicht aktualisiert ist: Lege die neuen `.proto`-Dateien nach `%APPDATA%\BlackHalo\data\controls\proto\` (Unterordner sind erlaubt, z. B. `sc\game\telemetry\v1\…`; bei `npm start` unter `data\controls\proto\`). Liegen dort `.proto`-Dateien, nimmt das Tool diese statt der mitgelieferten. Wieder zurück: Ordner leeren. **Nach dem Update:** Das gilt auch für `.proto`-Dateien, die du für eine frühere Version selbst abgelegt hast. Leere den Ordner und starte das Tool neu, sonst nutzt es weiter die alten Dateien.
+4. **Statusmeldungen:**
+   - „Verbinde mit 127.0.0.1:2942 …“ / „Keine Verbindung zu …“: Das Tool sucht das Spiel und versucht es mit wachsenden Pausen (1, 2, 4, 8, 16, dann 30 s) erneut. Läuft Star Citizen (ab 5.0) und steht „Game Telemetry“ auf „Yes“ (Punkt 1)? Dieselbe Meldung kommt auch, solange das Spiel noch **keine Passphrase** hat (im Spiel unter „Optionen > Comms, FOIP, VR & Head Tracking“ nachsehen).
+   - „Mit dem Spiel verbunden, aber es sendet keine Telemetrie …“: Im Spiel ist **Game Telemetry** aus. Auf **Yes** stellen, das Tool macht von selbst weiter (sofort, spätestens nach etwa einer Minute).
+   - „Telemetrie verbunden … Das Spiel nimmt keine Befehle an …“ (auch als Meldung beim Drücken eines Knopfs): Werte kommen an, aber **Game Telemetry Actions** ist aus. Die Statuszeile zeigt das nur, wenn mindestens ein Layout des Profils einen Knopf mit Spiel-Aktion hat. Auf **Yes** stellen, nach wenigen Sekunden gehen die Knöpfe mit Spiel-Aktion.
+   - „Passphrase fehlt oder ist falsch …“: Das Spiel lehnt die Verbindung ab. Passphrase im Spiel prüfen, eigene Eingabe korrigieren oder löschen, einen selbst eingetragenen Spielordner prüfen oder leeren. Das Tool versucht es danach nur noch alle 30 s, damit das Spiel nicht sperrt.
+   - „Zu viele Fehlversuche mit der Passphrase …“: Das Spiel sperrt kurz, auch mit richtiger Passphrase. Das Tool wartet mindestens 1 s und versucht es dann von selbst erneut.
+   - „Keine Schema-Datei gefunden …“ oder „Schema passt nicht …“: Die Dateien im eigenen Ordner `data\controls\proto\` sind unvollständig oder enthalten den Dienst `sc.game.telemetry.v1.GameTelemetryService` nicht. Ordner leeren (dann gilt das mitgelieferte Schema) oder richtige Dateien ablegen; das Tool prüft von selbst erneut.
+   - „Telemetrie im Spiel nicht aktiv …“: Das Spiel läuft, bietet den Dienst aber nicht an. Siehe Punkt 1.
    - „Nur lokale Adressen erlaubt …“: Der eingestellte Host ist nicht 127.0.0.1, ::1 oder localhost. Andere Adressen lehnt das Tool immer ab.
-4. **Nur lokal:** Die Schnittstelle bleibt auf diesem Rechner (nur 127.0.0.1). Schalte **nie** `grpc.client.server.external` ein.
-5. **Hinweis:** In manchen PTU-Builds ist die Telemetrie vom Spiel abgeschaltet. Dann bleibt der Status „sucht“.
+5. **Spielzustand und „eingefroren“:** Die Statuszeile zeigt hinter dem Status, wo du bist: **Im Spiel**, **Menü** oder **Lädt**. Kommen über 2 s keine Daten (Menü, Ladebildschirm, Spiel beendet), steht dort „Seit über 2 s keine Daten vom Spiel …“. Sendet das Spiel im Spiel (nicht im Menü, nicht beim Laden) seit 5 s dasselbe Bild, meldet die Statuszeile „Telemetrie eingefroren“. Knöpfe, Instrumente, Anzeigen und Warnlampen zeigen dann grau den letzten Wert; sobald neue Bilder kommen, ist alles wieder normal.
+6. **Nur lokal:** Die Schnittstelle bleibt auf diesem Rechner (nur 127.0.0.1). Schalte **nie** `grpc.client.server.external` ein.
+7. **Hinweis:** Cloud Imperium kann die Schnittstelle mit jedem Patch ändern oder abschalten. In manchen Spielversionen ist die Telemetrie abgeschaltet, dann bleibt der Status „sucht“.
+
+Für die mitgelieferten Schema-Dateien gilt die Lizenz von Cloud Imperium Games (Star Citizen Developer Terms and Licence), siehe `src/modules/controls/data/proto/sc/game/telemetry/v1/LICENSE` und [README, Hinweise](../README.md#hinweise).
 
 ## Menü „Dev“
 
