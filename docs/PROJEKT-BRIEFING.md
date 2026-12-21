@@ -62,6 +62,12 @@
   - Sicherheit: Markierungen nur zeichnen, wenn die OCR das Scan-Panel an der erwarteten Stelle findet (sonst z. B. Freecam oder Menü). Overlay von Bildschirmaufnahmen ausnehmen, damit die OCR es nicht mitliest.
   - Offen: Vermessung des Energie-Bogens aus Screenshots in Originalauflösung (20 %, 50 %, 100 % Leistung) und Platz der Infobox (Screenshot mit eingebauten Modulen).
 
+## Stand (2026-12-21, Version 0.4.1, Controls 0.12.0: Controls nur noch als Deck)
+- Controls ist die alleinige Deck-Maske mit Telemetrie. Entfernt: freie Layout-Fläche (Fläche, Editor, Anordnen, Ziehen, Anzeige-Editor), Layout-Verwaltung in der Oberfläche. Der Server (Layout- und Preset-Speicher, Standard-Layout, Vorlagen) bleibt unverändert, Dateien alter Layouts werden nicht angefasst.
+- Neu im Deck: Kacheln ziehen und tauschen (auch auf andere Seiten, über die obere Leiste halten), eigenes Aussehen je Kachel, Monitor-Ansicht (`view: "monitor"`, `ui/deck/monitor.js`), Katalog aller Kacheln für freie Plätze, eigene Kacheln (`ui/deck/own.js`). Vorlage: ENG von SHIP nach PILOT, BOOST bis Q FUEL als Monitor.
+- Telemetrie, Spiel-Eingabe, Protokolldaten und Core unverändert. Tests: 921, davon 918 bestanden; 2 bekannte Fehler (`controls-lock`) bestehen auch ohne diese Änderung.
+- Nicht geprüft: Wirkung im echten Spiel, Handy.
+
 ## Stand (2026-12-19, Version 0.4.0, Controls 0.11.0: LIVE 5.0 und Deck, noch nicht veröffentlicht)
 - LIVE 5.0: Profil LIVE mit Telemetrie, Spiel-Aktionen und denselben Vorlagen wie PTU (siehe Entscheidungen).
 - Deck (Branch `feature/deck-parts`): Layout Version 3 mit 9 Seiten und 4 Ordnern, große und kompakte Ansicht, Auto-Seite, Vollbild, Halten, solange gedrückt, vier gesperrte Kacheln, Bearbeiten je Kachel. Dazu 40 neue Telemetriefelder. Aufbau: `docs/ENTWICKLUNG.md`, Abschnitt „Deck“.

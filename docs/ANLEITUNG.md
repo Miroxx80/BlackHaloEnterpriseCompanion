@@ -312,6 +312,14 @@ Gespeichert wird auf dem PC in `%APPDATA%\BlackHalo\data\controls\` (bei `npm st
 - **Verbindung zum Spiel:** Ist Controls an, verbindet sich das Tool jetzt auch unter LIVE lokal mit dem Spiel und liest die Passphrase automatisch aus dem Spielprofil. Abschalten unter „Einstellungen“ im Kasten des Profils: Telemetrie-Quelle „Aus“ und Treiber „Tasten“.
 - **Geändertes „Standard“ unter PTU aus 0.3.13 oder älter:** „Scan-Modus“ und „NAV/SCM“ nutzen dort noch die nicht offiziellen Aktionen `v_toggle_scan_mode` und `v_master_mode_cycle_long`. Entweder „Auf Standard zurücksetzen“ oder im Knopf `v_set_scan_mode` bzw. `v_master_mode_cycle` eintragen. Das gilt auch für Layouts, die du daraus kopiert hast.
 
+### Nach dem Update auf 0.4.1
+
+Controls besteht jetzt nur noch aus dem Deck (mit Telemetrie). Die freie Layout-Fläche und die Layout-Verwaltung gibt es in der Oberfläche nicht mehr.
+
+- **Dein Deck bleibt, wie es ist.** Neue Monitor-Anzeigen (BOOST bis Q FUEL) und ENG auf PILOT kommen nur in ein neues Deck oder nach „Auf Vorlage zurücksetzen“ im Bearbeiten-Modus. Das setzt alle deine Änderungen im Deck zurück.
+- **Alte freie Layouts** (zum Beispiel „Tablet quer“) werden nicht mehr angezeigt. Ihre Dateien im Ordner `%APPDATA%\BlackHalo\data\controls\` bleiben unverändert liegen, das Tool ändert und löscht sie nicht.
+- **Gibt es noch kein Deck,** legt das Tool beim ersten Start von Controls eines aus der Vorlage an.
+
 ### Tasten, Treiber und Sperren
 
 - **Tastennamen:** eine Taste oder Kombination mit `+`, höchstens 4 Tasten. Namen wie in Star Citizens Keybinds (US-Layout): `a`–`z`, `0`–`9`, `f1`–`f24`, `lalt`/`ralt`, `lctrl`/`rctrl`, `lshift`/`rshift`, `space`, `enter`, `tab`, `escape`, `up`/`down`/`left`/`right`, `np_0`–`np_9`, `np_add` usw. (vollständige Liste in `src/modules/controls/input/keys.ts`). Kurzformen: `alt`, `ctrl`/`strg`, `shift`, `esc`.
