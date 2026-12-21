@@ -3,6 +3,7 @@
 import { band, face } from './draw.js';
 import { fieldTile, viewOf } from './fields.js';
 import { createHistory, createTrail, createTrend, createTrip } from './history.js';
+import { decorate } from './look.js';
 import { boost, boostPhase, gameState, master, mission, operator, quantum, quantumPhase, status } from './instruments.js';
 import { pageLit, pageOf, pressId } from './model.js';
 import { boostWord, gameWord, gaugeWord, lampWord, masterWord, operatorWord, quantumWord, toggleWord, whatIs } from './names.js';
@@ -210,7 +211,8 @@ export function drawTile(id, tile, env) {
   // Seite, Ordner und Status bleiben bedienbar. Reine Tasten hängen beim Treiber "Tasten" nicht an der Telemetrie.
   const bare = ['page', 'folder', 'status'].includes(tile.type) || (tile.type === 'action' && !env.usesActions && env.online);
   const veil = env.inop?.(id) ? 'inop' : bare ? null : env.veil;
-  const html = face(note && tile.type !== 'action' ? inner + band(note, undefined, env.compact) : inner, { veil, compact: env.compact });
+  const styled = decorate(inner, tile.style, tile.type); // Zustände (Schleier, Hinweis) liegen darüber und haben Vorrang
+  const html = face(note && tile.type !== 'action' ? styled + band(note, undefined, env.compact) : styled, { veil, compact: env.compact });
   const name = [
     [labelOf(tile, env), kindOf(tile)].filter(Boolean).join(', ') + (word ? `: ${word}` : ''),
     isHeld(tile) && 'gedrückt halten, gesendet wird beim Loslassen',

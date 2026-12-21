@@ -262,7 +262,7 @@ Standard aus, für alle Profile gleich (Schalter unter Einstellungen → Allgeme
   | `canvas.js` | Fläche zeichnen, Maßstab, Ordner einklappen (`localStorage`, `bh-controls-closed-<profil>`, bei eigenen Layouts mit `-<id>`), Vorschau beim Ziehen |
   | `tiles.js` | DOM für Knopf, Ordner, Panel-Werkzeuge und Griffe, Aussehen anwenden (`applyLook`) |
   | `editor.js` | Bearbeiten: Entwurf, Leiste, Dialogabläufe, Fokus, Tastatur |
-  | `presets.js` | Layouts: Auswahl je Gerät, Namensvorschläge, Ablauf des Dialogs „Layouts“, Reihenfolge von Meldungen und Antworten (`createArrivals`) |
+  | `presets.js` | Layouts: Auswahl je Gerät, Namensvorschläge, Reihenfolge von Meldungen und Antworten (`createArrivals`). Der Dialog „Layouts“ (`manageLayouts`) ist von der Seite nicht mehr eingebunden, bleibt aber samt Tests erhalten |
   | `drag.js` | Zeiger zum Verschieben und Größe ändern |
   | `dialogs.js` | Dialoge für Knopf, Ordner, Ordner löschen, Panel, Layouts, Rückfrage |
   | `styleForm.js` | Abschnitt „Aussehen“ in den Dialogen von Knopf und Ordner |
@@ -322,6 +322,28 @@ Das Folgende beschreibt die freie Fläche (Version 2). Datei, Revision und Siche
 - **Datei** `<dataDir>/layout-<profil>.json`, atomar geschrieben (`.tmp`, umbenennen). Vor `save` und `reset` sichert der Speicher den vorigen Stand als `.bak`, aber nur, wenn er lesbar und gültig ist; ein unlesbarer kommt nach `.kaputt`. Davor legt er das letzte Layout in Version 1 (aus der Datei, sonst aus der `.bak`) einmalig als `.v1` ab; eine vorhandene `.v1` bleibt. Beim Start: ohne Datei die Vorlage (auch wenn eine `.bak` da ist, so nach dem Zurücksetzen), bei kaputter Datei (Warnung im Log) die `.bak`, ist auch die unbrauchbar, die Vorlage.
 - **Revision** (`rev`): zufällig, neu bei jedem Start und jeder Änderung. Speichern gegen eine alte `rev` ergibt 409, es geht nichts still verloren.
 - Dateien bis 0.3.10 (`buttons-<profil>.json`, `layouts/` samt der Sicherungen `layouts/*.json.v1` aus 0.3.10, `shapes.json`) liest das Modul nicht und fasst sie nicht an.
+
+### Monitor-Anzeige (`ui/deck/monitor.js`)
+
+Messgrößen können wie ein kleiner Bildschirm erscheinen: Rahmen, Zeilenraster, leuchtende Zahl, 16 Zellen als Leiste. Bei Gauge-Kacheln steht dafür `view: "monitor"` (schema in `deckLayout.ts`, `GAUGE_VIEWS`), die Boost-Kachel zeichnet immer so. Ohne Wert steht "—" und "NO SIGNAL", nie 0. Zeilenraster, Schirmverlauf und Leuchten sind gemeinsame Definitionen in `draw.js` (`DEFS`). Die Vorlage nutzt es für SPEED, SHIELDS, HULL, H2 FUEL und Q FUEL.
+
+### Kachel-Katalog für freie Plätze (`edit.js`, `editor.js`, `dialogs.js`)
+
+Beim Bearbeiten öffnet ein freier Platz `deckCatalogDialog`: alle Kacheln von Deck und Vorlage, die auf dieser Seite und in diesem Raster noch fehlen (`catalog`), mit Suchfeld. `placeTile` legt die gewählte Kachel auf den Platz. Das Deck geht vor der Vorlage, Seiten- und Ordner-Kacheln auf eine fehlende Seite fehlen im Katalog. Dieselbe Kachel darf auf mehreren Seiten liegen.
+
+### Eigene Kacheln (`ui/deck/own.js`)
+
+Der Katalog hat den Knopf „Neue Kachel anlegen“ (`deckNewTileDialog`): Art (Taste, Schalter, Anzeige), Beschriftung, Spiel-Feld und bei Anzeigen die Ansicht. `ownTile` baut daraus die Kachel mit freier ID `own-<Art>-<n>`, `placeNew` legt sie auf den Platz, danach öffnet der Kachel-Dialog für Taste, Spiel-Aktion und Aussehen. Die Feldlisten stehen in `own.js` (Schalter: `TOGGLE_FIELD_LIST`, Anzeigen: `FIELD_TILES`), ein Test vergleicht sie mit denen des Servers (`deckLayout.ts`). Geprüft wird beim Speichern wie bei jeder Kachel (`parseTile`).
+
+### Kacheln auf eine andere Seite ziehen (`ui/deck/canvas.js`, `edit.js`)
+
+Beim Bearbeiten wechselt die Seite, wenn eine gezogene Kachel kurz über einem Reiter gehalten wird (`TAB_DWELL_MS`). Der Zug läuft weiter, das Loslassen auf der neuen Seite ruft `onMove(place, to, target)` mit `target = { page, grid }`. `moveTileAcross` (`edit.js`) legt die Kachel um: Ein belegter Platz tauscht, eine Kachel, die auf der Zielseite schon liegt, oder ein Tausch, der eine Kachel auf der Startseite doppelt legte, ändert nichts. Die Kachel selbst (Feld, Aktion, Taste, Aussehen) bleibt, wie sie ist.
+
+### Controls ist das Deck (`ui/index.js`)
+
+- Der Reiter zeigt nur das Deck. Server, Telemetrie, Treiber, Layout-Speicher und REST sind unverändert (Standard und eigene Layouts, Vorlagen). Aus dem Seitencode gelöscht ist die freie Fläche: `canvas.js`, `editor.js`, `arrange.js`, `drag.js`, `gauge.js`, `keyMove.js`.
+- `ui/index.js` zeigt nur ein Deck. Gemerkt wird je Gerät und Profil (`bh-controls-preset-<profil>`); ist das Gezeigte kein Deck, nimmt die Seite das erste Deck der Liste (`kind: "deck"`).
+- **`ensureDeck()`** läuft nach jedem `takeLayout`, solange kein Deck gezeigt wird (nicht beim Bearbeiten oder Speichern): vorhandenes Deck per `switchTo`, sonst Anlegen aus der Vorlage (`GET /layouts/templates`, `POST /layouts`). Es fasst weder `press()` noch den Treiber noch die Telemetrie an. Schlägt es fehl, kommt eine Meldung, und `deckFailed` verhindert eine Schleife; nach der nächsten Verbindung gilt ein neuer Versuch. Ein anderes Layout als ein Deck zeichnet die Seite nicht.
 
 ### Mehrere Layouts (`presetStore.ts`)
 
@@ -394,6 +416,7 @@ Zweite Art von Layout neben der freien Fläche. Bedienung: [Anleitung, Deck](ANL
 
 - **Kacheln** stehen einmal in `tiles` und liegen beliebig oft auf Seiten, je Seite und Raster höchstens einmal. Der Schlüssel ist die ID für `press`.
 - **Raster** (`GRIDS`): `xl` 8 × 4, `compact` 5 × 3 fürs Handy. Ein Platz ist `[Kachel, Spalte, Reihe]` ab 0. Ohne `compact` zeigt das Handy die Kacheln aus `xl` untereinander. `parent`: Hauptseite, deren Kachel mitleuchtet, beim Ordner die Seite, zu der er gehört. `folder: true`: kein eigener Reiter.
+- **Aussehen:** Jede Kachel darf ein `style` tragen (`border`, `width`, `edge`, `glow`, `face`, Farben nur `#rrggbb`), geprüft von `parseFolderStyle` aus `ui/style.js`, also wie bei Ordnern der freien Fläche und ohne `charge`. Es kommt in Normalform ins Deck und fehlt, wenn alles Standard ist. Es ändert nur die Darstellung, nie, was ein Druck sendet.
 - **Arten** (`TILE_KEYS`, unbekannte Felder werden abgelehnt): `toggle`, `action`, `gauge`, `master`, `operator` und `quantum` können `action`, `key` und `hold` tragen, `action` dazu `press: "held"` (schließt `hold` aus), `master` dazu `actionNav`. Ohne Druck: `lamp`, `boost`, `mission`, `status`, `page`, `folder`, `locked`. Eine `locked`-Kachel mit Aktion oder Taste ist ungültig.
 - **Felder:** `TOGGLE_FIELDS` für Schalter, `TILE_GAUGE_FIELDS` für Anzeigen (gleich `FIELD_TILES` in `fields.js`, ein Test vergleicht sie).
 - **Prüfung** (`parseDeck`): höchstens 16 Seiten und 200 Kacheln, jeder Platz im Raster und nur einmal belegt, Ziele von `page` und `parent` vorhanden, Aktionen gegen `blocklist.ts`, Tasten über `parseCombo`.
@@ -409,11 +432,14 @@ Zweite Art von Layout neben der freien Fläche. Bedienung: [Anleitung, Deck](ANL
 | `draw.js` *, `tiles.js` *, `instruments.js` *, `fields.js` * | Zeichnen: Grundbausteine, einfache Kacheln, Instrumente, Anzeige je Feld. Daten rein, SVG-Text raus, Texte immer maskiert |
 | `history.js` * | Verlauf, Nachlauf, Beschleunigung, Sprungstrecke |
 | `hold.js` * | Halten, solange gedrückt (`createHold`) |
-| `edit.js` * | Änderungen am Deck (neues Deck statt Änderung am alten) |
+| `edit.js` * | Änderungen am Deck (neues Deck statt Änderung am alten): Dialogwerte, Leeren, Zurückholen, `moveTile` (Verschieben und Tauschen je Seite und Raster) |
+| `look.js` * | Eigenes Aussehen einer Kachel (`decorate`): Hintergrund, Rand, Leuchten, Lesbarkeit der Schrift auf hellem Grund |
 | `names.js` *, `icons.js` *, `tokens.js` *, `metrics.js` * | deutsche Namen und Zustände, Symbole, Farben und Maße, Zeichenbreiten |
-| `canvas.js` | Fläche: Reiter, Zeiger, Tastatur, Wischen, Neuzeichnen |
+| `canvas.js` | Fläche: Reiter, Zeiger, Tastatur, Wischen, Neuzeichnen, Ziehen beim Bearbeiten (`onMove`, Alt + Pfeil) |
 | `editor.js` | Bearbeiten: Entwurf, Leiste, Dialoge (gleiche Schnittstelle wie `../editor.js`) |
 
+- **Aussehen im Bild:** `drawTile` in `view.js` ruft `decorate` auf; Schleier und Hinweisband (`face`, `band`) liegen danach darüber und haben Vorrang. `decorate` schreibt nur Farben ein, die schon `#rrggbb` sind. Die Kacheln sind für dunklen Grund gezeichnet: Nur auf hellem eigenem Hintergrund (`inkOn` = schwarz) wird zu blasse Schrift dunkel, Schalter ausgenommen (dunkle Tastenkappe).
+- **Ziehen:** nur beim Bearbeiten, nur über `onMove(place, to)` an den Entwurf (`editor.js` → `moveTile`), nie über `press()`. Schwelle 8 px, darunter gilt es als Tipp.
 - **Farben** stehen in `web/deck.css` (`--deck-*`) und in `tokens.js`, immer an beiden Stellen ändern (Test `controls-deck-foundation`). Die Datei der Schrift Saira Condensed bleibt unverändert.
 - **Form:** Das große Raster gilt, solange seine Kacheln mindestens 96 px haben (`COMPACT_BELOW`), sonst `compact`; jeweils um 90° gedreht, wenn die Kacheln so größer werden. Kacheln sind 44 bis 200 px groß. Beim Bearbeiten bleibt das Raster eingefroren.
 - **Drücken:** nur über `press()` in `index.js`. Seitenwechsel, Anzeigen und Zeitgeber haben keinen Weg dorthin (Test `controls-display-only`). Eine Kachel wird nie ersetzt, solange ein Finger aufliegt. Nach Seitenwechsel oder Drehen 300 ms Sperre (`PAGE_LOCK_MS`).
@@ -433,7 +459,7 @@ Zweite Art von Layout neben der freien Fläche. Bedienung: [Anleitung, Deck](ANL
 
 **Body-Klassen:** `deck-open` (ein Deck wird gezeigt, die Seite füllt das Fenster), `deck-full` (Vollbild ohne Navigation), `deck-bar` (Handy quer: Kopfzeile eingeblendet). Beim Verlassen der Seite entfernt `index.js` alle drei.
 
-Tests: `controls-deck-foundation` (Farben, Schrift, Symbole, Lizenztexte), `controls-deck-layout` (Prüfung, Speicher, REST), `controls-deck-template` (Vorlage), `controls-deck-hold`, `controls-deck-personal`, `controls-deck-shape`, `controls-deck-tiles`, `controls-deck-instruments`, `controls-deck-view`, `telemetry-deck` (Felder gegen die mitgelieferte Proto). Helfer: `test/helpers/deckApp.mjs`, `test/controls-deck-svg.mjs`. `controls-deck-canvas` und `controls-page` (Bedienung). Nur `editor.js` hat keinen eigenen automatischen Test.
+Tests: `controls-deck-foundation` (Farben, Schrift, Symbole, Lizenztexte), `controls-deck-layout` (Prüfung, Speicher, REST), `controls-deck-template` (Vorlage), `controls-deck-look` (Aussehen, Verschieben und Tauschen), `controls-deck-hold`, `controls-deck-personal`, `controls-deck-shape`, `controls-deck-tiles`, `controls-deck-instruments`, `controls-deck-view`, `telemetry-deck` (Felder gegen die mitgelieferte Proto). Helfer: `test/helpers/deckApp.mjs`, `test/controls-deck-svg.mjs`. `controls-deck-canvas` und `controls-page` (Bedienung). Nur `editor.js` hat keinen eigenen automatischen Test.
 
 ### Fieldmap aktualisieren
 

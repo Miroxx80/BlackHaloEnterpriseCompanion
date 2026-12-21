@@ -6,6 +6,7 @@
 //   folder  { label, icon, back }
 //   gauge   { label, text, value, low, high, ratio, trail, history, view, look }
 import { COLORS as C, TINT } from './tokens.js';
+import { monitor } from './monitor.js';
 import {
   BAND_COLOR, CAP, DIGIT_CAP, aside, bandOf, bar, clamp01, dashedRing, fit, fitValue, ground, heading, icon, isNum, mix, num, padlock, pick, rect, ref, ring, segments, text,
   trace, valueText, widthOf,
@@ -181,7 +182,7 @@ const NEEDS_RATIO = ['bar', 'side', 'tank', 'cells', 'ring', 'segments'];
 /**
  * text: fertig formatierter Wert, null oder leer = kein Wert ("—", nie 0). value mit low/high: Schwellen, siehe bandOf().
  * ratio 0 bis 1: Füllung. trail 0 bis 1: Nachlauf (createTrail in history.js). history: Werte 0 bis 1 (createHistory).
- * view: number | bar | side | tank | cells | ring | segments | line, ohne Angabe bar, wenn es ratio gibt. look: plain | shield | health.
+ * view: number | bar | side | tank | cells | ring | segments | line | monitor, ohne Angabe bar, wenn es ratio gibt. look: plain | shield | health.
  */
 export function gauge(g, { compact = false } = {}) {
   const shown = shownText(g.text);
@@ -189,6 +190,8 @@ export function gauge(g, { compact = false } = {}) {
   const look = pick(LOOKS, g.look, LOOKS.plain);
   const level = absent ? 'ok' : bandOf(g.value, g);
   let view = g.view ?? (isNum(g.ratio) ? 'bar' : 'number');
+  // Monitor: Prozentwerte (Verhältnis ohne eigene Einheit) tragen ihr %, ohne Wert zeigt er "kein Signal" statt der Zahlenansicht
+  if (view === 'monitor') return monitor({ label: g.label, text: absent ? null : `${shown}${isNum(g.ratio) && !g.unit ? '%' : ''}`, ratio: g.ratio, unit: g.unit, level }, { compact });
   if (absent || (NEEDS_RATIO.includes(view) && !isNum(g.ratio))) view = 'number';
 
   const filled = view === 'tank' || view === 'cells';

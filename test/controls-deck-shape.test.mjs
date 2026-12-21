@@ -92,3 +92,79 @@ test('Bearbeiten: Platz leeren gilt nur auf dieser Seite, Zurückholen stellt de
   assert.equal(templateTile(d, 'constructor', { type: 'action' }), null);
   assert.equal(templateTile(d, 'ping', { type: 'toggle' }), null, 'andere Art');
 });
+
+// ---------- Katalog für freie Plätze ----------
+import { catalog, placeTile } from '../dist/modules/controls/ui/deck/edit.js';
+test('Katalog: alle Kacheln von Deck und Vorlage, die auf dieser Seite fehlen, Deck vor Vorlage', () => {
+  const deck = {
+    version: 3, kind: 'deck', tiles: { a: { type: 'locked', label: 'ALPHA' }, b: { type: 'locked', label: 'BETA' } },
+    pages: [{ id: 'p', label: 'P', xl: [['a', 0, 0]] }, { id: 'q', label: 'Q', xl: [['b', 0, 0]] }],
+  };
+  const template = { ...deck, tiles: { ...deck.tiles, b: { type: 'locked', label: 'ALT' }, c: { type: 'locked', label: 'CHARLIE' }, go: { type: 'page', label: 'GO', page: 'fehlt' }, nav: { type: 'page', label: 'NAV', page: 'q', arrow: true } } };
+  const at = { page: 'p', grid: 'xl', at: [3, 3] };
+  assert.deepEqual(catalog(deck, template, at).map((c) => [c.id, c.tile.label]), [['b', 'BETA'], ['c', 'CHARLIE'], ['nav', 'NAV']], 'a liegt schon da, go zeigt auf eine fehlende Seite');
+  assert.deepEqual(catalog(deck, null, at).map((c) => c.id), ['b'], 'ohne Vorlage nur das Deck');
+});
+
+test('placeTile: Kachel aus dem Katalog legen, das alte Deck bleibt, belegte Plätze und Unbekanntes ändern nichts', () => {
+  const deck = {
+    version: 3, kind: 'deck', tiles: { a: { type: 'locked', label: 'ALPHA' } },
+    pages: [{ id: 'p', label: 'P', xl: [['a', 0, 0]] }],
+  };
+  const template = { ...deck, tiles: { ...deck.tiles, c: { type: 'locked', label: 'CHARLIE' } } };
+  const at = (xy) => ({ page: 'p', grid: 'xl', at: xy });
+  const next = placeTile(deck, template, 'c', at([3, 3]));
+  assert.deepEqual(next.pages[0].xl, [['a', 0, 0], ['c', 3, 3]]);
+  assert.equal(next.tiles.c.label, 'CHARLIE');
+  assert.equal(Object.hasOwn(deck.tiles, 'c'), false);
+  assert.equal(placeTile(deck, template, 'c', at([0, 0])), deck, 'Platz belegt');
+  assert.equal(placeTile(deck, template, 'a', at([3, 3])), deck, 'liegt schon auf der Seite');
+  assert.equal(placeTile(deck, template, 'zz', at([3, 3])), deck, 'unbekannt');
+});
+
+// ---------- Eigene Kacheln ----------
+import { parseDeck, TOGGLE_FIELDS } from '../dist/modules/controls/deckLayout.js';
+import { OWN_KINDS, TOGGLE_FIELD_LIST, ownFields, ownTile } from '../dist/modules/controls/ui/deck/own.js';
+import { placeNew } from '../dist/modules/controls/ui/deck/edit.js';
+const bare = () => ({ version: 3, kind: 'deck', tiles: { a: { type: 'locked', label: 'ALPHA' } }, pages: [{ id: 'p', label: 'P', xl: [['a', 0, 0]] }] });
+
+test('Eigene Kacheln: die Auswahl des Dialogs gleicht den Feldern des Servers', () => {
+  assert.deepEqual([...TOGGLE_FIELD_LIST], [...TOGGLE_FIELDS]);
+  const { toggle, gauge } = ownFields();
+  assert.equal(toggle.length, TOGGLE_FIELDS.length);
+  assert.ok(gauge.length > 10 && [...toggle, ...gauge].every(([value, name]) => value && name && !/^vehicle\.|^actor\./.test(name)), 'jedes Feld hat einen Namen');
+});
+
+test('ownTile: Taste, Schalter und Anzeige, die der Server liest', () => {
+  const deck = bare();
+  const at = { page: 'p', grid: 'xl', at: [2, 1] };
+  for (const [spec, shape] of [
+    [{ kind: 'action', label: ' RAMPE ' }, { type: 'action', label: 'RAMPE' }],
+    [{ kind: 'toggle', label: 'ENG', field: 'vehicle.power.engines' }, { type: 'toggle', label: 'ENG', field: 'vehicle.power.engines' }],
+    [{ kind: 'gauge', label: 'HULL', field: 'vehicle.health', view: 'ring' }, { type: 'gauge', label: 'HULL', field: 'vehicle.health', view: 'ring' }],
+    [{ kind: 'gauge', label: 'SPEED', field: 'vehicle.speed', view: 'quatsch' }, { type: 'gauge', label: 'SPEED', field: 'vehicle.speed', view: 'monitor' }],
+  ]) {
+    const made = ownTile(deck, spec);
+    assert.deepEqual(made.tile, shape);
+    const next = placeNew(deck, made.id, made.tile, at);
+    assert.deepEqual(next.pages[0].xl.at(-1), [made.id, 2, 1]);
+    assert.doesNotThrow(() => parseDeck(next), spec.kind);
+  }
+  assert.equal(Object.keys(deck.tiles).length, 1, 'das alte Deck bleibt');
+});
+
+test('ownTile: unvollständige Angaben, unbekannte Felder und vergebene IDs', () => {
+  const deck = bare();
+  assert.equal(ownTile(deck, { kind: 'action', label: '  ' }), null);
+  assert.equal(ownTile(deck, { kind: 'action', label: 'x'.repeat(41) }), null);
+  assert.equal(ownTile(deck, { kind: 'toggle', label: 'X', field: 'vehicle.speed' }), null, 'Geschwindigkeit ist kein Schalter-Feld');
+  assert.equal(ownTile(deck, { kind: 'gauge', label: 'X', field: 'quatsch' }), null);
+  assert.equal(ownTile(deck, { kind: 'wasser', label: 'X' }), null);
+  const first = ownTile(deck, { kind: 'action', label: 'A' });
+  const taken = placeNew(deck, first.id, first.tile, { page: 'p', grid: 'xl', at: [1, 0] });
+  assert.equal(ownTile(taken, { kind: 'action', label: 'B' }).id, 'own-action-2');
+  assert.equal(placeNew(taken, first.id, first.tile, { page: 'p', grid: 'xl', at: [3, 0] }), taken, 'ID vergeben');
+  assert.equal(placeNew(deck, first.id, first.tile, { page: 'p', grid: 'xl', at: [0, 0] }), deck, 'Platz belegt');
+  assert.equal(placeNew(deck, first.id, first.tile, { page: 'zz', grid: 'xl', at: [1, 0] }), deck, 'Seite unbekannt');
+  assert.deepEqual(OWN_KINDS.map(([type]) => type), ['action', 'toggle', 'gauge']);
+});

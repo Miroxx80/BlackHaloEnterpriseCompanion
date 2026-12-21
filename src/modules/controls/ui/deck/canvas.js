@@ -42,10 +42,13 @@ function storeView(profile, preset, view) {
  * available(id): true | false | null. locked(), lock(ms): Sperre für Drücke (pressLock.js).
  * onPress(knopf, ms) löst aus und liefert, ob gesendet wurde. onNotice(text, label) meldet, warum nicht.
  * onEdit({ id, tile, place }) Kachel beim Bearbeiten angetippt, onFill(place) leerer Platz, canFill(place): lohnt sich das?
+ * onMove(place, to, target) Kachel beim Bearbeiten auf den Platz to ([Spalte, Reihe]) gezogen oder mit Alt und Pfeiltasten geschoben.
+ * target: { page, grid } der Seite, auf der to liegt, nur wenn sie von place abweicht (Ziehen über einen Reiter).
+ * Ist der Platz belegt, tauschen beide (edit.js, moveTile). Gezogen wird nur beim Bearbeiten, sonst nie.
  * onPage() Seite von Hand gewählt. onReport({ preset, page, grid } | null): welche Kacheln wirklich zu sehen sind. onMenu() Knopf „Mehr“ (Handy quer).
  */
 export function createDeckCanvas({
-  profile, preset, telemetry, snapshot, usesActions, available, locked, lock, onPress, onNotice, onEdit, onFill, canFill, onPage, onReport, onMenu,
+  profile, preset, telemetry, snapshot, usesActions, available, locked, lock, onPress, onNotice, onEdit, onMove, onFill, canFill, onPage, onReport, onMenu,
 }) {
   const defs = el('div', { class: 'deck-defs' });
   defs.innerHTML = DEFS;
@@ -139,8 +142,8 @@ export function createDeckCanvas({
   function slotNode({ col, row, at }, from) {
     const place = { page: pageIdOf(view), grid: from, at };
     const style = { gridColumn: col + 1, gridRow: row + 1 };
-    if (!editing || !canFill(place)) return el('div', { class: 'deck-slot', style });
-    return el('button', { type: 'button', class: 'deck-slot is-free', style, 'aria-label': 'Leerer Platz, Kachel der Vorlage zurückholen', onclick: () => onFill(place) }, icon('plus'));
+    if (!editing || !canFill(place)) return el('div', { class: 'deck-slot', style, 'data-at': at.join(',') });
+    return el('button', { type: 'button', class: 'deck-slot is-free', style, 'data-at': at.join(','), 'aria-label': 'Leerer Platz, Kachel wählen', onclick: () => onFill(place) }, icon('plus'));
   }
 
   function drawTabs() {
@@ -267,6 +270,76 @@ export function createDeckCanvas({
     return x > r.left - HOLD_SLACK && x < r.right + HOLD_SLACK && y > r.top - HOLD_SLACK && y < r.bottom + HOLD_SLACK;
   };
 
+  // ---------- Ziehen beim Bearbeiten ----------
+  // Nur beim Bearbeiten und nie mit Wirkung im Spiel: Ziehen ändert den Entwurf (onMove), gesendet wird dabei nichts.
+  const DRAG_START = 8; // px, ab hier ist es ein Ziehen und kein Antippen
+  let drag = null; // { pointerId, cell, x, y, started, over, tab, tabTimer }
+  const TAB_DWELL_MS = 450; // so lange über einem Reiter halten wechselt die Seite, ohne den Zug abzubrechen
+  let dragged = false; // der Klick nach dem Ziehen soll keinen Dialog öffnen
+  const slotAt = (target) => target?.closest?.('.deck-slot');
+  /** Platz [Spalte, Reihe] unter dem Zeiger: eine Kachel dieser Seite oder ein freier Platz. */
+  function placeUnder({ clientX, clientY }) {
+    const hit = document.elementFromPoint(clientX, clientY);
+    const cell = cellAt(hit);
+    if (cell) return { node: cell.node, at: cell.place.at };
+    const slot = slotAt(hit);
+    const at = slot?.dataset.at?.split(',').map(Number);
+    return at?.length === 2 && at.every(Number.isInteger) ? { node: slot, at } : null;
+  }
+  function clearDrag() {
+    if (!drag) return;
+    drag.cell.node.classList.remove('is-dragging');
+    drag.over?.node.classList.remove('is-drop');
+    clearTimeout(drag.tabTimer);
+    drag.tab?.classList.remove('is-drop');
+    grid.classList.remove('is-moving');
+    drag = null;
+  }
+  function dragTo(e) {
+    if (!drag.started) {
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < DRAG_START) return;
+      drag.started = true;
+      drag.cell.node.classList.add('is-dragging');
+      grid.classList.add('is-moving');
+    }
+    const tab = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.deck-tabs button') ?? null;
+    if (tab !== (drag.tab ?? null)) {
+      clearTimeout(drag.tabTimer);
+      drag.tab?.classList.remove('is-drop');
+      drag.tab = tab;
+      if (tab && tab.getAttribute('aria-current') !== 'page') {
+        tab.classList.add('is-drop');
+        drag.tabTimer = setTimeout(() => {
+          const view = tab.dataset.view;
+          drag.tab?.classList.remove('is-drop');
+          drag.over = null;
+          if (view && show(view)) grid.classList.add('is-moving');
+        }, TAB_DWELL_MS);
+      }
+    }
+    const over = placeUnder(e);
+    const same = over && over.at[0] === drag.cell.place.at[0] && over.at[1] === drag.cell.place.at[1];
+    const next = same ? null : over;
+    if (next?.node === drag.over?.node) return;
+    drag.over?.node.classList.remove('is-drop');
+    next?.node.classList.add('is-drop');
+    drag.over = next;
+  }
+  /** Zeiger losgelassen. true: Es war ein Ziehen, der Klick und das Wischen danach zählen nicht. */
+  function dropAt(e) {
+    if (!drag || drag.pointerId !== e.pointerId) return false;
+    const { started, cell } = drag;
+    const to = started ? placeUnder(e)?.at : null;
+    clearDrag();
+    if (!started) return false;
+    dragged = true;
+    const here = built && { page: built.page, grid: built.grid };
+    const across = Boolean(here) && (here.page !== cell.place.page || here.grid !== cell.place.grid);
+    if (to && editing && (across || (cells.includes(cell) && (to[0] !== cell.place.at[0] || to[1] !== cell.place.at[1])))) onMove(cell.place, to, across ? here : undefined);
+    return true;
+  }
+  const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
   // ---------- Zeiger ----------
   // Maus: normaler Klick. Finger und Stift: beim Loslassen auf derselben Kachel, denn Chromium liefert kurz nach einem Wischen
   // manchmal keinen Klick. Beim Bearbeiten zählt immer der Klick: Er träfe sonst den Dialog, der gerade aufgegangen ist.
@@ -278,6 +351,7 @@ export function createDeckCanvas({
     if (!e.isPrimary) return;
     down.clear();
     gestures.clear();
+    clearDrag();
     cancelHold();
   }, { capture: true });
   listen(stage, 'pointerdown', (e) => {
@@ -289,6 +363,9 @@ export function createDeckCanvas({
       shown: cell && isTrigger(cell.tile) ? buttonOf(cell.id, cell.tile, snapshot()?.state?.['vehicle.masterMode']).id : undefined,
     };
     gestures.set(e.pointerId, lastGesture);
+    dragged = false;
+    clearDrag();
+    if (editing && cell) drag = { pointerId: e.pointerId, cell, x: e.clientX, y: e.clientY, started: false, over: null };
     if (!cell || editing || locked() || !isHeld(cell.tile) || startHold(cell, e.pointerId)) return;
     const reason = online ? blocked(cell.id, cell.tile, env(performance.now())) : { text: 'Keine Verbindung zum PC' };
     if (reason?.text) onNotice(reason.text, cell.tile.label);
@@ -297,6 +374,7 @@ export function createDeckCanvas({
     const g = gestures.get(e.pointerId);
     if (!g) return;
     if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > SLIDE) g.moved = true;
+    if (drag?.pointerId === e.pointerId) dragTo(e);
     if (hold.active() && g.cell && isHeld(g.cell.tile) && !inside(g.cell.node, e)) {
       hold.cancel(e.pointerId);
       if (!hold.active()) endHold();
@@ -307,6 +385,7 @@ export function createDeckCanvas({
     gestures.delete(e.pointerId);
     finishHold(e.pointerId);
     release(e.pointerId);
+    if (dropAt(e)) return;
     if (!g?.touch || !deck || (g.cell && !editing && isHeld(g.cell.tile))) return;
     const dx = e.clientX - g.x;
     if (Math.abs(dx) > SWIPE && Math.abs(dx) > 2 * Math.abs(e.clientY - g.y)) go(neighbour(deck, view, shape.grid, dx < 0 ? 1 : -1));
@@ -314,11 +393,16 @@ export function createDeckCanvas({
   });
   listen(window, 'pointercancel', (e) => {
     gestures.delete(e.pointerId);
+    if (drag?.pointerId === e.pointerId) clearDrag();
     hold.cancel(e.pointerId);
     if (!hold.active()) endHold();
     release(e.pointerId);
   });
   listen(grid, 'click', (e) => {
+    if (dragged) {
+      dragged = false;
+      return settle();
+    }
     const cell = cellAt(e.target);
     const g = e.detail > 0 ? lastGesture : null; // Tastatur und Vorlesehilfe: detail 0
     if (cell && !(g?.touch && (!editing || g.moved))) activate(cell, g?.shown);
@@ -328,6 +412,16 @@ export function createDeckCanvas({
 
   // ---------- Tastatur ----------
   listen(root, 'keydown', (e) => {
+    if (e.key === 'Escape' && drag) return clearDrag();
+    // Alt + Pfeil: Kachel um einen Platz schieben, ein belegter Platz tauscht. Auf der Fläche ohne festes Raster (free) gibt es kein Oben und Unten.
+    if (editing && e.altKey && !e.ctrlKey && !e.metaKey && Object.hasOwn(ARROWS, e.key) && !grid.classList.contains('is-free')) {
+      const cell = cellAt(e.target);
+      if (!cell) return;
+      e.preventDefault();
+      const [dx, dy] = ARROWS[e.key];
+      onMove(cell.place, [cell.place.at[0] + dx, cell.place.at[1] + dy]);
+      return;
+    }
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     if (/^[1-9]$/.test(e.key)) {
       const tab = tabs.children[Number(e.key) - 1];
@@ -520,6 +614,7 @@ export function createDeckCanvas({
     destroy() {
       if (destroyed) return;
       cancelHold();
+      clearDrag();
       deck = built = null;
       cells = [];
       report();

@@ -1,8 +1,9 @@
 // Typen zu model.js für den Server (deckLayout.ts). Alles entspricht der gespeicherten Form (JSON).
 import type { AnnunciatorLamp } from '../../telemetry/model.js';
+import type { Style } from '../style.js';
 
 export type GridId = 'xl' | 'compact';
-export type GaugeView = 'number' | 'bar' | 'side' | 'tank' | 'cells' | 'ring' | 'segments' | 'line';
+export type GaugeView = 'number' | 'bar' | 'side' | 'tank' | 'cells' | 'ring' | 'segments' | 'line' | 'monitor';
 
 interface Sends {
   /** Aktionsname des Spiels. Fehlt er, gilt die Taste. */
@@ -14,7 +15,8 @@ interface Sends {
 }
 interface Pictured { icon?: string; tint?: string }
 
-export type DeckTile = { label: string } & (
+/** Eigenes Aussehen (Rand, Leuchten, Hintergrund), wie bei Ordnern der freien Fläche. Ohne Angabe sieht die Kachel aus wie immer. */
+export type DeckTile = { label: string; style?: Omit<Style, 'charge'> } & (
   | ({ type: 'toggle'; field: string; invert?: true } & Sends)
   /** press "held": so lange halten wie der Finger. Der Client misst und schickt ms beim Loslassen. */
   | ({ type: 'action'; press?: 'held' } & Pictured & Sends)

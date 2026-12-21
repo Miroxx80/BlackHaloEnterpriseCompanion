@@ -211,20 +211,24 @@ test('Kein Weg zu press() oder Treiber: autoSwitch.js importiert nichts und send
   assert.doesNotMatch(code, /\bimport\b|\brequire\(|\bfetch\(|\bpress\b|\bsend\b|WebSocket|\bapi\b/);
 });
 
-test('Kein Weg zu press() oder Treiber: Verdrahtung in index.js nutzt nur switchTo', () => {
+test('Kein Weg zu press() oder Treiber: Verdrahtung in index.js blättert nur und holt Layouts nur per GET', () => {
   const index = src('index.js');
-  const start = index.indexOf('// ---- Automatisch wechseln');
+  const start = index.indexOf('// ---- Automatisch blättern');
   const end = index.indexOf('const pressLock', start);
   assert.ok(start > 0 && end > start);
   const block = index.slice(start, end).replace(/\/\/.*$/gm, '');
   assert.doesNotMatch(block, /\bpress\(|api\.(send|post|put|patch|del)\b|blink\(|\.click\(/);
-  assert.match(block, /await switchTo\(id, \{ auto: true \}\)/);
   // switchTo und fetchLayout holen nur ein Layout (GET), sie senden nichts an den Treiber
   for (const fn of ['async function switchTo', 'async function fetchLayout']) {
     const at = index.indexOf(fn);
     const body = index.slice(at, index.indexOf('\n  }\n', at));
     assert.doesNotMatch(body, /\bpress\(|api\.send|api\.(post|put|patch|del)\b/, fn);
   }
+  // ensureDeck wechselt oder legt ein Layout an, drückt aber nie eine Taste
+  const at = index.indexOf('async function ensureDeck');
+  const body = index.slice(at, index.indexOf('\n  }\n', at));
+  assert.ok(at > 0);
+  assert.doesNotMatch(body, /\bpress\(|api\.send|blink\(|\.click\(/);
 });
 
 // ---- Seiten im Deck ----

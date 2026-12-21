@@ -78,6 +78,12 @@ function luminance(hex) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+/** Kontrastverhältnis zweier Farben nach WCAG, von 1 (gleich) bis 21 (schwarz auf weiß). */
+export function contrast(a, b) {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
 /** Schriftfarbe auf eigenem Hintergrund. Reines Weiß oder Schwarz: Nur damit sind immer mindestens 4,5:1 sicher. */
 export function inkOn(hex) {
   const l = luminance(hex);

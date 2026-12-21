@@ -4,6 +4,7 @@ import { isObject } from '../../core/json.js';
 import { isBlockedAction } from './input/blocklist.js';
 import { parseCombo } from './input/keys.js';
 import { allButtons, ident, layoutToJson, LayoutError, num, parseLayout, readLayout, text, type Layout, type LayoutButton } from './layout.js';
+import { parseFolderStyle } from './ui/style.js';
 import { ANNUNCIATOR_LAMPS, PERSONAL_FIELDS, type StateField } from './telemetry/model.js';
 import { GRIDS, isDeck, NAV_SUFFIX, pageTiles, type DeckLayout, type DeckPage, type DeckTile, type DeckTileType, type GridId, type Placement } from './ui/deck/model.js';
 
@@ -31,7 +32,7 @@ export const TILE_GAUGE_FIELDS: readonly StateField[] = [
   'actor.gravity', 'actor.pressure', 'actor.locomotion', 'actor.crewRole', 'actor.crimeStat', 'actor.balance',
   'environment.radiation', 'environment.breathable', 'environment.temperature',
 ];
-const GAUGE_VIEWS = ['number', 'bar', 'side', 'tank', 'cells', 'ring', 'segments', 'line'];
+const GAUGE_VIEWS = ['number', 'bar', 'side', 'tank', 'cells', 'ring', 'segments', 'line', 'monitor'];
 
 // ---------- Prüfung ----------
 /** Prüft ein Feld einer Kachel. undefined: Standard, wird nicht gespeichert. */
@@ -83,7 +84,7 @@ const REQUIRED: readonly string[] = ['field', 'lamp', 'page'];
 
 function parseTile(raw: unknown): DeckTile {
   if (!isObject(raw)) throw new Error('muss ein Objekt sein');
-  const { type, label, ...rest } = raw;
+  const { type, label, style, ...rest } = raw;
   if (typeof type !== 'string' || !Object.hasOwn(TILE_KEYS, type)) throw new Error(`type muss einer von ${Object.keys(TILE_KEYS).join(', ')} sein`);
   const parsers = TILE_KEYS[type as DeckTileType];
   const unknown = Object.keys(rest).find((name) => !Object.hasOwn(parsers, name));
@@ -91,6 +92,9 @@ function parseTile(raw: unknown): DeckTile {
     throw new Error(type === 'locked' ? `eine gesperrte Kachel hat kein Feld "${unknown.slice(0, 40)}"` : `Feld "${unknown.slice(0, 40)}" gibt es bei "${type}" nicht`);
   }
   const tile: Record<string, unknown> = { type, label: text(label, 'label', 40) };
+  // Aussehen: für jede Art erlaubt, auch gesperrte Kacheln. Es ändert nur die Darstellung, nie, was ein Druck sendet.
+  const look = style === undefined ? undefined : parseFolderStyle(style);
+  if (look) tile.style = look;
   for (const [name, parse] of Object.entries(parsers)) {
     if (rest[name] === undefined && !REQUIRED.includes(name)) continue;
     const value = parse(rest[name]);

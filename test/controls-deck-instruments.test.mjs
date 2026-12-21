@@ -30,7 +30,7 @@ test('Boost: gezeichnet', () => {
     assert.deepEqual(words(I.boost({ phase, ratio: 0.5 })), [word, '50%']);
     sound(I.boost, { phase, ratio: 1 });
   }
-  for (const d of [{ phase: null, ratio: null }, { phase: 'idle', ratio: null }, {}]) assert.deepEqual(words(I.boost(d)), ['BOOST', '—']);
+  for (const d of [{ phase: null, ratio: null }, { phase: 'idle', ratio: null }, {}]) assert.deepEqual(words(I.boost(d)), ['BOOST', '—', 'NO SIGNAL']);
   assert.deepEqual(words(I.boost({ label: 'NACHBRENNER', phase: 'low', ratio: 0.1 })), ['BOOST LOW', '10%'], 'Warnung geht vor eigener Beschriftung');
 });
 
@@ -263,4 +263,15 @@ test('Zeichnen hat keinen Weg nach draußen', () => {
     assert.doesNotMatch(src, /\b(fetch|WebSocket|document|window|localStorage|setTimeout|setInterval|press|send)\b/, file);
     for (const [, from] of src.matchAll(/from '([^']+)'/g)) assert.match(from, /^\.\/[a-z]+\.js$/, `${file} bindet nur Nachbardateien ein`);
   }
+});
+
+test('Monitor: Wert, Leiste, kein Wert heißt kein Signal', async () => {
+  const { monitor } = await import('../dist/modules/controls/ui/deck/monitor.js');
+  const on = monitor({ label: 'HULL', text: '80%', ratio: 0.8 });
+  assert.deepEqual(words(on), ['HULL', '80%']);
+  assert.equal((on.match(/fill-opacity|opacity="0.95"/g) ?? []).length, 13, '13 von 16 Zellen leuchten');
+  sound(monitor, { label: 'HULL', text: '80%', ratio: 0.8 });
+  assert.deepEqual(words(monitor({ label: 'HULL', text: null })), ['HULL', '—', 'NO SIGNAL']);
+  assert.deepEqual(words(monitor({ label: 'HULL', text: '0%', ratio: 0 })), ['HULL', '0%'], 'Null ist ein Wert');
+  assert.deepEqual(words(monitor({ label: 'HULL', text: '12%', level: 'danger' }, { compact: true })), ['HULL', '12%']);
 });

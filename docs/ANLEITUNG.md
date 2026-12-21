@@ -105,6 +105,28 @@ Auch das Aussehen wird erst mit „Fertig“ gespeichert. Es gehört zum Layout 
 
 Geht etwas nicht, sagt eine Meldung, warum.
 
+### Monitor-Anzeige
+
+Im Deck zeigen BOOST, SPEED, SHIELDS, HULL, H2 FUEL und Q FUEL ihre Werte wie kleine Monitore.
+
+### Freie Plätze mit jeder Kachel füllen
+
+Im Bearbeiten-Modus öffnet ein Tipp auf einen freien Platz den Katalog. Dort stehen alle Kacheln, die auf der Seite noch fehlen, mit Suchfeld. Eine Kachel darf auf mehreren Seiten liegen.
+
+### Eigene Kacheln anlegen
+
+Im Katalog eines freien Platzes legst du mit „Neue Kachel anlegen“ eine eigene an: eine Taste (sendet Taste oder Spiel-Aktion), einen Schalter (zusätzlich mit dem Zustand aus dem Spiel) oder eine Anzeige (ein Wert aus dem Spiel, zum Beispiel als Monitor). Danach stellst du Taste, Spiel-Aktion und Aussehen im Kachel-Dialog ein.
+
+### Kacheln auf eine andere Seite ziehen
+
+Im Bearbeiten-Modus ziehst du eine Kachel auf einen Reiter und hältst sie kurz dort. Die Seite wechselt, und du legst die Kachel auf einen Platz der neuen Seite. Ein belegter Platz tauscht.
+
+### Controls ist das Deck
+
+Der Reiter **Controls** besteht nur noch aus dem [Deck](#deck): Kacheln auf festen Seiten mit Zuständen und Werten aus der Telemetrie, Auto-Seite, Vollbild und Bearbeiten (Farben, Verschieben, Beschriften). Die frühere freie Fläche, die Layout-Auswahl und der Knopf „Layouts“ sind weg. Gibt es noch kein Deck, legt die Seite beim Öffnen eins aus der Vorlage an. Mit **Auf Vorlage zurücksetzen** im Bearbeiten kommst du zurück zur Vorlage. Telemetrie, Treiber und Tasten arbeiten wie bisher.
+
+Die folgenden Abschnitte zu freien Layouts, Auswahl und automatischem Layoutwechsel beschreiben den früheren Stand und gelten für die Oberfläche nicht mehr.
+
 ### Großer Bildschirm, kleiner Bildschirm, Handy
 
 Layouts gelten **je Profil** (LIVE und PTU getrennt). Am Anfang gibt es nur „Standard“, das zeigen alle Geräte. Änderungen wirken nach „Fertig“ sofort und ohne Neustart auf allen Geräten, die dasselbe Layout zeigen. Jedes Gerät zeigt es passend zu seinem Platz:
@@ -181,12 +203,7 @@ Unter **Layouts** → **Neues Layout** → **Inhalt** stehen „Vorlage Kampf“
 
 Das Deck ist ein eigenes Layout aus quadratischen Kacheln auf festen Seiten. Es zeigt Zustände und Werte direkt auf der Kachel und passt sich PC, Tablet und Handy selbst an. Die Beschriftungen sind englisch und kurz, wie im Cockpit; am PC zeigt der Mauszeiger bei Schaltern, Anzeigen und Warnlampen den deutschen Namen. Im Spiel ist das Deck noch nicht geprüft.
 
-**Anlegen**, eins von beiden:
-
-- **Layouts** → **Neues Layout** → **Inhalt** „Vorlage Deck“ → **Anlegen**.
-- Im Hinweis „Neu: das Deck.“ auf der Controls-Seite auf **Deck anlegen**. Der Hinweis fehlt, wenn du ihn auf dem Gerät geschlossen hast oder es schon ein Deck gibt.
-
-Das Deck kommt zu deinen Layouts dazu, die übrigen bleiben, wie sie sind. Es zählt zu den höchstens 12 eigenen Layouts. Zurück wechselst du wie immer über die Auswahl oder **Layouts**. Voll nutzbar ist es mit Telemetrie und dem Treiber „Spielaktion“ (beides Standard, siehe [Telemetrie](#telemetrie-sc-50)).
+**Anlegen:** Von selbst beim ersten Öffnen der Controls-Seite, wenn es noch kein Deck gibt (siehe oben). Der Hinweis „Neu: das Deck.“ und der Weg über **Layouts** entfallen. Das Deck zählt zu den höchstens 12 eigenen Layouts. Voll nutzbar ist es mit Telemetrie und dem Treiber „Spielaktion“ (beides Standard, siehe [Telemetrie](#telemetrie-sc-50)).
 
 #### Seiten, Auto-Seite und Vollbild
 
@@ -249,7 +266,12 @@ Ist deine Spielfigur gestorben, färbt sich das Deck rot, bis zum Respawn, höch
 - **Leeren** nimmt die Kachel **nur von dieser Seite**. Große und kompakte Ansicht haben dabei eigene Plätze: Am Handy geleert heißt nicht am PC geleert.
 - **Zurückholen:** Auf einem geleerten Platz steht beim Bearbeiten ein Plus. Antippen holt die Kachel der Vorlage an diesen Platz zurück.
 - **Seiten-Kacheln und Ordner** öffnest du beim Bearbeiten im Dialog mit **Seite öffnen**. Reiter und Wischen gehen auch.
-- **Nicht möglich:** Kacheln verschieben, in der Größe ändern, neu anlegen oder einfärben. Dafür gibt es die übrigen Layouts.
+- **Verschieben und Tauschen:** Kachel mit Maus, Finger oder Stift auf einen freien Platz oder auf eine andere Kachel ziehen. Ein belegter Platz **tauscht**: Beide Kacheln wechseln die Plätze. Mit der Tastatur schiebt **Alt + Pfeiltaste** die fokussierte Kachel um einen Platz (auch mit Tausch). Escape bricht ein laufendes Ziehen ab. Das gilt **nur für die gezeigte Seite und Ansicht** (große oder kompakte): Dieselbe Kachel auf einer anderen Seite oder am Handy bleibt, wo sie ist. Ziehen sendet nie etwas ins Spiel. Ein kurzes Antippen öffnet weiter den Dialog.
+- **Aussehen:** Im Dialog jeder Kachel (auch Warnlampen, Anzeigen, Seiten und gesperrte Kacheln) steht der Abschnitt **Aussehen** mit **Hintergrund**, **Randfarbe**, **Rand** (durchgezogen, gestrichelt, gestreift), **Stärke** (dünn, mittel, dick) und **Leuchten** (nach innen, in der Randfarbe). Farben wählst du aus der Palette oder als eigene Farbe. Die Vorschau oben im Dialog zeigt das Ergebnis, **Aussehen zurücksetzen** stellt alles auf Standard. Das Aussehen gilt wie die Beschriftung **auf allen Seiten** mit dieser Kachel.
+  - Zustände haben Vorrang vor deinen Farben: STALE, OFFLINE, INOP, PASSPHRASE, die rote Färbung nach dem Tod und Hinweise wie NO KEY liegen darüber. Die aktive Seiten-Kachel bleibt hellblau.
+  - Die Schrift hat keine eigene Farbe. Auf **hellem** Hintergrund wird zu blasse Schrift und werden zu blasse Symbole automatisch schwarz. Die Tastenkappe eines Schalters bleibt dunkel.
+  - Sehr dicke Ränder können lange Beschriftungen berühren; nimm dann „Mittel“ oder „Dünn“.
+- **Nicht möglich:** Kacheln in der Größe ändern, neu anlegen oder zwischen Seiten verschieben. Für eine ganz andere Anordnung gibt es die übrigen Layouts.
 
 **Treiber „Tasten“:** In der Vorlage haben nur 22 Kacheln eine Taste (z. B. GEAR, LIGHTS, ATC), alle anderen Befehle zeigen „NO KEY“. Trage eine Taste ein oder nimm den Treiber „Spielaktion“. Die Tasten stammen aus Star Citizen 4.10 und sind unter 5.0 nicht geprüft.
 

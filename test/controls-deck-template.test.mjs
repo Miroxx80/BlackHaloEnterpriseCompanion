@@ -26,7 +26,7 @@ test('Gültig, unverändert übernommen, heißt „Deck“ und passt weit unter 
 test('Kacheln je Seite und Raster', () => {
   const count = Object.fromEntries(layout.pages.map((p) => [p.id, [p.xl.length, p.compact?.length ?? null]]));
   assert.deepEqual(count, {
-    pilot: [32, 15], ship: [26, 15], wep: [25, null], ifcs: [26, null], self: [30, 14], social: [25, 15], mine: [24, 12], salv: [29, 14], scan: [32, 15],
+    pilot: [32, 15], ship: [25, 14], wep: [25, null], ifcs: [26, null], self: [30, 14], social: [25, 15], mine: [24, 12], salv: [29, 14], scan: [32, 15],
     signal: [16, null], happy: [14, null], hostile: [11, null], mood: [13, null],
   });
   assert.deepEqual(GRIDS, { xl: { cols: 8, rows: 4 }, compact: { cols: 5, rows: 3 } });

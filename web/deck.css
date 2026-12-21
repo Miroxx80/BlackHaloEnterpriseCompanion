@@ -132,7 +132,12 @@ button.deck-slot .ic { width: 32%; height: 32%; }
 .deck-stage .dk-tile.takes-hold { touch-action: none; -webkit-touch-callout: none; }
 .dk-tile.is-display { cursor: default; }
 .deck :is(.dk-tile, .deck-tabs button, .deck-slot):focus-visible { outline: 3px solid var(--deck-white); box-shadow: 0 0 0 3px var(--deck-black) inset; }
-.deck.is-editing .dk-tile { outline: 2px solid var(--amber); outline-offset: -2px; cursor: pointer; }
+.deck.is-editing .dk-tile { outline: 2px solid var(--amber); outline-offset: -2px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+/* Bearbeiten: Kacheln ziehen und tauschen. Die gezogene Kachel wird blass, das Ziel (Kachel oder freier Platz) bekommt einen hellen Rahmen. */
+.deck.is-editing .deck-grid.is-moving, .deck.is-editing .deck-grid.is-moving .dk-tile { cursor: grabbing; }
+.deck.is-editing .dk-tile.is-dragging { opacity: .45; outline-style: dashed; }
+.deck.is-editing .dk-tile.is-drop, .deck.is-editing .deck-slot.is-drop { outline: 3px solid var(--deck-white); outline-offset: -3px; box-shadow: 0 0 0 3px var(--deck-black) inset; opacity: 1; }
+.deck.is-editing .deck-tabs button.is-drop { outline: 3px solid var(--deck-white); outline-offset: -3px; }
 /* Rahmen beim Halten geht vor dem Druckeffekt */
 .deck .dk-tile.is-held::after { opacity: 1; }
 /* Der PC ist mit einem anderen Druck beschäftigt */
@@ -146,6 +151,12 @@ button.deck-slot .ic { width: 32%; height: 32%; }
 .dk-dlg-head > div:last-child { display: grid; gap: 8px; justify-items: start; min-width: 0; }
 .dlg .seg.dk-seg { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .dk-sample { flex: none; width: 112px; height: 112px; border-radius: 18px; overflow: hidden; background: var(--deck-well); }
+.dk-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px; max-height: 52vh; overflow: auto; padding: 2px; }
+.dk-pick { display: grid; gap: 4px; justify-items: center; padding: 6px; border-radius: 14px; background: var(--deck-well); border: 1px solid transparent; color: inherit; cursor: pointer; }
+.dk-pick:hover, .dk-pick:focus-visible { border-color: var(--deck-white); }
+.dk-pick-face { display: block; width: 72px; height: 72px; border-radius: 12px; overflow: hidden; }
+.dk-pick-face svg { width: 100%; height: 100%; display: block; }
+.dk-pick-name { font-size: 12px; text-align: center; overflow-wrap: anywhere; }
 
 /* Vollbild */
 .deck-full .app { grid-template-columns: minmax(0, 1fr); background: var(--bg); }

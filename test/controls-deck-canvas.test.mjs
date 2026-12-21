@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { keyDown, keyUp, openTimers, pointerCancel, pointerDown, pointerMove, pointerUp, settled, setupDom, skip, tap, tick } from './helpers/miniDom.mjs';
 import { deckTemplate } from './helpers/deckApp.mjs';
+import { clearPlace } from '../src/modules/controls/ui/deck/edit.js';
 
 const { createDeckCanvas, PAGE_LOCK_MS } = skip ? {} : await import('../dist/modules/controls/ui/deck/canvas.js');
 const { createPressLock } = await import('../dist/modules/controls/ui/pressLock.js');
@@ -12,7 +13,7 @@ const FINGER = { pointerType: 'touch', pointerId: 7 };
 /** Fläche mit der Vorlage, Seite SCAN: PING zum Tippen, SCAN zum Halten. */
 function setup({ editing = false, page = 'scan', telemetry = false, usesActions = true } = {}) {
   const dom = setupDom();
-  const s = { preset: 'a', presses: [], reports: [], edits: [], notices: [], pages: 0, snapshot: null };
+  const s = { preset: 'a', presses: [], reports: [], edits: [], moves: [], targets: [], notices: [], pages: 0, snapshot: null };
   const lock = createPressLock({ isEditing: () => editing });
   const deck = createDeckCanvas({
     profile: () => 'live', preset: () => s.preset, telemetry: () => telemetry, snapshot: () => s.snapshot, usesActions: () => usesActions, available: () => null,
@@ -21,7 +22,10 @@ function setup({ editing = false, page = 'scan', telemetry = false, usesActions 
       s.presses.push(ms === undefined ? b.id : `${b.id}:${ms}`);
       return true;
     },
-    onNotice: (text) => s.notices.push(text), onEdit: (cell) => s.edits.push(cell.id), onFill() {}, canFill: () => false,
+    onNotice: (text) => s.notices.push(text), onEdit: (cell) => s.edits.push(cell.id), onMove: (place, to, target) => {
+      s.moves.push({ from: place.at, to });
+      s.targets.push(target);
+    }, onFill() {}, canFill: () => false,
     onPage: () => s.pages++, onReport: (shown) => s.reports.push(shown), onMenu() {},
   });
   document.body.append(deck.el);
@@ -316,4 +320,149 @@ test('Wake Lock, der erst nach destroy() kommt, wird wieder frei', { skip }, asy
   end(); // die Anfrage läuft noch
   await settled();
   assert.ok(dom.wakes.length && dom.wakes.every((w) => w.released));
+});
+
+// ---- Bearbeiten: Kacheln ziehen und tauschen ----
+const over = (node) => {
+  document.elementFromPoint = () => node;
+};
+const pos = (x, y = 50, o = {}) => ({ x, y, ...o });
+const keyAlt = (node, key) => node.dispatchEvent({ type: 'keydown', key, altKey: true });
+
+run('Bearbeiten: Ziehen auf eine andere Kachel meldet das Ziel, öffnet nichts und sendet nichts', { editing: true }, ({ s, tile }) => {
+  for (const o of [{}, FINGER]) {
+    s.moves.length = 0;
+    pointerDown(tile('ping'), pos(10, 10, o));
+    over(tile(HELD));
+    pointerMove(tile(HELD), pos(120, 10, o));
+    assert.ok(tile('ping').classList.contains('is-dragging'), 'gezogene Kachel markiert');
+    assert.ok(tile(HELD).classList.contains('is-drop'), 'Ziel markiert');
+    pointerUp(tile(HELD), pos(120, 10, o));
+    tick(500);
+    assert.deepEqual(s.moves, [{ from: [1, 3], to: [2, 3] }]);
+    assert.ok(!tile('ping').classList.contains('is-dragging') && !tile(HELD).classList.contains('is-drop'), 'nach dem Loslassen aufgeräumt');
+  }
+  assert.deepEqual([s.edits, s.presses, s.pages], [[], [], 0]);
+});
+
+run('Bearbeiten: Ziehen auf einen freien Platz', { editing: true }, ({ s, deck, layout, tile }) => {
+  deck.render(clearPlace(layout, { page: 'scan', grid: 'xl', at: [5, 3] }), true);
+  const slot = deck.el.querySelector('.deck-slot[data-at="5,3"]');
+  assert.ok(slot, 'freier Platz mit seinem Platz');
+  pointerDown(tile('ping'), pos(10, 10));
+  over(slot);
+  pointerMove(slot, pos(150, 10));
+  assert.ok(slot.classList.contains('is-drop'));
+  pointerUp(slot, pos(150, 10), { click: false });
+  tick(500);
+  assert.deepEqual(s.moves, [{ from: [1, 3], to: [5, 3] }]);
+  assert.deepEqual(s.edits, []);
+});
+
+run('Bearbeiten: Loslassen auf der eigenen Kachel oder daneben ins Leere verschiebt nichts und öffnet nichts', { editing: true }, ({ s, tile }) => {
+  pointerDown(tile('ping'), pos(10, 10));
+  over(tile('ping'));
+  pointerMove(tile('ping'), pos(40, 10));
+  pointerUp(tile('ping'), pos(40, 10));
+  pointerDown(tile('ping'), pos(10, 10));
+  over(null);
+  pointerMove(tile(HELD), pos(300, 10));
+  pointerUp(tile(HELD), pos(300, 10), { click: false });
+  tick(500);
+  assert.deepEqual([s.moves, s.edits], [[], []]);
+});
+
+run('Bearbeiten: Ein kleines Wackeln ist ein Tipp und öffnet die Kachel', { editing: true }, ({ s, tile }) => {
+  pointerDown(tile('ping'), pos(10, 10));
+  over(tile('ping'));
+  pointerMove(tile('ping'), pos(14, 12));
+  pointerUp(tile('ping'), pos(14, 12));
+  tick(500);
+  assert.deepEqual([s.edits, s.moves], [['ping'], []]);
+});
+
+run('Bearbeiten: Ein Wisch über eine Kachel zieht sie und blättert nicht', { editing: true }, ({ s, tile }) => {
+  pointerDown(tile('ping'), pos(10, 10, FINGER));
+  over(tile(HELD));
+  pointerMove(tile(HELD), pos(300, 10, FINGER));
+  pointerUp(tile(HELD), pos(300, 10, FINGER));
+  tick(500);
+  assert.equal(s.moves.length, 1);
+  assert.equal(s.pages, 0);
+});
+
+run('Bearbeiten: Abbrechen mit pointercancel und Escape, nichts wird verschoben', { editing: true }, ({ s, tile }) => {
+  pointerDown(tile('ping'), pos(10, 10));
+  over(tile(HELD));
+  pointerMove(tile(HELD), pos(120, 10));
+  pointerCancel(tile(HELD), pos(120, 10));
+  assert.ok(!tile('ping').classList.contains('is-dragging'));
+  pointerUp(tile(HELD), pos(120, 10), { click: false });
+  pointerDown(tile('ping'), pos(10, 10));
+  pointerMove(tile(HELD), pos(120, 10));
+  tile(HELD).dispatchEvent({ type: 'keydown', key: 'Escape' });
+  pointerUp(tile(HELD), pos(120, 10), { click: false });
+  tick(500);
+  assert.deepEqual(s.moves, []);
+});
+
+run('Bearbeiten: Alt und Pfeiltaste schieben die fokussierte Kachel um einen Platz', { editing: true }, ({ s, tile }) => {
+  keyAlt(tile('ping'), 'ArrowRight');
+  keyAlt(tile('ping'), 'ArrowUp');
+  keyAlt(tile('ping'), 'ArrowLeft');
+  keyAlt(tile('ping'), 'ArrowDown');
+  tile('ping').dispatchEvent({ type: 'keydown', key: 'ArrowRight' }); // ohne Alt nichts
+  assert.deepEqual(s.moves, [{ from: [1, 3], to: [2, 3] }, { from: [1, 3], to: [1, 2] }, { from: [1, 3], to: [0, 3] }, { from: [1, 3], to: [1, 4] }]);
+  assert.deepEqual(s.presses, []);
+});
+
+run('Ohne Bearbeiten wird nie gezogen oder geschoben', {}, ({ s, tile }) => {
+  pointerDown(tile('ping'), pos(10, 10));
+  over(tile(HELD));
+  pointerMove(tile(HELD), pos(120, 10));
+  assert.ok(!tile('ping').classList.contains('is-dragging'));
+  pointerUp(tile(HELD), pos(120, 10), { click: false });
+  keyAlt(tile('ping'), 'ArrowRight');
+  tick(1000);
+  assert.deepEqual(s.moves, []);
+});
+
+run('Bearbeiten: Über einem Reiter halten wechselt die Seite, das Loslassen dort meldet die neue Seite als Ziel', { editing: true }, ({ s, deck, layout, tile }) => {
+  const free = clearPlace(layout, { page: 'ship', grid: 'xl', at: [7, 3] });
+  deck.render(free, true);
+  const tab = deck.el.querySelector('.deck-tabs button[data-view="ship"]');
+  assert.ok(tab, 'Reiter SHIP');
+  pointerDown(tile('ping'), pos(10, 10));
+  over(tile('ping'));
+  pointerMove(tile('ping'), pos(40, 10));
+  over(tab);
+  pointerMove(tab, pos(60, 10));
+  assert.ok(tab.classList.contains('is-drop'), 'Reiter als Ziel markiert');
+  assert.equal(deck.current().page, 'scan', 'noch nicht gewechselt');
+  tick(500);
+  assert.equal(deck.current().page, 'ship', 'nach kurzem Halten gewechselt');
+  const slot = deck.el.querySelector('.deck-slot[data-at="7,3"]');
+  assert.ok(slot, 'freier Platz auf der neuen Seite');
+  over(slot);
+  pointerMove(slot, pos(150, 10));
+  pointerUp(slot, pos(150, 10), { click: false });
+  tick(500);
+  assert.deepEqual(s.moves, [{ from: [1, 3], to: [7, 3] }]);
+  assert.deepEqual(s.targets, [{ page: 'ship', grid: 'xl' }]);
+  assert.deepEqual(s.edits, []);
+});
+
+run('Bearbeiten: Ein Reiter, über dem der Finger nicht bleibt, wechselt nichts', { editing: true }, ({ s, deck, tile }) => {
+  const tab = deck.el.querySelector('.deck-tabs button[data-view="ship"]');
+  pointerDown(tile('ping'), pos(10, 10));
+  over(tab);
+  pointerMove(tab, pos(60, 10));
+  over(tile(HELD));
+  pointerMove(tile(HELD), pos(120, 10));
+  tick(900);
+  assert.equal(deck.current().page, 'scan');
+  assert.ok(!tab.classList.contains('is-drop'));
+  pointerUp(tile(HELD), pos(120, 10), { click: false });
+  tick(500);
+  assert.deepEqual(s.targets, [undefined], 'dieselbe Seite: kein Ziel mit eigener Seite');
 });

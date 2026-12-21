@@ -8,11 +8,11 @@
     "nav-self": { "type": "page", "label": "SELF", "page": "self", "arrow": true },
     "nav-social": { "type": "page", "label": "SOCIAL", "page": "social", "arrow": true },
     "boost": { "type": "boost", "label": "BOOST" },
-    "speed": { "type": "gauge", "label": "SPEED", "field": "vehicle.speed" },
-    "shields": { "type": "gauge", "label": "SHIELDS", "field": "vehicle.shields" },
-    "hull": { "type": "gauge", "label": "HULL", "field": "vehicle.health" },
-    "h2-fuel": { "type": "gauge", "label": "H2 FUEL", "field": "vehicle.hydrogenFuel" },
-    "q-fuel": { "type": "gauge", "label": "Q FUEL", "field": "vehicle.quantumFuel" },
+    "speed": { "type": "gauge", "label": "SPEED", "field": "vehicle.speed", "view": "monitor" },
+    "shields": { "type": "gauge", "label": "SHIELDS", "field": "vehicle.shields", "view": "monitor" },
+    "hull": { "type": "gauge", "label": "HULL", "field": "vehicle.health", "view": "monitor" },
+    "h2-fuel": { "type": "gauge", "label": "H2 FUEL", "field": "vehicle.hydrogenFuel", "view": "monitor" },
+    "q-fuel": { "type": "gauge", "label": "Q FUEL", "field": "vehicle.quantumFuel", "view": "monitor" },
     "master": { "type": "master", "label": "MASTR", "action": "v_master_mode_set_nav", "actionNav": "v_master_mode_set_scm", "key": "b", "hold": 500 },
     "lamp-hit": { "type": "lamp", "label": "HIT", "lamp": "hit" },
     "lamp-prox": { "type": "lamp", "label": "PROX", "lamp": "prox" },
@@ -179,7 +179,7 @@
       "xl": [
         ["nav-pilot", 0, 0], ["boost", 1, 0], ["speed", 2, 0], ["shields", 3, 0], ["hull", 4, 0], ["h2-fuel", 5, 0], ["q-fuel", 6, 0], ["master", 7, 0],
         ["nav-ship", 0, 1], ["lamp-hit", 1, 1], ["lamp-prox", 2, 1], ["lamp-shld", 3, 1], ["lamp-wpn", 4, 1], ["lamp-misl", 5, 1], ["lamp-radr", 6, 1], ["operator", 7, 1],
-        ["nav-self", 0, 2], ["gear", 1, 2], ["vtol", 2, 2], ["lights", 3, 2], ["lamp", 4, 2], ["decouple", 5, 2], ["cruise", 6, 2], ["qdrive", 7, 2],
+        ["nav-self", 0, 2], ["gear", 1, 2], ["power-engines", 2, 2], ["vtol", 3, 2], ["lights", 4, 2], ["lamp", 5, 2], ["decouple", 6, 2], ["qdrive", 7, 2],
         ["nav-social", 0, 3], ["pwr-all", 1, 3], ["ping", 2, 3], ["atc", 3, 3], ["atc-crgo", 4, 3], ["hail", 5, 3], ["locked-exit-seat", 6, 3], ["status", 7, 3]
       ],
       "compact": [
@@ -192,12 +192,12 @@
       "id": "ship", "label": "SHIP",
       "xl": [
         ["nav-pilot", 0, 0], ["go-wep", 1, 0], ["go-ifcs", 2, 0], ["operator", 7, 0],
-        ["nav-ship", 0, 1], ["pwr-all", 1, 1], ["power-engines", 2, 1], ["power-weapons", 3, 1], ["doors", 4, 1], ["doorlck", 5, 1], ["refuel", 6, 1], ["locked-eject", 7, 1],
+        ["nav-ship", 0, 1], ["pwr-all", 1, 1], ["power-weapons", 3, 1], ["doors", 4, 1], ["doorlck", 5, 1], ["refuel", 6, 1], ["locked-eject", 7, 1],
         ["nav-self", 0, 2], ["gear", 1, 2], ["vtol", 2, 2], ["lights", 3, 2], ["lamp", 4, 2], ["prt-lock", 5, 2], ["locked-destruct", 7, 2],
         ["nav-social", 0, 3], ["flt-rdy", 1, 3], ["turret-1", 2, 3], ["turret-2", 3, 3], ["turret-3", 4, 3], ["locked-exit-seat", 6, 3], ["status", 7, 3]
       ],
       "compact": [
-        ["power-shields", 0, 0], ["power-engines", 1, 0], ["power-weapons", 2, 0], ["h2-fuel", 3, 0], ["q-fuel", 4, 0],
+        ["power-shields", 0, 0], ["power-weapons", 2, 0], ["h2-fuel", 3, 0], ["q-fuel", 4, 0],
         ["lights", 0, 1], ["doors", 1, 1], ["doorlck", 2, 1], ["gear", 3, 1], ["atc", 4, 1],
         ["locked-eject", 0, 2], ["locked-destruct", 1, 2], ["locked-exit-seat", 2, 2], ["go-pilot", 3, 2], ["status", 4, 2]
       ]
