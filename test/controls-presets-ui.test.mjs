@@ -2,7 +2,6 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import * as nodeModule from 'node:module';
-import { attachDrag } from '../dist/modules/controls/ui/drag.js';
 
 const { registerHooks } = nodeModule; // fehlt in älteren Node-Versionen
 const skip = registerHooks ? false : 'node:module ohne registerHooks';
@@ -311,43 +310,4 @@ test('Dialog: neues Layout mit Zielbreite aus Vorlage, aktuellem Layout oder Sta
   const offline = page({ api: { get: () => { throw new Error('weg'); } } });
   dialogs.answers = [{ action: 'new' }, ({ templates }) => (assert.deepEqual(templates, []), null), null];
   await offline.run();
-});
-
-// ---- Mitscrollen beim Ziehen ----
-/** Kachel an (100, 300) anfassen, nach toY ziehen und 50 ms am Rand halten; liefert die gescrollten Pixel nach unten. */
-function scrolledAt(toY, { topEdge = 100, bottomEdge = 700 } = {}) {
-  const target = new EventTarget();
-  let frame;
-  const scrolled = [];
-  fake('window', Object.assign(target, { innerWidth: 1000, innerHeight: 800, scrollBy: (_x, y) => scrolled.push(y) }));
-  fake('document', {});
-  fake('requestAnimationFrame', (fn) => { frame = fn; return 1; });
-  fake('cancelAnimationFrame', () => {});
-  const tile = {
-    dataset: { ref: 'button:a' }, isConnected: true, setPointerCapture() {}, classList: { add() {}, remove() {} },
-    getBoundingClientRect: () => ({ left: 80, top: 280, right: 240, bottom: 410 }), querySelector: () => ({ focus() {} }),
-  };
-  const el = Object.assign(new EventTarget(), {
-    getBoundingClientRect: () => ({ left: 0, right: 1000 }), scrollBy() {},
-    closest: (selector) => ({ '.tile': tile, '.grip': tile })[selector] ?? null,
-  });
-  const drag = attachDrag(el, {
-    canStart: () => true, toCanvas: (x, y) => ({ x, y }), topEdge: () => topEdge, bottomEdge: () => bottomEdge, onPreview() {}, onDrop() {}, onCancel() {},
-  });
-  const pointer = (type, clientY) => Object.assign(new Event(type), { isPrimary: true, button: 0, buttons: 1, pointerId: 1, pointerType: 'touch', clientX: 100, clientY });
-  el.dispatchEvent(pointer('pointerdown', 300));
-  target.dispatchEvent(pointer('pointermove', toY));
-  frame(performance.now() + 1000); // zählt höchstens als 50 ms
-  drag.stop();
-  return scrolled.reduce((a, b) => a + b, 0);
-}
-
-test('Ziehen scrollt an der Leiste unten mit (bottomEdge), nicht erst am Fensterrand', () => {
-  assert.equal(scrolledAt(640), 0, 'genau am Beginn des Randstreifens');
-  assert.equal(scrolledAt(670), 15);
-  assert.equal(scrolledAt(700), 30);
-  assert.equal(scrolledAt(790), 30, 'hinter der Leiste nicht schneller');
-  assert.equal(scrolledAt(670, { bottomEdge: 800 }), 0, 'ohne Leiste unten gilt der Fensterrand');
-  assert.equal(scrolledAt(770, { bottomEdge: 800 }), 15);
-  assert.equal(scrolledAt(130), -15);
 });

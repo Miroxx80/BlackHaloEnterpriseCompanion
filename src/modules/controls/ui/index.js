@@ -1,34 +1,25 @@
 import { el, icon, chip, pageHead, button } from '/ui.js';
-import { applyMessage, buttonState, isLive } from './telemetryView.js';
-import { confirmDialog, closeDialog, nameDialog, autoSwitchDialog } from './dialogs.js';
-import {
-  SITUATIONS, situationOf, pickLayout, createSwitcher, readAutoSwitch, storeAutoSwitch, pageSituation, pickPage, readAutoPage, storeAutoPage,
-} from './autoSwitch.js';
+import { applyMessage, isLive } from './telemetryView.js';
+import { closeDialog } from './dialogs.js';
+import { createSwitcher, pageSituation, pickPage, readAutoPage, storeAutoPage } from './autoSwitch.js';
 import { createPressLock } from './pressLock.js';
 import { createUnloadGuard } from './unloadGuard.js';
 import { createFeedback } from './feedback.js';
 import { createTelemetryPanels } from './telemetryPanels.js';
-import { createCanvas } from './canvas.js';
-import { gaugeNode } from './gauge.js';
-import { createEditor } from './editor.js';
 import { createDeckCanvas } from './deck/canvas.js';
 import { createDeckEditor } from './deck/editor.js';
 import { isDeck } from './deck/model.js';
 import { buttonsOfDeck } from './deck/view.js';
-import { keyButton, keyMeta, tool, withGuard } from './tiles.js';
 import { createCharge } from './charge.js';
-import { draftFor, fitLayout } from './arrange.js';
-import { STANDARD, LAYOUTS_URL, layoutUrl, createArrivals, readChoice, storeChoice, freeName, screenName, manageLayouts } from './presets.js';
+import { STANDARD, LAYOUTS_URL, layoutUrl, createArrivals, readChoice, storeChoice, freeName } from './presets.js';
 
 const QUEUE_FULL = 'Zu viele Eingaben auf einmal'; // wie in index.ts
 const FLASH_MS = 220;
 const FAILED_MS = 700;
 const LOST_DRAFT = 'bh-controls-draft-lost'; // sessionStorage: Beim Neuladen nach einem Profilwechsel ging ein Entwurf verloren
-const DECK_HINT = 'bh-controls-deck-hint'; // localStorage: Hinweis auf das Deck geschlossen
 const NO_CONNECTION = 'Keine Verbindung zum PC. Deine Änderungen sind noch da, versuch es gleich noch einmal.';
 
 export async function mount(root, api) {
-  const els = new Map(); // id -> Knopf
   const byId = new Map(); // id -> Button-Daten
   const timers = new Set();
   let driverName = '';
@@ -37,30 +28,24 @@ export async function mount(root, api) {
 
   // ---- Grundgerüst ----
   const editBtn = button('Bearbeiten', { iconName: 'wrench', onclick: startEdit });
-  const layoutsBtn = button('Layouts', { iconName: 'module', onclick: openLayouts });
-  const layoutSel = el('select', { class: 'select layout-select', 'aria-label': 'Gezeigtes Layout', onchange: () => switchByHand(layoutSel.value) });
-  layoutSel.hidden = layoutsBtn.hidden = editBtn.hidden = true;
+  editBtn.hidden = true;
   const autoBtn = button('Auto-Seite', { iconName: 'swap', title: 'Die Seite folgt der Situation im Spiel', onclick: toggleAutoPage });
   const fullBtn = button('Vollbild', { iconName: 'expand', onclick: () => setFull(!document.body.classList.contains('deck-full')) });
   autoBtn.classList.add('auto-page');
   autoBtn.hidden = fullBtn.hidden = true;
-  const head = pageHead(api, { title: 'Controls', actions: [layoutSel, autoBtn, fullBtn, layoutsBtn, editBtn] });
+  const head = pageHead(api, { title: 'Controls', actions: [autoBtn, fullBtn, editBtn] });
   const meta = el('div', { class: 'page-meta' });
 
   const feedback = createFeedback({ onUncover: () => pressLock.release() });
   const { alertEl, logEl, add: log, showAlert, showError, hideAlert, isSticky } = feedback;
 
-  const emptyEl = el('p', { class: 'empty', hidden: true }, 'Keine Knöpfe. Über „Bearbeiten“ Ordner und Knöpfe anlegen.');
-  // Fläche und Bearbeiten, beide entstehen mit dem ersten Layout
-  let canvas = null;
-  let freeEditor = null;
-  // Das Deck hat eine eigene Fläche und einen eigenen Editor, der Rest der Seite ist gleich
+  // Die Fläche und der Editor des Decks entstehen mit dem ersten Layout
   let deck = null;
   let deckEditor = null;
   let deckTemplate = null; // Vorlage, für „Auf Vorlage zurücksetzen“
   const onDeck = () => isDeck(original);
-  const editorNow = () => (onDeck() ? deckEditor : freeEditor);
-  const isEditing = () => Boolean(freeEditor?.active() || deckEditor?.active());
+  const editorNow = () => deckEditor;
+  const isEditing = () => Boolean(deckEditor?.active());
   let preset = STANDARD; // gezeigtes Layout, zu ihm gehören original, rev, byId und availability
   let presets = []; // alle Layouts: { id, name }
   let presetName = ''; // bleibt nach dem Löschen des gezeigten Layouts stehen
@@ -68,9 +53,8 @@ export async function mount(root, api) {
   let connects = 0; // zählt Verbindungen: Dazwischen können Meldungen fehlen
   let switching = null; // laufender Wechsel des Layouts, nur der letzte gilt
   let left = false; // Seite verlassen
-  let original = { version: 2, items: [] }; // Stand des Servers; den Entwurf hält editor.js
+  let original = { version: 2, items: [] }; // bis das erste Layout da ist, kein Deck // Stand des Servers; den Entwurf hält editor.js
   let rev = 0;
-  let templateKeys = {};
   let loaded = false;
   const arrivals = createArrivals(); // Layouts vom Server: Eine überholte Antwort zeigt nie einen alten Stand
   let baseRev = null; // Stand, auf dem der Entwurf beruht: Gespeichert wird gegen ihn
@@ -79,11 +63,9 @@ export async function mount(root, api) {
   let reloadPending = false; // Treiber oder Telemetrie haben während der Bearbeitung gewechselt: danach neu laden
   let snapshot = null; // Telemetrie-Stand, nur bei telemetry !== 'off'
   let telemetryOn = false;
-  const stateEls = new Map(); // id -> .key-state
-  const gauges = new Map(); // id -> update(snapshot) der gezeigten Anzeige
   const availability = new Map(); // id -> true | false | null
 
-  root.append(head, alertEl, emptyEl);
+  root.append(head, alertEl);
 
   function later(fn, ms) {
     const t = setTimeout(() => {
@@ -94,34 +76,17 @@ export async function mount(root, api) {
     return t;
   }
 
-  const blinkTimers = new Map(); // `${id}:${cls}` -> Timer
-  function blink(id, cls, ms) {
-    if (onDeck()) return cls === 'failed' ? deck?.failed(id) : deck?.done(id);
-    const b = els.get(id);
-    if (!b) return;
-    const k = `${id}:${cls}`;
-    clearTimeout(blinkTimers.get(k));
-    timers.delete(blinkTimers.get(k));
-    b.classList.remove(cls);
-    void b.offsetWidth; // Animation neu starten, wenn schnell hintereinander gedrückt wird
-    b.classList.add(cls);
-    blinkTimers.set(k, later(() => b.classList.remove(cls), ms));
+  function blink(id, cls) {
+    return cls === 'failed' ? deck?.failed(id) : deck?.done(id);
   }
 
   // ---- Aufladen: Füllung, solange der PC eine Taste hält ----
-  /** Füllung am Knopf beginnen oder nach dem Neuzeichnen an der richtigen Stelle fortsetzen. */
+  /** Füllung an der Kachel beginnen oder nach dem Neuzeichnen an der richtigen Stelle fortsetzen. */
   function showCharge(id) {
-    const key = els.get(id);
     const fill = charge.progress(id);
-    if (onDeck()) return fill && deck?.setCharging(id, true, fill);
-    if (!key || !fill) return; // Ordner eingeklappt: keyEl holt es beim Aufklappen nach
-    key.classList.remove('charging');
-    key.style.setProperty('--charge-ms', `${fill.ms}ms`);
-    key.style.setProperty('--charge-at', `${-Math.round(fill.elapsed)}ms`);
-    void key.offsetWidth; // Animation neu starten, wenn dieselbe Taste gleich noch einmal gehalten wird
-    key.classList.add('charging');
+    if (fill) deck?.setCharging(id, true, fill);
   }
-  const charge = createCharge({ show: showCharge, hide: (id) => (onDeck() ? deck?.setCharging(id, false) : els.get(id)?.classList.remove('charging')) });
+  const charge = createCharge({ show: showCharge, hide: (id) => deck?.setCharging(id, false) });
   // Alle Meldungen gehen an alle Geräte, und dieselbe ID kann in jedem Layout ein anderer Knopf sein
   const isShown = (d) => d?.preset === preset;
   api.on('charge', (d) => {
@@ -151,35 +116,15 @@ export async function mount(root, api) {
     log(b?.label ?? 'Eingabe', logSpec(b), false);
   });
 
-  // ---- Verfügbarkeit (Treiber game-action) ----
-  function showAvailability(id) {
-    const b = byId.get(id);
-    const key = els.get(id);
-    if (!b || !key) return; // Ordner eingeklappt oder Knopf inzwischen gelöscht
-    const unavailable = availability.get(id) === false;
-    if (unavailable) key.setAttribute('aria-disabled', 'true');
-    else key.removeAttribute('aria-disabled');
-    const m = key.querySelector('.key-meta');
-    m.textContent = unavailable ? 'nicht verfügbar' : keyMeta(b);
-    m.classList.toggle('na', unavailable);
-  }
+  // ---- Verfügbarkeit (Treiber game-action): zeichnet das Deck ----
   api.on('availability', (d) => {
     arrivals.availability(d);
     if (!isShown(d)) return;
     for (const [id, v] of Object.entries(d.available ?? {})) availability.set(id, v ?? null);
-    for (const id of els.keys()) showAvailability(id);
     deck?.paint();
   });
 
-  // ---- Telemetrie: Statuszeile, Instrumente, Schiffsansicht, Zustand am Knopf ----
-  function showState(id) {
-    const node = stateEls.get(id);
-    if (!node) return;
-    const s = buttonState(byId.get(id), snapshot);
-    node.className = `key-state tone-${s?.tone ?? 'unknown'}`;
-    node.textContent = s?.text ?? 'unbekannt';
-  }
-
+  // ---- Telemetrie: Statuszeile. Zustände und Werte zeichnet das Deck auf den Kacheln ----
   let showStatus = () => {};
   async function setupTelemetry(data) {
     const panels = createTelemetryPanels(data.telemetry);
@@ -189,8 +134,6 @@ export async function mount(root, api) {
     const showSnapshot = () => {
       panels.update(snapshot);
       showStatus();
-      for (const id of stateEls.keys()) showState(id);
-      for (const update of gauges.values()) update(snapshot);
     };
 
     try {
@@ -207,12 +150,8 @@ export async function mount(root, api) {
     return panels;
   }
 
-  // ---- Automatisch wechseln: nur die Ansicht. Führt nur über switchTo, nie zu press() oder zum Treiber ----
-  const switcher = createSwitcher();
-  let auto = { enabled: false, map: {} }; // nach dem Laden aus readAutoSwitch
+  // ---- Automatisch blättern: nur die Ansicht, nie press() oder der Treiber ----
   let autoTimer = null;
-
-  // Im Deck zusätzlich die Seite. Ein eingestelltes anderes Layout geht vor
   const pager = createSwitcher();
   let autoPage = true; // nach dem Laden aus readAutoPage
 
@@ -220,15 +159,10 @@ export async function mount(root, api) {
     clearTimeout(autoTimer);
     timers.delete(autoTimer);
     autoTimer = null;
-    if (!telemetryOn || !loaded || !canvas || left) return;
+    if (!telemetryOn || !loaded || !deck || left) return;
     const now = performance.now();
     const isBlocked = () => isEditing() || saving || Boolean(editorNow()?.dirty()) || Boolean(switching) || Boolean(document.querySelector('dialog[open]'));
     const waits = [];
-    if (auto.enabled) {
-      const situation = switcher.step({ situation: situationOf(snapshot), live: isLive(snapshot), blocked: isBlocked(), now });
-      if (situation) autoSwitchTo(situation); // setzt switching, das hält das Blättern auf
-      waits.push(switcher.wait(now));
-    }
     if (autoPage && onDeck()) {
       const situation = pager.step({ situation: pageSituation(snapshot), live: isLive(snapshot), blocked: isBlocked() || deck.isBusy(), now });
       if (situation) autoPageTo(situation);
@@ -292,28 +226,6 @@ export async function mount(root, api) {
   const onOutside = (e) => !head.contains(e.target) && !e.target.closest?.('.deck-menu') && setMenu(false);
   document.addEventListener('pointerdown', onOutside);
 
-  async function autoSwitchTo(situation) {
-    const id = pickLayout(situation, auto.map, presets);
-    if (!id || id === preset) return;
-    // Eine Meldung, die stehen bleiben soll, hat der Nutzer vielleicht noch nicht gelesen: Der Hinweis entfällt dann
-    if (await switchTo(id, { auto: true }) && !left && preset === id && !isSticky()) showAlert(`Layout: ${presetName} (automatisch)`, { info: true });
-  }
-
-  /** Von Hand gewählt: bleibt, bis sich die Situation ändert. */
-  function switchByHand(id) {
-    switcher.manual();
-    return switchTo(id);
-  }
-
-  async function openAutoSwitch() {
-    const result = await autoSwitchDialog({ situations: SITUATIONS, presets, settings: auto });
-    if (!result || left) return;
-    if (result.enabled && !auto.enabled) switcher.reset(); // gleich zur jetzigen Situation wechseln
-    auto = result;
-    storeAutoSwitch(profile, auto);
-    autoStep();
-  }
-
   const pressLock = createPressLock({ isEditing });
   const unloadGuard = createUnloadGuard();
   api.beforeLeave((signal) => editorNow()?.mayLeave(signal) ?? true);
@@ -372,52 +284,9 @@ export async function mount(root, api) {
     return false;
   }
 
-  function keyEl(b) {
-    const editing = isEditing();
-    const from = preset;
-    const { key, stateEl } = keyButton(b, {
-      action: usesActions(),
-      editing,
-      showState: telemetryOn,
-      onclick: () => (editing ? freeEditor.openButton(b.id, null) : press(b, from)),
-    });
-    els.set(b.id, key);
-    if (stateEl) stateEls.set(b.id, stateEl);
-    else stateEls.delete(b.id);
-    showAvailability(b.id);
-    showState(b.id);
-    showCharge(b.id); // beim Bearbeiten läuft keine, siehe startEdit
-    const node = editing
-      ? el('div', { class: 'k-edit' }, key, el('span', { class: 'k-tools' },
-        tool('wrench', `${b.label} ändern`, () => freeEditor.openButton(b.id, null)),
-        tool('trash', `${b.label} löschen`, () => freeEditor.remove({ type: 'button', id: b.id }))))
-      : key;
-    return withGuard(b, node);
-  }
+  const buttonsOf = (layout) => (isDeck(layout) ? buttonsOfDeck(layout) : []);
 
-  /** Anzeige: nur Wert, kein Weg zu press(). Ohne Telemetrie bleibt snapshot null, sie zeigt dann „–“. */
-  function gaugeEl(g) {
-    const editing = isEditing();
-    const { node, update } = gaugeNode(g, { editing, onEdit: () => freeEditor.openGauge(g.id) });
-    gauges.set(g.id, update);
-    update(snapshot);
-    return editing
-      ? el('div', { class: 'k-edit' }, node, el('span', { class: 'k-tools' },
-        tool('wrench', `${g.label} ändern`, () => freeEditor.openGauge(g.id)),
-        tool('trash', `${g.label} löschen`, () => freeEditor.remove({ type: 'gauge', id: g.id }))))
-      : node;
-  }
-
-  const folderTools = ({ id, label }) => [
-    tool('plus', `Knopf in ${label} anlegen`, () => freeEditor.openButton(null, id)),
-    tool('wrench', `Ordner ${label} ändern`, () => freeEditor.openFolder(id)),
-    tool('trash', `Ordner ${label} löschen`, () => freeEditor.remove({ type: 'folder', id })),
-  ];
-  const panelTools = ({ id }) => [tool('trash', 'Panel löschen', () => freeEditor.remove({ type: 'panel', id }))];
-
-  const buttonsOf = (layout) => (isDeck(layout) ? buttonsOfDeck(layout) : layout.items.flatMap((i) => (i.type === 'folder' ? i.buttons : i.type === 'button' ? [i] : [])));
-
-  /** now: sofort zeichnen, siehe canvas.js. */
+  /** now: sofort zeichnen, siehe deck/canvas.js. Ein anderes Layout als ein Deck zeigt die Seite nicht. */
   function render(now) {
     if (left) return; // eine Antwort kann nach dem Verlassen der Seite kommen
     const editing = isEditing();
@@ -425,24 +294,15 @@ export async function mount(root, api) {
     const isOnDeck = isDeck(layout);
     byId.clear();
     for (const b of buttonsOf(layout)) byId.set(b.id, b);
-    editBtn.hidden = layoutsBtn.hidden = editing;
-    layoutSel.hidden = editing || presets.length < 2;
-    layoutSel.value = preset;
-    emptyEl.hidden = editing || isOnDeck || layout.items.some((i) => i.type !== 'panel');
+    editBtn.hidden = editing || !isOnDeck;
     document.body.classList.toggle('deck-open', isOnDeck);
-    canvas.el.hidden = isOnDeck;
     fullBtn.hidden = !isOnDeck || editing;
     autoBtn.hidden = !isOnDeck || editing || !telemetryOn;
     if (editing || !isOnDeck) setMenu(false);
     if (!isOnDeck && document.body.classList.contains('deck-full')) setFull(false);
     showStatus();
-    showDeckHint();
-    if (isOnDeck) deck.render(layout, editing, editing || now);
-    else {
-      deck.render(null);
-      canvas.render(layout, editing, editing || now);
-    }
-    unloadGuard.set(editorNow().dirty());
+    deck.render(isOnDeck ? layout : null, editing, editing || now);
+    unloadGuard.set(Boolean(editorNow()?.dirty()));
   }
 
   // ---- Bearbeitungsmodus ----
@@ -471,7 +331,7 @@ export async function mount(root, api) {
   /** Modus verlassen; d: neuer Stand vom Server (sonst bleibt das bisherige Layout). */
   function stopEdit(d) {
     const focused = document.activeElement;
-    const editor = freeEditor.active() ? freeEditor : deckEditor;
+    const editor = deckEditor;
     const refocus = focused === document.body || editor.bar.contains(focused); // beim Speichern ist die Leiste gesperrt und der Fokus schon weg
     editor.stop();
     conflict = null;
@@ -498,11 +358,11 @@ export async function mount(root, api) {
     if (saving) return;
     const seenConnects = connects;
     const { bar } = editorNow();
-    saving = canvas.el.inert = deck.el.inert = bar.inert = true;
+    saving = deck.el.inert = bar.inert = true;
     try {
       await run();
     } finally {
-      saving = canvas.el.inert = deck.el.inert = bar.inert = false;
+      saving = deck.el.inert = bar.inert = false;
       if (isEditing() && document.activeElement === document.body) editorNow().bar.focus({ preventScroll: true });
       // Beim Verbinden holte sync() noch das bisherige Layout: Zu einem gerade angelegten kann eine Meldung fehlen
       if (seenConnects !== connects && !left) sync();
@@ -539,21 +399,13 @@ export async function mount(root, api) {
     }
   }, 'Nicht gespeichert');
 
-  async function resetLayout() {
-    if (!(await confirmDialog('Ordner, Knöpfe und alle Plätze auf die Standard-Vorlage zurücksetzen? Eigene Änderungen gehen verloren.', 'Zurücksetzen'))) return;
-    await commit(() => api.del('/api/controls/layout'), 'Nicht zurückgesetzt');
-  }
-
   // ---- Mehrere Layouts ----
   const isGone = () => !presets.some((p) => p.id === preset);
 
   function setPresets(list) {
     if (left) return;
     presets = list;
-    layoutSel.replaceChildren(...list.map((p) => el('option', { value: p.id }, p.name)));
-    layoutSel.value = preset;
     presetName = list.find((p) => p.id === preset)?.name ?? presetName;
-    layoutSel.hidden = isEditing() || list.length < 2;
   }
 
   /** d: Antwort oder Meldung des Servers. Gehört sie zu einem anderen Layout, beginnt alles zu Knöpfen neu. */
@@ -563,11 +415,8 @@ export async function mount(root, api) {
       preset = d.preset;
       storeChoice(profile, preset);
       charge.clear();
-      els.clear();
-      stateEls.clear();
-      gauges.clear();
       pressLock.release();
-      if ([canvas, deck].some((c) => c.el.contains(document.activeElement))) document.activeElement.blur(); // sonst bekäme ein Knopf mit derselben ID den Fokus
+      if (deck.el.contains(document.activeElement)) document.activeElement.blur(); // sonst bekäme ein Knopf mit derselben ID den Fokus
       pager.reset(readSituation());
     }
     if (d.presets) setPresets(d.presets);
@@ -582,6 +431,7 @@ export async function mount(root, api) {
     setLayout(d);
     autoStep();
     render(); // liegt ein Finger auf, erst nach seinem Klick: Der trifft so den alten Knopf (press lehnt ihn ab), nicht den neuen darunter
+    if (loaded && !onDeck()) ensureDeck(); // z. B. das Deck wurde auf einem anderen Gerät gelöscht
   }
 
   /** Neuer Stand des gezeigten Layouts. */
@@ -595,13 +445,13 @@ export async function mount(root, api) {
     } else if (d.rev !== baseRev) showConflict({ ...d, presets: undefined }); // bis zur Entscheidung kann eine neuere Liste kommen
   }
   api.on('layout', (d) => {
-    if (loaded && !canvas) return reloadPage(); // der Seitenaufbau war gescheitert
+    if (loaded && !deck) return reloadPage(); // der Seitenaufbau war gescheitert
     arrivals.layout(d);
     if (loaded && isShown(d)) onRemoteLayout(d);
   });
 
   const showGone = (name) => showAlert(
-    isEditing() ? 'Das Layout wurde gelöscht. Dein Entwurf bleibt, „Fertig“ legt es neu an.' : 'Dieses Layout gibt es nicht mehr. Gezeigt wird jetzt „Standard“.',
+    isEditing() ? 'Das Deck wurde gelöscht. Dein Entwurf bleibt, „Fertig“ legt es neu an.' : 'Dieses Deck gibt es nicht mehr. Gezeigt wird jetzt ein anderes.',
     { title: name, autoHide: false },
   );
   /** Das gezeigte Layout ist gelöscht. */
@@ -613,7 +463,7 @@ export async function mount(root, api) {
     lists++;
     const before = isGone();
     setPresets(d.presets);
-    if (loaded && canvas && !before && isGone() && !saving) onGone();
+    if (loaded && deck && !before && isGone() && !saving) onGone();
   });
 
   /**
@@ -629,8 +479,8 @@ export async function mount(root, api) {
       if (left) return false;
       // Tool mit anderem Profil neu gestartet: Der Entwurf gehört nicht dazu. Andere Einstellungen warten, bis er fertig ist.
       const otherSetup = answer.driver !== driverName || answer.telemetry !== telemetryKind;
-      if (loaded && canvas && answer.profile !== profile) return reloadForProfile();
-      if (loaded && (!canvas || (otherSetup && !isEditing()))) return reloadPage();
+      if (loaded && deck && answer.profile !== profile) return reloadForProfile();
+      if (loaded && (!deck || (otherSetup && !isEditing()))) return reloadPage();
       reloadPending = loaded && otherSetup;
       const data = arrivals.merge(answer, since);
       if (!loaded || !isWanted()) return false; // beim Seitenaufbau holt ihn sich merge() dort
@@ -657,6 +507,7 @@ export async function mount(root, api) {
   }
   api.onConnect(() => {
     connects++;
+    deckFailed = false; // nach einer neuen Verbindung darf es wieder versucht werden
     charge.clear(); // Abbruch oder Ende können verpasst sein
     deck?.setOnline(true);
     deck?.reconnected();
@@ -667,13 +518,12 @@ export async function mount(root, api) {
     deck?.setOnline(false);
   });
 
-  async function switchTo(id, { auto: byItself = false } = {}) {
-    if (!byItself || !isSticky()) hideAlert();
+  async function switchTo(id) {
+    hideAlert();
     const mine = (switching = {});
     const ok = await fetchLayout(id, 'Layout nicht gewechselt', () => switching === mine);
     if (left || switching !== mine) return ok;
     switching = null;
-    layoutSel.value = preset; // nach einem Fehler wieder das gezeigte
     if (isGone()) onGone();
     return ok;
   }
@@ -684,95 +534,34 @@ export async function mount(root, api) {
     takeLayout(arrivals.merge(d, since));
   }
 
-  /** Plätze für width, null: dieser Bildschirm. Was dort schon passend gezeigt wird, bleibt, wie es ist. */
-  function arranged(layout, width) {
-    if (isDeck(layout)) return layout; // passt sich jedem Bildschirm selbst an
-    const view = canvas.view();
-    if (width === null && !onDeck() && layout === original && view.mode === 'fixed' && view.scale === 1) return draftFor(layout, view, telemetryOn);
-    return fitLayout(layout, width ?? freeWidth(), telemetryOn);
-  }
-
-  /** Breite der freien Fläche, auch wenn gerade ein Deck offen ist. */
-  function freeWidth() {
-    if (!onDeck()) return canvas.width();
-    document.body.classList.remove('deck-open');
-    canvas.el.hidden = false;
-    const width = canvas.width();
-    canvas.el.hidden = true;
-    document.body.classList.add('deck-open');
-    return width;
-  }
-
-  const createLayout = ({ name, content, width }) => exclusive(async () => {
+  /** Neues Deck anlegen und zeigen. */
+  const createDeck = ({ name, layout }) => exclusive(async () => {
     const since = arrivals.now();
-    if (content !== 'standard') return takeNew(await api.post(LAYOUTS_URL, { name, layout: arranged(content === 'current' ? original : content, width) }), since);
-    // Die Vorlage kennt nur der Server: ohne Plätze anlegen, dann anordnen. Geht das schief, ordnet die Seite wie sonst automatisch an
-    const created = await api.post(LAYOUTS_URL, { name });
-    if (left) return;
-    try {
-      takeNew({ ...created, ...(await api.put(layoutUrl(created.preset), { layout: arranged(created.layout, width), rev: created.rev })) }, since);
-    } catch (err) {
-      takeNew(created, since);
-      if (!left) showError(err, 'Angelegt, aber nicht angeordnet');
-    }
+    takeNew(await api.post(LAYOUTS_URL, { name, layout }), since);
   });
 
-  function openLayouts() {
-    return manageLayouts({
-      api,
-      state: () => (left ? null : { presets, preset, width: freeWidth(), deck: onDeck() }),
-      setPresets,
-      switchTo: switchByHand,
-      create: createLayout,
-      showError,
-      autoSwitch: telemetryOn ? openAutoSwitch : undefined,
-    });
-  }
+  // ---- Controls zeigt nur das Deck ----
+  let deckFailed = false; // Anlegen oder Wechseln ging schief: nicht in einer Schleife wiederholen, erst nach dem nächsten Verbinden
+  let ensuring = false;
 
-  // ---- Einmaliger Hinweis auf das Deck ----
-  let hintOpen = false;
-  const hintEl = el('div', { class: 'note deck-hint', role: 'note', hidden: true },
-    icon('module'),
-    el('p', {}, el('b', {}, 'Neu: das Deck.'), ' Schalter, Anzeigen und Warnlampen als Kacheln auf festen Seiten. Es wird ein zusätzliches Layout, deine bisherigen bleiben, wie sie sind.'),
-    button('Deck anlegen', { iconName: 'plus', onclick: addDeck }),
-    button('Hinweis schließen', { variant: 'ghost', iconName: 'x', iconOnly: true, onclick: closeHint }));
-  function showDeckHint() {
-    hintEl.hidden = !hintOpen || isEditing() || onDeck() || presets.some((p) => p.kind === 'deck');
-  }
-  function closeHint() {
-    hintOpen = false;
-    hintEl.hidden = true;
+  /** Gezeigt wird immer ein Deck: ein vorhandenes, sonst ein neues aus der Vorlage. Betrifft nur die Ansicht, nie Telemetrie oder Tasten. */
+  async function ensureDeck() {
+    if (left || ensuring || deckFailed || onDeck() || isEditing() || saving) return;
+    ensuring = true;
     try {
-      localStorage.setItem(DECK_HINT, '1');
-    } catch { /* Speicher nicht verfügbar: kommt beim nächsten Mal wieder */ }
-  }
-  async function addDeck() {
-    const template = deckTemplate ?? (await loadTemplate());
-    if (left) return;
-    if (!template) return showAlert('Keine Verbindung zum PC. Versuch es gleich noch einmal.');
-    try {
-      await createLayout({ name: freeName(template.name, presets), content: template.layout, width: null });
-      closeHint();
+      const existing = presets.find((p) => p.kind === 'deck');
+      if (existing) await switchTo(existing.id);
+      else {
+        const template = deckTemplate ?? (await loadTemplate());
+        if (!template) throw new Error('Die Vorlage „Deck“ ist nicht erreichbar. Versuch es gleich noch einmal.');
+        await createDeck({ name: freeName(template.name, presets), layout: template.layout });
+      }
     } catch (err) {
-      if (!left) showError(err, 'Nicht angelegt');
+      if (!left) showError(err.network ? new Error(NO_CONNECTION) : err, 'Deck nicht angelegt');
+    } finally {
+      ensuring = false;
     }
-  }
-
-  /** Aus dem Entwurf ein Layout für diesen Bildschirm machen und dort weiter bearbeiten. Das bisherige Layout bleibt, wie es ist. */
-  function ownLayout() {
-    return nameDialog({
-      title: 'Eigenes Layout',
-      text: `Deine Knöpfe kommen in ein neues Layout, das auf diesen Bildschirm passt. „${presetName}“ bleibt unverändert.`,
-      name: freeName(screenName(canvas.width()), presets),
-      okLabel: 'Anlegen',
-      submit: (name) => exclusive(async () => {
-        const since = arrivals.now();
-        takeNew(await api.post(LAYOUTS_URL, { name, layout: fitLayout(freeEditor.draft(), canvas.width(), telemetryOn) }), since);
-        if (left) return;
-        hideAlert();
-        startEdit();
-      }),
-    });
+    if (!left && !onDeck()) deckFailed = true;
   }
 
   try {
@@ -782,7 +571,6 @@ export async function mount(root, api) {
     driverName = data.driver;
     telemetryKind = data.telemetry;
     profile = data.profile;
-    templateKeys = data.templateKeys ?? {};
     telemetryOn = !!data.telemetry && data.telemetry !== 'off';
     meta.append(
       data.testMode ? chip('Testmodus', 'nur Protokoll') : chip('Ziel', data.target, true),
@@ -797,17 +585,15 @@ export async function mount(root, api) {
       data = await api.get(layoutUrl(choice));
       preset = data.preset;
     }
+    // Controls zeigt nur das Deck: Ist das gemerkte keins, kommt das erste vorhandene. Gibt es keins, legt ensureDeck() eins an
+    const firstDeck = isDeck(data.layout) ? null : data.presets?.find((p) => p.kind === 'deck');
+    if (firstDeck) {
+      preset = firstDeck.id;
+      since = arrivals.now();
+      data = await api.get(layoutUrl(firstDeck.id));
+      preset = data.preset;
+    }
     const tm = telemetryOn ? await setupTelemetry(data) : null;
-    canvas = createCanvas({
-      profile,
-      preset: () => preset,
-      telemetry: () => telemetryOn,
-      panels: { log: logEl, instruments: tm?.instrumentsEl, ship: tm?.shipEl, warnings: tm?.warningsEl },
-      buttonNode: keyEl,
-      gaugeNode: gaugeEl,
-      folderTools,
-      panelTools,
-    });
     deck = createDeckCanvas({
       profile: () => profile,
       preset: () => preset,
@@ -820,6 +606,7 @@ export async function mount(root, api) {
       onPress: (b, ms) => press(b, preset, ms),
       onNotice: (text, title) => showAlert(text, { title, info: true }),
       onEdit: (cell) => deckEditor.open(cell),
+      onMove: (place, to) => deckEditor.move(place, to),
       onFill: (place) => deckEditor.fill(place),
       canFill: (place) => deckEditor.canFill(place),
       onPage: onPageByHand,
@@ -836,41 +623,19 @@ export async function mount(root, api) {
       onCancel: () => stopEdit(conflict),
       onResolve: resolveConflict,
     });
-    freeEditor = createEditor({
-      canvas,
-      feedback,
-      telemetry: () => telemetryOn,
-      usesActions,
-      templateKeys: () => templateKeys,
-      canReset: () => preset === STANDARD,
-      onChange: render,
-      onSave: save,
-      onCancel: () => stopEdit(conflict),
-      onReset: resetLayout,
-      onResolve: resolveConflict,
-      onOwnLayout: ownLayout,
-    });
-    alertEl.before(freeEditor.bar, deckEditor.bar, hintEl);
-    root.append(canvas.el, deck.el);
+    alertEl.before(deckEditor.bar);
+    root.append(deck.el);
     autoPage = readAutoPage(profile);
     showAutoPage();
-    try {
-      hintOpen = !localStorage.getItem(DECK_HINT);
-    } catch { /* Speicher nicht verfügbar: kein Hinweis, er käme sonst jedes Mal */ }
     loaded = true;
     if (seenList !== lists) data.presets = presets;
     setPresets(data.presets);
     takeLayout(arrivals.merge(data, since));
-    if (choice !== preset) {
-      storeChoice(profile, preset);
-      showAlert('Das zuletzt gezeigte Layout gibt es nicht mehr. Gezeigt wird jetzt „Standard“.', { autoHide: false });
-    } else if (isGone()) sync();
+    if (choice !== preset) storeChoice(profile, preset);
+    else if (isGone()) sync();
     tellLostDraft();
     pager.reset(readSituation());
-    if (telemetryOn) {
-      auto = readAutoSwitch(profile, presets);
-      autoStep();
-    }
+    if (telemetryOn) autoStep();
   } catch (err) {
     loaded = true;
     showError(err, 'Fehler'); // ohne Layout ist die Seite leer
@@ -880,9 +645,7 @@ export async function mount(root, api) {
     left = true;
     closeDialog();
     unloadGuard.release();
-    if (freeEditor?.active()) freeEditor.stop();
     if (deckEditor?.active()) deckEditor.stop();
-    canvas?.destroy();
     deck?.destroy();
     setFull(false);
     document.body.classList.remove('deck-open');

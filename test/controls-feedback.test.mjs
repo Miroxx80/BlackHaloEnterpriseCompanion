@@ -31,10 +31,10 @@ test('isSticky: nur bei sichtbarer Meldung mit autoHide: false', { skip }, () =>
   f.destroy();
 });
 
-test('Seite: automatischer Wechsel lässt stehende Meldungen, der Wechsel von Hand blendet aus', () => {
+test('Seite: Controls zeigt nur das Deck, kein Layoutwechsel von Hand oder automatisch', () => {
   // index.js läuft nur im Browser: Verdrahtung am Quelltext prüfen
   const src = readFileSync(new URL('../src/modules/controls/ui/index.js', import.meta.url), 'utf8');
-  assert.match(src, /if \(!byItself \|\| !isSticky\(\)\) hideAlert\(\);/);
-  assert.match(src, /await switchTo\(id, \{ auto: true \}\)[^\n]*!isSticky\(\)\) showAlert\(/);
-  assert.match(src, /switcher\.manual\(\);\s+return switchTo\(id\);/);
+  assert.doesNotMatch(src, /layout-select|manageLayouts|autoSwitchDialog|pickLayout|switchByHand|autoSwitchTo|layoutsDialog/);
+  assert.match(src, /async function ensureDeck\(\)/);
+  assert.match(src, /if \(loaded && !onDeck\(\)\) ensureDeck\(\);/);
 });

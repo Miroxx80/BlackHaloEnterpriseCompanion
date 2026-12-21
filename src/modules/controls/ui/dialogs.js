@@ -315,8 +315,21 @@ export function deckTileDialog({ tile: t, pages, usesActions, fromTemplate, canO
     }));
     showMode();
 
+    // Eigenes Aussehen, für jede Art von Kachel. Die Vorschau oben zeigt es mit, deshalb zeichnet der Abschnitt selbst nichts.
+    let look = null;
+    const looks = styleForm({
+      style: t.style,
+      preview: () => {
+        if (look) refresh();
+        return [];
+      },
+      hint: 'Zustände wie Fehler, keine Verbindung oder gedrückt haben Vorrang vor deinen Farben. Auf hellem Hintergrund wird zu blasse Schrift automatisch dunkel.',
+    });
+    look = looks;
+
     const values = () => ({
       label: name.value.trim(),
+      style: look?.value(),
       ...(sends ? {
         key: keys.value() || undefined, action: main.value(), ...(back ? { actionNav: back.value() } : {}),
         hold: mode === 'hold' && holdInput.valueAsNumber > 0 ? Math.round(holdInput.valueAsNumber * 1000) : undefined,
@@ -352,8 +365,80 @@ export function deckTileDialog({ tile: t, pages, usesActions, fromTemplate, canO
           fromTemplate ? button('Auf Vorlage zurücksetzen', { iconName: 'reset', onclick: () => finish({ tile: fromTemplate }) }) : null)),
         field('Beschriftung', null, name),
         ...(sends ? [keys.node, main.node, back?.node, field('Auslösen', null, seg, holdWrap, message)] : []),
+        looks.el,
       ],
       foot: [clearBtn, cancelBtn(finish), button('Übernehmen', { variant: 'primary', iconName: 'check', onclick: apply })],
+    };
+  });
+}
+
+/**
+ * Kachel für einen freien Platz wählen. items: [{ id, label, html }] (html: gezeichnete Kachel), Ergebnis: null | { id }.
+ * Das Suchfeld filtert nach Beschriftung.
+ */
+export function deckCatalogDialog({ items }) {
+  return openDialog({ idx: 'DK', title: 'Kachel für diesen Platz' }, (finish) => {
+    const search = el('input', { class: 'input', type: 'search', placeholder: 'Suchen', 'aria-label': 'Kachel suchen' });
+    const empty = el('p', { class: 'dlg-text', role: 'status', hidden: true }, 'Keine Kachel gefunden.');
+    const cards = items.map((item) => {
+      const picture = el('span', { class: 'dk-pick-face', 'aria-hidden': 'true' });
+      picture.innerHTML = item.html;
+      const node = el('button', { type: 'button', class: 'dk-pick', 'data-id': item.id, title: item.label, onclick: () => finish({ id: item.id }) },
+        picture, el('span', { class: 'dk-pick-name' }, item.label));
+      return { item, node };
+    });
+    const list = el('div', { class: 'dk-picks' }, cards.map((c) => c.node));
+    search.addEventListener('input', () => {
+      const q = search.value.trim().toLowerCase();
+      let shown = 0;
+      for (const { item, node } of cards) {
+        const hit = !q || item.label.toLowerCase().includes(q);
+        node.hidden = !hit;
+        if (hit) shown++;
+      }
+      empty.hidden = shown > 0;
+    });
+    return {
+      body: [items.length ? el('p', { class: 'dlg-text' }, 'Alle Kacheln, die auf dieser Seite noch fehlen. Eine Kachel darf auf mehreren Seiten liegen.') : el('p', { class: 'dlg-text' }, 'Alle Kacheln liegen schon auf dieser Seite.'), field('Suchen', null, search), list, empty],
+      foot: [button('Neue Kachel anlegen', { iconName: 'plus', onclick: () => finish({ create: true }) }), cancelBtn(finish)],
+    };
+  });
+}
+
+/**
+ * Eigene Kachel anlegen. kinds: [[type, Name, Erklärung]], fields: { toggle, gauge }: [[Feld, Name]], views: [[view, Name]].
+ * Ergebnis: null | { kind, label, field?, view? }. Taste, Aktion und Aussehen stellt danach der Kachel-Dialog ein.
+ */
+export function deckNewTileDialog({ kinds, fields, views }) {
+  return openDialog({ idx: 'DK', title: 'Neue Kachel' }, (finish) => {
+    let kind = kinds[0][0];
+    const name = nameInput('');
+    const fieldSel = el('select', { class: 'select', 'aria-label': 'Wert aus dem Spiel' });
+    const viewSel = el('select', { class: 'select', 'aria-label': 'Ansicht' }, views.map(([value, label]) => el('option', { value }, label)));
+    const fieldWrap = field('Wert aus dem Spiel', null, fieldSel);
+    const viewWrap = field('Ansicht', null, viewSel);
+    const hint = el('p', { class: 'dlg-text' });
+    const show = () => {
+      fieldSel.replaceChildren(...(fields[kind] ?? []).map(([value, label]) => el('option', { value }, label)));
+      fieldWrap.hidden = kind === 'action';
+      viewWrap.hidden = kind !== 'gauge';
+      hint.textContent = kinds.find(([type]) => type === kind)[2];
+    };
+    const seg = el('div', { class: 'seg dk-seg', role: 'group', 'aria-label': 'Art' }, pressGroup('seg-btn', kinds.map(([type, label]) => [type, label, label]), kind, (v) => {
+      kind = v;
+      show();
+    }));
+    show();
+    const apply = () => {
+      if (!filled(name)) return;
+      finish({ kind, label: name.value.trim(), ...(kind === 'action' ? {} : { field: fieldSel.value }), ...(kind === 'gauge' ? { view: viewSel.value } : {}) });
+    };
+    name.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') apply();
+    });
+    return {
+      body: [field('Art', null, seg), hint, field('Beschriftung', null, name), fieldWrap, viewWrap],
+      foot: [cancelBtn(finish), button('Anlegen', { variant: 'primary', iconName: 'check', onclick: apply })],
     };
   });
 }

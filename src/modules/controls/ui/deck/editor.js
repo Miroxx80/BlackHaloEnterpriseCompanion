@@ -1,9 +1,11 @@
 // Kacheln eines Decks bearbeiten: Entwurf, Leiste und Dialoge. Gespeichert und gezeichnet wird in index.js, wie bei der freien Fläche
-// (../editor.js, gleiche Schnittstelle). Verschoben wird hier nichts.
+// (../editor.js, gleiche Schnittstelle). Verschieben und Tauschen gilt nur auf der gezeigten Seite und im gezeigten Raster.
 import { el, button } from '/ui.js';
-import { closeDialog, confirmDialog, deckTileDialog, leaveDialog } from '../dialogs.js';
+import { closeDialog, deckCatalogDialog, deckNewTileDialog, deckTileDialog, leaveDialog } from '../dialogs.js';
 import { face } from './draw.js';
-import { changedTile, clearPlace, restorePlace, sameDeck, setTile, templateAt, templateTile, uses } from './edit.js';
+import { OWN_KINDS, OWN_VIEWS, ownFields, ownTile } from './own.js';
+import { catalog, changedTile, clearPlace, moveTile, moveTileAcross, placeNew, placeTile, sameDeck, setTile, templateTile, uses } from './edit.js';
+import { GRIDS } from './model.js';
 import { targetOf } from './shape.js';
 import { createMemory, drawTile } from './view.js';
 
@@ -12,7 +14,7 @@ export function createDeckEditor({ canvas, feedback, usesActions, template, onCh
   let draft = null; // Entwurf, null: es wird nicht bearbeitet
   let loaded = null; // Stand, mit dem der Entwurf verglichen wird
 
-  const info = el('p', {}, el('b', {}, 'Bearbeitungsmodus.'), ' Kachel antippen zum Ändern. Eine Änderung gilt auf allen Seiten mit dieser Kachel.');
+  const info = el('p', {}, el('b', {}, 'Bearbeitungsmodus.'), ' Kachel antippen zum Ändern (gilt auf allen Seiten mit dieser Kachel). Ziehen oder Alt + Pfeiltaste verschiebt sie (über einen Reiter halten wechselt die Seite), ein belegter Platz tauscht. Das gilt nur für diese Seite und Ansicht.');
   const conflictEls = [
     el('p', { role: 'alert' }, el('b', {}, 'Layout wurde auf einem anderen Gerät geändert.'), ' Neu laden verwirft deinen Entwurf.'),
     button('Neu laden', { iconName: 'reset', onclick: () => onResolve(true) }),
@@ -91,12 +93,44 @@ export function createDeckEditor({ canvas, feedback, usesActions, template, onCh
     canvas.focusTile(id);
   }
 
-  async function fill(place) {
-    const found = active() && templateAt(draft, template(), place);
-    if (!found || !(await confirmDialog(`Kachel „${found.tile.label}“ der Vorlage an diesen Platz zurückholen?`, 'Zurückholen')) || !active()) return;
-    replace(restorePlace(draft, template(), place));
-    canvas.focusTile(found.id);
+  /**
+   * Kachel von place auf den Platz to ([Spalte, Reihe]) legen, ein belegter Platz tauscht. target: Seite und Raster, auf denen to liegt
+   * (voreingestellt dieselben wie place). Außerhalb des Rasters geschieht nichts.
+   */
+  function move(place, to, target = place) {
+    if (!active()) return;
+    const across = target.page !== place.page || target.grid !== place.grid;
+    const next = across ? moveTileAcross(draft, place, { page: target.page, grid: target.grid, at: to }, GRIDS[target.grid]) : moveTile(draft, place, to, GRIDS[place.grid]);
+    if (next === draft) return;
+    const id = draft.pages.find((p) => p.id === place.page)?.[place.grid].find(([, col, row]) => col === place.at[0] && row === place.at[1])?.[0];
+    replace(next);
+    if (id) canvas.focusTile(id);
   }
 
-  return { bar, active, dirty, draft: () => draft, start, load, rebase, stop, mayLeave, setConflict, open, fill, canFill: (place) => active() && templateAt(draft, template(), place) !== null };
+  /** Freier Platz: Katalog aller Kacheln, die auf dieser Seite noch fehlen. */
+  async function fill(place) {
+    if (!active()) return;
+    const items = catalog(draft, template(), place).map(({ id, tile }) => ({ id, label: String(tile.label ?? id), html: preview(id, tile) }));
+    const result = await deckCatalogDialog({ items });
+    if (!result || !active()) return;
+    if (result.create) return create(place);
+    const next = placeTile(draft, template(), result.id, place);
+    if (next === draft) return;
+    replace(next);
+    canvas.focusTile(result.id);
+  }
+
+  /** „Neue Kachel“ im Katalog: anlegen, auf den Platz legen und gleich im Kachel-Dialog Taste, Aktion und Aussehen einstellen lassen. */
+  async function create(place) {
+    const spec = await deckNewTileDialog({ kinds: OWN_KINDS, fields: ownFields(), views: OWN_VIEWS });
+    if (!spec || !active()) return;
+    const made = ownTile(draft, spec);
+    const next = made && placeNew(draft, made.id, made.tile, place);
+    if (!next || next === draft) return;
+    replace(next);
+    canvas.focusTile(made.id);
+    await open({ id: made.id, tile: made.tile, place });
+  }
+
+  return { bar, active, dirty, draft: () => draft, start, load, rebase, stop, mayLeave, setConflict, open, move, fill, canFill: () => active() };
 }

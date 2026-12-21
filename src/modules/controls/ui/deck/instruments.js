@@ -22,6 +22,7 @@ import {
   valueText,
 } from './draw.js';
 import { gauge } from './tiles.js';
+import { monitor } from './monitor.js';
 
 const VALUE = { class: 'dk-value' };
 const PULSE = { class: 'dk-pulse' };
@@ -53,12 +54,10 @@ export function boostPhase({ engaged, output, reserves, critical } = {}) {
 }
 export function boost({ label, phase, ratio }, { compact = false } = {}) {
   const p = pick(BOOST, phase, null);
-  if (!p || !isNum(ratio)) return gauge({ label: label ?? 'BOOST', text: null }, { compact });
+  if (!p || !isNum(ratio)) return monitor({ label: label ?? 'BOOST', text: null }, { compact });
   // Eine eigene Beschriftung gilt nur im Ruhezustand: In den anderen Phasen sagt sie, was gerade passiert
-  const head = heading(p.label === 'BOOST' ? label ?? p.label : p.label, { room: 84, x: 58, compact });
-  const f = fitValue(`${Math.round(clamp01(ratio) * 100)}%`, 84, 56, 18);
-  return ground() + head.svg + valueText(f, 58, (26 + head.h + 128) / 2 + (f.size * DIGIT_CAP) / 2, p.ink, VALUE)
-    + `<g${p.pulse ? ' class="dk-pulse"' : ''}>${segments(110, 16, 18, 112, ratio, p.color)}</g>`;
+  const level = p.color === C.danger ? 'danger' : 'ok';
+  return monitor({ label: p.label === 'BOOST' ? label ?? p.label : p.label, text: `${Math.round(clamp01(ratio) * 100)}%`, ratio, color: p.color, level, pulse: p.pulse }, { compact });
 }
 
 // ---------- Flug ----------

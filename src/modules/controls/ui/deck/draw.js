@@ -140,15 +140,19 @@ export const noData = (label, { compact = false, word = 'NO DATA' } = {}) =>
   ground() + dashedRing() + framedHeading(label, 38, 22) + text('—', 72, 86, 34, C.absentText) + aside(compact, word, 72, 112, 18, C.absentText);
 
 // ---------- Schleier und Hülle ----------
-const ID = { bezel: 'dk-bezel', glow: 'dk-glow', cap: 'dk-cap', fade: 'dk-fade' };
+const ID = { bezel: 'dk-bezel', glow: 'dk-glow', cap: 'dk-cap', fade: 'dk-fade', halo: 'dk-halo', scan: 'dk-scan', screen: 'dk-screen' };
+// Monitor-Anzeige (monitor.js): Zeilenraster und Schirmverlauf, von Hand in monitor.js als dk-scan und dk-screen angesprochen
 export const ref = (name) => `url(#${ID[name]})`;
 /** Gemeinsame Definitionen, einmal je Dokument. Die Kacheln selbst enthalten keine IDs. */
 export const DEFS = '<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>'
   + `<clipPath id="${ID.bezel}"><rect x="8" y="8" width="128" height="128" rx="20"/></clipPath>`
   + `<filter id="${ID.glow}" x="-50%" y="-200%" width="200%" height="500%"><feGaussianBlur stdDeviation="3"/></filter>`
+  + `<filter id="${ID.halo}" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur in="SourceGraphic" stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`
   + `<linearGradient id="${ID.cap}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${mix(C.capTop, C.capBottom, 0.45)}"/><stop offset="1" stop-color="${mix(C.capBottom, C.black, 0.15)}"/></linearGradient>`
   + `<linearGradient id="${ID.fade}-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>`
   + `<mask id="${ID.fade}" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="url(#${ID.fade}-g)"/></mask>`
+  + '<pattern id="dk-scan" width="144" height="3.5" patternUnits="userSpaceOnUse"><rect width="144" height="1.4" fill="#000" fill-opacity=".34"/></pattern>'
+  + `<linearGradient id="dk-screen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${mix(C.face, C.accent, 0.1)}"/><stop offset="1" stop-color="${mix(C.well, C.black, 0.4)}"/></linearGradient>`
   + '</defs></svg>';
 
 /** Band unten in der Kachel (STALE, OFFLINE, LOADING). Im kleinen Raster größer, weil es den Zustand sagt. */

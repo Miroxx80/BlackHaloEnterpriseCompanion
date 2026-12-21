@@ -1,7 +1,6 @@
 // Ungespeicherte Änderungen auf der Controls-Seite: wann ein Entwurf als geändert gilt und wann der Browser nachfragt.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { draftFor } from '../dist/modules/controls/ui/arrange.js';
 import { sameLayout, setBox, updateButton, updateFolder, moveButton, addButton, removeItem } from '../dist/modules/controls/ui/items.js';
 import { createUnloadGuard } from '../dist/modules/controls/ui/unloadGuard.js';
 
@@ -18,10 +17,9 @@ const placed = () => ({
 });
 const unplaced = () => ({ version: 2, items: [button('a'), button('d')] });
 
-test('Entwurf ohne Änderung gilt als gleich, auch wenn er erst Plätze bekommt', () => {
+test('Entwurf ohne Änderung gilt als gleich', () => {
   for (const layout of [placed(), unplaced()]) {
-    const base = draftFor(layout, { mode: 'fixed', width: 1600 }, false);
-    assert.equal(sameLayout(base, structuredClone(base)), true);
+    assert.equal(sameLayout(layout, structuredClone(layout)), true);
   }
 });
 test('Änderung und Rückänderung: Name, Taste, Platz, Größe, Ordner', () => {

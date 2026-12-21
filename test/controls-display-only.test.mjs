@@ -114,7 +114,7 @@ test('Telemetrie mit allen Warnlampen und Layout-Wechsel: das Spiel bekommt kein
 });
 
 test('Oberfläche: Anzeige, Warnlampen und Telemetrie-Ansicht enthalten keinen Weg zum Drücken oder Senden', () => {
-  for (const name of ['gauge.js', 'telemetryPanels.js', 'telemetryView.js']) {
+  for (const name of ['telemetryPanels.js', 'telemetryView.js']) {
     const code = readFileSync(new URL(`../src/modules/controls/ui/${name}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
     assert.doesNotMatch(code, /\bpress\w*\(|\bfetch\(|\bapi\b|\bsend\(|WebSocket|\.click\(/, name);
   }

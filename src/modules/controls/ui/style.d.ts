@@ -24,6 +24,7 @@ export const PALETTE: { name: string; hex: string }[];
 export function parseStyle(raw: unknown): Style | undefined;
 /** Wie parseStyle, lehnt aber charge ab. */
 export function parseFolderStyle(raw: unknown): Omit<Style, 'charge'> | undefined;
+export function contrast(a: string, b: string): number;
 export function inkOn(hex: string): '#ffffff' | '#000000';
 export function chargeColors(hex: string): { line: string; top: string; fill: string; still: string };
 export function lookOf(style?: Style): { classes: string[]; vars: Record<string, string> };
