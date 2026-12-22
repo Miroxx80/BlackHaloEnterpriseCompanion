@@ -57,6 +57,8 @@ Zum Ausprobieren ohne Installer: `npm run dist:dir` erzeugt nur den Programmordn
 
 Paketinhalt: Alle Muster stehen in `build.files` (auch die Ausschlüsse von onnxruntime für andere Plattformen). Kein `win.files` mit nur Ausschlüssen: Dann packt electron-builder unter Windows das ganze Projekt ein (`src/`, `test/`, `docs/`, `scripts/` …), so geschehen bis 0.3.2. `scripts/after-pack.cjs` prüft vor dem Installer: Version im Paket = Version im Projekt, keine Quellen im Paket, `dist/desktop/main.js`, `dist/main.js`, `web/index.html`, `config/default.json` vorhanden; sonst bricht `npm run dist` ab.
 
+Nicht im Paket: Sprachdateien von Electron außer Deutsch und Englisch (`build.electronLanguages`) und die GPU-Bibliotheken von onnxruntime (`DirectML.dll`, `dxcompiler.dll`, `dxil.dll`), denn die OCR läuft nur auf der CPU. Soll sie auf die Grafikkarte (`executionProviders: ['dml']`), müssen der Ausschluss in `build.files` und die Prüfung in `scripts/after-pack.cjs` wieder raus.
+
 **Updates im Tool** (`src/desktop/updater.ts`, electron-updater): Beim Start sieht die installierte App einmal auf GitHub nach und meldet eine neue Version (Windows-Benachrichtigung, Hinweis in der Seitenleiste). Herunterladen und Installieren erst auf Knopfdruck: Seite „Status“ (auch vom Handy) oder Tray-Menü. Danach installiert sich die neue Version still und startet neu. In der Entwicklungsversion (`npm run desktop`) gibt es keine Updates.
 
 ## Spieldaten aktualisieren
