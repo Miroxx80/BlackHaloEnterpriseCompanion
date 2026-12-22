@@ -57,6 +57,8 @@ Zum Ausprobieren ohne Installer: `npm run dist:dir` erzeugt nur den Programmordn
 
 Paketinhalt: Alle Muster stehen in `build.files` (auch die Ausschlüsse von onnxruntime für andere Plattformen). Kein `win.files` mit nur Ausschlüssen: Dann packt electron-builder unter Windows das ganze Projekt ein (`src/`, `test/`, `docs/`, `scripts/` …), so geschehen bis 0.3.2. `scripts/after-pack.cjs` prüft vor dem Installer: Version im Paket = Version im Projekt, keine Quellen im Paket, `dist/desktop/main.js`, `dist/main.js`, `web/index.html`, `config/default.json` vorhanden; sonst bricht `npm run dist` ab.
 
+Nicht im Paket: Sprachdateien von Electron außer Deutsch und Englisch (`build.electronLanguages`) und die GPU-Bibliotheken von onnxruntime (`DirectML.dll`, `dxcompiler.dll`, `dxil.dll`), denn die OCR läuft nur auf der CPU. Soll sie auf die Grafikkarte (`executionProviders: ['dml']`), müssen der Ausschluss in `build.files` und die Prüfung in `scripts/after-pack.cjs` wieder raus.
+
 **Updates im Tool** (`src/desktop/updater.ts`, electron-updater): Beim Start sieht die installierte App einmal auf GitHub nach und meldet eine neue Version (Windows-Benachrichtigung, Hinweis in der Seitenleiste). Herunterladen und Installieren erst auf Knopfdruck: Seite „Status“ (auch vom Handy) oder Tray-Menü. Danach installiert sich die neue Version still und startet neu. In der Entwicklungsversion (`npm run desktop`) gibt es keine Updates.
 
 ## Spieldaten aktualisieren
@@ -172,7 +174,7 @@ Datenordner (`data/` bzw. `%APPDATA%\BlackHalo\data\`, je Modul `data/<id>/`):
 | `controls/layout-live.json`, `layout-ptu.json` | Controls-Layout „Standard“ je Profil (mit `.bak`, dazu `.v1` und `.kaputt`, siehe [Layout](#layout-layoutts-layoutstorets)) |
 | `controls/presets-live/<id>.json`, `presets-ptu/<id>.json` | eigene Controls-Layouts je Profil, mit Namen (Sicherungen wie oben, siehe [Mehrere Layouts](#mehrere-layouts-presetstorets)) |
 | `controls/proto/`, `controls/fieldmap.json` | eigene Schema-Dateien, nur als Überschreibung für neuere Patches (sonst gilt die mitgelieferte offizielle Proto), eigene Fieldmap (optional) |
-| `mining/loadouts.json`, `scan.json`, `ocr-engine.json`, `signature-location.json`, `scan-live.json` | Loadouts, aktueller Scan, gewählte Texterkennung, Ort fürs Live-Lesen, Leistung fürs Live lesen des Scans (`{ mode }`) |
+| `mining/loadouts.json`, `scan.json`, `ocr-engine.json`, `signature-location.json`, `scan-live.json` | Loadouts, aktueller Scan, gewählte Texterkennung, Ort fürs Live-Lesen (`{ location, auto }`), Leistung fürs Live lesen des Scans (`{ mode }`) |
 | `mining/ocr-samples/` (`confirmed/`, `witness/`), `signature-samples/`, `signature-frames/`, `signature-frames-dense/` | Dev-Beispiele (nur mit Dev-Modul und Schalter) |
 | `dev/settings.json` | Dev-Schalter |
 
@@ -463,12 +465,13 @@ Tests: `controls-deck-foundation` (Farben, Schrift, Symbole, Lizenztexte), `cont
 
 ### Fieldmap aktualisieren
 
-`data/fieldmap.json` ordnet die Normfelder (`vehicle.gear`, `vehicle.speed` ...; Liste `STATE_FIELDS` in `telemetry/model.ts`) Pfaden im Telemetrie-Frame zu: `fields.<Normfeld>` mit `type` (`string`, `number`, `bool`, `enum`, `annunciators`, `lamps`, `availability`, `gauge`, `allTrue`, `firstPresent`, `contract`; nur bei `availability` optional `invert`), `paths` (Pfade im Frame, der erste vorhandene gilt), bei `enum` `values` (Name oder Zahl -> Normwert) und optional `implicit` (Wert, wenn nur das Elternobjekt fehlt, proto3-Standard). Eine eigene Datei `<dataDir>/fieldmap.json` überstimmt die mitgelieferte (ganz, nicht feldweise); ist sie unlesbar oder leer, gilt die mitgelieferte. Die Datei wird beim Start gelesen. Die Pfade sind gegen die mitgelieferte offizielle Proto geprüft (SDK 0.2.0 / SC 5.0.0); was am echten Spiel belegt ist, steht [unten](#stand-am-echten-spiel).
+`data/fieldmap.json` ordnet die Normfelder (`vehicle.gear`, `vehicle.speed` ...; Liste `STATE_FIELDS` in `telemetry/model.ts`) Pfaden im Telemetrie-Frame zu: `fields.<Normfeld>` mit `type` (`string`, `number`, `bool`, `enum`, `annunciators`, `lamps`, `availability`, `gauge`, `allTrue`, `firstPresent`, `contract`, `location`; nur bei `availability` optional `invert`), `paths` (Pfade im Frame, der erste vorhandene gilt), bei `enum` `values` (Name oder Zahl -> Normwert) und optional `implicit` (Wert, wenn nur das Elternobjekt fehlt, proto3-Standard). Eine eigene Datei `<dataDir>/fieldmap.json` überstimmt die mitgelieferte (ganz, nicht feldweise); ist sie unlesbar oder leer, gilt die mitgelieferte. Die Datei wird beim Start gelesen. Die Pfade sind gegen die mitgelieferte offizielle Proto geprüft (SDK 0.2.0 / SC 5.0.0); was am echten Spiel belegt ist, steht [unten](#stand-am-echten-spiel).
 
 - `gauge`: Nachricht `{ current, max }`. `scale: "ratio"` liefert `current / max` (0 bis 1), sonst `current`. Fehlt `current`, gilt 0; ohne `max` über 0 gibt es keinen Wert.
 - `allTrue`: Objekt, dessen Schalter aus `keys` alle an sein müssen (`vehicle.powerAll`). Fehlt das Objekt, gibt es keinen Wert.
 - `firstPresent`: Schalter aus der ersten vorhandenen Nachricht, auch wenn er dort fehlt (dann gilt `implicit`). Für `vehicle.lightAmp`: Geschütz vor Schiff.
 - `contract`: nur für `actor.contract`. Das Spiel schickt die Details nur einmal je `revision`; der Hub merkt sie sich (`createContractMemory`) und meldet bis dahin `{ updating: true }`. Übernommen werden nur Titel, Fortschritt und Ende, nicht Auftraggeber, Auftrags-ID und Zieltext.
+- `location`: nur für `actor.location`. Kette aus `{ id, name }`, außen zuerst (System, Planet, Mond, lokaler Ort), leer, wenn das Spiel keinen Ort nennt. Der Hub nimmt sie aus dem Stand: Sie geht weder an die Geräte noch in `GET /telemetry`, andere Module lesen sie über `location()` im Service `controls.telemetry`. Nie loggen.
 
 `actor.dead` steht nicht in der Fieldmap, es wird aus `actor.health` berechnet. Ab welcher Änderung ein Wert gesendet wird, steht in `DEFAULT_THRESHOLDS`.
 

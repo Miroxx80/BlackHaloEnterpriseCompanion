@@ -320,3 +320,40 @@ test('DECK_FIELDS: ohne Dubletten und Interna, freies Layout unverändert', () =
   }
   for (const f of DECK_FIELDS) assert.ok(f === 'actor.dead' || map[f], f);
 });
+
+test('Standort: Kette nur über location(), nie im Stand oder in Nachrichten', async () => {
+  const sent = [];
+  const t = handHub({ send: (m) => sent.push(m) });
+  const at = (location) => ({ actor: { state: { locomotion: 'ACTOR_LOCOMOTION_STATE_SEATED', ...(location && { location }) } } });
+  const yela = [{ id: 'geheim-stanton', display_name: 'Stanton' }, { id: 'geheim-yela', display_name: 'Yela' }];
+  let changes = 0;
+  t.hub.onChange(() => changes++);
+  try {
+    assert.equal(t.hub.location(), null, 'noch kein Bild');
+    t.frame(at({ hierarchy: yela }));
+    assert.deepEqual(t.hub.location(), [{ id: 'geheim-stanton', name: 'Stanton' }, { id: 'geheim-yela', name: 'Yela' }]);
+    const before = changes;
+    t.frame(at({ hierarchy: yela }));
+    assert.equal(changes, before, 'gleicher Ort: keine Meldung');
+    t.frame(at({ hierarchy: yela.slice(0, 1) }));
+    assert.equal(changes, before + 1, 'nur der Ort ist neu');
+    assert.deepEqual(t.hub.location(), [{ id: 'geheim-stanton', name: 'Stanton' }]);
+    t.frame(at({ hierarchy: [] }));
+    assert.deepEqual(t.hub.location(), [], 'das Spiel nennt keinen Ort');
+    t.frame(at());
+    assert.equal(t.hub.location(), null, 'keine Angabe');
+    t.frame(at({ hierarchy: yela }));
+    assert.equal(has(t.state(), 'actor.location'), false);
+    assert.doesNotMatch(JSON.stringify([t.hub.snapshot(), sent]), /geheim-|Yela/);
+    t.status({ status: 'searching' });
+    assert.equal(t.hub.location(), null, 'Verbindung weg');
+  } finally {
+    await t.hub.stop();
+  }
+});
+
+test('Standort: falsche Form ergibt keinen Wert, camelCase geht', () => {
+  const loc = (location) => normalize({ actor: { state: { location } } }, map)['actor.location'];
+  for (const bad of ['Yela', { hierarchy: 'Yela' }, { hierarchy: ['Yela'] }]) assert.equal(loc(bad), undefined);
+  assert.deepEqual(loc({ hierarchy: [{ id: 'a', displayName: 'A' }, {}] }), [{ id: 'a', name: 'A' }, { id: '', name: '' }]);
+});

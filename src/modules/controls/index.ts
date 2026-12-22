@@ -242,7 +242,7 @@ const mod: BhModule = {
       log: ctx.log,
     });
     // Übergabe an andere Module; bisher nutzt noch kein Modul diesen Service.
-    const service: ControlsTelemetryService = { get: () => hub.snapshot(), onChange: (fn) => hub.onChange(fn) };
+    const service: ControlsTelemetryService = { get: () => hub.snapshot(), location: () => hub.location(), onChange: (fn) => hub.onChange(fn) };
     ctx.services.provide(CONTROLS_TELEMETRY_SERVICE, service);
 
     /** true/false, null = unbekannt (Tasten-Treiber, Knopf ohne Aktion oder Liste noch nicht geladen). */

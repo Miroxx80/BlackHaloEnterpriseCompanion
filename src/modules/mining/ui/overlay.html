@@ -16,7 +16,8 @@
 <script type="module">
 // Overlay über dem Spiel: nur Anzeige (Fenster ist durchklickbar und nimmt keinen Fokus an). Zeichnet die Deutung
 // live gelesener Radar-Signaturen neben den Marker, in Bildschirm-Koordinaten (1920x1080). Daten: /api/mining/overlay + WebSocket,
-// je Kontakt { id, text, sure, x, y, lastSeen }: eine Zeile, nur die wahrscheinlichste Deutung, unsicher schräg.
+// dazu serverWarning (Text oder null).
+// Je Kontakt { id, text, sure, x, y, lastSeen }: eine Zeile, nur die wahrscheinlichste Deutung, unsicher schräg.
 const token = new URLSearchParams(location.search).get('token') || '';
 const authHeaders = token ? { 'x-bh-token': token } : {};
 const svg = document.getElementById('o');
@@ -53,6 +54,11 @@ const node = (tag, attrs = {}, text) => {
 function render() {
   svg.replaceChildren();
   if (!state || !state.visible) return;
+  // Schlechter Server: eine Zeile oben in der Mitte (wann, entscheidet der Server, siehe serverPerf.ts). Nur mit
+  // Verbindung, sonst bliebe eine alte Warnung stehen
+  if (beat.ws && typeof state.serverWarning === 'string' && state.serverWarning) {
+    svg.append(node('text', { x: 960, y: 150, fill: '#ff6152', 'font-size': 26, 'text-anchor': 'middle' }, state.serverWarning));
+  }
   // Radar-Signaturen: Deutung neben dem Marker (nur frisch gelesene); nah beieinander nur eine (sonst überlappen sie)
   const placed = [];
   for (const c of Array.isArray(state.contacts) ? state.contacts : []) {
@@ -140,6 +146,7 @@ function connect() {
     if (ws !== sock) return;
     ws = null;
     setWsOpen(false);
+    draw(); // Warnzeile zum Server weg
     // Nie verbunden: per HTTP nachsehen, ob der Schlüssel abgelehnt wird (das sagt der WebSocket nicht)
     if (!opened) void load();
     scheduleConnect();
