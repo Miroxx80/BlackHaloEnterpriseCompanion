@@ -223,10 +223,12 @@ test('parseFieldmap: gauge, allTrue und contract werden geprüft, actor.dead ist
     'vehicle.powerAll': { type: 'allTrue', paths: ['a.p'] },
     'actor.contract': { type: 'string', paths: ['a.c'] },
     'vehicle.quantumDestination': { type: 'contract', paths: ['a.c'] },
+    'actor.location': { type: 'string', paths: ['a.l'] },
+    'vehicle.name': { type: 'location', paths: ['a.l'] },
     'actor.dead': { type: 'bool', paths: ['a.d'] },
   } }, (w) => warns.push(w));
   assert.deepEqual(Object.keys(m).sort(), ['actor.bodyTemp', 'actor.health']);
-  assert.equal(warns.length, 6);
+  assert.equal(warns.length, 8);
   const s = normalize({ a: { h: { current: 150, max: 100 }, t: { current: 36.5, max: 100 } } }, m);
   assert.deepEqual(s, { 'actor.health': 1, 'actor.bodyTemp': 36.5, 'actor.dead': false });
 });

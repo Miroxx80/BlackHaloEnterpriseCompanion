@@ -745,6 +745,12 @@
         "actor.state.trackedContract"
       ]
     },
+    "actor.location": {
+      "type": "location",
+      "paths": [
+        "actor.state.location"
+      ]
+    },
     "game.fps": {
       "type": "number",
       "paths": [

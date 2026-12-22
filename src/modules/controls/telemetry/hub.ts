@@ -1,5 +1,5 @@
 // Telemetrie-Hub: verbindet Quelle, Status, Normalisierung und Drossel. Sendet nur, wenn Clients da sind.
-import type { Logger, ShipInfo, TelemetryMessage, TelemetrySnapshot, TelemetrySourceKind } from '../../../core/types.js';
+import type { Logger, ShipInfo, TelemetryMessage, TelemetryPlace, TelemetrySnapshot, TelemetrySourceKind } from '../../../core/types.js';
 import { createContractMemory, DEFAULT_THRESHOLDS, diff, normalize, PERSONAL_FIELDS, type FieldMap, type ShipState } from './model.js';
 import { createStatusTracker, type TelemetrySource } from './source.js';
 import { createThrottle } from './throttle.js';
@@ -11,6 +11,8 @@ interface TelemetryHub {
   start(): void;
   stop(): Promise<void>;
   snapshot(): TelemetrySnapshot;
+  /** Standort nur für andere Module, siehe ControlsTelemetryService. Steht nie in snapshot() oder Nachrichten. */
+  location(): readonly TelemetryPlace[] | null;
   /** Hinweis zusätzlich zum Status (z. B. Befehle im Spiel aus), null = keiner. Geht sofort an die Clients. */
   setNotice(text: string | null): void;
   /** wantsPersonal() kann sich geändert haben. Ein Entzug wirkt sofort, eine Freigabe mit dem nächsten Bild. */
@@ -42,6 +44,7 @@ export function createTelemetryHub(opts: {
   const contract = createContractMemory();
   const listeners = new Set<(s: TelemetrySnapshot) => void>();
   let state: ShipState = {};
+  let place: TelemetryPlace[] | null = null;
   let ship: ShipInfo | null = null;
   let shipSent: ShipInfo | null = null;
   let seq = 0;
@@ -104,9 +107,14 @@ export function createTelemetryHub(opts: {
     shipSent = ship;
   }
 
-  function setState(next: ShipState): void {
+  function setState(next: ShipState, nextPlace = place): void {
+    const moved = JSON.stringify(place) !== JSON.stringify(nextPlace);
+    place = nextPlace;
     const { changed, removed } = diff(state, next);
-    if (Object.keys(changed).length === 0 && removed.length === 0) return;
+    if (Object.keys(changed).length === 0 && removed.length === 0) {
+      if (moved) emitChange();
+      return;
+    }
     state = next;
     ship = opts.resolveShip ? opts.resolveShip(next) : null;
     throttle.update(next);
@@ -125,7 +133,7 @@ export function createTelemetryHub(opts: {
     if (status === 'searching' || status === 'error') {
       contract.clear();
       if (personal) personal = undefined; // sonst hieße der leere Stand „kein Auftrag“
-      setState({});
+      setState({}, null);
     }
     throttle.reset();
     flush();
@@ -146,11 +154,14 @@ export function createTelemetryHub(opts: {
     // Bildnummer nur für die Erkennung "eingefroren"; nicht in den Stand (sonst wäre jedes Bild eine Änderung)
     const sequence = next['frame.sequence'];
     delete next['frame.sequence'];
+    // Der Standort geht nie an die Geräte: nur über location()
+    const nextPlace = (next['actor.location'] as TelemetryPlace[] | undefined) ?? null;
+    delete next['actor.location'];
     const inPlay = next['game.state'] === 'inGame' && next['game.menuOpen'] !== true;
     const changed = tracker.frame(t, { sequence: typeof sequence === 'number' ? sequence : undefined, inPlay });
     frames.push(t);
     while (frames.length > 0 && t - frames[0] >= 1000) frames.shift();
-    setState(next);
+    setState(next, nextPlace);
     if (changed) statusChanged();
   }
 
@@ -185,6 +196,7 @@ export function createTelemetryHub(opts: {
       try { await source?.stop(); } catch (err) { log.warn('Telemetrie-Quelle beenden fehlgeschlagen:', err); }
     },
     snapshot,
+    location: () => place,
     setNotice(text) {
       if (off || stopped || text === notice) return;
       notice = text;

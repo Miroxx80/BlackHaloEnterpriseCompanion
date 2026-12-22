@@ -1,5 +1,6 @@
 // Telemetrie-Modell: Normfelder, Fieldmap-Auswertung, Normalisierung und Diff. Reine Funktionen.
 import { isObject } from '../../../core/json.js';
+import type { TelemetryPlace } from '../../../core/types.js';
 
 interface Warning { name: string; level: 'minor' | 'major'; flashing: boolean }
 /** Warnlampen der Proto (VehicleAnnunciator), in deren Reihenfolge. */
@@ -14,7 +15,7 @@ interface TrackedContract { revision: number; details?: ContractDetails }
 interface ContractDetails { title: string; completed: number; total: number; endsAt?: number }
 /** Auftrag, wie ihn die Clients bekommen. updating: neuer Stand angekündigt, Details noch nicht da. */
 export type ContractState = { updating: true } | ContractDetails;
-type StateValue = string | number | boolean | Warning[] | Annunciators | TrackedContract | ContractState;
+type StateValue = string | number | boolean | Warning[] | Annunciators | TrackedContract | ContractState | TelemetryPlace[];
 
 const STATE_FIELDS = [
   'actor.locomotion', 'vehicle.name', 'vehicle.className', 'vehicle.manufacturer', 'vehicle.type',
@@ -23,7 +24,10 @@ const STATE_FIELDS = [
   'vehicle.radarAltitude', 'vehicle.hydrogenFuel', 'vehicle.quantumFuel', 'vehicle.health', 'vehicle.shields',
   'vehicle.boost', 'vehicle.power', 'vehicle.warnings', 'vehicle.annunciators',
   // frame.sequence ist intern (Erkennung "eingefroren" im Hub) und wird nicht an Clients gesendet.
-  'frame.sequence', 'game.state', 'game.menuOpen',
+  'frame.sequence',
+  // actor.location ebenso: nur für andere Module auf dem PC (Hub: location()).
+  'actor.location',
+  'game.state', 'game.menuOpen',
   'vehicle.ifcs.decoupled', 'vehicle.ifcs.esp', 'vehicle.ifcs.gravityComp', 'vehicle.ifcs.gSafe', 'vehicle.ifcs.cruise',
   'vehicle.ifcs.speedLimiter', 'vehicle.ifcs.proximityAssist', 'vehicle.ifcs.stability', 'vehicle.ifcs.core',
   'vehicle.power.engines', 'vehicle.power.weapons', 'vehicle.power.shields', 'vehicle.power.coolers',
@@ -101,7 +105,7 @@ const ENUM_VALUES: Partial<Record<StateField, readonly string[]>> = {
 export type ShipState = Partial<Record<StateField, StateValue>>;
 
 interface FieldSpec {
-  type: 'string' | 'number' | 'bool' | 'enum' | 'annunciators' | 'lamps' | 'availability' | 'gauge' | 'allTrue' | 'firstPresent' | 'contract';
+  type: 'string' | 'number' | 'bool' | 'enum' | 'annunciators' | 'lamps' | 'availability' | 'gauge' | 'allTrue' | 'firstPresent' | 'contract' | 'location';
   paths: string[];
   implicit?: string | number | boolean;
   values?: Record<string, string>;
@@ -134,7 +138,7 @@ const EXACT_ENDS: ReadonlySet<StateField> = new Set<StateField>([
 ]);
 
 const FIELD_SET: ReadonlySet<string> = new Set(STATE_FIELDS);
-const TYPES = ['string', 'number', 'bool', 'enum', 'annunciators', 'lamps', 'availability', 'gauge', 'allTrue', 'firstPresent', 'contract'];
+const TYPES = ['string', 'number', 'bool', 'enum', 'annunciators', 'lamps', 'availability', 'gauge', 'allTrue', 'firstPresent', 'contract', 'location'];
 
 export function parseFieldmap(raw: unknown, warn: (msg: string) => void = () => {}): FieldMap {
   const out: FieldMap = {};
@@ -159,6 +163,8 @@ export function parseFieldmap(raw: unknown, warn: (msg: string) => void = () => 
     }
     // Der Hub baut auf der Form von contract auf, und kein anderes Feld darf Auftragsdaten tragen
     if ((field === 'actor.contract') !== (spec.type === 'contract')) { warn(`Fieldmap: Feld "${key}" hat keinen passenden Typ.`); continue; }
+    // Der Hub nimmt actor.location aus dem Stand. Unter anderem Namen ginge der Standort an die Geräte
+    if ((field === 'actor.location') !== (spec.type === 'location')) { warn(`Fieldmap: Feld "${key}" hat keinen passenden Typ.`); continue; }
     if (val.scale !== undefined) {
       if (spec.type !== 'gauge' || (val.scale !== 'current' && val.scale !== 'ratio')) { warn(`Fieldmap: Feld "${key}" hat ungültiges "scale".`); continue; }
       spec.scale = val.scale;
@@ -229,6 +235,15 @@ function contract(v: unknown): TrackedContract | undefined {
     if (endsAt !== undefined) out.details.endsAt = endsAt;
   }
   return out;
+}
+
+/** Standort als Kette, außen zuerst. Fehlt die Liste (proto3: leer), nennt das Spiel keinen Ort. */
+function location(v: unknown): TelemetryPlace[] | undefined {
+  if (!isObject(v)) return undefined;
+  const list = v.hierarchy ?? [];
+  if (!Array.isArray(list) || !list.every(isObject)) return undefined;
+  const text = (t: unknown): string => (typeof t === 'string' ? t : '');
+  return list.map((p) => ({ id: text(p.id), name: text(part(p, 'display_name')) }));
 }
 
 /**
@@ -304,6 +319,7 @@ function convert(spec: FieldSpec, leaf: unknown): StateValue | undefined {
     case 'gauge': return gauge(leaf, spec.scale);
     case 'allTrue': return isObject(leaf) ? spec.keys!.every((k) => part(leaf, k) === true) : undefined;
     case 'contract': return contract(leaf);
+    case 'location': return location(leaf);
     case 'firstPresent':
     case 'bool': return typeof leaf === 'boolean' ? leaf : undefined;
     case 'enum':

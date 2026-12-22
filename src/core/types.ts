@@ -191,9 +191,18 @@ export interface TelemetrySnapshot {
 export type TelemetryMessage =
   | ({ kind: 'full' } & TelemetrySnapshot)
   | { kind: 'delta'; seq: number; changed: Record<string, unknown>; removed: string[]; ageMs: number | null; ship?: ShipInfo | null };
+/** Ein Ort, wie das Spiel ihn meldet: id = fester Name im Spiel, name = Anzeigename in der Spielsprache. */
+export interface TelemetryPlace { id: string; name: string }
 /** Service "controls.telemetry": Telemetrie-Stand für andere Module. */
 export interface ControlsTelemetryService {
   get(): TelemetrySnapshot;
+  /**
+   * Standort der Spielfigur, außen zuerst (System, Planet, Mond, lokaler Ort). Endet am ersten Ort, den die Starmap
+   * verbirgt. [] = das Spiel nennt keinen Ort, null = keine Angabe (keine Verbindung, Menü). Bei status "stale" der letzte.
+   * Nur für Module auf dem PC: steht weder in get() noch in Nachrichten an die Geräte. Nie loggen.
+   */
+  location(): readonly TelemetryPlace[] | null;
+  /** Auch bei einem neuen Standort. */
   onChange(fn: (s: TelemetrySnapshot) => void): () => void;
 }
 export const CONTROLS_TELEMETRY_SERVICE = 'controls.telemetry';
