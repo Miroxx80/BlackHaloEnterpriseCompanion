@@ -120,6 +120,26 @@ const STYLE = `
 .mn-badge { padding: 1px 6px; font-family: var(--font-mono); font-size: 11px; font-weight: 600; letter-spacing: 0; background: var(--ok); color: var(--on-signal); }
 .mn-dot { display: inline-block; width: 8px; height: 8px; flex: none; background: var(--warn); }
 
+/* Serverleistung: eine schmale Leiste über den Spalten */
+.mn-srv { --lv: var(--text-dim); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; flex: none; margin: 0 0 12px; padding: 6px 12px; background: var(--s1); border: var(--bw) solid var(--line); border-left: 4px solid var(--lv); }
+.mn-srv[data-level="good"] { --lv: var(--ok); }
+.mn-srv[data-level="fair"] { --lv: var(--warn); }
+.mn-srv[data-level="bad"] { --lv: var(--bad); }
+.mn-srv.is-warning { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 13%, var(--s1)); }
+.mn-srv-name { font-family: var(--font-head); font-stretch: 87.5%; font-weight: 700; font-size: 15px; letter-spacing: .1em; text-transform: uppercase; }
+.mn-srv-fps { font-family: var(--font-mono); font-size: 16px; font-weight: 600; white-space: nowrap; }
+.mn-srv-level { color: var(--lv); font-weight: 600; font-size: var(--fs-s); }
+.mn-srv-text { flex: 1 1 200px; min-width: 0; font-size: var(--fs-s); color: var(--text-dim); }
+.mn-srv svg.mn-srv-graph { width: 180px; height: 28px; flex: none; }
+.mn-srv-graph path { fill: none; stroke: var(--text); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.mn-srv-graph line { stroke: var(--bad); stroke-width: 1; stroke-dasharray: 3 3; opacity: .7; vector-effect: non-scaling-stroke; }
+.mn-srv .btn { min-height: 36px; width: 36px; padding: 0; }
+.mn-srv form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; flex-basis: 100%; padding: 8px 0 4px; border-top: var(--bw) solid var(--line); font-size: var(--fs-s); }
+.mn-srv form[hidden] { display: none; }
+.mn-srv form label { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; }
+.mn-srv form .input { width: 76px; min-height: 36px; height: 36px; }
+.mn-srv form .btn { width: auto; padding: 0 12px; }
+
 /* Spalten */
 .mn-cockpit { display: grid; grid-template-columns: minmax(340px, .8fr) minmax(0, 1.2fr) minmax(380px, .9fr); gap: 16px; align-items: stretch; }
 .mn-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; container-type: inline-size; }
@@ -706,6 +726,117 @@ export async function mount(root, api) {
     });
     return { button: visible, info };
   }
+  // ---------- Serverleistung ----------
+  // Server-FPS aus der Telemetrie des Spiels, Einstufung und Warnung rechnet der PC (serverPerf.ts).
+  function serverBar() {
+    const LEVELS = { good: 'gut', fair: 'mäßig', bad: 'schlecht' };
+    const GAPS = {
+      controls: 'Kein Wert: Die Server-FPS kommen über Controls. Controls unter Einstellungen → Allgemein einschalten.',
+      connection: 'Kein Wert: keine Verbindung zur Telemetrie des Spiels.',
+      notInGame: 'Kein Wert: gerade nicht im Spiel.',
+      offline: 'Kein Wert: keine Verbindung zum PC.',
+      frozen: 'Kein Wert: Das Spiel sendet seit einigen Sekunden dasselbe Bild.',
+      debug: 'Kein Wert: Im Spiel „Game Telemetry Debug Info“ auf Yes stellen (Optionen, Comms, FOIP, VR & Head Tracking).',
+      server: 'Der Server hat noch keine Werte gemeldet.',
+    };
+    const POINTS = 60; // Messungen in einer Minute (SERVER_HISTORY in serverPerf.ts)
+    const svgNode = (tag, attrs) => {
+      const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+      return n;
+    };
+    const line = svgNode('path', {});
+    const limit = svgNode('line', { x1: 0, x2: POINTS - 1 });
+    const graph = svgNode('svg', { class: 'mn-srv-graph', viewBox: `0 0 ${POINTS - 1} 28`, preserveAspectRatio: 'none', role: 'img' });
+    graph.append(limit, line);
+    const fps = el('span', { class: 'mn-srv-fps' });
+    const level = el('span', { class: 'mn-srv-level' });
+    const text = el('span', { class: 'mn-srv-text' });
+    // Vorgelesen wird nur, wenn eine Warnung kommt oder geht, nicht jede Zahl
+    const said = el('span', { class: 'sr-only', role: 'status' });
+
+    const limitInput = (label) => el('input', { class: 'input', type: 'number', min: 1, max: 60, step: 1, required: true, 'aria-label': label });
+    const good = limitInput('Gut ab, Server-FPS');
+    const bad = limitInput('Schlecht unter, Server-FPS');
+    const overlay = el('input', { type: 'checkbox' });
+    const message = el('span', { class: 'mn-dim', role: 'status' });
+    const form = el(
+      'form',
+      { hidden: true, onsubmit: (e) => { e.preventDefault(); void save(); } },
+      el('label', {}, 'Gut ab', good, 'FPS'),
+      el('label', {}, 'Schlecht unter', bad, 'FPS'),
+      el('label', {}, overlay, 'Im Overlay warnen'),
+      button('Speichern', { iconName: 'save', type: 'submit' }),
+      message,
+    );
+    const toggle = button('Grenzen einstellen', { iconName: 'wrench', iconOnly: true, onclick: () => {
+      form.hidden = !form.hidden;
+      toggle.setAttribute('aria-expanded', String(!form.hidden));
+      message.textContent = '';
+      if (!form.hidden) fill();
+    } });
+    toggle.setAttribute('aria-expanded', 'false');
+    const bar = el('section', { class: 'mn-srv', 'aria-label': 'Serverleistung', hidden: true }, el('span', { class: 'mn-srv-name' }, 'Server'), fps, level, graph, text, toggle, form, said);
+
+    let state = null;
+    let receivedAt = 0;
+    const fill = () => {
+      good.value = state.settings.good;
+      bad.value = state.settings.bad;
+      overlay.checked = state.settings.overlay;
+    };
+    function render(next) {
+      const warned = state?.warning ?? false;
+      state = next;
+      receivedAt = Date.now();
+      const known = state.fps !== null;
+      bar.hidden = false;
+      bar.dataset.level = state.level ?? 'none';
+      bar.classList.toggle('is-warning', state.warning);
+      fps.hidden = level.hidden = !known;
+      fps.textContent = known ? `${Math.round(state.fps)} FPS` : '';
+      level.textContent = LEVELS[state.level] ?? '';
+      text.textContent = known ? (state.warning ? 'Server langsam: Der Laser kann verzögert reagieren.' : '') : GAPS[state.gap] ?? 'Kein Wert.';
+      if (state.warning !== warned) said.textContent = state.warning ? 'Warnung: Server langsam' : known ? 'Server wieder besser' : '';
+
+      const values = state.history.filter((v) => v !== null);
+      graph.style.display = values.length > 1 ? '' : 'none';
+      const top = Math.max(30, ...values);
+      const y = (v) => (26 - (v / top) * 24).toFixed(1);
+      const start = POINTS - state.history.length;
+      let pen = 'M';
+      line.setAttribute('d', state.history.map((v, i) => {
+        if (v === null) { pen = 'M'; return ''; }
+        const point = `${pen}${start + i} ${y(v)}`;
+        pen = 'L';
+        return point;
+      }).join(''));
+      for (const k of ['y1', 'y2']) limit.setAttribute(k, y(state.settings.bad));
+      if (values.length) graph.setAttribute('aria-label', `Server-FPS der letzten Minute: ${Math.round(Math.min(...values))} bis ${Math.round(Math.max(...values))}`);
+    }
+    async function save() {
+      try {
+        const saved = await api.post('/api/mining/server-perf', { good: good.valueAsNumber, bad: bad.valueAsNumber, overlay: overlay.checked });
+        render(saved);
+        message.textContent = saved.notSaved ?? 'Gespeichert.';
+      } catch (err) {
+        message.textContent = err.message;
+      }
+    }
+    const load = () => api.get('/api/mining/server-perf').then(render).catch(() => {});
+    void load();
+    api.on('server-perf', render);
+    // Mit Messwert meldet sich der PC jede Sekunde. Bleibt das aus, keine alte Zahl stehen lassen und neu nachfragen
+    const watch = setInterval(() => {
+      if (!state) { void load(); return; }
+      if (state.fps !== null && Date.now() - receivedAt > 5000) {
+        render({ ...state, fps: null, level: null, warning: false, gap: 'offline' });
+      }
+      if (state.gap === 'offline') void load();
+    }, 2500);
+    return { bar, stop: () => clearInterval(watch) };
+  }
+
   // ---------- Radar-Signatur deuten ----------
   // Zahl vom Radar eingeben -> mögliche Vorkommen (Erz x Steine, Bodenfelder, Wracks). Rechnet der PC.
   function signaturePanel() {
@@ -1015,7 +1146,8 @@ export async function mount(root, api) {
   const radar = signaturePanel();
   radarCol.append(radar.panel);
   resultCol.append(radar.mini, resultPanel);
-  root.append(head, cockpit, resultBar, spoken, editorBackdrop, editorPanel);
+  const server = serverBar();
+  root.append(head, server.bar, cockpit, resultBar, spoken, editorBackdrop, editorPanel);
   applyTab();
 
   loadoutSelect.addEventListener('change', async () => {
@@ -2054,7 +2186,7 @@ export async function mount(root, api) {
     renderEditor();
     editorPanel.hidden = false;
     editorBackdrop.hidden = false;
-    for (const n of [head, cockpit, resultBar]) n.inert = true;
+    for (const n of [head, server.bar, cockpit, resultBar]) n.inert = true;
     editorPanel.scrollTop = 0;
     editorPanel.querySelector('input')?.focus({ preventScroll: true });
   }
@@ -2062,7 +2194,7 @@ export async function mount(root, api) {
   function closeEditor() {
     editorPanel.hidden = true;
     editorBackdrop.hidden = true;
-    for (const n of [head, cockpit, resultBar]) n.inert = false;
+    for (const n of [head, server.bar, cockpit, resultBar]) n.inert = false;
     editButton.focus({ preventScroll: true });
   }
 
@@ -2244,6 +2376,7 @@ export async function mount(root, api) {
   run();
 
   return () => {
+    server.stop();
     clearInterval(liveClock);
     clearInterval(scanWatchTimer);
     api.send('scan-watch', { on: false });

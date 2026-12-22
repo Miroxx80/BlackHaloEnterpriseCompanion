@@ -3,11 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { FastifyReply } from 'fastify';
 import {
+  CONTROLS_TELEMETRY_SERVICE,
   DEV_DEFAULTS,
   DEV_SETTINGS_SERVICE,
   SAMPLE_STORES_SERVICE,
   SCREEN_CAPTURE_SERVICE,
   type BhModule,
+  type ControlsTelemetryService,
   type DevSettings,
   type DevSettingsService,
   type SampleStore,
@@ -30,6 +32,7 @@ import { loadTagFont } from './ocr/tagfont.js';
 import { DEFAULT_LIVE_PACING, DEFAULT_SCAN_PACING, FrameRate, isLiveMode, liveInterval, livePause, scanPause, ScanScheduler, SharedCpu, type LiveMode, type ScanOutcome, type ScanPhase, type ScanReadResult, type ScanWhy } from './livePacing.js';
 import { ChangeDetector } from './panelChange.js';
 import { LiveScanVoter } from './liveScan.js';
+import { DEFAULT_SERVER_PERF, parseServerPerfSettings, SERVER_FPS_RANGE, ServerPerf } from './serverPerf.js';
 import { PROSPECTOR_1080 } from './ocr/layout.js';
 import { loadWin32 } from '../controls/input/win32.js';
 import sharp from 'sharp';
@@ -1559,8 +1562,65 @@ const mod: BhModule = {
     // das genau das letzte Bild. Bei 3–4 Bildern/s würde eine einzelne verpasste Lesung die Beschriftung kurz
     // ausblenden (Flackern); deshalb zählen Lesungen bis OVERLAY_GRACE_MS vor dem letzten Bild (1–2 Bilder).
     const OVERLAY_GRACE_MS = 600;
+    // ---------- Serverleistung ----------
+    // Server-FPS aus der Telemetrie von Controls, rein lesend (Regeln: serverPerf.ts). Gemessen wird im eigenen
+    // Sekundentakt statt über onChange: Das meldet jede Änderung (bis 20x pro Sekunde), aber keinen Statuswechsel.
+    const perfFile = join(ctx.dataDir, 'server-perf.json');
+    let perfSettings = { ...DEFAULT_SERVER_PERF };
+    try {
+      if (existsSync(perfFile)) {
+        const saved = parseServerPerfSettings(JSON.parse(readFileSync(perfFile, 'utf8')));
+        if (saved) perfSettings = saved;
+        else ctx.log.warn('Einstellung Serverleistung ungültig, Standardwerte gelten.');
+      }
+    } catch (err) {
+      ctx.log.warn(`Einstellung Serverleistung nicht lesbar: ${(err as Error).message}`);
+    }
+    const serverPerf = new ServerPerf(perfSettings);
+    let lastPerf = '';
+    const notifyPerf = () => {
+      const state = serverPerf.state();
+      const key = JSON.stringify(state);
+      // Mit Messwert jede Sekunde senden, auch unverändert: Daran merkt die Seite, dass die Verbindung noch steht
+      if (key === lastPerf && state.fps === null) return;
+      lastPerf = key;
+      ctx.ws.broadcast('server-perf', state);
+    };
+    const perfClock = setInterval(() => {
+      // Jedes Mal neu holen: Controls kann aus sein oder erst später starten
+      serverPerf.sample(ctx.services.get<ControlsTelemetryService>(CONTROLS_TELEMETRY_SERVICE)?.get(), performance.now());
+      notifyPerf();
+      notifyOverlay();
+    }, 1000);
+    perfClock.unref();
+
+    /** GET /api/mining/server-perf: Server-FPS, Einstufung, Verlauf und Grenzen. */
+    ctx.http.get('/server-perf', async () => serverPerf.state());
+
+    /** POST /api/mining/server-perf { good, bad, overlay }: Grenzen und Overlay-Warnung (alle Geräte, am PC gespeichert). */
+    ctx.http.post('/server-perf', async (req, reply) => {
+      const next = parseServerPerfSettings(req.body);
+      if (!next) {
+        return reply.code(400).send({ error: `Beide Grenzen zwischen ${SERVER_FPS_RANGE[0]} und ${SERVER_FPS_RANGE[1]} FPS, „schlecht“ kleiner als „gut“.` });
+      }
+      // Nicht gespeichert: gilt bis zum Neustart, die Antwort sagt es (notSaved)
+      let notSaved: string | undefined;
+      try {
+        writeFileSync(perfFile, JSON.stringify(next));
+      } catch (err) {
+        ctx.log.warn(`Einstellung Serverleistung nicht gespeichert: ${(err as Error).message}`);
+        notSaved = 'Einstellung nicht gespeichert, sie gilt nur bis zum Neustart.';
+      }
+      serverPerf.setSettings(next, performance.now());
+      notifyPerf();
+      notifyOverlay();
+      return notSaved ? { ...serverPerf.state(), notSaved } : serverPerf.state();
+    });
+
     const overlayState = () => ({
       ...overlayPrefs,
+      /** Eine Zeile oben im Bild, null = nichts. */
+      serverWarning: serverPerf.overlayLine(),
       contacts: tracker
         .contacts(liveClock())
         .filter((c) => live.on && c.lastSeen >= live.frameAt - OVERLAY_GRACE_MS && liveClock() - c.lastSeen < 3000)
@@ -1578,6 +1638,7 @@ const mod: BhModule = {
       if (liveTimer) clearTimeout(liveTimer);
       liveTimer = null;
       clearInterval(overlayClock);
+      clearInterval(perfClock);
     };
     let lastOverlay = '';
     notifyOverlay = () => {
