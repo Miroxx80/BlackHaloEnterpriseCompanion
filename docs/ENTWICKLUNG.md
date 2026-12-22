@@ -174,7 +174,7 @@ Datenordner (`data/` bzw. `%APPDATA%\BlackHalo\data\`, je Modul `data/<id>/`):
 | `controls/layout-live.json`, `layout-ptu.json` | Controls-Layout „Standard“ je Profil (mit `.bak`, dazu `.v1` und `.kaputt`, siehe [Layout](#layout-layoutts-layoutstorets)) |
 | `controls/presets-live/<id>.json`, `presets-ptu/<id>.json` | eigene Controls-Layouts je Profil, mit Namen (Sicherungen wie oben, siehe [Mehrere Layouts](#mehrere-layouts-presetstorets)) |
 | `controls/proto/`, `controls/fieldmap.json` | eigene Schema-Dateien, nur als Überschreibung für neuere Patches (sonst gilt die mitgelieferte offizielle Proto), eigene Fieldmap (optional) |
-| `mining/loadouts.json`, `scan.json`, `ocr-engine.json`, `signature-location.json`, `scan-live.json` | Loadouts, aktueller Scan, gewählte Texterkennung, Ort fürs Live-Lesen, Leistung fürs Live lesen des Scans (`{ mode }`) |
+| `mining/loadouts.json`, `scan.json`, `ocr-engine.json`, `signature-location.json`, `scan-live.json` | Loadouts, aktueller Scan, gewählte Texterkennung, Ort fürs Live-Lesen (`{ location, auto }`), Leistung fürs Live lesen des Scans (`{ mode }`) |
 | `mining/ocr-samples/` (`confirmed/`, `witness/`), `signature-samples/`, `signature-frames/`, `signature-frames-dense/` | Dev-Beispiele (nur mit Dev-Modul und Schalter) |
 | `dev/settings.json` | Dev-Schalter |
 

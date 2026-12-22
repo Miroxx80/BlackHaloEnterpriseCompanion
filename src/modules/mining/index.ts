@@ -32,6 +32,7 @@ import { loadTagFont } from './ocr/tagfont.js';
 import { DEFAULT_LIVE_PACING, DEFAULT_SCAN_PACING, FrameRate, isLiveMode, liveInterval, livePause, scanPause, ScanScheduler, SharedCpu, type LiveMode, type ScanOutcome, type ScanPhase, type ScanReadResult, type ScanWhy } from './livePacing.js';
 import { ChangeDetector } from './panelChange.js';
 import { LiveScanVoter } from './liveScan.js';
+import { AutoPlace } from './autoPlace.js';
 import { DEFAULT_SERVER_PERF, parseServerPerfSettings, SERVER_FPS_RANGE, ServerPerf } from './serverPerf.js';
 import { PROSPECTOR_1080 } from './ocr/layout.js';
 import { loadWin32 } from '../controls/input/win32.js';
@@ -780,16 +781,24 @@ const mod: BhModule = {
     // Ort fürs Live-Lesen (für alle Geräte gleich, bleibt nach Neustart): Deutungen, die dort nicht vorkommen, fallen weg
     const locationFile = join(ctx.dataDir, 'signature-location.json');
     const validLocation = (v: unknown): v is string => typeof v === 'string' && data.signatures.locations.some((l) => l.id === v);
-    let liveLocation: string | undefined;
+    /** Wahl von Hand. Mit Automatik gilt sie nur, solange die keinen eindeutigen Ort hat. */
+    let manualLocation: string | undefined;
+    let autoLocation = true;
+    const autoPlace = new AutoPlace(data.signatures.locations);
+    const autoId = () => (autoLocation ? autoPlace.place : null);
+    /** Der Ort, der gerade gilt. */
+    const liveLocation = () => autoId() ?? manualLocation;
     /** Wurde der Ort je gewählt? (Sonst übernimmt der PC beim ersten Mal den eines Geräts.) */
     let locationChosen = existsSync(locationFile);
     try {
-      const saved = locationChosen ? JSON.parse(readFileSync(locationFile, 'utf8')).location : undefined;
-      if (validLocation(saved)) liveLocation = saved;
+      const saved = locationChosen ? JSON.parse(readFileSync(locationFile, 'utf8')) : undefined;
+      if (validLocation(saved?.location)) manualLocation = saved.location;
+      if (saved) locationChosen = typeof saved.location === 'string';
+      if (saved?.auto === false) autoLocation = false;
     } catch (err) {
       ctx.log.warn(`Ort fürs Live-Lesen nicht lesbar: ${(err as Error).message}`);
     }
-    const summarize = (value: number) => summarizeSignature(value, data, liveLocation);
+    const summarize = (value: number) => summarizeSignature(value, data, liveLocation());
     /**
      * Kontakt fürs Anzeigen (Liste, Handy; das Overlay macht daraus mit overlayLabel eine Zeile): jede Alternative mit
      * ihrer Deutung (Wert: summarizeSignature, kurz "2× Beryl"; Klasse: kiloClass je nach Ort, ohne Zahl). Bestätigt mit
@@ -798,7 +807,7 @@ const mod: BhModule = {
     const present = (c: LiveContact) => {
       const alternatives = c.alternatives.map((a) => {
         if (a.value === null) {
-          const k = kiloClass(data, liveLocation);
+          const k = kiloClass(data, liveLocation());
           return { ...a, kind: 'class' as const, label: k.label, note: k.note };
         }
         const m = summarize(a.value);
@@ -821,8 +830,10 @@ const mod: BhModule = {
       note: live.note,
       fps: Math.round(frameRate.fps(liveClock()) * 10) / 10,
       capture: Boolean(screen),
-      // null: noch nie gewählt; '': bewusst "Ort: egal"
-      location: locationChosen ? (liveLocation ?? '') : null,
+      // Ort, der gilt. null: noch nie gewählt; '': bewusst "Ort: egal"
+      location: autoId() ?? (locationChosen ? (manualLocation ?? '') : null),
+      /** Automatik: an/aus, erkannter Ort (Mining-ID, nie der Standort aus dem Spiel selbst) oder Grund, warum keiner. */
+      auto: { on: autoLocation, place: autoPlace.place, gap: autoPlace.gap },
       /** Name der Texterkennung, die liest (wie OcrResult.engine). */
       engine: activeReader().name,
       contacts: tracker.contacts(liveClock()).map(present),
@@ -841,6 +852,14 @@ const mod: BhModule = {
       lastBroadcastAt = now;
       ctx.ws.broadcast('signatures', state);
     };
+    const placeClock = setInterval(() => {
+      // Jedes Mal neu holen: Controls kann aus sein oder erst später starten. Den Standort nie loggen oder weitergeben.
+      const telemetry = ctx.services.get<ControlsTelemetryService>(CONTROLS_TELEMETRY_SERVICE);
+      if (!autoPlace.sample(telemetry?.get(), telemetry?.location() ?? null) || !autoLocation) return;
+      broadcastLive(true);
+      notifyOverlay();
+    }, 1000);
+    placeClock.unref();
     /** Bild des Suchbands plus JSON (id-band.png, id<jsonSuffix>) in dir aufheben, höchstens max Bilder. */
     const keepBand = (dir: string, max: number, jsonSuffix: string, what: string) => (png: Buffer, info: unknown) => {
       try {
@@ -1053,24 +1072,29 @@ const mod: BhModule = {
     ctx.http.get('/signature/live', async () => liveState());
 
     /**
-     * POST /api/mining/signature/live { on?: true|false, location?: "<Ort-ID>"|"" }: Live-Lesen ein/aus und Ort für die
-     * Deutung (für alle Geräte; "" = Ort egal).
+     * POST /api/mining/signature/live { on?: true|false, location?: "<Ort-ID>"|"", auto?: true|false }: Live-Lesen
+     * ein/aus und Ort für die Deutung (für alle Geräte; "" = Ort egal). Eine Wahl von Hand geht immer vor: Hat die
+     * Automatik gerade einen Ort, schaltet location sie aus. Sonst bleibt sie an und die Wahl gilt, bis sie einen findet.
      */
     ctx.http.post('/signature/live', async (req, reply) => {
-      const body = (req.body ?? {}) as { on?: unknown; location?: unknown };
+      const body = (req.body ?? {}) as { on?: unknown; location?: unknown; auto?: unknown };
       const hasOn = 'on' in body;
       const hasLocation = 'location' in body;
-      if (!hasOn && !hasLocation) return reply.code(400).send({ error: 'on: true oder false, oder location' });
+      const hasAuto = 'auto' in body;
+      if (!hasOn && !hasLocation && !hasAuto) return reply.code(400).send({ error: 'on: true oder false, location oder auto' });
+      if (hasAuto && typeof body.auto !== 'boolean') return reply.code(400).send({ error: 'auto: true oder false' });
       if (hasOn && typeof body.on !== 'boolean') return reply.code(400).send({ error: 'on: true oder false' });
       if (hasLocation && body.location !== '' && !validLocation(body.location)) return reply.code(400).send({ error: 'Unbekannter Ort' });
       if (body.on === true && !screen) return reply.code(501).send({ error: 'Live-Lesen geht nur, wenn Black Halo als Desktop-App läuft.' });
-      if (hasLocation) {
-        const next = body.location === '' ? undefined : (body.location as string);
-        if (next !== liveLocation || !locationChosen) {
-          liveLocation = next;
-          locationChosen = true;
+      if (hasLocation || hasAuto) {
+        const next = !hasLocation ? manualLocation : body.location === '' ? undefined : (body.location as string);
+        const nextAuto = hasAuto ? (body.auto as boolean) : autoLocation && autoPlace.place === null;
+        if (next !== manualLocation || (hasLocation && !locationChosen) || nextAuto !== autoLocation) {
+          manualLocation = next;
+          if (hasLocation) locationChosen = true;
+          autoLocation = nextAuto;
           try {
-            writeFileSync(locationFile, JSON.stringify({ location: liveLocation ?? '' }));
+            writeFileSync(locationFile, JSON.stringify({ ...(locationChosen ? { location: manualLocation ?? '' } : {}), auto: autoLocation }));
           } catch (err) {
             ctx.log.warn(`Ort fürs Live-Lesen nicht gespeichert: ${(err as Error).message}`);
           }
@@ -1639,6 +1663,7 @@ const mod: BhModule = {
       liveTimer = null;
       clearInterval(overlayClock);
       clearInterval(perfClock);
+      clearInterval(placeClock);
     };
     let lastOverlay = '';
     notifyOverlay = () => {

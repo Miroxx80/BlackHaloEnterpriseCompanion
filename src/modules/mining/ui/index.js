@@ -51,6 +51,7 @@ const STYLE = `
 .mn-editor .fields { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
 .mn-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .mn-dim { margin: 0; font-size: var(--fs-s); color: var(--text-dim); }
+.mn-auto-place { display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: var(--fs-s); }
 .mn-msg:empty { display: none; }
 .mn-msg { margin: 0; font-size: var(--fs-s); color: var(--bad); }
 .mn-empty { margin: 0; padding: 18px; color: var(--text-dim); }
@@ -892,15 +893,58 @@ export async function mount(root, api) {
     place.addEventListener('change', () => {
       storage.save(SIG_LOCATION_KEY, place.value);
       schedule();
+      placeBusyUntil = 0;
+      shownAuto = false;
       // Gilt auch fürs Live-Lesen und das Overlay (für alle Geräte gleich)
-      api.post('/api/mining/signature/live', { location: place.value }).then((s) => { liveState = s; renderLive(); }).catch((err) => { liveStatus.textContent = err.message; });
+      sendPlace({ location: place.value });
     });
+    const sendPlace = (body) => api.post('/api/mining/signature/live', body).then((s) => { liveState = s; syncPlace(s); renderLive(); }).catch((err) => {
+      renderAuto(liveState);
+      liveStatus.textContent = err.message;
+    });
+    // Automatik: Der PC setzt den Ort aus dem Standort im Spiel, wenn er eindeutig ist (autoPlace.ts)
+    const auto = el('input', { type: 'checkbox', onchange: () => sendPlace({ auto: auto.checked }) });
+    const autoText = el('p', { class: 'mn-dim', role: 'status' });
+    const AUTO_GAPS = {
+      controls: 'Automatik braucht Controls mit Telemetrie. Es gilt deine Wahl.',
+      connection: 'Automatik wartet auf Daten vom Spiel. Es gilt deine Wahl.',
+      unclear: 'Automatik: Ort nicht eindeutig (z. B. im Gürtel). Es gilt deine Wahl.',
+    };
+    const renderAuto = (s) => {
+      if (!s?.auto) return;
+      auto.checked = s.auto.on;
+      const name = sig.locations.find((l) => l.id === s.auto.place)?.name;
+      const text = !s.auto.on ? '' : name ? `Automatisch erkannt: ${name}` : AUTO_GAPS[s.auto.gap] ?? '';
+      if (autoText.textContent !== text) autoText.textContent = text;
+    };
+    // Während hier gewählt wird, die Auswahl nicht unter dem Finger ändern. Danach nachholen: Der Ort kann automatisch wechseln
+    const PLACE_BUSY_MS = 8000;
+    let placeBusyUntil = 0;
+    let placeRetry = null;
+    let shownAuto = false;
+    for (const type of ['pointerdown', 'keydown']) place.addEventListener(type, () => { placeBusyUntil = Date.now() + PLACE_BUSY_MS; });
     /** Ort vom PC übernehmen (anderes Gerät hat ihn geändert), solange hier nicht gerade gewählt wird. */
     const syncPlace = (s) => {
-      if (!s || typeof s.location !== 'string' || s.location === place.value || document.activeElement === place) return;
-      if (s.location && !sig.locations.some((l) => l.id === s.location)) return;
-      place.value = s.location;
-      storage.save(SIG_LOCATION_KEY, place.value);
+      renderAuto(s);
+      if (!s) return;
+      const automatic = Boolean(s.auto?.on && s.auto.place);
+      // Nie von Hand gewählt (null): Ein automatischer Ort, der wegfällt, darf nicht stehen bleiben
+      const next = s.location ?? (shownAuto ? '' : place.value);
+      if (next === place.value) {
+        shownAuto = automatic;
+        return;
+      }
+      const wait = placeBusyUntil - Date.now();
+      if (wait > 0) {
+        clearTimeout(placeRetry);
+        placeRetry = setTimeout(() => syncPlace(liveState), wait);
+        return;
+      }
+      if (next && !sig.locations.some((l) => l.id === next)) return;
+      place.value = next;
+      shownAuto = automatic;
+      // Im Browser nur die Wahl von Hand merken
+      if (!automatic) storage.save(SIG_LOCATION_KEY, place.value);
       if (input.value.trim()) schedule();
     };
     // Live: Zahlen vom Bildschirm (Desktop-App liest das Band um das Fadenkreuz); Tippen übernimmt den Wert oben
@@ -1087,8 +1131,8 @@ export async function mount(root, api) {
     api.get('/api/mining/signature/live').then((s) => {
       liveState = s;
       // Erster Start mit Ort nur auf diesem Gerät (ältere Version): an den PC geben, sonst den des PCs übernehmen
-      if (s.location === null && place.value) api.post('/api/mining/signature/live', { location: place.value }).then((n) => { liveState = n; renderLive(); }).catch(() => {});
-      else syncPlace(s);
+      if (s.location === null && place.value) api.post('/api/mining/signature/live', { location: place.value }).then((n) => { liveState = n; syncPlace(n); renderLive(); }).catch(() => {});
+      syncPlace(s);
       renderLive();
     }).catch(() => {});
     api.on('signatures', (s) => { liveState = s; syncPlace(s); renderLive(); });
@@ -1135,6 +1179,8 @@ export async function mount(root, api) {
         liveList,
         liveHint,
         el('div', { class: 'fields' }, el('label', { class: 'field' }, el('span', { class: 'field-label' }, 'Signatur'), input), el('label', { class: 'field' }, el('span', { class: 'field-label' }, 'Ort', el('small', {}, 'optional')), place)),
+        el('label', { class: 'mn-auto-place' }, auto, 'Ort automatisch erkennen'),
+        autoText,
         out,
         table,
       ),
