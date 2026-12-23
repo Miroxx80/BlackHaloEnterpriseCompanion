@@ -4,7 +4,7 @@ Details zur Bedienung. Kurzüberblick und Installation: [README](../README.md).
 
 ## Tablet oder Handy verbinden
 
-Im Fenster auf „Verbinden“ (oder Tray, „Gerät verbinden“) und den QR-Code mit dem Handy scannen. Das Gerät muss im selben WLAN sein wie der PC. Fragt die Windows-Firewall nach Netzwerkzugriff, für **private Netzwerke** erlauben.
+Im Fenster unten links auf das Handy-Symbol über „Verbunden“ klicken (oder Tray, „Gerät verbinden“) und den QR-Code mit dem Handy scannen. Am Handy sitzt das Symbol rechts in der unteren Leiste. Das Gerät muss im selben WLAN sein wie der PC. Fragt die Windows-Firewall nach Netzwerkzugriff, für **private Netzwerke** erlauben.
 
 Einstellungen, Zugangsschlüssel und Loadouts liegen unter `%APPDATA%\BlackHalo` (Ordner öffnen über das Tray-Menü) und bleiben bei Updates und beim Deinstallieren erhalten. Eigene Einstellungen gehören in `%APPDATA%\BlackHalo\config\local.json` (alle Schlüssel und die Dateien im Datenordner: [Entwicklung, Config und Datenordner](ENTWICKLUNG.md#config-umgebungsvariablen-datenordner)).
 
@@ -320,6 +320,14 @@ Controls besteht jetzt nur noch aus dem Deck (mit Telemetrie). Die freie Layout-
 - **Alte freie Layouts** (zum Beispiel „Tablet quer“) werden nicht mehr angezeigt. Ihre Dateien im Ordner `%APPDATA%\BlackHalo\data\controls\` bleiben unverändert liegen, das Tool ändert und löscht sie nicht.
 - **Gibt es noch kein Deck,** legt das Tool beim ersten Start von Controls eines aus der Vorlage an.
 
+### Nach dem Update auf 0.4.2
+
+Zwei Reiter sind neu, drei Dinge sind umgezogen. Einstellungen, Decks und Loadouts bleiben, wie sie sind.
+
+- **Neu im Menü:** „Mining Location“ und „Blueprints“. Wer sie nicht braucht, schaltet sie unter „Einstellungen“ → „Allgemein“ aus.
+- **Status und Updates** stehen jetzt in den Einstellungen ganz oben.
+- **Verbinden und Einstellungen** öffnest du über die Symbole unten links über „Verbunden“.
+
 ### Tasten, Treiber und Sperren
 
 - **Tastennamen:** eine Taste oder Kombination mit `+`, höchstens 4 Tasten. Namen wie in Star Citizens Keybinds (US-Layout): `a`–`z`, `0`–`9`, `f1`–`f24`, `lalt`/`ralt`, `lctrl`/`rctrl`, `lshift`/`rshift`, `space`, `enter`, `tab`, `escape`, `up`/`down`/`left`/`right`, `np_0`–`np_9`, `np_add` usw. (vollständige Liste in `src/modules/controls/input/keys.ts`). Kurzformen: `alt`, `ctrl`/`strg`, `shift`, `esc`.
@@ -485,11 +493,37 @@ Der Aaron Halo ist der Asteroidengürtel in Stanton (rund 19,7 bis 21,3 Gm vom S
 - Im Spiel bestätigt (4.10): MIC-L1 Shallow Frontier Station -> Hurston, Abbruch bei 13,2 Gm, sehr dichter Bereich.
 - Daten: Positionen aus den Spieldaten 4.10.3, Bänder aus der Vermessung von CaptSheppard / Cornerstone (Alpha 3.16.1). Unter 5.0 können die Werte abweichen, darauf weist die Seite hin.
 
+## Mining Location
+
+Zeigt, welches Material es an welchem Ort gibt. Oben wechselst du zwischen zwei Ansichten:
+
+- **Orte:** je Ort alle Brocken nach Mining-Art (Schiff, Hand, Fahrzeug) mit Häufigkeit und Radar-Signatur. Antippen zeigt, was im Brocken steckt.
+- **Materialien:** je Material die besten Fundorte zuerst. Ein Klick auf den Ort zeigt alles, was es dort gibt.
+
+Filtern geht nach System, Mining-Art, Material und mit der Suche. Was die Prozentwerte bedeuten, steht unten auf der Seite. Der Stand ist 5.0.0: Die Zahlen stammen aus den Spieldaten 4.10.3 und sind am 23.12.2026 mit StarHead abgeglichen (geändert hat sich nur Euterpe). Nyx I, die QV Breaker Stations und die Hathor-Höhlen sind von [StarHead](https://star-head.de/database/mining/locations/) übernommen (Stand 23.12.2026). Nach einem Patch können die Werte abweichen.
+
+## Blueprints
+
+Alle Baupläne mit Materialien, Bauzeit und den Aufträgen, die sie bringen. Filtern geht nach Kategorie, Material und mit der Suche; je nach Kategorie kommen Art, Größe, Güte, Klasse, Gewicht und Hersteller dazu.
+
+Ein Klick auf einen Bauplan öffnet den **Kalkulator**:
+
+- **Materialqualität** (0 bis 1000) je Material einstellen, oder über die Knöpfe oben für alle auf einmal. Daneben steht sofort, wie sich die Werte ändern (grün besser, rot schlechter).
+- **Ergebnis** zeigt Grundwert und fertigen Wert. Steht dort „–“, ist der Grundwert in den Spieldaten nicht eindeutig, dann gibt es nur die Änderung in Prozent. Wirken mehrere Materialien auf denselben Wert, multipliziert das Tool ihre Faktoren; ob das Spiel genauso rechnet, ist noch nicht geprüft.
+- **Bedarf** rechnet Material und Bauzeit für die gewünschte Anzahl aus und zeigt, was beim Zerlegen zurückkommt.
+- Ein Klick auf ein Material öffnet die Fundorte in „Mining Location“.
+
+Unter **Aufträge** stehen die Missionen, die den Bauplan bringen können, mit System, Ruf und Chance. Die Chance ist gleichmäßig auf alle Baupläne der Belohnungsliste verteilt.
+
+Der Stand ist 5.0.0 mit 1.721 Bauplänen: 1.634 aus den Spieldaten 4.10.3 und 87 ergänzte. Abgeglichen am 23.12.2026 mit [sc-craft.tools](https://sc-craft.tools/), [StarHead](https://star-head.de/database/crafting/) und dem [Citizen Starter Guide](https://citizen-starter-guide.com/star-citizen-blueprint-finder/): Rezepte, Bauzeiten, Qualitätswirkung, Grundwerte und Aufträge. Nicht veröffentlichte Aufträge aus den Spieldaten sind ausgeblendet. Bei Bauplänen mit ganz neuen Materialien fehlt die Rückgabe beim Zerlegen.
+
 ## Einstellungen: Profil LIVE/PTU
 
-Unter „Einstellungen“ wählst du das Profil: **LIVE** für das normale Spiel oder **PTU** für Testversionen. Beide sind für Star Citizen 5.0 und können dasselbe (nur StarStrings gibt es allein für LIVE). Jedes Profil hat eigene Controls-Layouts und eigene Einstellungen für Sprachpaket, Treiber und Telemetrie. Welches läuft, zeigt der Kasten „LIVE 5.0“ bzw. „PTU 5.0“ oben in der Seitenleiste. Die Zahl ist die Spielversion; die Spieldaten für Mining und Sprunghilfen sind noch die von 4.10.3. Beim Wechsel startet das Tool kurz neu, die Seite verbindet sich danach von selbst wieder.
+Die Einstellungen öffnest du über das **Zahnrad** unten in der Seitenleiste, neben dem Handy-Symbol (am Handy rechts in der unteren Leiste). Dort wählst du das Profil: **LIVE** für das normale Spiel oder **PTU** für Testversionen. Beide sind für Star Citizen 5.0 und können dasselbe (nur StarStrings gibt es allein für LIVE). Jedes Profil hat eigene Controls-Layouts und eigene Einstellungen für Sprachpaket, Treiber und Telemetrie. Welches läuft, zeigt der Kasten „LIVE 5.0“ bzw. „PTU 5.0“ oben in der Seitenleiste. Die Zahl ist die Spielversion; die Spieldaten für Mining und Sprunghilfen sind noch die von 4.10.3. Beim Wechsel startet das Tool kurz neu, die Seite verbindet sich danach von selbst wieder.
 
-Unter **Allgemein** stehen Optionen, die für beide Profile gleich gelten: ein Schalter **An/Aus je Modul** (Controls, Mining, Sprunghilfen, Verbinden, Status, Dev). Ein ausgeschaltetes Modul wird gar nicht geladen und steht nicht im Menü. Standard: alle an, außer **Controls** (steuert das Spiel, erst bewusst einschalten) und **Dev** (siehe Abschnitt Menü „Dev“). Die Einstellungen selbst lassen sich nicht abschalten, sonst käme man nicht mehr an die Schalter (auch `modules.settings.enabled` in `local.json` wird ignoriert). „Verbinden“ aus: neue Geräte lassen sich nicht koppeln, gekoppelte bleiben verbunden. „Status“ aus: kein Hinweis auf neue Versionen. Steht `modules.<id>.enabled` für ein Modul in `local.json`, ist sein Schalter hier gesperrt („festgelegt in local.json“). Nur `true` oder `false` zählen; ein anderer Wert (z. B. `"false"` in Anführungszeichen, `0`, `null`) wird mit Warnung im Log ignoriert, dann gilt der Schalter hier.
+Ganz oben steht der Abschnitt **Status**: Version und Updates, Angaben zum Rechner (Laufzeit, verbundene Geräte, Tablet-URL) und der Zustand der Module. Ein Klick auf die Kopfzeile klappt ihn ein. Einen eigenen Menüpunkt „Status“ gibt es nicht mehr.
+
+Unter **Allgemein** stehen Optionen, die für beide Profile gleich gelten: ein Schalter **An/Aus je Modul** (Controls, Mining, Mining Location, Blueprints, Sprunghilfen, Verbinden, Status, Dev). Ein ausgeschaltetes Modul wird gar nicht geladen und steht nicht im Menü. Standard: alle an, außer **Controls** (steuert das Spiel, erst bewusst einschalten) und **Dev** (siehe Abschnitt Menü „Dev“). Die Einstellungen selbst lassen sich nicht abschalten, sonst käme man nicht mehr an die Schalter (auch `modules.settings.enabled` in `local.json` wird ignoriert). „Verbinden“ aus: das Handy-Symbol fehlt, neue Geräte lassen sich nicht koppeln, gekoppelte bleiben verbunden. „Status“ aus: der Abschnitt oben fehlt, kein Hinweis auf neue Versionen. Steht `modules.<id>.enabled` für ein Modul in `local.json`, ist sein Schalter hier gesperrt („festgelegt in local.json“). Nur `true` oder `false` zählen; ein anderer Wert (z. B. `"false"` in Anführungszeichen, `0`, `null`) wird mit Warnung im Log ignoriert, dann gilt der Schalter hier.
 
 **Experimentelle Funktionen** (unter Allgemein, unter den Modul-Schaltern, Standard **aus**): schaltet neue Funktionen frei, die noch getestet werden. So können mehr Leute sie ausprobieren, ohne dass es dafür eine eigene Version braucht. Welche Funktionen der Schalter gerade freischaltet, steht direkt darunter. **Zurzeit ist die Liste leer**, der Schalter bewirkt also nichts. Experimentelle Funktionen können sich von Version zu Version ändern oder wieder verschwinden; was man damit anlegt, ist nicht garantiert. Der Schalter gilt für alle Profile und wirkt **sofort auf allen verbundenen Geräten**, ohne Neustart. Mit `"experimental": { "enabled": true }` (oder `false`) in `local.json` ist er festgelegt und hier gesperrt („festgelegt in local.json“); ein anderer Wert als `true`/`false` wird mit Warnung im Log ignoriert.
 

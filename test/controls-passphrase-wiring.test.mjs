@@ -259,6 +259,8 @@ test('Telemetrie aus, Treiber game-action: Einstellungen werden angenommen, Befe
             driver: 'game-action',
             telemetry: { source: 'off', grpc: { port: game.port, passphraseSet: grpc.passphrase !== null, passphraseAuto: grpc.passphraseAuto, gameDir: grpc.gameDir } },
           });
+          // Dieser Lauf startet noch mit Telemetrie. Erst ihren Aufruf abwarten, sonst trifft er nach dem Leeren ein
+          await until(() => game.calls.some((c) => c.method === 'TelemetryStream'));
         });
         game.calls.length = 0;
         // Nach dem Neustart gelten die gespeicherten Werte

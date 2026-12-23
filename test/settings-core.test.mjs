@@ -18,7 +18,7 @@ const seed = (obj) => {
 };
 
 // Allgemeine Modul-Schalter (außer Controls), wie sie im Standard bei den Modulen ankommen
-const SWITCHES = (over = {}) => ({ mining: { enabled: true }, navigation: { enabled: true }, pairing: { enabled: true }, status: { enabled: true }, dev: { enabled: false }, ...over });
+const SWITCHES = (over = {}) => ({ mining: { enabled: true }, 'mining-location': { enabled: true }, blueprints: { enabled: true }, navigation: { enabled: true }, pairing: { enabled: true }, status: { enabled: true }, dev: { enabled: false }, ...over });
 // Standardwerte von Controls, für LIVE und PTU gleich
 const GRPC = (over = {}) => ({ port: 2942, passphraseAuto: true, ...over });
 const CONTROLS = (over = {}) => ({ enabled: false, driver: 'game-action', telemetry: { source: 'grpc', grpc: GRPC() }, ...over });
@@ -29,7 +29,7 @@ test('Standard ohne Datei: live, Controls und Dev aus, übrige Module an, nichts
   assert.deepEqual(service.get(), { profile: 'live', label: 'LIVE', dataVersion: '5.0', languagePack: 'standard' });
   assert.deepEqual(moduleLayer(), DEFAULT_MODULES);
   const general = service.profiles().general.modules;
-  assert.deepEqual(Object.keys(general), ['controls', 'mining', 'navigation', 'pairing', 'status', 'dev'], 'jedes Modul außer den Einstellungen');
+  assert.deepEqual(Object.keys(general), ['controls', 'mining', 'mining-location', 'blueprints', 'navigation', 'pairing', 'status', 'dev'], 'jedes Modul außer den Einstellungen');
   assert.deepEqual(general.controls, { label: 'Controls', enabled: false, enabledSource: 'settings' });
   assert.deepEqual(general.navigation, { label: 'Sprunghilfen', enabled: true, enabledSource: 'settings' });
   assert.equal(existsSync(file), false);

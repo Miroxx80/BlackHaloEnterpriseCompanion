@@ -268,7 +268,7 @@ test('local.json-Schalter auf der Seite als gesperrt gemeldet', async () => {
     const view = await (await send(app, 'GET', '')).json();
     assert.deepEqual(view.general.modules.controls, { label: 'Controls', enabled: true, enabledSource: 'local' });
     assert.deepEqual(view.general.modules.dev, { label: 'Dev', enabled: false, enabledSource: 'settings' });
-    assert.deepEqual(Object.keys(view.general.modules), ['controls', 'mining', 'navigation', 'pairing', 'status', 'dev']);
+    assert.deepEqual(Object.keys(view.general.modules), ['controls', 'mining', 'mining-location', 'blueprints', 'navigation', 'pairing', 'status', 'dev']);
     assert.equal('enabled' in view.profiles[0].modules.controls, false, 'nicht mehr je Profil');
   });
 });
@@ -292,18 +292,18 @@ test('Dev-Modul: local.json gewinnt und wird als gesperrt gemeldet', async () =>
 
 test('alle Module aus: nur die Einstellungen laufen, ausgeschaltete Module ohne API und Oberfläche', async () => {
   const dataRoot = newRoot();
-  const off = Object.fromEntries(['controls', 'mining', 'navigation', 'pairing', 'status', 'dev'].map((id) => [id, { enabled: false }]));
+  const off = Object.fromEntries(['controls', 'mining', 'mining-location', 'blueprints', 'navigation', 'pairing', 'status', 'dev'].map((id) => [id, { enabled: false }]));
   writeSettings(dataRoot, { version: 2, activeProfile: 'live', general: { modules: off } });
   await withApp(opts(dataRoot), async (app) => {
     const mods = await modules(app);
     assert.deepEqual(Object.fromEntries(mods.modules.map((m) => [m.id, m.state])), {
-      controls: 'disabled', dev: 'disabled', mining: 'disabled', navigation: 'disabled', pairing: 'disabled', settings: 'running', status: 'disabled',
+      blueprints: 'disabled', controls: 'disabled', dev: 'disabled', mining: 'disabled', 'mining-location': 'disabled', navigation: 'disabled', pairing: 'disabled', settings: 'running', status: 'disabled',
     });
     const base = `http://127.0.0.1:${app.port}`;
-    for (const p of ['/api/mining/ocr', '/api/navigation/data', '/api/pairing', '/api/status', '/api/dev', '/api/controls/layout']) {
+    for (const p of ['/api/mining/ocr', '/api/mining-location/data', '/api/blueprints/data', '/api/navigation/data', '/api/pairing', '/api/status', '/api/dev', '/api/controls/layout']) {
       assert.equal((await fetch(base + p)).status, 404, p);
     }
-    for (const id of ['controls', 'mining', 'navigation', 'pairing', 'status', 'dev']) {
+    for (const id of ['controls', 'mining', 'mining-location', 'blueprints', 'navigation', 'pairing', 'status', 'dev']) {
       assert.equal((await fetch(`${base}/modules/${id}/index.js`)).status, 404, id);
     }
     assert.equal((await fetch(`${base}/modules/settings/index.js`)).status, 200);
@@ -511,7 +511,7 @@ test('Seite: Port, Passphrase, Auto-Lesen und Spielordner bei Telemetrie gRPC od
         p.modules.controls.telemetry.source = source;
       }
       const root = el('main');
-      const unmount = mount(root, { get: async () => view, on() {} });
+      const unmount = mount(root, { get: async (path) => (path === '/api/modules' ? { modules: [] } : view), on() {}, onConnect() {} });
       await new Promise((r) => setImmediate(r));
       const nodes = walk(root);
       const labels = nodes.map((n) => n?.attrs?.['aria-label']);

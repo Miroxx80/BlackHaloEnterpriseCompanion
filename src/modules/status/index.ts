@@ -6,7 +6,8 @@ const startedAt = Date.now();
 
 /**
  * Referenzmodul: zeigt, wie ein Modul REST-Routen und UI mitbringt.
- * Läuft in beiden Rollen (Companion und Hub).
+ * Läuft in beiden Rollen (Companion und Hub). Auf dem Companion steht es als Abschnitt in den Einstellungen
+ * (nav.within), im Hub gibt es keine Einstellungen, dort hat es eine eigene Seite.
  */
 const mod: BhModule = {
   manifest: {
@@ -14,7 +15,7 @@ const mod: BhModule = {
     name: 'Status',
     version: '0.1.0',
     roles: ['companion', 'hub'],
-    nav: { label: 'Status', icon: 'status', description: 'System' },
+    nav: { label: 'Status', icon: 'status', description: 'System', within: 'settings' },
     ui: true,
   },
 

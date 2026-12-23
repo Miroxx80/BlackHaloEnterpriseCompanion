@@ -6,6 +6,8 @@
 const LOCK_AFTER_MS = 600;
 /** Ein so lange gehaltener Zeiger ohne Loslassen gilt als verloren (kein Klick mehr zu erwarten). */
 const LOCK_STALE_MS = 15000;
+/** Als Objekt, nicht als true: Node entfernt einen mit true angemeldeten Listener nicht wieder (Browser schon). */
+const CAPTURE = { capture: true };
 
 /** Sperre für Finger und Mausknöpfe, die beim Bearbeiten aufgesetzt wurden. release() beim Ende des Bearbeitens aufrufen. */
 export function createPressLock({ isEditing, target = window, now = () => performance.now() }) {
@@ -18,9 +20,9 @@ export function createPressLock({ isEditing, target = window, now = () => perfor
   const onLockUp = (e) => {
     if (lockedPointers.delete(e.pointerId)) lockUntil = now() + LOCK_AFTER_MS;
   };
-  target.addEventListener('pointerdown', onLockDown, true);
-  target.addEventListener('pointerup', onLockUp, true);
-  target.addEventListener('pointercancel', onLockUp, true);
+  target.addEventListener('pointerdown', onLockDown, CAPTURE);
+  target.addEventListener('pointerup', onLockUp, CAPTURE);
+  target.addEventListener('pointercancel', onLockUp, CAPTURE);
 
   return {
     locked() {
@@ -33,9 +35,9 @@ export function createPressLock({ isEditing, target = window, now = () => perfor
       lockUntil = Math.max(lockUntil, now() + ms);
     },
     destroy() {
-      target.removeEventListener('pointerdown', onLockDown, true);
-      target.removeEventListener('pointerup', onLockUp, true);
-      target.removeEventListener('pointercancel', onLockUp, true);
+      target.removeEventListener('pointerdown', onLockDown, CAPTURE);
+      target.removeEventListener('pointerup', onLockUp, CAPTURE);
+      target.removeEventListener('pointercancel', onLockUp, CAPTURE);
     },
   };
 }

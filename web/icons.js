@@ -8,9 +8,12 @@ const ICONS = {
   // Navigation
   controls: '<path d="M6 3v6M6 13v8M4 9h4v4H4zM12 3v10M12 17v4M10 13h4v4h-4zM18 3v2M18 9v12M16 5h4v4h-4z"/>',
   mining: '<path d="M4 20 16.5 7.5"/><path d="M9.5 3.5Q19 4 20.5 14.5"/>',
+  location: '<path d="M12 21.5 5.5 12.5V5.5L8.5 2.5h7l3 3v7z"/><path d="M10 7h4v4h-4z"/>',
+  blueprint: '<path d="M3 4h18v16H3z"/><path d="M7 16V9l5 3.5L17 9v7M7 16h10"/>',
   pairing: '<path d="M3 8h9v13H3zM6.5 18h2"/><path d="M15 2.5a6.5 6.5 0 0 1 6.5 6.5M15 6a3 3 0 0 1 3 3"/>',
   status: '<path d="M2 12h4l3-7 6 14 3-7h4"/>',
-  settings: '<path d="M3 7h10M17 7h4M3 17h4M11 17h10"/><path d="M13 4h4v6h-4zM7 14h4v6H7z"/>',
+  // Zahnrad ("gear" ist das Fahrwerk)
+  settings: '<path d="M10.3 5.0L10.5 2.1L13.5 2.1L13.7 5.0L15.8 5.9L17.9 4.0L20.0 6.1L18.1 8.2L19.0 10.3L21.9 10.5L21.9 13.5L19.0 13.7L18.1 15.8L20.0 17.9L17.9 20.0L15.8 18.1L13.7 19.0L13.5 21.9L10.5 21.9L10.3 19.0L8.2 18.1L6.1 20.0L4.0 17.9L5.9 15.8L5.0 13.7L2.1 13.5L2.1 10.5L5.0 10.3L5.9 8.2L4.0 6.1L6.1 4.0L8.2 5.9z"/><path d="M8.8 12a3.2 3.2 0 1 0 6.4 0a3.2 3.2 0 1 0-6.4 0z"/>',
   module: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',
 
   // Allgemein

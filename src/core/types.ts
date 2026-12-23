@@ -11,7 +11,7 @@ export interface Logger {
   error(msg: string, ...args: unknown[]): void;
 }
 
-export interface ModuleNav { label: string; icon?: string; description?: string; order?: number }
+export interface ModuleNav { label: string; icon?: string; description?: string; order?: number; within?: string; place?: 'nav' | 'corner' }
 
 export interface ModuleManifest {
   /** Eindeutige ID. Muss dem Ordnernamen entsprechen. */
@@ -26,6 +26,9 @@ export interface ModuleManifest {
    * Eintrag in der Navigation. Ohne nav taucht das Modul dort nicht auf.
    * icon: Name aus web/icons.js (z. B. "mining"), description: Unterzeile im Seitenkopf.
    * order: Position in der Navigation (kleiner = weiter oben, Standard 0; gleiche Werte nach ID).
+   * within: ID eines Moduls, das dieses auf seiner Seite zeigt. Läuft es, entfällt der eigene Eintrag und die Adresse
+   * #<id> führt dorthin; sonst (z. B. im Hub) bleibt der eigene Eintrag.
+   * place: 'corner' = nur als Symbol unten rechts über der Verbindungsanzeige (Handy: rechts in der unteren Leiste) statt im Menü.
    * Ausgeschaltete Module (enabled: false) zeigt die Navigation nicht.
    */
   nav?: ModuleNav;
@@ -219,7 +222,7 @@ export interface ProfileSettings {
  * Module, die sich unter Einstellungen -> "Allgemein" ein- und ausschalten lassen (Reihenfolge = Anzeige). Das Modul
  * "settings" fehlt absichtlich: Ohne die Einstellungen ließe sich nichts mehr einschalten.
  */
-export const SWITCHABLE_MODULES = ['controls', 'mining', 'navigation', 'pairing', 'status', 'dev'] as const;
+export const SWITCHABLE_MODULES = ['controls', 'mining', 'mining-location', 'blueprints', 'navigation', 'pairing', 'status', 'dev'] as const;
 export type SwitchableModuleId = (typeof SWITCHABLE_MODULES)[number];
 /** Allgemeine Einstellungen, unabhängig vom Profil. */
 export interface GeneralSettings {

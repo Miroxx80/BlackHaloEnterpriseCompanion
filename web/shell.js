@@ -48,7 +48,7 @@ async function request(method, path, body, rawType) {
   });
   if (res.status === 401) {
     throw Object.assign(
-      new Error('Zugangsschlüssel fehlt oder ist falsch. Bitte am PC unter „Verbinden“ den QR-Code neu scannen.'),
+      new Error('Zugangsschlüssel fehlt oder ist falsch. Bitte am PC auf das Handy-Symbol klicken („Verbinden“) und den QR-Code neu scannen.'),
       { auth: true },
     );
   }
@@ -176,7 +176,7 @@ function connect() {
   };
 }
 
-/** Hinweis unten in der Seitenleiste, wenn eine neue Version bereitsteht (Link zur Status-Seite). */
+/** Hinweis unten in der Seitenleiste, wenn eine neue Version bereitsteht (Link zum Status, auf dem Companion oben in den Einstellungen). */
 function showUpdateBadge(u) {
   const foot = document.getElementById('rail-foot');
   foot.querySelector('.upd-badge')?.remove();
@@ -201,6 +201,16 @@ function createApi(entry, meta) {
     patch,
     del,
     postRaw,
+    /**
+     * API eines anderen Moduls, um dessen Inhalt hier einzubetten (nav.within). release() löst seine Anmeldungen,
+     * spätestens geschieht das beim Verlassen dieser Seite.
+     */
+    embed(id) {
+      const inner = { id, subs: [], beforeLeave: null };
+      const release = () => inner.subs.splice(0).forEach((off) => off());
+      subs.push(release);
+      return { api: createApi(inner, metaById.get(id)), release };
+    },
     /** Aktives Profil ({ profile, label, dataVersion, ... }) oder null (Hub). */
     profile: () => profile,
     /** Ruft fn bei jeder Änderung des Profils auf. Wird beim Verlassen des Moduls automatisch entfernt. */
@@ -250,10 +260,14 @@ function createApi(entry, meta) {
 
 // ---- Navigation ----
 const nav = document.getElementById('nav');
+const corner = document.getElementById('corner'); // Symbole über der Verbindungsanzeige (Handy: rechts in der unteren Leiste)
+const navLinks = () => document.querySelectorAll('a.nav-item, a.corner-btn');
 const view = document.getElementById('view');
 let current = null; // { id, cleanup, subs, beforeLeave }
 let navKey = '';
+let navIds = []; // alle erreichbaren Module, zuerst die im Menü
 let metaById = new Map();
+let hostOf = new Map(); // eingebettetes Modul -> Modul, auf dessen Seite es steht (nav.within)
 
 let generation = 0; // jeder show()-Aufruf bekommt eine Nummer; nur der neueste darf die Ansicht ändern
 
@@ -269,7 +283,7 @@ async function show(id) {
   }
   if (stale()) return;
 
-  for (const a of nav.querySelectorAll('a.nav-item')) {
+  for (const a of navLinks()) {
     if (a.dataset.id === id) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
@@ -312,19 +326,35 @@ async function show(id) {
 function buildNav(modules) {
   // Reihenfolge: nav.order (Standard 0), sonst wie vom Server (nach ID); z. B. "Dev" ganz unten.
   // Nur laufende Module: Ausgeschaltete (Einstellungen -> Allgemein) erscheinen gar nicht.
-  const items = modules
-    .filter((m) => m.state === 'running' && m.ui && m.nav)
+  const shown = modules.filter((m) => m.state === 'running' && m.ui && m.nav);
+  // Auch für ausgeschaltete Module: #status führt dann trotzdem zu den Einstellungen (dort steht der Schalter)
+  hostOf = new Map(modules.filter((m) => shown.some((h) => h.id === m.nav?.within)).map((m) => [m.id, m.nav.within]));
+  const items = shown
+    .filter((m) => !hostOf.has(m.id))
     .map((m, i) => ({ m, i }))
     .sort((a, b) => (a.m.nav.order ?? 0) - (b.m.nav.order ?? 0) || a.i - b.i)
     .map(({ m }) => m);
+  const inMenu = items.filter((m) => m.nav.place !== 'corner');
+  const inCorner = items.filter((m) => m.nav.place === 'corner');
   const key = items.map((m) => m.id).join(',');
   if (key === navKey) return; // nichts geändert (z. B. nach Reconnect)
   navKey = key;
-  metaById = new Map(
-    items.map((m, i) => [m.id, { index: String(i + 1).padStart(2, '0'), label: m.nav.label, description: m.nav.description ?? m.name }]),
-  );
-  for (const a of nav.querySelectorAll('a.nav-item')) a.remove();
-  for (const m of items) {
+  const metaOf = (m, index) => [m.id, { index, label: m.nav.label, description: m.nav.description ?? m.name }];
+  metaById = new Map([...inMenu.map((m, i) => metaOf(m, String(i + 1).padStart(2, '0'))), ...inCorner.map((m) => metaOf(m, null))]);
+  navIds = [...inMenu, ...inCorner].map((m) => m.id);
+  for (const a of navLinks()) a.remove();
+  for (const m of inCorner) {
+    const a = document.createElement('a');
+    a.className = 'corner-btn';
+    a.dataset.id = m.id;
+    a.href = `#${m.id}`;
+    a.title = m.nav.label;
+    a.setAttribute('aria-label', m.nav.label);
+    if (m.id === current?.id) a.setAttribute('aria-current', 'page');
+    a.append(icon(m.nav.icon ?? 'module'));
+    corner.append(a);
+  }
+  for (const m of inMenu) {
     const meta = metaById.get(m.id);
     const a = document.createElement('a');
     a.className = 'nav-item';
@@ -342,12 +372,11 @@ function buildNav(modules) {
   route();
 }
 
-const navIds = () => [...nav.querySelectorAll('a.nav-item')].map((a) => a.dataset.id);
 /** Modul zur Adresse, ohne passendes das erste. */
 function wantedId() {
-  const wanted = location.hash.slice(1);
-  const ids = navIds();
-  return ids.includes(wanted) ? wanted : ids[0] || null;
+  const hash = location.hash.slice(1);
+  const wanted = hostOf.get(hash) ?? hash;
+  return navIds.includes(wanted) ? wanted : navIds[0] || null;
 }
 
 let asking = null; // AbortController, solange ein Modul vor dem Verlassen nachfragt
@@ -355,7 +384,7 @@ let asking = null; // AbortController, solange ein Modul vor dem Verlassen nachf
 async function route() {
   const from = current;
   // Nichts zu fragen: Die Adresse zeigt (wieder) hierher, oder das Modul ist abgeschaltet
-  const settled = () => from.id === wantedId() || !navIds().includes(from.id);
+  const settled = () => from.id === wantedId() || !navIds.includes(from.id);
   if (asking) {
     if (settled()) asking.abort();
     return; // gefragt wird nur einmal, danach gilt die dann aktuelle Adresse

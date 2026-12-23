@@ -15,7 +15,11 @@ function fmtUptime(sec) {
   return h > 0 ? `${h} h ${min % 60} min` : `${min} min`;
 }
 
-export function mount(root, api) {
+/**
+ * Inhalt ohne Rahmen: für die eigene Seite (mount, im Hub) und den Abschnitt in den Einstellungen.
+ * api muss das API des Moduls "status" sein (WebSocket-Namensraum). stop() beendet die Abfrage.
+ */
+export function createStatus(api) {
   const serverChip = el('span', { 'aria-live': 'polite' });
   const info = el('dl', { class: 'kv' });
   const mods = el('ul', { class: 'mods' });
@@ -60,17 +64,6 @@ export function mount(root, api) {
   };
   api.get('/api/status/update').then((s) => { upd = s; renderUpdate(); }).catch(() => {});
   api.on('update', (s) => { upd = s; renderUpdate(); });
-
-  root.replaceChildren(
-    pageHead(api, { title: 'Status', meta: [serverChip] }),
-    panel({ idx: 'UPD', title: 'Version & Updates', id: 'status-h-upd', cls: 'upd' }, updBody),
-    el(
-      'div',
-      { class: 'two-col' },
-      panel({ idx: 'SYS', title: 'Rechner', id: 'status-h-sys' }, info),
-      panel({ idx: 'MOD', title: 'Module', id: 'status-h-mods' }, mods),
-    ),
-  );
 
   function row(key, value, mono = false) {
     info.append(el('dt', {}, key), el('dd', { class: mono ? 'mono' : null }, value));
@@ -120,8 +113,24 @@ export function mount(root, api) {
 
   refresh();
   const timer = setInterval(refresh, 5000);
-  return () => {
+  const stop = () => {
     disposed = true;
     clearInterval(timer);
   };
+  return { serverChip, updBody, info, mods, stop };
+}
+
+export function mount(root, api) {
+  const s = createStatus(api);
+  root.replaceChildren(
+    pageHead(api, { title: 'Status', meta: [s.serverChip] }),
+    panel({ idx: 'UPD', title: 'Version & Updates', id: 'status-h-upd', cls: 'upd' }, s.updBody),
+    el(
+      'div',
+      { class: 'two-col' },
+      panel({ idx: 'SYS', title: 'Rechner', id: 'status-h-sys' }, s.info),
+      panel({ idx: 'MOD', title: 'Module', id: 'status-h-mods' }, s.mods),
+    ),
+  );
+  return s.stop;
 }

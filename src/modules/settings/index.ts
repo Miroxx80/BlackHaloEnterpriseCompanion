@@ -20,7 +20,7 @@ const mod: BhModule = {
     name: 'Einstellungen',
     version: '0.3.0',
     roles: ['companion'],
-    nav: { label: 'Einstellungen', icon: 'settings', description: 'Profil und Optionen', order: 90 },
+    nav: { label: 'Einstellungen', icon: 'settings', description: 'Status, Profil und Optionen', order: 90, place: 'corner' },
     ui: true,
   },
 

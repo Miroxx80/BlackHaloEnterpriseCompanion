@@ -47,7 +47,8 @@ export function hintChip(text) {
  */
 export function pageHead(api, { title, eyebrow, meta = [], actions = [] } = {}) {
   const m = api?.meta ?? {};
-  const line = eyebrow ?? `Modul ${m.index ?? ''}${m.description ? ' / ' + m.description : ''}`;
+  // Ohne Nummer (Symbol statt Menüpunkt, nav.place) nur die Beschreibung
+  const line = eyebrow ?? [m.index ? `Modul ${m.index}` : null, m.description].filter(Boolean).join(' / ');
   const id = `h-${api?.moduleId ?? 'page'}`;
   return el(
     'div',
