@@ -121,6 +121,13 @@ button, input, select { font: inherit; color: inherit; }
 .nav-item[aria-current="page"] .nav-idx { color: var(--on-amber); opacity: .7; }
 .nav-item[aria-current="page"]:focus-visible { clip-path: none; outline-color: var(--text); }
 
+/* Symbole ohne Menüpunkt (nav.place 'corner'), rechts über der Verbindungsanzeige */
+.corner { display: flex; justify-content: flex-end; gap: 8px; padding: 0 12px; }
+.corner:empty { display: none; }
+.corner-btn { display: grid; place-items: center; width: 48px; height: 48px; flex: none; background: var(--bg); border: var(--bw) solid var(--line); border-radius: var(--r-1); color: var(--text-dim); transition: background .15s var(--ease), color .15s var(--ease); }
+.corner-btn:hover { background: var(--s2); border-color: var(--line-strong); color: var(--text); }
+.corner-btn[aria-current="page"] { background: var(--amber); border-color: var(--amber); color: var(--on-amber); }
+
 .conn {
   display: flex; align-items: center; gap: 12px;
   margin: 12px; padding: 12px 14px;
@@ -903,6 +910,9 @@ body.offline .look-sample:nth-child(2) { display: none; }
   .nav { padding: 12px 8px; gap: 4px; }
   .nav-item { flex-direction: column; justify-content: center; gap: 4px; min-height: 68px; padding: 6px 4px; font-size: 11px; letter-spacing: .06em; }
   .conn { justify-content: center; margin: 8px; padding: 14px; }
+  .corner { justify-content: center; gap: 4px; padding: 0 8px; }
+  .corner-btn { width: 36px; height: 44px; }
+  .corner-btn .ic { width: 22px; height: 22px; }
   main { padding: 24px 20px 40px; }
   .two-col { grid-template-columns: minmax(0, 1fr); }
 }
@@ -927,13 +937,18 @@ body.offline .look-sample:nth-child(2) { display: none; }
   body.offline .pill { color: var(--bad); }
 
   .rail {
-    position: fixed; z-index: 30; inset: auto 0 0 0; height: auto;
+    position: fixed; z-index: 30; inset: auto 0 0 0; height: auto; flex-direction: row;
     border-right: 0; border-top: var(--bw) solid var(--line);
     padding-bottom: env(safe-area-inset-bottom);
     background: var(--s1);
   }
   .rail > .brand, .rail > .hazard-strip, .rail > .conn, .rail > .rail-foot, .rail > .profile-chip { display: none; }
-  .nav { flex-direction: row; padding: 0; gap: 0; }
+  .nav { flex-direction: row; min-width: 0; padding: 0; gap: 0; }
+  .corner { gap: 0; padding: 0; border-left: var(--bw) solid var(--line); }
+  .corner-btn { position: relative; width: 52px; height: auto; min-height: var(--tabbar-h); background: transparent; border: 0; border-radius: 0; }
+  .corner-btn .ic { width: 24px; height: 24px; }
+  .corner-btn[aria-current="page"] { background: transparent; color: var(--amber); }
+  .corner-btn[aria-current="page"]::before { content: ""; position: absolute; top: -1px; left: 18%; right: 18%; height: 3px; background: var(--amber); }
   .nav-item { flex: 1 1 0; min-width: 0; min-height: var(--tabbar-h); padding: 8px 2px 6px; gap: 5px; font-size: 11px; letter-spacing: .05em; border-radius: 0; }
   .nav-item > span:not(.nav-idx) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .nav-item[aria-current="page"] { background: transparent; color: var(--amber); clip-path: none; }
@@ -995,6 +1010,7 @@ body.offline .look-sample:nth-child(2) { display: none; }
 
 /* Handy quer: Die Leiste lässt der Fläche den Platz */
 @media (max-height: 500px) and (min-width: 521px) {
+  .rail { overflow-y: auto; scrollbar-width: none; }
   .editbar { gap: 6px 8px; margin-bottom: 10px; padding: 6px 10px 6px 22px; }
   .editbar > p { flex-basis: 100%; font-size: 13px; line-height: 1.35; }
   .editbar:has(> .editbar-own:not([hidden])) > p { flex-basis: 200px; }

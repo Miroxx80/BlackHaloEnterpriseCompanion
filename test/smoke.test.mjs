@@ -49,7 +49,9 @@ test('echte Module: REST, UI-Dateien und WebSocket', async () => {
   try {
     const mods = await (await fetch(`${base}/api/modules`)).json();
     const states = Object.fromEntries(mods.modules.map((m) => [m.id, m.state]));
-    assert.deepEqual(states, { controls: 'running', dev: 'running', mining: 'running', navigation: 'running', pairing: 'running', settings: 'running', status: 'running' });
+    assert.deepEqual(states, { blueprints: 'running', controls: 'running', dev: 'running', mining: 'running', 'mining-location': 'running', navigation: 'running', pairing: 'running', settings: 'running', status: 'running' });
+    assert.equal(mods.modules.find((m) => m.id === 'status').nav.within, 'settings', 'Status steht in den Einstellungen, nicht in der Navigation');
+    assert.deepEqual(mods.modules.filter((m) => m.nav?.place === 'corner').map((m) => m.id), ['pairing', 'settings'], 'Verbinden und Einstellungen sind Symbole, keine Menüpunkte');
 
     const { layout } = await (await fetch(`${base}/api/controls/layout`)).json();
     assert.deepEqual(layout.items.filter((i) => i.type === 'folder').map((f) => f.id), ['start', 'flight', 'ship', 'power', 'defense']);
@@ -112,7 +114,7 @@ test('Rolle hub lädt Companion-Module nicht', async () => {
   try {
     const mods = await (await fetch(`http://127.0.0.1:${app.port}/api/modules`)).json();
     const states = Object.fromEntries(mods.modules.map((m) => [m.id, m.state]));
-    assert.deepEqual(states, { controls: 'skipped', dev: 'running', mining: 'skipped', navigation: 'skipped', pairing: 'skipped', settings: 'skipped', status: 'running' });
+    assert.deepEqual(states, { blueprints: 'skipped', controls: 'skipped', dev: 'running', mining: 'skipped', 'mining-location': 'skipped', navigation: 'skipped', pairing: 'skipped', settings: 'skipped', status: 'running' });
     assert.equal((await fetch(`http://127.0.0.1:${app.port}/api/controls/layout`)).status, 404);
   } finally {
     await app.stop();

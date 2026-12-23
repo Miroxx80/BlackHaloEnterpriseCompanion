@@ -34,11 +34,11 @@ Bitte vor der Installation lesen, wenn du Controls mit Telemetrie (Star Citizen 
 1. Unter [Releases](https://github.com/Miroxx80/BlackHaloEnterpriseCompanion/releases/latest) `BlackHalo-Setup-x.y.z.exe` herunterladen und ausführen. Admin-Rechte sind nicht nötig.
 2. Windows zeigt beim ersten Mal „Der Computer wurde durch Windows geschützt“, weil der Installer nicht kostenpflichtig signiert ist: **Weitere Informationen**, dann **Trotzdem ausführen**.
 3. Beim ersten Start fragt die Windows-Firewall nach Netzwerkzugriff: für **private Netzwerke** erlauben (nötig für Handy und Tablet).
-4. Handy verbinden: im Fenster auf „Verbinden“ und den QR-Code scannen. Das Handy muss im selben WLAN sein.
+4. Handy verbinden: im Fenster unten links auf das Handy-Symbol über „Verbunden“ klicken und den QR-Code scannen. Das Handy muss im selben WLAN sein.
 
 ## Updates
 
-Das Tool sieht beim Start nach, ob es eine neue Version gibt, und meldet sie unten in der Seitenleiste. Installiert wird mit einem Klick unter „Status“ (geht auch vom Handy) oder im Tray-Menü. Danach startet das Tool neu. Einstellungen und Loadouts unter `%APPDATA%\BlackHalo` bleiben erhalten.
+Das Tool sieht beim Start nach, ob es eine neue Version gibt, und meldet sie unten in der Seitenleiste. Installiert wird mit einem Klick unter „Einstellungen“ im Abschnitt „Status“ (geht auch vom Handy) oder im Tray-Menü. Danach startet das Tool neu. Einstellungen und Loadouts unter `%APPDATA%\BlackHalo` bleiben erhalten.
 
 **Vor dem Update von 0.3.13 oder älter auf 0.4.0:** Tool beenden und den Ordner `%APPDATA%\BlackHalo\data` sichern. 0.3.13 kann Layouts mit den neuen Elementen nicht lesen, ohne Sicherung gibt es also keinen einfachen Weg zurück. Was sich bei Controls ändert: [Anleitung, Nach dem Update auf 0.4.0](docs/ANLEITUNG.md#nach-dem-update-auf-040).
 

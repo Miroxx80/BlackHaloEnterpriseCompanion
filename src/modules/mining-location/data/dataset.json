@@ -1,0 +1,3760 @@
+{
+ "_comment": "Generiert von scripts/mining-location-data.mjs aus scunpacked-data, Orte mit \"extra\" von StarHead. Nicht von Hand ändern.",
+ "build": "4.10.3-LIVE.13165946",
+ "version": "5.0.0",
+ "source": {
+  "repo": "https://github.com/StarCitizenWiki/scunpacked-data.git",
+  "commit": "3cc8072b24df2a2d71eb6207708e2039f909b342"
+ },
+ "extraSource": {
+  "name": "StarHead",
+  "url": "https://star-head.de/database/mining/locations/",
+  "date": "2026-12-23"
+ },
+ "rocks": {
+  "hand:Aphorite": {
+   "name": "Aphorite",
+   "type": "hand",
+   "signature": 3000,
+   "cluster": {
+    "p": 100,
+    "min": 10,
+    "max": 21
+   },
+   "parts": [
+    {
+     "material": "Aphorite",
+     "min": 50,
+     "max": 100,
+     "quality": [
+      201,
+      1000
+     ]
+    }
+   ]
+  },
+  "hand:Carinite": {
+   "name": "Carinite",
+   "type": "hand",
+   "signature": 3000,
+   "parts": [
+    {
+     "material": "Carinite",
+     "min": 50,
+     "max": 100,
+     "quality": [
+      201,
+      1000
+     ]
+    }
+   ]
+  },
+  "hand:Carinite (Pure)": {
+   "name": "Carinite (Pure)",
+   "type": "hand",
+   "signature": 3000,
+   "parts": [
+    {
+     "material": "Carinite (Pure)",
+     "min": 50,
+     "max": 100,
+     "quality": [
+      201,
+      1000
+     ]
+    }
+   ]
+  },
+  "hand:Dolivine": {
+   "name": "Dolivine",
+   "type": "hand",
+   "signature": 3000,
+   "cluster": {
+    "p": 100,
+    "min": 10,
+    "max": 21
+   },
+   "parts": [
+    {
+     "material": "Dolivine",
+     "min": 50,
+     "max": 100,
+     "quality": [
+      201,
+      1000
+     ]
+    }
+   ]
+  },
+  "hand:Hadanite": {
+   "name": "Hadanite",
+   "type": "hand",
+   "signature": 3000,
+   "cluster": {
+    "p": 100,
+    "min": 10,
+    "max": 25
+   },
+   "parts": [
+    {
+     "material": "Hadanite",
+     "min": 50,
+     "max": 100,
+     "quality": [
+      201,
+      1000
+     ]
+    }
+   ]
+  },
+  "hand:Jaclium": {
+   "name": "Jaclium",
+   "type": "hand",
+   "signature": 3000,
+   "parts": [
+    {
+     "material": "Jaclium",
+     "min": 50,
+     "max": 100,
+     "quality": [
+      201,
+      1000
+     ]
+    }
+   ]
+  },
+  "hand:Janalite": {
+   "name": "Janalite",
+   "type": "hand",
+   "signature": 3000,
+   "cluster": {
+    "p": 100,
+    "min": 10,
+    "max": 25
+   },
+   "parts": [
+    {
+     "material": "Janalite",
+     "min": 50,
+     "max": 100,
+     "quality": [
+      201,
+      1000
+     ]
+    }
+   ]
+  },
+  "hand:Sadaryx": {
+   "name": "Sadaryx",
+   "type": "hand",
+   "signature": 3000,
+   "parts": [
+    {
+     "material": "Sadaryx",
+     "min": 50,
+     "max": 100,
+     "quality": [
+      201,
+      1000
+     ]
+    }
+   ]
+  },
+  "hand:Saldynium": {
+   "name": "Saldynium",
+   "type": "hand",
+   "signature": 3000,
+   "parts": [
+    {
+     "material": "Saldynium",
+     "min": 50,
+     "max": 100,
+     "quality": [
+      201,
+      1000
+     ]
+    }
+   ]
+  },
+  "ship:Agricium": {
+   "name": "Agricium",
+   "type": "ship",
+   "rarity": "uncommon",
+   "signature": 3885,
+   "cluster": {
+    "p": 100,
+    "min": 3,
+    "max": 5
+   },
+   "parts": [
+    {
+     "material": "Agricium",
+     "min": 9.7,
+     "max": 15.7,
+     "quality": [
+      501,
+      1000
+     ]
+    },
+    {
+     "material": "Agricium",
+     "min": 24.3,
+     "max": 74.3,
+     "quality": [
+      245,
+      490
+     ]
+    },
+    {
+     "material": "Aslarite",
+     "min": 2,
+     "max": 5,
+     "quality": [
+      395,
+      789
+     ]
+    },
+    {
+     "material": "Titanium",
+     "min": 2,
+     "max": 5,
+     "quality": [
+      395,
+      789
+     ]
+    }
+   ]
+  },
+  "ship:Aluminum": {
+   "name": "Aluminum",
+   "type": "ship",
+   "rarity": "common",
+   "signature": 4285,
+   "cluster": {
+    "p": 100,
+    "min": 4,
+    "max": 6
+   },
+   "parts": [
+    {
+     "material": "Aluminum",
+     "min": 2.82,
+     "max": 6.82,
+     "quality": [
+      501,
+      1000
+     ]
+    },
+    {
+     "material": "Aluminum",
+     "min": 39.18,
+     "max": 83.18,
+     "quality": [
+      245,
+      490
+     ]
+    },
+    {
+     "material": "Corundum",
+     "min": 5,
+     "max": 10,
+     "quality": [
+      395,
+      789
+     ]
+    }
+   ]
+  },
+  "ship:Aslarite": {
+   "name": "Aslarite",
+   "type": "ship",
+   "rarity": "uncommon",
+   "signature": 3840,
+   "cluster": {
+    "p": 100,
+    "min": 3,
+    "max": 5
+   },
+   "parts": [
+    {
+     "material": "Aslarite",
+     "min": 2.82,
+     "max": 6.82,
+     "quality": [
+      501,
+      1000
+     ]
+    },
+    {
+     "material": "Aslarite",
+     "min": 39.18,
+     "max": 83.18,
+     "quality": [
+      245,
+      490
+     ]
+    },
+    {
+     "material": "Agricium",
+     "min": 2,
+     "max": 5,
+     "quality": [
+      395,
+      789
+     ]
+    },
+    {
+     "material": "Titanium",
+     "min": 2,
+     "max": 5,
+     "quality": [
+      395,
+      789
+     ]
+    }
+   ]
+  },
+  "ship:Beryl": {
+   "name": "Beryl",
+   "type": "ship",
+   "rarity": "rare",
+   "signature": 3540,
+   "cluster": {
+    "p": 100,
+    "min": 2,
+    "max": 4
+   },
+   "parts": [
+    {
+     "material": "Beryl",
+     "min": 5.7,
+     "max": 11.7,
+     "quality": [
+      501,
+      1000
+     ]
+    },
+    {
+     "material": "Beryl",
+     "min": 38.3,
+     "max": 88.3,
+     "quality": [
+      245,
+      490
+     ]
+    }
+   ]
+  },
+  "ship:Bexalite": {
+   "name": "Bexalite",
+   "type": "ship",
+   "rarity": "rare",
+   "signature": 3600,
+   "cluster": {
+    "p": 100,
+    "min": 2,
+    "max": 4
+   },
+   "parts": [
+    {
+     "material": "Bexalite",
+     "min": 5.7,
+     "max": 11.7,
+     "quality": [
+      501,
+      1000
+     ]
+    },
+    {
+     "material": "Bexalite",
+     "min": 28.3,
+     "max": 78.3,
+     "quality": [
+      245,
+      490
+     ]
+    },
+    {
+     "material": "Borase",
+     "min": 2,
+     "max": 5,
+     "quality": [
+      395,
+      789
+     ]
+    },
+    {
+     "material": "Gold",
+     "min": 2,
+     "max": 5,
+     "quality": [
+      395,
+      789
+     ]
+    }
+   ]
+  },
+  "ship:Borase": {
+   "name": "Borase",
+   "type": "ship",
+   "rarity": "rare",
+   "signature": 3570,
+   "cluster": {
+    "p": 100,
+    "min": 2,
+    "max": 4
+   },
+   "parts": [
+    {
+     "material": "Borase",
+     "min": 9.7,
+     "max": 15.7,
+     "quality": [
+      501,
+      1000
+     ]
+    },
+    {
+     "material": "Borase",
+     "min": 24.3,
+     "max": 74.3,
+     "quality": [
+      245,
+      490
+     ]
+    },
+    {
+     "material": "Bexalite",
+     "min": 2,
+     "max": 5,
+     "quality": [
+      395,
+      789
+     ]
+    },
+    {
+     "material": "Gold",
+     "min": 2,
+     "max": 5,
+     "quality": [
+      395,
+      789
+     ]
+    }
+   ]
+  },
+  "ship:Copper": {
+   "name": "Copper",
+   "type": "ship",
+   "rarity": "common",
+   "signature": 4240,
+   "cluster": {
+    "p": 100,
+    "min": 4,
+    "max": 6
+   },
+   "parts": [
+    {
+     "material": "Copper",
+     "min": 5.7,
+     "max": 11.7,
+     "quality": [
+      501,
+      1000
+     ]
+    },
+    {
+     "material": "Copper",
+     "min": 28.3,
+     "max": 78.3,
+     "quality": [
+      245,
+      490
+     ]
+    },
+    {
+     "material": "Tin",
+     "min": 5,
+     "max": 10,
+     "quality": [
+      395,
+      789
+     ]
+    }
+   ]
+  },
+  "ship:Corundum": {
+   "name": "Corundum",
+   "type": "ship",
+   "rarity": "common",
+   "signature": 4225,
+   "cluster": {
+    "p": 100,
+    "min": 4,
+    "max": 6
+   },
+   "parts": [
+    {
+     "material": "Corundum",
+     "min": 5.7,
+     "max": 11.7,
+     "quality": [
+      501,
+      1000
+     ]
+    },
+    {
+     "material": "Corundum",
+     "min": 28.3,
+     "max": 78.3,
+     "quality": [
+      501,
+      1000
+     ]
+    },
+    {
+     "material": "Aluminum",
+     "min": 5,
+     "max": 10,
+     "quality": [
+      395,
+      789
+     ]
+    }
+   ]
+  },
+  "ship:Gold": {
+   "name": "Gold",
+   "type": "ship",
+   "rarity": "rare",
+   "signature": 3585,
+   "cluster": {
+    "p": 100,
+    "min": 2,
+    "max": 4
+   },
+   "parts": [
+    {
+     "material": "Gold",
+     "min": 5.7,
+     "max": 11.7,
+     "quality": [
+      501,
+      1000
+     ]
+    },
+    {
+     "material": "Gold",
+     "min": 28.3,
+     "max": 78.3,
+     "quality": [
+      245,
+      490
+     ]
+    },
+    {
+     "material": "Borase",
+     "min": 2,
+     "max": 5,
+     "quality": [
+      395,
+      789
+     ]
+    },
+    {
+     "material": "Bexalite",
+     "min": 2,
+     "max": 5,
+     "quality": [
+      395,
+      789
+     ]
+    }
+   ]
+  },
+  "ship:Hephaestanite": {
+   "name": "Hephaestanite",
+   "type": "ship",
+   "rarity": "common",
+   "signature": 4180,
+   "cluster": {
+    "p": 100,
+    "min": 4,
+    "max": 6
+   },
+   "parts": [
+    {
+     "material": "Hephaestanite",
+     "min": 2.82,
+     "max": 6.82,
+     "quality": [
+      501,
+      1000
+     ]
+    },
+    {
+     "material": "Hephaestanite",
+     "min": 39.18,
+     "max": 83.18,
+     "quality": [
+      245,
+      490
+     ]
+    },
+    {
+     "material": "Quartz",
+     "min": 2,
+     "max": 5,
+     "quality": [
+      395,
+      789
+     ]
+    },
+    {
+     "material": "Silicon",
+     "min": 2,
+     "max": 5,
+     "quality": [
+      395,
+      789
+     ]
+    }
+   ]
+  },
+  "ship:Ice": {
+   "name": "Ice",
+   "type": "ship",
+   "rarity": "common",
+   "signature": 4300,
+   "cluster": {
+    "p": 100,
+    "min": 4,
+    "max": 6
+   },
+   "parts": [
+    {
+     "material": "Ice",
+     "min": 9.7,
+     "max": 15.7,
+     "quality": [
+      501,
+      1000
+     ]
+    },
+    {
+     "material": "Ice",
+     "min": 34.3,
+     "max": 84.3,
+     "quality": [
+      245,
+      490
+     ]
+    }
+   ]
+  },
+  "ship:Iron": {
+   "name": "Iron",
+   "type": "ship",
+   "rarity": "common",
+   "signature": 4270,
+   "cluster": {
+    "p": 100,
+    "min": 4,
+    "max": 6
+   },
+   "parts": [
+    {
+     "material": "Iron",
+     "min": 9.7,
+     "max": 15.7,
+     "quality": [
+      501,
+      1000
+     ]
+    },
+    {
+     "material": "Iron",
+     "min": 34.3,
+     "max": 84.3,
+     "quality": [
+      245,
+      490
+     ]
+    }
+   ]
+  },
+  "ship:Laranite": {
+   "name": "Laranite",
+   "type": "ship",
+   "rarity": "uncommon",
+   "signature": 3825,
+   "cluster": {
+    "p": 100,
+    "min": 3,
+    "max": 5
+   },
+   "parts": [
+    {
+     "material": "Laranite",
+     "min": 5.7,
+     "max": 11.7,
+     "quality": [
+      501,
+      1000
+     ]
+    },
+    {
+     "material": "Laranite",
+     "min": 28.3,
+     "max": 78.3,
+     "quality": [
+      245,
+      490
+     ]
+    },
+    {
+     "material": "Tungsten",
+     "min": 5,
+     "max": 10,
+     "quality": [
+      395,
+      789
+     ]
+    }
+   ]
+  },
+  "ship:Lindinium": {
+   "name": "Lindinium",
+   "type": "ship",
+   "rarity": "epic",
+   "signature": 3400,
+   "cluster": {
+    "p": 40,
+    "min": 2,
+    "max": 3
+   },
+   "parts": [
+    {
+     "material": "Lindinium",
+     "min": 9.7,
+     "max": 15.7,
+     "quality": [
+      501,
+      1000
+     ]
+    },
+    {
+     "material": "Lindinium",
+     "min": 24.3,
+     "max": 74.3,
+     "quality": [
+      245,
+      490
+     ]
+    },
+    {
+     "material": "Tungsten",
+     "min": 5,
+     "max": 10,
+     "quality": [
+      395,
+      789
+     ]
+    }
+   ]
+  },
+  "ship:Ouratite": {
+   "name": "Ouratite",
+   "type": "ship",
+   "rarity": "epic",
+   "signature": 3370,
+   "cluster": {
+    "p": 40,
+    "min": 2,
+    "max": 3
+   },
+   "parts": [
+    {
+     "material": "Ouratite",
+     "min": 2.82,
+     "max": 6.82,
+     "quality": [
+      501,
+      1000
+     ]
+    },
+    {
+     "material": "Ouratite",
+     "min": 39.18,
+     "max": 83.18,
+     "quality": [
+      245,
+      490
+     ]
+    },
+    {
+     "material": "Agricium",
+     "min": 5,
+     "max": 10,
+     "quality": [
+      395,
+      789
+     ]
+    }
+   ]
+  },
+  "ship:Quantainium": {
+   "name": "Quantainium",
+   "type": "ship",
+   "rarity": "legendary",
+   "signature": 3170,
+   "cluster": {
+    "p": 25,
+    "min": 2,
+    "max": 2
+   },
+   "parts": [
+    {
+     "material": "Quantainium",
+     "min": 5.7,
+     "max": 11.7,
+     "quality": [
+      501,
+      1000
+     ]
+    },
+    {
+     "material": "Quantainium",
+     "min": 28.3,
+     "max": 78.3,
+     "quality": [
+      245,
+      490
+     ]
+    },
+    {
+     "material": "Beryl",
+     "min": 5,
+     "max": 10,
+     "quality": [
+      395,
+      789
+     ]
+    }
+   ]
+  },
+  "ship:Quartz": {
+   "name": "Quartz",
+   "type": "ship",
+   "rarity": "common",
+   "signature": 4210,
+   "cluster": {
+    "p": 100,
+    "min": 4,
+    "max": 6
+   },
+   "parts": [
+    {
+     "material": "Quartz",
+     "min": 5.7,
+     "max": 11.7,
+     "quality": [
+      501,
+      1000
+     ]
+    },
+    {
+     "material": "Quartz",
+     "min": 28.3,
+     "max": 78.3,
+     "quality": [
+      245,
+      490
+     ]
+    },
+    {
+     "material": "Hephaestanite",
+     "min": 2,
+     "max": 5,
+     "quality": [
+      395,
+      789
+     ]
+    },
+    {
+     "material": "Silicon",
+     "min": 2,
+     "max": 5,
+     "quality": [
+      395,
+      789
+     ]
+    }
+   ]
+  },
+  "ship:Riccite": {
+   "name": "Riccite",
+   "type": "ship",
+   "rarity": "epic",
+   "signature": 3385,
+   "cluster": {
+    "p": 40,
+    "min": 2,
+    "max": 3
+   },
+   "parts": [
+    {
+     "material": "Riccite",
+     "min": 9.7,
+     "max": 15.7,
+     "quality": [
+      501,
+      1000
+     ]
+    },
+    {
+     "material": "Riccite",
+     "min": 24.3,
+     "max": 74.3,
+     "quality": [
+      245,
+      490
+     ]
+    },
+    {
+     "material": "Laranite",
+     "min": 5,
+     "max": 10,
+     "quality": [
+      395,
+      789
+     ]
+    }
+   ]
+  },
+  "ship:Savrilium": {
+   "name": "Savrilium",
+   "type": "ship",
+   "rarity": "legendary",
+   "signature": 3200,
+   "cluster": {
+    "p": 25,
+    "min": 2,
+    "max": 2
+   },
+   "parts": [
+    {
+     "material": "Savrilium",
+     "min": 9.7,
+     "max": 15.7,
+     "quality": [
+      501,
+      1000
+     ]
+    },
+    {
+     "material": "Savrilium",
+     "min": 24.3,
+     "max": 74.3,
+     "quality": [
+      245,
+      490
+     ]
+    },
+    {
+     "material": "Gold",
+     "min": 5,
+     "max": 10,
+     "quality": [
+      395,
+      789
+     ]
+    }
+   ]
+  },
+  "ship:Silicon": {
+   "name": "Silicon",
+   "type": "ship",
+   "rarity": "common",
+   "signature": 4255,
+   "cluster": {
+    "p": 100,
+    "min": 4,
+    "max": 6
+   },
+   "parts": [
+    {
+     "material": "Silicon",
+     "min": 5.7,
+     "max": 11.7,
+     "quality": [
+      501,
+      1000
+     ]
+    },
+    {
+     "material": "Silicon",
+     "min": 28.3,
+     "max": 78.3,
+     "quality": [
+      245,
+      490
+     ]
+    },
+    {
+     "material": "Hephaestanite",
+     "min": 2,
+     "max": 5,
+     "quality": [
+      395,
+      789
+     ]
+    },
+    {
+     "material": "Hephaestanite",
+     "min": 2,
+     "max": 5,
+     "quality": [
+      395,
+      789
+     ]
+    }
+   ]
+  },
+  "ship:Stileron": {
+   "name": "Stileron",
+   "type": "ship",
+   "rarity": "legendary",
+   "signature": 3185,
+   "cluster": {
+    "p": 25,
+    "min": 2,
+    "max": 2
+   },
+   "parts": [
+    {
+     "material": "Stileron",
+     "min": 9.7,
+     "max": 15.7,
+     "quality": [
+      501,
+      1000
+     ]
+    },
+    {
+     "material": "Stileron",
+     "min": 24.3,
+     "max": 74.3,
+     "quality": [
+      245,
+      490
+     ]
+    },
+    {
+     "material": "Taranite",
+     "min": 5,
+     "max": 10,
+     "quality": [
+      395,
+      789
+     ]
+    }
+   ]
+  },
+  "ship:Taranite": {
+   "name": "Taranite",
+   "type": "ship",
+   "rarity": "rare",
+   "signature": 3555,
+   "cluster": {
+    "p": 100,
+    "min": 2,
+    "max": 4
+   },
+   "parts": [
+    {
+     "material": "Taranite",
+     "min": 5.7,
+     "max": 11.7,
+     "quality": [
+      501,
+      1000
+     ]
+    },
+    {
+     "material": "Taranite",
+     "min": 38.3,
+     "max": 88.3,
+     "quality": [
+      245,
+      490
+     ]
+    }
+   ]
+  },
+  "ship:Tin": {
+   "name": "Tin",
+   "type": "ship",
+   "rarity": "common",
+   "signature": 4195,
+   "cluster": {
+    "p": 100,
+    "min": 4,
+    "max": 6
+   },
+   "parts": [
+    {
+     "material": "Tin",
+     "min": 9.7,
+     "max": 15.7,
+     "quality": [
+      501,
+      1000
+     ]
+    },
+    {
+     "material": "Tin",
+     "min": 24.3,
+     "max": 74.3,
+     "quality": [
+      245,
+      490
+     ]
+    },
+    {
+     "material": "Copper",
+     "min": 5,
+     "max": 10,
+     "quality": [
+      395,
+      789
+     ]
+    }
+   ]
+  },
+  "ship:Titanium": {
+   "name": "Titanium",
+   "type": "ship",
+   "rarity": "uncommon",
+   "signature": 3855,
+   "cluster": {
+    "p": 100,
+    "min": 3,
+    "max": 5
+   },
+   "parts": [
+    {
+     "material": "Titanium",
+     "min": 9.7,
+     "max": 15.7,
+     "quality": [
+      501,
+      1000
+     ]
+    },
+    {
+     "material": "Titanium",
+     "min": 24.3,
+     "max": 74.3,
+     "quality": [
+      245,
+      490
+     ]
+    },
+    {
+     "material": "Agricium",
+     "min": 2,
+     "max": 5,
+     "quality": [
+      395,
+      789
+     ]
+    },
+    {
+     "material": "Aslarite",
+     "min": 2,
+     "max": 5,
+     "quality": [
+      395,
+      789
+     ]
+    }
+   ]
+  },
+  "ship:Torite": {
+   "name": "Torite",
+   "type": "ship",
+   "rarity": "uncommon",
+   "signature": 3900,
+   "cluster": {
+    "p": 100,
+    "min": 3,
+    "max": 5
+   },
+   "parts": [
+    {
+     "material": "Torite",
+     "min": 9.7,
+     "max": 15.7,
+     "quality": [
+      501,
+      1000
+     ]
+    },
+    {
+     "material": "Torite",
+     "min": 34.3,
+     "max": 84.3,
+     "quality": [
+      245,
+      490
+     ]
+    }
+   ]
+  },
+  "ship:Tungsten": {
+   "name": "Tungsten",
+   "type": "ship",
+   "rarity": "uncommon",
+   "signature": 3870,
+   "cluster": {
+    "p": 100,
+    "min": 3,
+    "max": 5
+   },
+   "parts": [
+    {
+     "material": "Tungsten",
+     "min": 9.7,
+     "max": 15.7,
+     "quality": [
+      501,
+      1000
+     ]
+    },
+    {
+     "material": "Tungsten",
+     "min": 24.3,
+     "max": 74.3,
+     "quality": [
+      245,
+      490
+     ]
+    },
+    {
+     "material": "Laranite",
+     "min": 5,
+     "max": 10,
+     "quality": [
+      395,
+      789
+     ]
+    }
+   ]
+  },
+  "vehicle:Beradom": {
+   "name": "Beradom",
+   "type": "vehicle",
+   "signature": 4000,
+   "cluster": {
+    "p": 100,
+    "min": 10,
+    "max": 21
+   },
+   "parts": [
+    {
+     "material": "Beradom",
+     "min": 50,
+     "max": 100,
+     "quality": [
+      201,
+      1000
+     ]
+    }
+   ]
+  },
+  "vehicle:Carinite": {
+   "name": "Carinite",
+   "type": "vehicle",
+   "signature": 4000,
+   "parts": [
+    {
+     "material": "Carinite",
+     "min": 50,
+     "max": 100,
+     "quality": [
+      1,
+      1000
+     ]
+    }
+   ]
+  },
+  "vehicle:Feynmaline": {
+   "name": "Feynmaline",
+   "type": "vehicle",
+   "signature": 4000,
+   "cluster": {
+    "p": 100,
+    "min": 10,
+    "max": 25
+   },
+   "parts": [
+    {
+     "material": "Feynmaline",
+     "min": 50,
+     "max": 100,
+     "quality": [
+      201,
+      1000
+     ]
+    }
+   ]
+  },
+  "vehicle:Glacosite": {
+   "name": "Glacosite",
+   "type": "vehicle",
+   "signature": 4000,
+   "cluster": {
+    "p": 100,
+    "min": 10,
+    "max": 21
+   },
+   "parts": [
+    {
+     "material": "Glacosite",
+     "min": 50,
+     "max": 100,
+     "quality": [
+      201,
+      1000
+     ]
+    }
+   ]
+  }
+ },
+ "locations": [
+  {
+   "id": "HPP_AaronHalo",
+   "name": "Aaron Halo",
+   "system": "Stanton",
+   "kind": "belt",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 84.26,
+     "ores": [
+      {
+       "rock": "ship:Beryl",
+       "p": 18
+      },
+      {
+       "rock": "ship:Aslarite",
+       "p": 14.2
+      },
+      {
+       "rock": "ship:Titanium",
+       "p": 14.2
+      },
+      {
+       "rock": "ship:Ice",
+       "p": 10.4
+      },
+      {
+       "rock": "ship:Aluminum",
+       "p": 10.3
+      },
+      {
+       "rock": "ship:Copper",
+       "p": 10.3
+      },
+      {
+       "rock": "ship:Iron",
+       "p": 10.3
+      },
+      {
+       "rock": "ship:Silicon",
+       "p": 10.3
+      },
+      {
+       "rock": "ship:Quantainium",
+       "p": 2
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Stanton1b",
+   "name": "Aberdeen",
+   "system": "Stanton",
+   "kind": "moon",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 13.79,
+     "ores": [
+      {
+       "rock": "ship:Corundum",
+       "p": 29.8
+      },
+      {
+       "rock": "ship:Aluminum",
+       "p": 29.7
+      },
+      {
+       "rock": "ship:Titanium",
+       "p": 28.5
+      },
+      {
+       "rock": "ship:Ouratite",
+       "p": 10
+      },
+      {
+       "rock": "ship:Quantainium",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "hand",
+     "share": 57.47,
+     "ores": [
+      {
+       "rock": "hand:Aphorite",
+       "p": 58.6
+      },
+      {
+       "rock": "hand:Dolivine",
+       "p": 35.4
+      },
+      {
+       "rock": "hand:Hadanite",
+       "p": 6
+      }
+     ]
+    },
+    {
+     "type": "vehicle",
+     "share": 28.74,
+     "ores": [
+      {
+       "rock": "vehicle:Feynmaline",
+       "p": 64
+      },
+      {
+       "rock": "vehicle:Glacosite",
+       "p": 32
+      },
+      {
+       "rock": "vehicle:Beradom",
+       "p": 4
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Pyro5c",
+   "name": "Adir",
+   "alias": "Pyro 5c",
+   "system": "Pyro",
+   "kind": "moon",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 16.67,
+     "ores": [
+      {
+       "rock": "ship:Iron",
+       "p": 43.5
+      },
+      {
+       "rock": "ship:Tungsten",
+       "p": 28.5
+      },
+      {
+       "rock": "ship:Borase",
+       "p": 18
+      },
+      {
+       "rock": "ship:Riccite",
+       "p": 10
+      }
+     ]
+    },
+    {
+     "type": "hand",
+     "share": 27.78,
+     "ores": [
+      {
+       "rock": "hand:Aphorite",
+       "p": 58.6
+      },
+      {
+       "rock": "hand:Dolivine",
+       "p": 35.4
+      },
+      {
+       "rock": "hand:Hadanite",
+       "p": 6
+      }
+     ]
+    },
+    {
+     "type": "vehicle",
+     "share": 55.56,
+     "ores": [
+      {
+       "rock": "vehicle:Glacosite",
+       "p": 100
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Pyro_AkiroCluster",
+   "name": "Akiro Cluster",
+   "system": "Pyro",
+   "kind": "cluster",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 64.09,
+     "ores": [
+      {
+       "rock": "ship:Torite",
+       "p": 28.5
+      },
+      {
+       "rock": "ship:Copper",
+       "p": 14.9
+      },
+      {
+       "rock": "ship:Ice",
+       "p": 14.9
+      },
+      {
+       "rock": "ship:Silicon",
+       "p": 14.9
+      },
+      {
+       "rock": "ship:Iron",
+       "p": 14.8
+      },
+      {
+       "rock": "ship:Riccite",
+       "p": 10
+      },
+      {
+       "rock": "ship:Stileron",
+       "p": 2
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Stanton1a",
+   "name": "Arial",
+   "system": "Stanton",
+   "kind": "moon",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 7.64,
+     "ores": [
+      {
+       "rock": "ship:Aluminum",
+       "p": 22
+      },
+      {
+       "rock": "ship:Corundum",
+       "p": 22
+      },
+      {
+       "rock": "ship:Hephaestanite",
+       "p": 22
+      },
+      {
+       "rock": "ship:Tin",
+       "p": 22
+      },
+      {
+       "rock": "ship:Ouratite",
+       "p": 10
+      },
+      {
+       "rock": "ship:Quantainium",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "hand",
+     "share": 31.85,
+     "ores": [
+      {
+       "rock": "hand:Aphorite",
+       "p": 58.6
+      },
+      {
+       "rock": "hand:Dolivine",
+       "p": 35.4
+      },
+      {
+       "rock": "hand:Hadanite",
+       "p": 6
+      }
+     ]
+    },
+    {
+     "type": "vehicle",
+     "share": 15.92,
+     "ores": [
+      {
+       "rock": "vehicle:Feynmaline",
+       "p": 52
+      },
+      {
+       "rock": "vehicle:Glacosite",
+       "p": 32
+      },
+      {
+       "rock": "vehicle:Beradom",
+       "p": 16
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Pyro3",
+   "name": "Bloom",
+   "alias": "Pyro 3",
+   "system": "Pyro",
+   "kind": "planet",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 16.67,
+     "ores": [
+      {
+       "rock": "ship:Iron",
+       "p": 35
+      },
+      {
+       "rock": "ship:Quartz",
+       "p": 35
+      },
+      {
+       "rock": "ship:Borase",
+       "p": 18
+      },
+      {
+       "rock": "ship:Riccite",
+       "p": 10
+      },
+      {
+       "rock": "ship:Stileron",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "hand",
+     "share": 27.78,
+     "ores": [
+      {
+       "rock": "hand:Aphorite",
+       "p": 61.1
+      },
+      {
+       "rock": "hand:Dolivine",
+       "p": 36.9
+      },
+      {
+       "rock": "hand:Janalite",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "vehicle",
+     "share": 55.56,
+     "ores": [
+      {
+       "rock": "vehicle:Beradom",
+       "p": 100
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Stanton4a",
+   "name": "Calliope",
+   "system": "Stanton",
+   "kind": "moon",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 13.79,
+     "ores": [
+      {
+       "rock": "ship:Iron",
+       "p": 32.73
+      },
+      {
+       "rock": "ship:Hephaestanite",
+       "p": 32.63
+      },
+      {
+       "rock": "ship:Ice",
+       "p": 32.63
+      },
+      {
+       "rock": "ship:Quantainium",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "hand",
+     "share": 57.47,
+     "ores": [
+      {
+       "rock": "hand:Aphorite",
+       "p": 61.1
+      },
+      {
+       "rock": "hand:Dolivine",
+       "p": 36.9
+      },
+      {
+       "rock": "hand:Janalite",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "vehicle",
+     "share": 28.74,
+     "ores": [
+      {
+       "rock": "vehicle:Glacosite",
+       "p": 84
+      },
+      {
+       "rock": "vehicle:Beradom",
+       "p": 12
+      },
+      {
+       "rock": "vehicle:Feynmaline",
+       "p": 4
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Stanton2a",
+   "name": "Cellin",
+   "system": "Stanton",
+   "kind": "moon",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 13.79,
+     "ores": [
+      {
+       "rock": "ship:Agricium",
+       "p": 28.5
+      },
+      {
+       "rock": "ship:Silicon",
+       "p": 25.8
+      },
+      {
+       "rock": "ship:Quartz",
+       "p": 25.7
+      },
+      {
+       "rock": "ship:Taranite",
+       "p": 18
+      },
+      {
+       "rock": "ship:Quantainium",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "hand",
+     "share": 57.47,
+     "ores": [
+      {
+       "rock": "hand:Aphorite",
+       "p": 58.6
+      },
+      {
+       "rock": "hand:Dolivine",
+       "p": 35.4
+      },
+      {
+       "rock": "hand:Hadanite",
+       "p": 6
+      }
+     ]
+    },
+    {
+     "type": "vehicle",
+     "share": 28.74,
+     "ores": [
+      {
+       "rock": "vehicle:Beradom",
+       "p": 56
+      },
+      {
+       "rock": "vehicle:Glacosite",
+       "p": 32
+      },
+      {
+       "rock": "vehicle:Feynmaline",
+       "p": 12
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Stanton4b",
+   "name": "Clio",
+   "system": "Stanton",
+   "kind": "moon",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 13.79,
+     "ores": [
+      {
+       "rock": "ship:Copper",
+       "p": 40
+      },
+      {
+       "rock": "ship:Ice",
+       "p": 40
+      },
+      {
+       "rock": "ship:Taranite",
+       "p": 18
+      },
+      {
+       "rock": "ship:Quantainium",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "hand",
+     "share": 57.47,
+     "ores": [
+      {
+       "rock": "hand:Aphorite",
+       "p": 61.1
+      },
+      {
+       "rock": "hand:Dolivine",
+       "p": 36.9
+      },
+      {
+       "rock": "hand:Janalite",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "vehicle",
+     "share": 28.74,
+     "ores": [
+      {
+       "rock": "vehicle:Glacosite",
+       "p": 68
+      },
+      {
+       "rock": "vehicle:Beradom",
+       "p": 20
+      },
+      {
+       "rock": "vehicle:Feynmaline",
+       "p": 12
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Lagrange_B",
+   "name": "CRU L4, ARC L5, MIC L3",
+   "system": "Stanton",
+   "kind": "lagrange",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 56.38,
+     "ores": [
+      {
+       "rock": "ship:Aslarite",
+       "p": 28.5
+      },
+      {
+       "rock": "ship:Gold",
+       "p": 18
+      },
+      {
+       "rock": "ship:Iron",
+       "p": 17.9
+      },
+      {
+       "rock": "ship:Copper",
+       "p": 17.8
+      },
+      {
+       "rock": "ship:Ice",
+       "p": 17.8
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Lagrange_D",
+   "name": "CRU L5, ARC L3, MIC L4",
+   "system": "Stanton",
+   "kind": "lagrange",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 31.64,
+     "ores": [
+      {
+       "rock": "ship:Agricium",
+       "p": 28.5
+      },
+      {
+       "rock": "ship:Beryl",
+       "p": 18
+      },
+      {
+       "rock": "ship:Iron",
+       "p": 17.9
+      },
+      {
+       "rock": "ship:Copper",
+       "p": 17.8
+      },
+      {
+       "rock": "ship:Ice",
+       "p": 17.8
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Stanton2b",
+   "name": "Daymar",
+   "system": "Stanton",
+   "kind": "moon",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 7.64,
+     "ores": [
+      {
+       "rock": "ship:Silicon",
+       "p": 34.8
+      },
+      {
+       "rock": "ship:Quartz",
+       "p": 34.7
+      },
+      {
+       "rock": "ship:Agricium",
+       "p": 28.5
+      },
+      {
+       "rock": "ship:Quantainium",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "hand",
+     "share": 31.85,
+     "ores": [
+      {
+       "rock": "hand:Aphorite",
+       "p": 58.6
+      },
+      {
+       "rock": "hand:Dolivine",
+       "p": 35.4
+      },
+      {
+       "rock": "hand:Hadanite",
+       "p": 6
+      }
+     ]
+    },
+    {
+     "type": "vehicle",
+     "share": 15.92,
+     "ores": [
+      {
+       "rock": "vehicle:Beradom",
+       "p": 48
+      },
+      {
+       "rock": "vehicle:Feynmaline",
+       "p": 40
+      },
+      {
+       "rock": "vehicle:Glacosite",
+       "p": 12
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Stanton4c",
+   "name": "Euterpe",
+   "system": "Stanton",
+   "kind": "moon",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 13.79,
+     "ores": [
+      {
+       "rock": "ship:Copper",
+       "p": 40
+      },
+      {
+       "rock": "ship:Ice",
+       "p": 40
+      },
+      {
+       "rock": "ship:Taranite",
+       "p": 18
+      },
+      {
+       "rock": "ship:Quantainium",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "hand",
+     "share": 57.47,
+     "ores": [
+      {
+       "rock": "hand:Aphorite",
+       "p": 61.1
+      },
+      {
+       "rock": "hand:Dolivine",
+       "p": 36.9
+      },
+      {
+       "rock": "hand:Janalite",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "vehicle",
+     "share": 28.74,
+     "ores": [
+      {
+       "rock": "vehicle:Glacosite",
+       "p": 81.48
+      },
+      {
+       "rock": "vehicle:Beradom",
+       "p": 11.11
+      },
+      {
+       "rock": "vehicle:Feynmaline",
+       "p": 7.41
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Pyro5d",
+   "name": "Fairo",
+   "alias": "Pyro 5d",
+   "system": "Pyro",
+   "kind": "moon",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 16.67,
+     "ores": [
+      {
+       "rock": "ship:Tungsten",
+       "p": 28.5
+      },
+      {
+       "rock": "ship:Silicon",
+       "p": 26.8
+      },
+      {
+       "rock": "ship:Iron",
+       "p": 26.7
+      },
+      {
+       "rock": "ship:Bexalite",
+       "p": 9
+      },
+      {
+       "rock": "ship:Gold",
+       "p": 9
+      }
+     ]
+    },
+    {
+     "type": "hand",
+     "share": 27.78,
+     "ores": [
+      {
+       "rock": "hand:Aphorite",
+       "p": 58.6
+      },
+      {
+       "rock": "hand:Dolivine",
+       "p": 35.4
+      },
+      {
+       "rock": "hand:Hadanite",
+       "p": 6
+      }
+     ]
+    },
+    {
+     "type": "vehicle",
+     "share": 55.56,
+     "ores": [
+      {
+       "rock": "vehicle:Beradom",
+       "p": 100
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Pyro5e",
+   "name": "Fuego",
+   "alias": "Pyro 5e",
+   "system": "Pyro",
+   "kind": "moon",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 16.67,
+     "ores": [
+      {
+       "rock": "ship:Aslarite",
+       "p": 28.5
+      },
+      {
+       "rock": "ship:Iron",
+       "p": 26.8
+      },
+      {
+       "rock": "ship:Hephaestanite",
+       "p": 26.7
+      },
+      {
+       "rock": "ship:Bexalite",
+       "p": 9
+      },
+      {
+       "rock": "ship:Borase",
+       "p": 9
+      }
+     ]
+    },
+    {
+     "type": "hand",
+     "share": 27.78,
+     "ores": [
+      {
+       "rock": "hand:Aphorite",
+       "p": 61.1
+      },
+      {
+       "rock": "hand:Dolivine",
+       "p": 36.9
+      },
+      {
+       "rock": "hand:Janalite",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "vehicle",
+     "share": 55.56,
+     "ores": [
+      {
+       "rock": "vehicle:Feynmaline",
+       "p": 100
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Nyx_GlaciemRing",
+   "name": "Glaciem Ring",
+   "system": "Nyx",
+   "kind": "belt",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 64.09,
+     "ores": [
+      {
+       "rock": "ship:Torite",
+       "p": 28.5
+      },
+      {
+       "rock": "ship:Ice",
+       "p": 20.75
+      },
+      {
+       "rock": "ship:Iron",
+       "p": 20.75
+      },
+      {
+       "rock": "ship:Bexalite",
+       "p": 18
+      },
+      {
+       "rock": "ship:Lindinium",
+       "p": 10
+      },
+      {
+       "rock": "ship:Savrilium",
+       "p": 2
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "Extra_Hathor",
+   "name": "Hathor-Höhlen (Align and Mine)",
+   "system": "Stanton",
+   "kind": "cave",
+   "note": "Feste Vorkommen auf Aberdeen und Daymar.",
+   "extra": true,
+   "methods": [
+    {
+     "type": "hand",
+     "share": null,
+     "ores": [
+      {
+       "rock": "hand:Aphorite",
+       "p": 30.16
+      },
+      {
+       "rock": "hand:Jaclium",
+       "p": 19.47
+      },
+      {
+       "rock": "hand:Dolivine",
+       "p": 18.26
+      },
+      {
+       "rock": "hand:Saldynium",
+       "p": 15.79
+      },
+      {
+       "rock": "hand:Carinite",
+       "p": 11.58
+      },
+      {
+       "rock": "hand:Hadanite",
+       "p": 3.16
+      },
+      {
+       "rock": "hand:Janalite",
+       "p": 1.05
+      },
+      {
+       "rock": "hand:Carinite (Pure)",
+       "p": 0.53
+      }
+     ]
+    },
+    {
+     "type": "vehicle",
+     "share": null,
+     "ores": [
+      {
+       "rock": "vehicle:Carinite",
+       "p": 100
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Lagrange_A",
+   "name": "HUR L1, HUR L4",
+   "system": "Stanton",
+   "kind": "lagrange",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 46.29,
+     "ores": [
+      {
+       "rock": "ship:Laranite",
+       "p": 28.5
+      },
+      {
+       "rock": "ship:Borase",
+       "p": 18
+      },
+      {
+       "rock": "ship:Aluminum",
+       "p": 17.9
+      },
+      {
+       "rock": "ship:Corundum",
+       "p": 17.8
+      },
+      {
+       "rock": "ship:Hephaestanite",
+       "p": 17.8
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Lagrange_F",
+   "name": "HUR L2, ARC L1, ARC L2, ARC L4",
+   "system": "Stanton",
+   "kind": "lagrange",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 69.43,
+     "ores": [
+      {
+       "rock": "ship:Tungsten",
+       "p": 28.5
+      },
+      {
+       "rock": "ship:Taranite",
+       "p": 18
+      },
+      {
+       "rock": "ship:Corundum",
+       "p": 17.9
+      },
+      {
+       "rock": "ship:Aluminum",
+       "p": 17.8
+      },
+      {
+       "rock": "ship:Hephaestanite",
+       "p": 17.8
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Lagrange_E",
+   "name": "HUR L3, CRU L1, CRU L2",
+   "system": "Stanton",
+   "kind": "lagrange",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 53,
+     "ores": [
+      {
+       "rock": "ship:Titanium",
+       "p": 28.5
+      },
+      {
+       "rock": "ship:Bexalite",
+       "p": 18
+      },
+      {
+       "rock": "ship:Iron",
+       "p": 17.9
+      },
+      {
+       "rock": "ship:Copper",
+       "p": 17.8
+      },
+      {
+       "rock": "ship:Ice",
+       "p": 17.8
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Lagrange_C",
+   "name": "HUR L5, CRU L3, MIC L1, MIC L2, MIC L5",
+   "system": "Stanton",
+   "kind": "lagrange",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 39.26,
+     "ores": [
+      {
+       "rock": "ship:Torite",
+       "p": 28.44
+      },
+      {
+       "rock": "ship:Aluminum",
+       "p": 23.85
+      },
+      {
+       "rock": "ship:Corundum",
+       "p": 23.85
+      },
+      {
+       "rock": "ship:Hephaestanite",
+       "p": 23.85
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Stanton1",
+   "name": "Hurston",
+   "system": "Stanton",
+   "kind": "planet",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 7.64,
+     "ores": [
+      {
+       "rock": "ship:Aluminum",
+       "p": 44
+      },
+      {
+       "rock": "ship:Tin",
+       "p": 44
+      },
+      {
+       "rock": "ship:Ouratite",
+       "p": 10
+      },
+      {
+       "rock": "ship:Quantainium",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "hand",
+     "share": 31.85,
+     "ores": [
+      {
+       "rock": "hand:Aphorite",
+       "p": 58.6
+      },
+      {
+       "rock": "hand:Dolivine",
+       "p": 35.4
+      },
+      {
+       "rock": "hand:Hadanite",
+       "p": 6
+      }
+     ]
+    },
+    {
+     "type": "vehicle",
+     "share": 15.92,
+     "ores": [
+      {
+       "rock": "vehicle:Beradom",
+       "p": 64
+      },
+      {
+       "rock": "vehicle:Glacosite",
+       "p": 32
+      },
+      {
+       "rock": "vehicle:Feynmaline",
+       "p": 4
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Pyro5a",
+   "name": "Ignis",
+   "alias": "Pyro 5a",
+   "system": "Pyro",
+   "kind": "moon",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 9.38,
+     "ores": [
+      {
+       "rock": "ship:Silicon",
+       "p": 36
+      },
+      {
+       "rock": "ship:Tin",
+       "p": 36
+      },
+      {
+       "rock": "ship:Gold",
+       "p": 18
+      },
+      {
+       "rock": "ship:Riccite",
+       "p": 10
+      }
+     ]
+    },
+    {
+     "type": "hand",
+     "share": 15.63,
+     "ores": [
+      {
+       "rock": "hand:Aphorite",
+       "p": 58.6
+      },
+      {
+       "rock": "hand:Dolivine",
+       "p": 35.4
+      },
+      {
+       "rock": "hand:Hadanite",
+       "p": 6
+      }
+     ]
+    },
+    {
+     "type": "vehicle",
+     "share": 31.25,
+     "ores": [
+      {
+       "rock": "vehicle:Feynmaline",
+       "p": 100
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Stanton1d",
+   "name": "Ita",
+   "system": "Stanton",
+   "kind": "moon",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 13.79,
+     "ores": [
+      {
+       "rock": "ship:Tin",
+       "p": 34.8
+      },
+      {
+       "rock": "ship:Aluminum",
+       "p": 34.7
+      },
+      {
+       "rock": "ship:Aslarite",
+       "p": 28.5
+      },
+      {
+       "rock": "ship:Quantainium",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "hand",
+     "share": 57.47,
+     "ores": [
+      {
+       "rock": "hand:Aphorite",
+       "p": 58.6
+      },
+      {
+       "rock": "hand:Dolivine",
+       "p": 35.4
+      },
+      {
+       "rock": "hand:Hadanite",
+       "p": 6
+      }
+     ]
+    },
+    {
+     "type": "vehicle",
+     "share": 28.74,
+     "ores": [
+      {
+       "rock": "vehicle:Glacosite",
+       "p": 69.23
+      },
+      {
+       "rock": "vehicle:Feynmaline",
+       "p": 26.92
+      },
+      {
+       "rock": "vehicle:Beradom",
+       "p": 3.85
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Nyx_KeegerBelt",
+   "name": "Keeger Belt",
+   "system": "Nyx",
+   "kind": "belt",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 64.09,
+     "ores": [
+      {
+       "rock": "ship:Torite",
+       "p": 28.5
+      },
+      {
+       "rock": "ship:Aluminum",
+       "p": 20.75
+      },
+      {
+       "rock": "ship:Ice",
+       "p": 20.75
+      },
+      {
+       "rock": "ship:Bexalite",
+       "p": 18
+      },
+      {
+       "rock": "ship:Lindinium",
+       "p": 10
+      },
+      {
+       "rock": "ship:Savrilium",
+       "p": 2
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Stanton3a",
+   "name": "Lyria",
+   "system": "Stanton",
+   "kind": "moon",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 13.79,
+     "ores": [
+      {
+       "rock": "ship:Copper",
+       "p": 34.77
+      },
+      {
+       "rock": "ship:Iron",
+       "p": 34.77
+      },
+      {
+       "rock": "ship:Laranite",
+       "p": 28.47
+      },
+      {
+       "rock": "ship:Quantainium",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "hand",
+     "share": 57.47,
+     "ores": [
+      {
+       "rock": "hand:Aphorite",
+       "p": 61.1
+      },
+      {
+       "rock": "hand:Dolivine",
+       "p": 36.9
+      },
+      {
+       "rock": "hand:Janalite",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "vehicle",
+     "share": 28.74,
+     "ores": [
+      {
+       "rock": "vehicle:Beradom",
+       "p": 48
+      },
+      {
+       "rock": "vehicle:Glacosite",
+       "p": 48
+      },
+      {
+       "rock": "vehicle:Feynmaline",
+       "p": 4
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Stanton1c",
+   "name": "Magda",
+   "system": "Stanton",
+   "kind": "moon",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 13.79,
+     "ores": [
+      {
+       "rock": "ship:Aluminum",
+       "p": 34.8
+      },
+      {
+       "rock": "ship:Iron",
+       "p": 34.8
+      },
+      {
+       "rock": "ship:Aslarite",
+       "p": 14.2
+      },
+      {
+       "rock": "ship:Titanium",
+       "p": 14.2
+      },
+      {
+       "rock": "ship:Quantainium",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "hand",
+     "share": 57.47,
+     "ores": [
+      {
+       "rock": "hand:Aphorite",
+       "p": 58.6
+      },
+      {
+       "rock": "hand:Dolivine",
+       "p": 35.4
+      },
+      {
+       "rock": "hand:Hadanite",
+       "p": 6
+      }
+     ]
+    },
+    {
+     "type": "vehicle",
+     "share": 28.74,
+     "ores": [
+      {
+       "rock": "vehicle:Glacosite",
+       "p": 59.26
+      },
+      {
+       "rock": "vehicle:Feynmaline",
+       "p": 37.04
+      },
+      {
+       "rock": "vehicle:Beradom",
+       "p": 3.7
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Stanton4",
+   "name": "microTech",
+   "system": "Stanton",
+   "kind": "planet",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 7.64,
+     "ores": [
+      {
+       "rock": "ship:Hephaestanite",
+       "p": 32.7
+      },
+      {
+       "rock": "ship:Ice",
+       "p": 32.7
+      },
+      {
+       "rock": "ship:Iron",
+       "p": 32.6
+      },
+      {
+       "rock": "ship:Quantainium",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "hand",
+     "share": 31.85,
+     "ores": [
+      {
+       "rock": "hand:Aphorite",
+       "p": 61.1
+      },
+      {
+       "rock": "hand:Dolivine",
+       "p": 36.9
+      },
+      {
+       "rock": "hand:Janalite",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "vehicle",
+     "share": 15.92,
+     "ores": [
+      {
+       "rock": "vehicle:Glacosite",
+       "p": 68
+      },
+      {
+       "rock": "vehicle:Beradom",
+       "p": 28
+      },
+      {
+       "rock": "vehicle:Feynmaline",
+       "p": 4
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Pyro2",
+   "name": "Monox",
+   "alias": "Pyro 2",
+   "system": "Pyro",
+   "kind": "planet",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 9.38,
+     "ores": [
+      {
+       "rock": "ship:Hephaestanite",
+       "p": 32.73
+      },
+      {
+       "rock": "ship:Iron",
+       "p": 32.63
+      },
+      {
+       "rock": "ship:Tin",
+       "p": 32.63
+      },
+      {
+       "rock": "ship:Stileron",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "hand",
+     "share": 15.63,
+     "ores": [
+      {
+       "rock": "hand:Aphorite",
+       "p": 58.6
+      },
+      {
+       "rock": "hand:Dolivine",
+       "p": 35.4
+      },
+      {
+       "rock": "hand:Hadanite",
+       "p": 6
+      }
+     ]
+    },
+    {
+     "type": "vehicle",
+     "share": 31.25,
+     "ores": [
+      {
+       "rock": "vehicle:Glacosite",
+       "p": 100
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "Extra_Nyx1",
+   "name": "Nyx I",
+   "system": "Nyx",
+   "kind": "planet",
+   "note": "Die Vorkommen hängen vom Untergrund ab.",
+   "extra": true,
+   "methods": [
+    {
+     "type": "ship",
+     "share": 45.88,
+     "ores": [
+      {
+       "rock": "ship:Copper",
+       "p": 16.06,
+       "signature": 2120
+      },
+      {
+       "rock": "ship:Aluminum",
+       "p": 15.62,
+       "signature": 2142
+      },
+      {
+       "rock": "ship:Hephaestanite",
+       "p": 9.95,
+       "signature": 2090
+      },
+      {
+       "rock": "ship:Gold",
+       "p": 7.78,
+       "signature": 1782
+      },
+      {
+       "rock": "ship:Quartz",
+       "p": 7.17,
+       "signature": 2105
+      },
+      {
+       "rock": "ship:Bexalite",
+       "p": 7.13,
+       "signature": 1800
+      },
+      {
+       "rock": "ship:Agricium",
+       "p": 7.11,
+       "signature": 1942
+      },
+      {
+       "rock": "ship:Laranite",
+       "p": 7.11,
+       "signature": 1912
+      },
+      {
+       "rock": "ship:Titanium",
+       "p": 6.89,
+       "signature": 1927
+      },
+      {
+       "rock": "ship:Torite",
+       "p": 5.22,
+       "signature": 1950
+      },
+      {
+       "rock": "ship:Tin",
+       "p": 4.7,
+       "signature": 2098
+      },
+      {
+       "rock": "ship:Aslarite",
+       "p": 3.65,
+       "signature": 1920
+      },
+      {
+       "rock": "ship:Savrilium",
+       "p": 0.92,
+       "signature": 1600
+      },
+      {
+       "rock": "ship:Beryl",
+       "p": 0.71,
+       "signature": 1770
+      }
+     ]
+    },
+    {
+     "type": "hand",
+     "share": 3.31,
+     "ores": [
+      {
+       "rock": "hand:Dolivine",
+       "p": 63.35
+      },
+      {
+       "rock": "hand:Sadaryx",
+       "p": 24.43
+      },
+      {
+       "rock": "hand:Aphorite",
+       "p": 12.22
+      }
+     ]
+    },
+    {
+     "type": "vehicle",
+     "share": 50.81,
+     "ores": [
+      {
+       "rock": "vehicle:Feynmaline",
+       "p": 50
+      },
+      {
+       "rock": "vehicle:Glacosite",
+       "p": 50
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Pyro_Warm01",
+   "name": "PYR1 / PYR2 Lagrange-Punkte",
+   "system": "Pyro",
+   "kind": "lagrange",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 51.01,
+     "ores": [
+      {
+       "rock": "ship:Agricium",
+       "p": 28.5
+      },
+      {
+       "rock": "ship:Iron",
+       "p": 26.8
+      },
+      {
+       "rock": "ship:Copper",
+       "p": 26.7
+      },
+      {
+       "rock": "ship:Bexalite",
+       "p": 18
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Pyro_Warm02",
+   "name": "PYR3 Lagrange-Punkte",
+   "system": "Pyro",
+   "kind": "lagrange",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 51.01,
+     "ores": [
+      {
+       "rock": "ship:Tungsten",
+       "p": 28.5
+      },
+      {
+       "rock": "ship:Iron",
+       "p": 26.8
+      },
+      {
+       "rock": "ship:Copper",
+       "p": 26.7
+      },
+      {
+       "rock": "ship:Gold",
+       "p": 18
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Pyro_Cool01",
+   "name": "PYR5 Lagrange-Punkte",
+   "system": "Pyro",
+   "kind": "lagrange",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 51.01,
+     "ores": [
+      {
+       "rock": "ship:Titanium",
+       "p": 28.5
+      },
+      {
+       "rock": "ship:Ice",
+       "p": 26.8
+      },
+      {
+       "rock": "ship:Silicon",
+       "p": 26.7
+      },
+      {
+       "rock": "ship:Borase",
+       "p": 18
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Pyro_Cool02",
+   "name": "PYR6 Lagrange-Punkte",
+   "system": "Pyro",
+   "kind": "lagrange",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 51.01,
+     "ores": [
+      {
+       "rock": "ship:Aslarite",
+       "p": 28.5
+      },
+      {
+       "rock": "ship:Ice",
+       "p": 26.8
+      },
+      {
+       "rock": "ship:Silicon",
+       "p": 26.7
+      },
+      {
+       "rock": "ship:Taranite",
+       "p": 18
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Pyro1",
+   "name": "Pyro I",
+   "alias": "Pyro 1",
+   "system": "Pyro",
+   "kind": "planet",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 8.33,
+     "ores": [
+      {
+       "rock": "ship:Iron",
+       "p": 32.73
+      },
+      {
+       "rock": "ship:Copper",
+       "p": 32.63
+      },
+      {
+       "rock": "ship:Tin",
+       "p": 32.63
+      },
+      {
+       "rock": "ship:Stileron",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "hand",
+     "share": 13.89,
+     "ores": [
+      {
+       "rock": "hand:Aphorite",
+       "p": 58.6
+      },
+      {
+       "rock": "hand:Dolivine",
+       "p": 35.4
+      },
+      {
+       "rock": "hand:Hadanite",
+       "p": 6
+      }
+     ]
+    },
+    {
+     "type": "vehicle",
+     "share": 27.78,
+     "ores": [
+      {
+       "rock": "vehicle:Beradom",
+       "p": 100
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Pyro4",
+   "name": "Pyro IV",
+   "alias": "Pyro 4",
+   "system": "Pyro",
+   "kind": "planet",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 9.38,
+     "ores": [
+      {
+       "rock": "ship:Laranite",
+       "p": 28.53
+      },
+      {
+       "rock": "ship:Copper",
+       "p": 25.73
+      },
+      {
+       "rock": "ship:Iron",
+       "p": 25.73
+      },
+      {
+       "rock": "ship:Borase",
+       "p": 18.02
+      },
+      {
+       "rock": "ship:Stileron",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "hand",
+     "share": 15.63,
+     "ores": [
+      {
+       "rock": "hand:Aphorite",
+       "p": 58.6
+      },
+      {
+       "rock": "hand:Dolivine",
+       "p": 35.4
+      },
+      {
+       "rock": "hand:Hadanite",
+       "p": 6
+      }
+     ]
+    },
+    {
+     "type": "vehicle",
+     "share": 31.25,
+     "ores": [
+      {
+       "rock": "vehicle:Feynmaline",
+       "p": 100
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Pyro_DeepSpaceAsteroids",
+   "name": "Pyro-Asteroiden (Cluster, RAB, RMB)",
+   "system": "Pyro",
+   "kind": "lagrange",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 51.01,
+     "ores": [
+      {
+       "rock": "ship:Torite",
+       "p": 28.5
+      },
+      {
+       "rock": "ship:Aluminum",
+       "p": 14.9
+      },
+      {
+       "rock": "ship:Corundum",
+       "p": 14.9
+      },
+      {
+       "rock": "ship:Quartz",
+       "p": 14.9
+      },
+      {
+       "rock": "ship:Tin",
+       "p": 14.8
+      },
+      {
+       "rock": "ship:Riccite",
+       "p": 10
+      },
+      {
+       "rock": "ship:Stileron",
+       "p": 2
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "Extra_QVBreaker",
+   "name": "QV Breaker Stations",
+   "system": "Nyx",
+   "kind": "station",
+   "note": "Feste Vorkommen in den Stationen. Beim Hand-Mining hängt die Chance von der Stelle ab, gezeigt ist die beste.",
+   "extra": true,
+   "methods": [
+    {
+     "type": "ship",
+     "share": null,
+     "ores": [
+      {
+       "rock": "ship:Savrilium",
+       "p": 100
+      }
+     ]
+    },
+    {
+     "type": "hand",
+     "share": null,
+     "ores": [
+      {
+       "rock": "hand:Aphorite",
+       "p": 100
+      },
+      {
+       "rock": "hand:Sadaryx",
+       "p": 100
+      },
+      {
+       "rock": "hand:Dolivine",
+       "p": 49.73
+      },
+      {
+       "rock": "hand:Hadanite",
+       "p": 32.26
+      },
+      {
+       "rock": "hand:Janalite",
+       "p": 3.23
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Pyro6",
+   "name": "Terminus",
+   "alias": "Pyro 6",
+   "system": "Pyro",
+   "kind": "planet",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 16.67,
+     "ores": [
+      {
+       "rock": "ship:Copper",
+       "p": 20.8
+      },
+      {
+       "rock": "ship:Ice",
+       "p": 20.8
+      },
+      {
+       "rock": "ship:Gold",
+       "p": 18
+      },
+      {
+       "rock": "ship:Agricium",
+       "p": 14.2
+      },
+      {
+       "rock": "ship:Titanium",
+       "p": 14.2
+      },
+      {
+       "rock": "ship:Riccite",
+       "p": 10
+      },
+      {
+       "rock": "ship:Stileron",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "hand",
+     "share": 27.78,
+     "ores": [
+      {
+       "rock": "hand:Aphorite",
+       "p": 61.1
+      },
+      {
+       "rock": "hand:Dolivine",
+       "p": 36.9
+      },
+      {
+       "rock": "hand:Janalite",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "vehicle",
+     "share": 55.56,
+     "ores": [
+      {
+       "rock": "vehicle:Feynmaline",
+       "p": 100
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Pyro5b",
+   "name": "Vatra",
+   "alias": "Pyro 5b",
+   "system": "Pyro",
+   "kind": "moon",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 16.67,
+     "ores": [
+      {
+       "rock": "ship:Iron",
+       "p": 36
+      },
+      {
+       "rock": "ship:Silicon",
+       "p": 36
+      },
+      {
+       "rock": "ship:Gold",
+       "p": 18
+      },
+      {
+       "rock": "ship:Riccite",
+       "p": 10
+      }
+     ]
+    },
+    {
+     "type": "hand",
+     "share": 27.78,
+     "ores": [
+      {
+       "rock": "hand:Aphorite",
+       "p": 58.6
+      },
+      {
+       "rock": "hand:Dolivine",
+       "p": 35.4
+      },
+      {
+       "rock": "hand:Hadanite",
+       "p": 6
+      }
+     ]
+    },
+    {
+     "type": "vehicle",
+     "share": 55.56,
+     "ores": [
+      {
+       "rock": "vehicle:Beradom",
+       "p": 50
+      },
+      {
+       "rock": "vehicle:Glacosite",
+       "p": 50
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Pyro5f",
+   "name": "Vuur",
+   "alias": "Pyro 5f",
+   "system": "Pyro",
+   "kind": "moon",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 16.67,
+     "ores": [
+      {
+       "rock": "ship:Hephaestanite",
+       "p": 26.8
+      },
+      {
+       "rock": "ship:Iron",
+       "p": 26.8
+      },
+      {
+       "rock": "ship:Bexalite",
+       "p": 18
+      },
+      {
+       "rock": "ship:Agricium",
+       "p": 14.2
+      },
+      {
+       "rock": "ship:Aslarite",
+       "p": 14.2
+      }
+     ]
+    },
+    {
+     "type": "hand",
+     "share": 27.78,
+     "ores": [
+      {
+       "rock": "hand:Aphorite",
+       "p": 58.6
+      },
+      {
+       "rock": "hand:Dolivine",
+       "p": 35.4
+      },
+      {
+       "rock": "hand:Hadanite",
+       "p": 6
+      }
+     ]
+    },
+    {
+     "type": "vehicle",
+     "share": 55.56,
+     "ores": [
+      {
+       "rock": "vehicle:Glacosite",
+       "p": 100
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Stanton3b",
+   "name": "Wala",
+   "system": "Stanton",
+   "kind": "moon",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 13.79,
+     "ores": [
+      {
+       "rock": "ship:Laranite",
+       "p": 28.5
+      },
+      {
+       "rock": "ship:Copper",
+       "p": 25.8
+      },
+      {
+       "rock": "ship:Iron",
+       "p": 25.7
+      },
+      {
+       "rock": "ship:Beryl",
+       "p": 18
+      },
+      {
+       "rock": "ship:Quantainium",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "hand",
+     "share": 57.47,
+     "ores": [
+      {
+       "rock": "hand:Aphorite",
+       "p": 61.1
+      },
+      {
+       "rock": "hand:Dolivine",
+       "p": 36.9
+      },
+      {
+       "rock": "hand:Janalite",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "vehicle",
+     "share": 28.74,
+     "ores": [
+      {
+       "rock": "vehicle:Beradom",
+       "p": 56
+      },
+      {
+       "rock": "vehicle:Glacosite",
+       "p": 40
+      },
+      {
+       "rock": "vehicle:Feynmaline",
+       "p": 4
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Stanton2c",
+   "name": "Yela",
+   "system": "Stanton",
+   "kind": "moon",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 13.79,
+     "ores": [
+      {
+       "rock": "ship:Agricium",
+       "p": 28.5
+      },
+      {
+       "rock": "ship:Silicon",
+       "p": 25.8
+      },
+      {
+       "rock": "ship:Quartz",
+       "p": 25.7
+      },
+      {
+       "rock": "ship:Taranite",
+       "p": 18
+      },
+      {
+       "rock": "ship:Quantainium",
+       "p": 2
+      }
+     ]
+    },
+    {
+     "type": "hand",
+     "share": 57.47,
+     "ores": [
+      {
+       "rock": "hand:Aphorite",
+       "p": 58.6
+      },
+      {
+       "rock": "hand:Dolivine",
+       "p": 35.4
+      },
+      {
+       "rock": "hand:Hadanite",
+       "p": 6
+      }
+     ]
+    },
+    {
+     "type": "vehicle",
+     "share": 28.74,
+     "ores": [
+      {
+       "rock": "vehicle:Glacosite",
+       "p": 68
+      },
+      {
+       "rock": "vehicle:Beradom",
+       "p": 24
+      },
+      {
+       "rock": "vehicle:Feynmaline",
+       "p": 8
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "HPP_Stanton2c_Belt",
+   "name": "Yela-Gürtel / Terminus-Ring",
+   "system": "Stanton",
+   "kind": "belt",
+   "methods": [
+    {
+     "type": "ship",
+     "share": 48.07,
+     "ores": [
+      {
+       "rock": "ship:Titanium",
+       "p": 28.5
+      },
+      {
+       "rock": "ship:Copper",
+       "p": 20.5
+      },
+      {
+       "rock": "ship:Ice",
+       "p": 20.5
+      },
+      {
+       "rock": "ship:Iron",
+       "p": 20.5
+      },
+      {
+       "rock": "ship:Ouratite",
+       "p": 10
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

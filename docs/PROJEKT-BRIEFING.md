@@ -46,7 +46,7 @@
 - **Keine CIG-Icons (2026-12-19):** Die Icons von Cloud Imperium bleiben draußen, weil sich die Lizenztexte dazu widersprechen.
 
 ## Desktop-App (umgesetzt)
-- **Update-Knopf (umgesetzt 2026-11-27, ersetzt "Kein Auto-Update" vom 2026-11-26):** electron-updater über GitHub Releases des öffentlichen Repos. Die installierte App sieht beim Start einmal nach und meldet eine neue Version. Herunterladen und Installieren nur auf Knopfdruck (Status-Seite, Handy oder Tray), danach stiller Neustart. Daten in `%APPDATA%\BlackHalo` bleiben erhalten. Ablauf für Releases: `docs/ENTWICKLUNG.md`.
+- **Update-Knopf (umgesetzt 2026-11-27, ersetzt "Kein Auto-Update" vom 2026-11-26):** electron-updater über GitHub Releases des öffentlichen Repos. Die installierte App sieht beim Start einmal nach und meldet eine neue Version. Herunterladen und Installieren nur auf Knopfdruck (Einstellungen → Status, Handy oder Tray), danach stiller Neustart. Daten in `%APPDATA%\BlackHalo` bleiben erhalten. Ablauf für Releases: `docs/ENTWICKLUNG.md`.
 - **Electron-App:** Hauptprozess für Tray, Hotkeys, Fenster und Updates. Der bestehende Kern läuft als eigener Server-Prozess (`utilityProcess`) und wird bei einem Absturz neu gestartet. Das Overlay lädt die UI vom lokalen Server, ist also ein Client wie das Tablet. Installer per `electron-builder` (NSIS, Installation pro Benutzer ohne Admin-Rechte, gebaut mit `npm run dist` auf einem Windows-PC). Config und Daten liegen unter `%APPDATA%\BlackHalo`. Ohne Code-Signing-Zertifikat zeigt SmartScreen beim ersten Start eine Warnung.
 - **Hintergrundbetrieb:** Autostart mit Windows (abschaltbar), startet ins Tray. Tray-Menü: Fenster öffnen, Gerät verbinden (QR-Code mit Adresse und Token), Update, Beenden. Fenster schließen heißt zurück ins Tray, der Server läuft weiter. Geschlossene Fenster werden beendet statt versteckt (RAM neben dem Spiel).
 - **Hauptfenster:** frei verschieb- und skalierbar, merkt Position, Größe und Bildschirm, fällt auf den Hauptbildschirm zurück, wenn der Bildschirm fehlt. Optional „Immer im Vordergrund“. Verhält sich wie ein normales Fenster. Ein „nimmt keinen Fokus“-Fenster wurde unter Windows getestet und verworfen: Titelleisten-Buttons und Taskleisten-Eintrag fallen dann weg.
@@ -61,6 +61,13 @@
   - Weitere OCR-Ideen: Laser-Werte lesen, um das Loadout zu erkennen bzw. zu prüfen; Fracht lesen („passt der Stein noch in den Laderaum?“); eingestellte Leistung und Ladung mitlesen, um das Rechenmodell mit echten Werten zu prüfen.
   - Sicherheit: Markierungen nur zeichnen, wenn die OCR das Scan-Panel an der erwarteten Stelle findet (sonst z. B. Freecam oder Menü). Overlay von Bildschirmaufnahmen ausnehmen, damit die OCR es nicht mitliest.
   - Offen: Vermessung des Energie-Bogens aus Screenshots in Originalauflösung (20 %, 50 %, 100 % Leistung) und Platz der Infobox (Screenshot mit eingebauten Modulen).
+
+## Stand (2026-12-23, Version 0.4.2: Mining Location und Blueprints)
+- Neue Module `mining-location` (44 Orte) und `blueprints` (1.721 Baupläne, 560 Aufträge, Kalkulator), nur Anzeige. Daten aus scunpacked-data 4.10.3, von Hand auf 5.0.0 ergänzt (`EXTRA`/`CHANGED` in den Skripten); abgeglichen mit StarHead, sc-craft.tools und Citizen Starter Guide.
+- Menü: Status in den Einstellungen, Verbinden und Einstellungen als Symbole über „Verbunden“.
+- Seit 0.4.1 ebenfalls neu: Mining erkennt den Ort aus der Telemetrie, Anzeige der Serverleistung, kleinerer Installer.
+- Tests: 951 bestanden, einer (nur Windows) übersprungen. Die zwei bekannten Fehler (`controls-lock`, Telemetrie-Passphrase) sind behoben.
+- Nicht geprüft: welche Ortsnamen das Spiel an Lagrange-Punkten und in Gürteln sendet. Sobald scunpacked-data 5.0 hat: Datensätze neu erzeugen und Ergänzungen streichen.
 
 ## Stand (2026-12-21, Version 0.4.1, Controls 0.12.0: Controls nur noch als Deck)
 - Controls ist die alleinige Deck-Maske mit Telemetrie. Entfernt: freie Layout-Fläche (Fläche, Editor, Anordnen, Ziehen, Anzeige-Editor), Layout-Verwaltung in der Oberfläche. Der Server (Layout- und Preset-Speicher, Standard-Layout, Vorlagen) bleibt unverändert, Dateien alter Layouts werden nicht angefasst.

@@ -59,13 +59,15 @@ Paketinhalt: Alle Muster stehen in `build.files` (auch die Ausschlüsse von onnx
 
 Nicht im Paket: Sprachdateien von Electron außer Deutsch und Englisch (`build.electronLanguages`) und die GPU-Bibliotheken von onnxruntime (`DirectML.dll`, `dxcompiler.dll`, `dxil.dll`), denn die OCR läuft nur auf der CPU. Soll sie auf die Grafikkarte (`executionProviders: ['dml']`), müssen der Ausschluss in `build.files` und die Prüfung in `scripts/after-pack.cjs` wieder raus.
 
-**Updates im Tool** (`src/desktop/updater.ts`, electron-updater): Beim Start sieht die installierte App einmal auf GitHub nach und meldet eine neue Version (Windows-Benachrichtigung, Hinweis in der Seitenleiste). Herunterladen und Installieren erst auf Knopfdruck: Seite „Status“ (auch vom Handy) oder Tray-Menü. Danach installiert sich die neue Version still und startet neu. In der Entwicklungsversion (`npm run desktop`) gibt es keine Updates.
+**Updates im Tool** (`src/desktop/updater.ts`, electron-updater): Beim Start sieht die installierte App einmal auf GitHub nach und meldet eine neue Version (Windows-Benachrichtigung, Hinweis in der Seitenleiste). Herunterladen und Installieren erst auf Knopfdruck: Einstellungen, Abschnitt „Status“ (auch vom Handy) oder Tray-Menü. Danach installiert sich die neue Version still und startet neu. In der Entwicklungsversion (`npm run desktop`) gibt es keine Updates.
 
 ## Spieldaten aktualisieren
 
 Die Module bringen ihre Daten als `src/modules/<id>/data/dataset.json` mit. Erzeugt werden sie aus [scunpacked-data](https://github.com/StarCitizenWiki/scunpacked-data), optional mit einem Commit als Argument:
 
 - `node scripts/mining-data.mjs`: Mining (Laser, Module, Gadgets, Erze, Signaturen). Die Oberfläche holt den Datensatz über `GET /api/mining/data`; dort stehen auch `limits` (`powerBonus`, `maxParts`, `pctSum`: Grenzen, die die Oberfläche schon beim Tippen prüft, dieselben wie im Server, aus `calc.ts` und `scanState.ts`).
+- `node scripts/mining-location-data.mjs`: Mining Location (Fundorte, Brocken, Anteile), immer nach `mining-data.mjs`, weil Orte und Commit von dort kommen. Orte, die in scunpacked-data fehlen (Nyx I, QV Breaker Stations, Hathor-Höhlen), stehen als `EXTRA` im Skript, abgelesen bei StarHead, Änderungen aus 5.0.0 als `CHANGED`.
+- `node scripts/blueprint-data.mjs`: Blueprints (Baupläne, Qualitätskurven, Grundwerte, Aufträge), Commit aus dem Mining-Datensatz, lädt etwa 200 MB. Bricht ab, wenn sich der Aufbau der Spieldaten ändert. Was dort für 5.0.0 noch fehlt (87 neue und 2 geänderte Baupläne, neue und entfallene Aufträge), steht in `scripts/blueprint-extra.mjs`; hat scunpacked-data 5.0, meldet das Skript, was dort raus kann.
 - `node scripts/navigation-data.mjs`: Sprunghilfen (Orte in Stanton, Sternradius, Bänder des Aaron Halo). Das Skript prüft Namen, Quantum-Ziele und die Referenzroute ARC L1 -> CRU L4 gegen die Cornerstone-Karte und bricht bei Abweichungen ab. Die Monde von microTech liegen in scunpacked gespiegelt, das Skript korrigiert das.
 
 **Wichtig:** `dataVersion` in `CHANNELS` (`src/core/settings.ts`) ist die Spielversion des Kanals, nicht der Stand der Spieldaten. Sie ändert sich nur, wenn der Kanal eine neue Spielversion bekommt. Passt sie nicht zum Datenstand, zeigen Mining und Sprunghilfen einen Hinweis (`profileHints` in `web/profileHints.js`), zurzeit in beiden Profilen: Daten 4.10.3, Kanal 5.0. Das ist gewollt. `dataVersion` nie an den Datenstand anpassen, um den Hinweis loszuwerden; er verschwindet mit neuen Spieldaten.
@@ -188,6 +190,8 @@ Alle Pfade unter `/api/<modul>` (Token wie oben), WebSocket-Nachrichten `<modul>
 | `settings` | `GET /`, `PATCH /profiles/:id` (`languagePack`, `modules.controls.driver`/`telemetry`), `PATCH /general` (`modules`, `experimental`), `POST /active { profile }`; Antwort jeweils mit `restart` | `settings:changed` |
 | `controls` | `GET`/`PUT /layout?preset=<id>` (mit `rev`, 409 bei veraltetem Stand), `DELETE /layout` (nur Standard), `GET /layouts/templates`, `POST /layouts`, `PATCH`/`DELETE /layouts/:id`, `POST /press/:id?preset=<id>&ms=<ms>`, `GET /telemetry` | an alle: `layout { preset, rev, layout, available }`, `layouts { presets }`, `pressed { preset, id, label }`, `charge { preset, id, ms }` (Haltezeit beginnt, `ms: 0` = abgebrochen), `availability { preset, available }` (je Button: Aktion im Spiel verfügbar, `null` = unbekannt), `telemetry`; vom Gerät: `press { id, preset, ms? }` (Fehler als `controls:error` nur an dieses Gerät), `deck-view { preset, page, grid }` oder `null` (gezeigte Deck-Seite) |
 | `mining` | `GET /data`, `GET /signature?value=…&location=…`, `GET`/`PUT /loadouts` (mit `revision`, 409 bei veraltetem Stand), `GET`/`POST /scan` (`{ ops, origin, base }`), `POST /calc`, `POST /ocr[?apply=1]` (Bild als Body), `POST /ocr/capture`, `GET /ocr`, `POST /ocr/engine`, `GET`/`POST /signature/live` (`{ on?, location? }`), `GET`/`POST /scan/live`, `POST /scan/live/mode` (`{ mode }`), `GET`/`POST /overlay` (`{ visible }`) | an alle: `scan`, `loadouts`, `ocr-engine`, `ocr-samples`, `ocr-witness`, `signatures`, `scan-live`, `overlay`; vom Gerät: `scan-watch { on }` |
+| `mining-location` | `GET /data` | – |
+| `blueprints` | `GET /data` (Liste), `GET /item?id=…` (Kurven, Grundwerte, Aufträge) | – |
 | `navigation` | `GET /data`, `GET /halo?from=…&to=…`, `GET /suggest?from=…&band=…&limit=…` | – |
 | `pairing` | `GET /` (Adressen mit QR-Code) | – |
 | `status` | `GET /`, `GET /update`, `POST /update { action: "check" \| "install" }` (501 ohne Desktop-App) | `status:update` |
@@ -209,7 +213,7 @@ const mod: BhModule = {
     name: 'Mein Modul',
     version: '0.1.0',
     roles: ['companion'],            // oder ['hub'] oder beides
-    nav: { label: 'Mein Modul', icon: 'module', description: 'Kurzbeschreibung' },  // Navigation (Icon-Namen: web/icons.js; optional order: Position, Standard 0; ausgeschaltet steht es nicht in der Navigation)
+    nav: { label: 'Mein Modul', icon: 'module', description: 'Kurzbeschreibung' },  // Navigation (Icon-Namen: web/icons.js; optional order: Position, Standard 0; optional within: ID des Moduls, auf dessen Seite es steht, wie „Status“ in den Einstellungen, eingebettet über `api.embed(id)`; optional place: `corner` = nur Symbol über der Verbindungsanzeige, wie „Verbinden“ und „Einstellungen“; ausgeschaltet steht es nicht in der Navigation)
     ui: true,                        // hat einen Ordner ui/
   },
   setup(ctx) {

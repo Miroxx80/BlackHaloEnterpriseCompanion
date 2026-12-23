@@ -33,6 +33,16 @@ Copyright 2016 The Saira Project Authors (omnibus.type@gmail.com), with reserved
 SIL Open Font License 1.1, voller Text: `web/fonts/OFL-SairaCondensed.txt` (nennt auch Schriften, die hier nicht enthalten
 sind). Die Datei `web/fonts/SairaCondensed-SemiBold.ttf` ist das unveränderte Original.
 
+## Mining Location: Fundorte, Blueprints: Baupläne
+
+Die Werte stammen aus den Spieldaten über [scunpacked-data](https://github.com/StarCitizenWiki/scunpacked-data). Für Nyx I, die
+QV Breaker Stations und die Hathor-Höhlen sind sie bei [StarHead](https://star-head.de/database/mining/locations/) abgelesen
+(2026-12-23). Texte, Gestaltung und Code von StarHead sind nicht enthalten.
+
+Baupläne und Aufträge stammen aus scunpacked-data. 87 Baupläne und 53 Aufträge aus 5.0.0 sind bei [sc-craft.tools](https://sc-craft.tools/),
+[StarHead](https://star-head.de/database/crafting/) und dem [Citizen Starter Guide](https://citizen-starter-guide.com/star-citizen-blueprint-finder/) abgelesen
+(2026-12-23), nur Werte und Namen. Beschreibungstexte und Bilder aus dem Spiel sind nicht enthalten.
+
 ## Weitere Bestandteile
 
 - Telemetrie-Schema des Star Citizen SDK: `LICENSE`, `NOTICE`, `TRADEMARKS.md` und `QUELLEN.md` in

@@ -173,6 +173,9 @@ button.deck-slot .ic { width: 32%; height: 32%; }
   .deck-open .nav { padding: 12px 8px; gap: 4px; }
   .deck-open .nav-item { flex-direction: column; justify-content: center; gap: 4px; min-height: 68px; padding: 6px 4px; font-size: 11px; letter-spacing: .06em; }
   .deck-open .conn { justify-content: center; margin: 8px; padding: 14px; }
+  .deck-open .corner { justify-content: center; gap: 4px; padding: 0 8px; }
+  .deck-open .corner-btn { width: 36px; height: 44px; }
+  .deck-open .corner-btn .ic { width: 22px; height: 22px; }
 }
 /* Schmales Tablet: Der Platz gehört der Layoutauswahl, welche Seite offen ist, zeigt die Navigation */
 @media (max-width: 900px) and (min-width: 521px) {
@@ -217,6 +220,7 @@ button.deck-slot .ic { width: 32%; height: 32%; }
   .deck-open .rail { overflow-y: auto; scrollbar-width: none; }
   .deck-open .rail > :is(.brand, .hazard-strip, .profile-chip, .conn, .rail-foot) { display: none; }
   .deck-open .nav { padding: 4px 2px 4px env(safe-area-inset-left); gap: 2px; }
+  .deck-open .corner { flex-direction: column; align-items: center; padding: 4px 2px 8px env(safe-area-inset-left); }
   .deck-open .nav-item { flex: none; min-height: 52px; padding: 4px 2px; font-size: 10px; letter-spacing: .03em; }
   .deck-open .page-head { display: none; }
   .deck-open.deck-bar .page-head { display: flex; position: fixed; z-index: 16; top: 0; right: 0; left: var(--rail-w); background: var(--s1); }

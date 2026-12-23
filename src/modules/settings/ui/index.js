@@ -1,10 +1,10 @@
-// Seite "Einstellungen": Profil (LIVE/PTU), allgemeine Optionen (für alle Profile) und die Optionen je Profil.
+// Seite "Einstellungen": Status (Inhalt vom Modul "status", nur wenn es läuft), Profil (LIVE/PTU), allgemeine Optionen (für alle Profile) und die Optionen je Profil.
 // Erlaubte Werte stehen im Server fest; nicht erlaubte Werte erscheinen gesperrt mit Grund.
 // Aussehen: gemeinsame Bausteine aus shell.css (u. a. Optionsliste opt-), hier nur wenige Ergänzungen mit Präfix "st-".
 import { el, pageHead, panel, notice } from '/ui.js';
 
 const STYLE = `
-.st > .note, .st > .panel, .st > .st-error:not(:empty), .st-body > .panel { margin-bottom: 20px; }
+.st > .note, .st > .panel, .st > .st-error:not(:empty), .st-status > .panel, .st-body > .panel { margin-bottom: 20px; }
 .st { --opt-col: minmax(200px, 280px); }
 .st-seg { grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr)); }
 .st-seg .seg-btn { --sw: var(--amber); }
@@ -27,6 +27,14 @@ const STYLE = `
 .st-feat { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; font-size: var(--fs-s); color: var(--text-dim); }
 .st-feat li { padding-left: 12px; border-left: 2px solid var(--amber); }
 .st-feat b { color: var(--text); font-weight: 600; }
+/* Abschnitt Status: links Rechner, rechts Module */
+.st-stat-cols { gap: 0; border-top: var(--bw) solid var(--line); }
+.st-stat-cols .st-sub { margin: 0; padding: 16px 18px 6px; }
+.st-stat-cols > div + div { align-self: stretch; border-left: var(--bw) solid var(--line); }
+@media (max-width: 1100px) {
+  .st-stat-cols { grid-template-columns: minmax(0, 1fr); }
+  .st-stat-cols > div + div { border-left: 0; border-top: var(--bw) solid var(--line); }
+}
 .st-pass { display: flex; gap: 8px; }
 .st-pass .input { flex: 1; min-width: 0; }
 @media (prefers-reduced-motion: reduce) { .st-chev { transition: none; } }
@@ -42,9 +50,11 @@ const PACK_REASONS = { starstrings: 'StarStrings gibt es nur für LIVE' };
 const MODULE_TEXTS = {
   controls: 'Fernbedienung: Buttons am Handy oder Tablet, die Befehle oder Tasten an Star Citizen senden.',
   mining: 'Stein-Scan, Radar-Signaturen und Rechner.',
+  'mining-location': 'Fundorte: welches Material es an welchem Ort gibt.',
+  blueprints: 'Baupläne mit Materialien, Qualitäts-Kalkulator und Aufträgen.',
   navigation: 'Quantum-Routen und Aaron Halo.',
   pairing: 'Geräte per QR-Code koppeln. Aus: Neue Geräte lassen sich nicht mehr koppeln, gekoppelte bleiben verbunden.',
-  status: 'Systemstatus und App-Updates. Aus: kein Hinweis auf neue Versionen.',
+  status: 'Abschnitt „Status“ oben auf dieser Seite: Systemstatus und App-Updates. Aus: kein Hinweis auf neue Versionen.',
   dev: 'Entwickler-Einstellungen, z. B. Scans als Trainingsdaten speichern; zeigt auch technische Hinweise. Für normale Nutzung aus.',
 };
 const LOCAL_REASON = 'festgelegt in local.json';
@@ -67,6 +77,58 @@ export function mount(root, api) {
   const msg = el('p', { class: 'opt-msg', role: 'status', 'aria-live': 'polite' });
   const body = el('div', { class: 'st-body' });
   const pageError = el('div', { class: 'st-error' });
+
+  // ---- Status: eigener Behälter, damit render() ihn nicht neu zeichnet ----
+  const statusSlot = el('div', { class: 'st-status' });
+  let dropStatus = null; // gesetzt, solange der Abschnitt da ist
+  let statusSync = Promise.resolve();
+  /** Nummer eines Abschnitts; ohne Status beginnt die Zählung beim Profil. */
+  const idx = (n) => String(dropStatus ? n + 1 : n).padStart(2, '0');
+
+  function statusPanel(s) {
+    return el(
+      'details',
+      { class: 'panel upd st-prof', open: true },
+      el(
+        'summary',
+        { class: 'panel-head st-sum' },
+        el('h2', { id: 'st-h-status' }, el('span', { class: 'idx' }, '01'), 'Status', el('span', { class: 'tag' }, 'Version, Updates und System')),
+        s.serverChip,
+        el('span', { class: 'st-chev', 'aria-hidden': 'true' }),
+      ),
+      s.updBody,
+      el('div', { class: 'two-col st-stat-cols' }, el('div', {}, el('h3', { class: 'st-sub' }, 'Rechner'), s.info), el('div', {}, el('h3', { class: 'st-sub' }, 'Module'), s.mods)),
+    );
+  }
+
+  /** Abschnitt Status zeigen, wenn das Modul läuft, sonst entfernen. Nacheinander, nie zwei zugleich. */
+  function syncStatus() {
+    statusSync = statusSync.then(async () => {
+      try {
+        const { modules } = await api.get('/api/modules');
+        const on = modules.some((m) => m.id === 'status' && m.state === 'running');
+        if (disposed || on === !!dropStatus) return;
+        if (!on) {
+          dropStatus();
+          dropStatus = null;
+          statusSlot.replaceChildren();
+          return;
+        }
+        const { createStatus } = await import('/modules/status/index.js');
+        if (disposed) return;
+        const { api: statusApi, release } = api.embed('status');
+        const s = createStatus(statusApi);
+        dropStatus = () => {
+          s.stop();
+          release();
+        };
+        statusSlot.replaceChildren(statusPanel(s));
+      } catch (err) {
+        console.warn('Status nicht verfügbar:', err.message); // die übrigen Einstellungen gehen trotzdem
+      }
+    });
+    return statusSync;
+  }
 
   const profileById = (id) => view.profiles.find((p) => p.id === id);
 
@@ -114,7 +176,7 @@ export function mount(root, api) {
       (id) => switchProfile(id),
     );
     return panel(
-      { idx: '01', title: 'Profil', id: 'st-h-profile', tag: `läuft: ${profileById(view.running)?.label ?? view.running}` },
+      { idx: idx(1), title: 'Profil', id: 'st-h-profile', tag: `läuft: ${profileById(view.running)?.label ?? view.running}` },
       el(
         'div',
         { class: 'panel-body' },
@@ -151,7 +213,7 @@ export function mount(root, api) {
     const ex = view.general.experimental;
     const note = waiting ? 'Tool startet neu ...' : view.restartAvailable ? 'Tool startet beim Umschalten kurz neu.' : 'Gilt nach dem nächsten Start.';
     return panel(
-      { idx: '02', title: 'Allgemein', id: 'st-h-general', tag: 'alle Profile' },
+      { idx: idx(2), title: 'Allgemein', id: 'st-h-general', tag: 'alle Profile' },
       el(
         'div',
         { class: 'panel-body' },
@@ -326,7 +388,7 @@ export function mount(root, api) {
         el(
           'h2',
           { id: headId },
-          el('span', { class: 'idx' }, p.id === 'live' ? '03' : '04'),
+          el('span', { class: 'idx' }, idx(p.id === 'live' ? 3 : 4)),
           PROFILE_NAMES[p.id],
           el('span', { class: 'tag' }, `Spielversion ${p.dataVersion}`),
         ),
@@ -366,7 +428,9 @@ export function mount(root, api) {
 
   async function load() {
     try {
-      setView(await api.get('/api/settings'));
+      // Zusammen warten, damit der Status die Seite nicht nachträglich nach unten schiebt
+      const [v] = await Promise.all([api.get('/api/settings'), syncStatus()]);
+      setView(v);
       pageError.replaceChildren();
       return true;
     } catch (err) {
@@ -444,16 +508,21 @@ export function mount(root, api) {
     setView(v);
   });
 
+  // Nach einem Neustart kann das Status-Modul an oder aus sein
+  api.onConnect(() => syncStatus().then(render));
+
   root.classList.add('st');
   root.replaceChildren(
-    pageHead(api, { title: 'Einstellungen', eyebrow: 'Profil und Optionen' }),
+    pageHead(api, { title: 'Einstellungen', eyebrow: 'Status, Profil und Optionen' }),
     notice('note', 'Gilt für das ganze Tool und alle Geräte.'),
     pageError,
+    statusSlot,
     body,
   );
   load();
   return () => {
     disposed = true;
+    dropStatus?.();
     clearTimeout(pollTimer);
   };
 }

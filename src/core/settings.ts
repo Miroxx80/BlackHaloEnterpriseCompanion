@@ -66,6 +66,8 @@ const DEFAULT_SETTINGS: SettingsFile = {
     modules: {
       controls: { enabled: false },
       mining: { enabled: true },
+      'mining-location': { enabled: true },
+      blueprints: { enabled: true },
       navigation: { enabled: true },
       pairing: { enabled: true },
       status: { enabled: true },
@@ -79,6 +81,8 @@ const DEFAULT_SETTINGS: SettingsFile = {
 const MODULE_LABELS: Record<SwitchableModuleId, string> = {
   controls: 'Controls',
   mining: 'Mining',
+  'mining-location': 'Mining Location',
+  blueprints: 'Blueprints',
   navigation: 'Sprunghilfen',
   pairing: 'Verbinden',
   status: 'Status',

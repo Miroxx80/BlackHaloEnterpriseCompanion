@@ -84,7 +84,7 @@ export class Updater extends EventEmitter {
         await u.checkForUpdates();
       }
       if (notify && this.state.status === 'available' && Notification.isSupported()) {
-        new Notification({ title: 'Black Halo: Update verfügbar', body: `Version ${this.state.latest} ist da. Installieren über das Tray-Menü oder in der App (Status).` }).show();
+        new Notification({ title: 'Black Halo: Update verfügbar', body: `Version ${this.state.latest} ist da. Installieren über das Tray-Menü oder in der App (Einstellungen, Status).` }).show();
       }
     } catch (err) {
       this.fail(err);
