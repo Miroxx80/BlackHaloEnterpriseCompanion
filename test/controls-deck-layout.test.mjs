@@ -65,10 +65,8 @@ test('Gültiges Deck mit jeder Kachelart übersteht Prüfen, Speichern und Lesen
 test('Ungültiges ergibt 400 mit deutscher Meldung und legt nichts an', () => withDeckApp(async ({ api, root }) => {
   const page = (more) => ({ version: 3, kind: 'deck', tiles: { gear: GEAR, hit: ALL.hit }, pages: [{ id: 'a', label: 'A', xl: [], ...more }] });
   const bad = [
-    [one({ ...GEAR, action: 'v_eject' }), /"v_eject" ist gesperrt/],
-    [one({ ...GEAR, action: 'V_Self_Destruct' }), /gesperrt/],
-    [one({ type: 'action', label: 'X', action: 'v_EmergencyExit_now' }), /gesperrt/],
-    [one({ ...ALL.master, actionNav: 'v_jettison_volatile_cargo' }), /gesperrt/],
+    [one({ ...GEAR, danger: true }), /"danger" gibt es bei "toggle" nicht/],
+    [one({ type: 'action', label: 'X', action: 'v_eject', danger: 'ja' }), /danger/],
     [one({ ...LOCKED, action: 'v_lights' }), /Kachel "t": eine gesperrte Kachel hat kein Feld "action"/],
     [one({ ...LOCKED, key: 'n' }), /gesperrte Kachel hat kein Feld "key"/],
     [one({ ...LOCKED, press: 'held' }), /gesperrte Kachel/],

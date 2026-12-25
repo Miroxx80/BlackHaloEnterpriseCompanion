@@ -128,6 +128,8 @@ export async function startApp(options: CreateAppOptions = {}): Promise<BhApp> {
   const token = config.security.token;
   if (token) {
     app.addHook('onRequest', async (req, reply) => {
+      // Ausnahme nur für Routen, die sich selbst als offen melden (Zahlencode zum Verbinden); es zählt die gewählte Route
+      if (req.routeOptions?.config?.public === true) return;
       if (!needsToken(req.routeOptions?.url, req.url)) return;
       const given = req.headers['x-bh-token'] ?? (req.query as Record<string, unknown> | undefined)?.token;
       if (!tokenMatches(given, token)) return reply.code(401).send({ error: 'Token fehlt oder ist falsch' });

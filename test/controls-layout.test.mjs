@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { startApp } from './helpers/startApp.mjs';
 import { startFakeGame, copyProto } from './helpers/fakeGame.mjs';
-import { isBlockedAction } from '../dist/modules/controls/input/blocklist.js';
 import { parseCombo } from '../dist/modules/controls/input/keys.js';
 import { parseLayout, readLayout, layoutToJson, allButtons, LayoutError, LIMITS } from '../dist/modules/controls/layout.js';
 import { createLayoutStore, loadTemplate, LayoutConflictError } from '../dist/modules/controls/layoutStore.js';
@@ -57,7 +56,7 @@ test('Vorlage Standard: Panels, Ordner, Tasten, Halten und Spiel-Aktionen', () =
   assert.equal(allButtons(l).find((b) => b.id === 'doors').note, 'Im Spiel belegen');
 });
 
-test('Vorlagen: Symbole vorhanden, Tasten schon normalisiert, nichts Gesperrtes, unverändert speicherbar', () => {
+test('Vorlagen: Symbole vorhanden, Tasten schon normalisiert, unverändert speicherbar', () => {
   assert.deepEqual(asGroups(layoutToJson(readLayout(oldV1))), oldV1.groups);
   assert.deepEqual(layoutToJson(readLayout(standard)), standard);
   for (const buttons of [oldV1.groups.flatMap((g) => g.buttons), standard.items.flatMap((i) => i.buttons ?? [])]) {
@@ -65,7 +64,6 @@ test('Vorlagen: Symbole vorhanden, Tasten schon normalisiert, nichts Gesperrtes,
     for (const b of buttons) {
       assert.ok(hasIcon(b.icon), `${b.id}: Symbol ${b.icon}`);
       assert.equal(parseCombo(b.key).spec, b.key, b.id);
-      assert.equal(b.action !== undefined && isBlockedAction(b.action), false, b.id);
     }
   }
 });
@@ -89,7 +87,6 @@ test('Prüffunktion: Fehler mit Ort', () => {
     [L([{ id: 'x', label: 'X', key: 'n', hold: 10001 }]), /hold/],
     [L([{ id: 'x', label: 'X', icon: 'kein icon' }]), /icon muss ein Icon-Name sein/],
     [L([{ id: 'x', label: 'X', state: 'vehicle.gears' }]), /state "vehicle\.gears"/],
-    [L([{ id: 'x', label: 'X', action: 'v_self_destruct' }]), /gesperrt/],
     [L([{ id: 'x', label: 'X', key: 'alt+f4' }]), /: "lalt\+f4" ist gesperrt/],
     [L([{ id: 'x', label: 'X', key: 'ralt+f4' }]), /: "ralt\+f4" ist gesperrt/],
     [L([{ id: 'x', label: 'X' }, { id: 'x', label: 'Y' }]), /Button-ID "x" kommt doppelt vor/],
@@ -163,7 +160,7 @@ test('Umwandlung Version 1: gleich streng geprüft', () => {
     [{ version: 1, groups: [null] }, /Ordner #1: id/],
     [{ version: 1, groups: [{ id: 'g', label: 'G', code: 'GG' }] }, /buttons muss eine Liste sein/],
     [V1([null]), /Button #1 in Ordner "g": id/],
-    [V1([{ id: 'x', label: 'X', action: 'v_eject' }]), /gesperrt/],
+    [V1([{ id: 'x', label: 'X', action: 'v eject' }]), /Aktionsname/],
     [V1([{ id: 'x', label: 'X' }, { id: 'x', label: 'X' }]), /Button-ID "x" kommt doppelt vor/],
     [{ version: 1, groups: [...V1([]).groups, ...V1([]).groups] }, /Ordner-ID "g" kommt doppelt vor/],
     [null, /version muss 2 sein/],
@@ -287,7 +284,7 @@ test('Store: ohne Datei Vorlage; save schreibt atomar, neue Revision; reset lös
 test('Store: ungültiges Speichern und veraltete Revision ändern nichts', () => {
   const s = createLayoutStore({ file, template: readLayout(oldV1), log: quiet });
   const r = s.rev();
-  assert.throws(() => s.save(L([{ id: 'x', label: 'X', action: 'v_eject' }]), r), LayoutError);
+  assert.throws(() => s.save(L([{ id: 'x', label: 'X', action: 'v eject' }]), r), LayoutError);
   assert.throws(() => s.save(L([]), 'alt'), LayoutConflictError);
   assert.throws(() => s.save(L([]), undefined), LayoutConflictError);
   assert.equal(existsSync(file), false);
@@ -530,9 +527,9 @@ test('REST layout: GET Vorlage, PUT speichert ohne Neustart, WS an alle, Druck �
   ws.close();
 }));
 
-test('REST layout: 400 ohne Speichern (Sperrliste, Taste, kein Objekt), 409 bei veralteter Revision', () => withApp({}, async (app, dataRoot) => {
+test('REST layout: 400 ohne Speichern (Aktionsname, Taste, kein Objekt), 409 bei veralteter Revision', () => withApp({}, async (app, dataRoot) => {
   const g = await getLayout(app);
-  for (const layout of [L([{ id: 'x', label: 'X', action: 'v_eject' }]), L([{ id: 'x', label: 'X', key: 'gibtsnicht' }])]) {
+  for (const layout of [L([{ id: 'x', label: 'X', action: 'v eject' }]), L([{ id: 'x', label: 'X', key: 'gibtsnicht' }])]) {
     const r = await put(app, { layout, rev: g.rev });
     assert.equal(r.status, 400);
     assert.match((await r.json()).error, /Button #1/);
@@ -778,7 +775,7 @@ test('Alte Dateien (buttons-<profil>.json, shapes.json, layouts/) bleiben bytegl
   assert.deepEqual(readdirSync(dir).sort(), ['buttons-live.json', 'buttons-live.json.bak', 'buttons-ptu.json', 'layout-live.json', 'layout-live.json.bak', 'layout-ptu.json', 'layout-ptu.json.bak', 'layouts', 'shapes.json']);
 });
 
-test('Spiel-Aktion: gültig gespeichert, gesperrt oder ungültig abgelehnt, bleibt beim Speichern erhalten (LIVE und PTU)', async () => {
+test('Spiel-Aktion: gültig gespeichert, ungültig abgelehnt, bleibt beim Speichern erhalten (LIVE und PTU)', async () => {
   for (const profile of ['live', 'ptu']) {
     const dataRoot = mkdtempSync(join(tmpdir(), 'bh-lay-'));
     const settings = { version: 2, activeProfile: profile };
@@ -795,14 +792,7 @@ test('Spiel-Aktion: gültig gespeichert, gesperrt oder ungültig abgelehnt, blei
       assert.equal(back.status, 200);
       const { rev } = await back.json();
       for (const [action, re] of [
-        ['v_eject', /Button #1 \("x"\).*Spiel-Aktion "v_eject" ist gesperrt/],
-        ['v_self_destruct', /Spiel-Aktion "v_self_destruct" ist gesperrt/],
-        ['v_selfdestruct', /ist gesperrt/],
-        ['v_emergency_exit_2', /ist gesperrt/],
-        ['V Lights', /Spiel-Aktion muss ein Aktionsname sein/],
-        ['V_EJECT', /Spiel-Aktion "V_EJECT" ist gesperrt/],
-        ['v_SelfDestruct', /Spiel-Aktion "v_SelfDestruct" ist gesperrt/],
-        ['v_jettison_volatile_cargo', /Spiel-Aktion "v_jettison_volatile_cargo" ist gesperrt/],
+        ['V Lights', /Button #1 \("x"\).*Spiel-Aktion muss ein Aktionsname sein/],
         ['_v_lights', /Spiel-Aktion muss ein Aktionsname sein/],
         ['1v_lights', /Spiel-Aktion muss ein Aktionsname sein/],
         ['v-lights', /Spiel-Aktion muss ein Aktionsname sein/],
@@ -834,8 +824,3 @@ test('Alte Routen gibt es nicht mehr: /buttons, /keys, /presets, /shapes, /canva
   }
 }));
 
-test('Sperrliste: unumkehrbare Aktionen in allen Schreibweisen gesperrt, offizielle Namen erlaubt', () => {
-  for (const n of ['v_eject', 'v_self_destruct', 'v_emergency_exit', 'v_jettison_volatile_cargo',
-    'V_EJECT', 'v_SelfDestruct', 'V_JETTISON_VOLATILE_CARGO', 'v_JettisonVolatileCargo']) assert.equal(isBlockedAction(n), true, n);
-  for (const n of ['v_lights', 'toggleEquipHelmet', 'v_mining_use_consumable1', 'v_atc_request']) assert.equal(isBlockedAction(n), false, n);
-});

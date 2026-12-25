@@ -7,7 +7,6 @@ import { SchemaError } from '../game/schema.js';
 import { backoffMs } from '../game/backoff.js';
 import type { ActionTransport } from './actionTransport.js';
 import type { InputDriver } from './driver.js';
-import { isBlockedAction } from './blocklist.js';
 
 export class ActionError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
@@ -71,7 +70,7 @@ export function createGameActionDriver(opts: { log: Logger; transport: ActionTra
       const next: Record<string, boolean> = {};
       holdable.clear();
       for (const a of list) {
-        next[a.name] = !isBlockedAction(a.name);
+        next[a.name] = true;
         holdable.set(a.name, a.holdable);
       }
       const wasOff = actionsOff();
@@ -133,7 +132,6 @@ export function createGameActionDriver(opts: { log: Logger; transport: ActionTra
     name: 'game-action',
     async press(_combo, holdMs, action, onDown) {
       if (!action) throw new ActionError('Für diesen Knopf ist keine Spiel-Aktion hinterlegt (im Bearbeitungsmodus eintragen).', 409);
-      if (isBlockedAction(action)) throw new ActionError(`Aktion „${action}“ ist gesperrt.`, 409);
       // Beginn nur melden, wenn sicher gehalten wird. Genauer geht es nicht: Das Spiel meldet den Beginn nicht
       if (holdMs && holdable.get(action) === true) {
         try {

@@ -81,6 +81,37 @@ run('Halten: genau einmal beim Loslassen, mit der Dauer', {}, ({ s, tile }) => {
   }
 });
 
+run('Nicht umkehrbar: Antippen sendet nichts und sagt warum, nach einer Sekunde genau ein kurzer Druck', { page: 'pilot' }, ({ deck, layout, s, tile }) => {
+  const id = 'locked-eject';
+  deck.show(layout.pages.find((p) => p.xl.some(([t]) => t === id)).id);
+  tick(1000);
+  for (const o of [{}, FINGER]) {
+    s.presses.length = s.notices.length = 0;
+    tap(tile(id), o);
+    pointerDown(tile(id), o);
+    tick(900);
+    pointerUp(tile(id), o);
+    assert.deepEqual(s.presses, []);
+    assert.ok(s.notices.length >= 1 && s.notices.every((n) => /eine Sekunde/.test(n)));
+    pointerDown(tile(id), o);
+    assert.ok(tile(id).classList.contains('is-arming'));
+    tick(1100);
+    assert.deepEqual(s.presses, [], 'erst beim Loslassen');
+    pointerUp(tile(id), o);
+    assert.equal(tile(id).classList.contains('is-arming'), false);
+    tick(1000);
+    assert.deepEqual(s.presses, [id]);
+  }
+  s.presses.length = 0;
+  pointerDown(tile(id), FINGER);
+  tick(1100);
+  pointerCancel(tile(id), FINGER);
+  tile(id).focus();
+  keyDown(tile(id), 'Enter');
+  keyUp(tile(id), 'Enter');
+  assert.deepEqual(s.presses, []);
+});
+
 run('Enter und Leertaste lösen trotz Wiederholung einmal aus', {}, ({ s, tile }) => {
   for (const key of ['Enter', ' ']) {
     for (const [id, want] of [['ping', 'ping'], [HELD, `${HELD}:300`]]) {

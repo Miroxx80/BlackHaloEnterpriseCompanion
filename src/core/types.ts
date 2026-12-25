@@ -319,6 +319,13 @@ export interface CaptureRegion {
   height: number;
 }
 
+declare module 'fastify' {
+  interface FastifyContextConfig {
+    /** Route ohne Zugangsschlüssel erreichbar. Nur für das Verbinden neuer Geräte; die Route muss sich selbst schützen. */
+    public?: boolean;
+  }
+}
+
 export interface ModuleContext {
   manifest: ModuleManifest;
   role: Role;

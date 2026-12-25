@@ -28,20 +28,22 @@ const win = () => BrowserWindow.getAllWindows()[0];
 // true: gilt als Bedienung durch den Nutzer, sonst fragt Chromium nie nach
 const run = (code) => win().webContents.executeJavaScript(`(() => { ${code} })()`, true);
 const click = (name) => run(`[...document.querySelectorAll('button')].filter((b) => b.getClientRects().length && b.getAttribute('aria-label') === '${name}').at(-1).click()`);
-const name = () => run("return document.querySelector('.canvas .key .key-name').textContent");
+// Kachel GEAR: Ihr zugänglicher Name beginnt mit der Beschriftung ("Entwurf, Fahrwerk: ..., ändern")
+const TILE = '.dk-tile[data-id="gear"]';
+const name = () => run(`return document.querySelector('${TILE}').getAttribute('aria-label').split(',')[0]`);
 const editing = () => run("return Boolean(document.querySelector('.editbar:not([hidden])'))");
 
 async function openControls() {
   if (!win()) app.emit('second-instance');
   await until(() => run("return Boolean(document.querySelector('#nav a[data-id=\"controls\"]'))"), 'Oberfläche');
   await run("location.hash = 'controls'");
-  await until(() => run("return document.querySelectorAll('.key').length > 0"), 'Controls');
+  await until(() => run("return document.querySelectorAll('.dk-tile').length > 0"), 'Controls');
 }
 async function edit(to) {
   await openControls();
   if (!(await editing())) await click('Bearbeiten');
   if (!to) return;
-  await run("document.querySelector('.canvas .key').click()");
+  await run(`document.querySelector('${TILE}').click()`);
   await run(`document.querySelector('dialog[open] input[aria-label="Name"]').value = '${to}'`);
   await click('Übernehmen');
   await until(async () => (await name()) === to, 'Entwurf geändert');

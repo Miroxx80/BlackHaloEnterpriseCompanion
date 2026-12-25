@@ -19,7 +19,8 @@ interface Pictured { icon?: string; tint?: string }
 export type DeckTile = { label: string; style?: Omit<Style, 'charge'> } & (
   | ({ type: 'toggle'; field: string; invert?: true } & Sends)
   /** press "held": so lange halten wie der Finger. Der Client misst und schickt ms beim Loslassen. */
-  | ({ type: 'action'; press?: 'held' } & Pictured & Sends)
+  /** danger: nicht umkehrbar, die Oberfläche löst erst nach einer Sekunde Drücken aus (DANGER_MS in view.js). */
+  | ({ type: 'action'; press?: 'held'; danger?: true } & Pictured & Sends)
   | ({ type: 'locked' } & Pictured)
   | { type: 'page'; page: string; arrow?: true }
   | { type: 'folder'; page: string; icon?: string; back?: true }

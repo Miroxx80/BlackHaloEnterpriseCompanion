@@ -9,7 +9,6 @@ import { startApp } from './helpers/startApp.mjs';
 import { startFakeGame, copyProto } from './helpers/fakeGame.mjs';
 import { createPresetStore, loadTemplates } from '../dist/modules/controls/presetStore.js';
 import { allButtons, layoutToJson, parseLayout, readLayout } from '../dist/modules/controls/layout.js';
-import { isBlockedAction } from '../dist/modules/controls/input/blocklist.js';
 import { hasIcon } from '../web/icons.js';
 
 const STANDARD = { id: 'standard', name: 'Standard' };
@@ -182,7 +181,7 @@ test('Fehler: 400 ungültig, 404 unbekannt, 409 Name vergeben; nichts wird gesch
     ...[undefined, null, 7, '', '   ', 'x'.repeat(41), 'a\nb', '​'].map((name) => [400, /Name/, 'POST', '/layouts', { name, layout }]),
     [400, /version|Objekt/, 'POST', '/layouts', { name: 'neu', layout: null }],
     [400, /gesperrt/, 'POST', '/layouts', { name: 'neu', layout: L('alt+f4') }],
-    [400, /gesperrt/, 'POST', '/layouts', { name: 'neu', layout: L('x', { action: 'v_eject' }) }],
+    [400, /Aktionsname/, 'POST', '/layouts', { name: 'neu', layout: L('x', { action: 'v eject' }) }],
   ]) {
     const r = await api(method, path, body);
     const where = `${method} ${path} ${JSON.stringify(body)}`;
@@ -511,19 +510,18 @@ test('Vorlagen liegen nicht je Profil, auch nicht im Build', () => {
 /** Namen aus actions.toml von cig-oss/sc-stardeck-plugin. */
 const OFFICIAL_FILE = json('test/fixtures/controls/official-actions.json');
 const OFFICIAL = new Set(OFFICIAL_FILE.actions);
-/** Gesperrt über die Sperrliste hinaus: Fracht abwerfen ist unwiderruflich. */
-const isForbidden = (action) => isBlockedAction(action) || action === 'v_jettison_volatile_cargo';
+/** Nicht umkehrbar: nur im Deck, dort mit einer Sekunde Drücken. Vorlagen der freien Fläche lösen beim Antippen aus. */
+const IRREVERSIBLE = ['v_eject', 'v_emergency_exit', 'v_self_destruct', 'v_jettison_volatile_cargo'];
 
-test('Fixture offizielle Aktionen: plausibel und enthält die Gesperrten (sonst prüft der Test unten nichts)', () => {
+test('Fixture offizielle Aktionen: plausibel und enthält die Unumkehrbaren (sonst prüft der Test unten nichts)', () => {
   assert.ok(OFFICIAL.size > 100);
-  for (const a of ['v_lights', 'v_eject', 'v_self_destruct', 'v_jettison_volatile_cargo']) assert.ok(OFFICIAL.has(a), a);
-  assert.equal(isForbidden('v_jettison_volatile_cargo'), true);
+  for (const a of ['v_lights', ...IRREVERSIBLE]) assert.ok(OFFICIAL.has(a), a);
   for (const a of OFFICIAL_FILE.holdable) assert.ok(OFFICIAL.has(a), a);
   assert.ok(OFFICIAL_FILE.holdable.includes('v_invoke_ping'));
   assert.equal(OFFICIAL_FILE.holdable.includes('v_master_mode_cycle'), false);
 });
 
-test('Mitgelieferte Layouts: gültig, Aktion offiziell und nicht gesperrt, jeder Knopf mit Taste und Symbol, IDs und Namen eindeutig', () => {
+test('Mitgelieferte Layouts: gültig, Aktion offiziell und umkehrbar, jeder Knopf mit Taste und Symbol, IDs und Namen eindeutig', () => {
   for (const [id, layout] of shipped()) {
     assert.equal(layout.version, 2, id);
     assert.deepEqual(layoutToJson(parseLayout(layout)), layout, `${id}: wird unverändert übernommen`);
@@ -534,7 +532,7 @@ test('Mitgelieferte Layouts: gültig, Aktion offiziell und nicht gesperrt, jeder
       assert.ok(b.icon && hasIcon(b.icon), `${id}/${b.id}: Symbol ${b.icon}`);
       if (b.action === undefined) continue;
       assert.ok(OFFICIAL.has(b.action), `${id}/${b.id}: Aktion ${b.action} ist nicht offiziell`);
-      assert.equal(isForbidden(b.action), false, `${id}/${b.id}: Aktion ${b.action} gesperrt`);
+      assert.equal(IRREVERSIBLE.includes(b.action), false, `${id}/${b.id}: Aktion ${b.action} nicht umkehrbar`);
     }
     assert.deepEqual(buttons.filter((b) => !b.action).map((b) => b.id), KEY_BUTTONS[id], `${id}: Knöpfe, die ihre Taste senden`);
     for (const item of layout.items.flatMap((i) => [i, ...(i.buttons ?? [])])) {

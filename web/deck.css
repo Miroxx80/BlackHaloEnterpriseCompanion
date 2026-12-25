@@ -43,6 +43,8 @@
 .dk-tile:active:not([aria-disabled="true"])::after { opacity: .25; }
 .dk-tile.is-flash::after { animation: dk-flash .6s steps(8) both; }
 .dk-tile.is-held::after { background: none; border: 4px solid var(--deck-lock); opacity: 1; }
+.dk-tile.is-arming::after { background: linear-gradient(var(--bad), var(--bad)) bottom / 100% 0 no-repeat; border-color: var(--bad); animation: dk-arm 1s linear forwards; }
+@keyframes dk-arm { from { background-size: 100% 0; opacity: .55; } to { background-size: 100% 100%; opacity: .55; } }
 
 .dk-face { display: block; width: 100%; height: 100%; pointer-events: none; }
 .dk-face text { font-family: var(--deck-font); font-weight: 600; }

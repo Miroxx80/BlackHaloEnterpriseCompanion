@@ -23,7 +23,7 @@ Geändert gegenüber der Vorlage:
   sind **nicht** enthalten.
 - Blinken höchstens 2 Hz, hellere Schrift auf den Warnlampen, dunkle Kontur um Zahlen auf gefüllten Flächen.
 - Kleine Texte vergrößert, auf kleinen Kacheln weggelassen.
-- Fehlende Werte mit gestricheltem Rahmen und „NO DATA“, vier nicht umkehrbare Aktionen nur als gesperrte Kachel.
+- Fehlende Werte mit gestricheltem Rahmen und „NO DATA“, vier nicht umkehrbare Aktionen lösen erst nach einer Sekunde Drücken aus.
 
 Nutzung kostenlos und nicht kommerziell, nur für Star Citizen.
 

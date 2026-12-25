@@ -1,4 +1,3 @@
-import { isBlockedAction } from './input/blocklist.js';
 import { parseCombo, type KeyCombo } from './input/keys.js';
 import { BUTTON_STATE_FIELDS, GAUGE_FIELDS } from './telemetry/model.js';
 import { parseFolderStyle, parseStyle, type Style } from './ui/style.js';
@@ -140,7 +139,6 @@ function parseButton(raw: unknown): LayoutButton {
   }
   if (action !== undefined) {
     if (typeof action !== 'string' || !/^[A-Za-z][A-Za-z0-9_]{1,63}$/.test(action)) throw new Error('Spiel-Aktion muss ein Aktionsname sein (z. B. "v_lights")');
-    if (isBlockedAction(action)) throw new Error(`Spiel-Aktion "${action}" ist gesperrt (unwiderruflich)`);
   }
   if (guarded !== undefined && typeof guarded !== 'boolean') throw new Error('guarded muss true oder false sein');
   if (key !== undefined && (typeof key !== 'string' || key.length > 100)) throw new Error('key muss ein Tastenname sein (z. B. "n", "lalt+n", "f1")');
