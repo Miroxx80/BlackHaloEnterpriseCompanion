@@ -141,6 +141,13 @@ Controls besteht seitdem nur noch aus dem Deck. Freie Layouts mit Knöpfen und O
 - **Dein Deck bleibt, wie es ist.** Neue Monitor-Anzeigen (BOOST bis Q FUEL) und ENG auf PILOT kommen nur in ein neues Deck oder wenn du die einzelne Kachel auf die Vorlage zurücksetzt.
 - **Alte freie Layouts** (zum Beispiel „Tablet quer“) werden nicht mehr angezeigt. Ihre Dateien bleiben unverändert liegen, das Tool ändert und löscht sie nicht.
 
+### Nach dem Update auf 0.4.3
+
+Einstellungen, Decks und Loadouts bleiben, wie sie sind. Gekoppelte Geräte bleiben verbunden.
+
+- **EJECT, DESTRUCT, EXT SEAT und JETTISON** sind jetzt benutzbar, auch in deinem bestehenden Deck. Zum Auslösen eine Sekunde gedrückt halten, dann loslassen.
+- **Laptops ohne Kamera** verbindest du mit Adresse und sechsstelligem Code (Menü „Verbinden“).
+
 ### Nach dem Update auf 0.4.2
 
 Zwei Reiter sind neu, drei Dinge sind umgezogen. Einstellungen, Decks und Loadouts bleiben, wie sie sind.
