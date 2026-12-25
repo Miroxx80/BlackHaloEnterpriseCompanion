@@ -118,7 +118,7 @@ const mod: BhModule = {
   manifest: {
     id: 'controls',
     name: 'Controls',
-    version: '0.12.0',
+    version: '0.13.0',
     roles: ['companion'],
     nav: { label: 'Controls', icon: 'controls', description: 'Fernbedienung' },
     ui: true,

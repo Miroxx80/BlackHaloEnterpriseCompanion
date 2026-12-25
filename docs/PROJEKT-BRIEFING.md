@@ -63,6 +63,13 @@
   - Sicherheit: Markierungen nur zeichnen, wenn die OCR das Scan-Panel an der erwarteten Stelle findet (sonst z. B. Freecam oder Menü). Overlay von Bildschirmaufnahmen ausnehmen, damit die OCR es nicht mitliest.
   - Offen: Vermessung des Energie-Bogens aus Screenshots in Originalauflösung (20 %, 50 %, 100 % Leistung) und Platz der Infobox (Screenshot mit eingebauten Modulen).
 
+## Stand (2026-12-25, Version 0.4.3, Controls 0.13.0: Verbinden per Code, Controls entsperrt)
+- Verbinden ohne QR-Code: Adresse und sechsstelliger Code (`pairing/code.ts`).
+- EJECT, DESTRUCT, EXT SEAT und JETTISON benutzbar (eine Sekunde halten), Sperrliste entfernt, gespeicherte Decks werden beim Lesen angepasst.
+- Pakete aktualisiert, `npm audit` meldet 0 Lücken. Anleitung und README beschreiben nur noch das Deck.
+- Tests: 952 bestanden, einer (nur Windows) übersprungen, dazu 4 Desktop-Tests.
+- Vom Besitzer geprüft: Controls und Verbinden per Code. Nicht geprüft: Mining-Scan und Overlay im Spiel mit den neuen Paketen.
+
 ## Stand (2026-12-23, Version 0.4.2: Mining Location und Blueprints)
 - Neue Module `mining-location` (44 Orte) und `blueprints` (1.721 Baupläne, 560 Aufträge, Kalkulator), nur Anzeige. Daten aus scunpacked-data 4.10.3, von Hand auf 5.0.0 ergänzt (`EXTRA`/`CHANGED` in den Skripten); abgeglichen mit StarHead, sc-craft.tools und Citizen Starter Guide.
 - Menü: Status in den Einstellungen, Verbinden und Einstellungen als Symbole über „Verbunden“.
