@@ -162,7 +162,7 @@ test('Desktop-App: Overlay-Fenster über dem Spiel (durchsichtig, ohne Fokus, ve
     const local = JSON.parse(readFileSync(join(userDir, 'config', 'local.json'), 'utf8'));
     const port = new URL(page.url()).port;
     const res = await fetch(`http://127.0.0.1:${port}/api/mining/overlay`, { method: 'POST', headers: { 'x-bh-token': local.security.token, 'content-type': 'application/json' }, body: '{"visible":false}' });
-    assert.deepEqual(await res.json(), { visible: false, contacts: [] });
+    assert.deepEqual(await res.json(), { visible: false, contacts: [], serverWarning: null });
     assert.ok(await page.evaluate(() => Boolean(document.getElementById('o'))));
     // Selbstheilung: Darstellung abstürzen lassen -> Fenster wird neu aufgebaut, lädt die Seite wieder, steht oben
     const before = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('overlay.html')).id);

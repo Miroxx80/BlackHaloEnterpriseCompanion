@@ -7,7 +7,9 @@ import { createHold } from './hold.js';
 import { NAV_SUFFIX, pageOf } from './model.js';
 import { whatIs } from './names.js';
 import { cellsOf, neighbour, pageIdOf, pickShape, tabFor, tabsOf, targetOf, validView } from './shape.js';
-import { blocked, buttonOf, createMemory, drawTile, isHeld, isPressable, isTrigger, veilOf } from './view.js';
+import {
+  blocked, buttonOf, createMemory, DANGER_MS, drawTile, isHeld, isPressable, isTrigger, takesHold, veilOf,
+} from './view.js';
 
 const TICK_MS = 100; // Anzeigen nachführen; neu gezeichnet wird nur, was sich geändert hat
 /** So lange nach einem Seitenwechsel zählt kein Druck: Der zweite Tipp träfe die neue Kachel unter dem Finger. */
@@ -134,7 +136,7 @@ export function createDeckCanvas({
     const style = { gridColumn: col + 1, gridRow: row + 1 };
     const isButton = editing || isPressable(tile);
     const node = isButton
-      ? el('button', { type: 'button', class: `dk-tile${isHeld(tile) && !editing ? ' takes-hold' : ''}`, style, title: whatIs(tile) || null, 'data-id': id })
+      ? el('button', { type: 'button', class: `dk-tile${takesHold(tile) && !editing ? ' takes-hold' : ''}`, style, title: whatIs(tile) || null, 'data-id': id })
       : el('div', { role: 'img', class: 'dk-tile is-display', style, title: whatIs(tile) || null, 'data-id': id });
     return { id, tile, place, node, html: '', name: '', disabled: false };
   }
@@ -213,7 +215,7 @@ export function createDeckCanvas({
   }
 
   function endHold() {
-    for (const node of grid.querySelectorAll('.is-held')) node.classList.remove('is-held');
+    for (const node of grid.querySelectorAll('.is-held')) node.classList.remove('is-held', 'is-arming');
   }
   function cancelHold() {
     hold.cancel();
@@ -247,15 +249,16 @@ export function createDeckCanvas({
       statusView = STATUS_VIEWS[(STATUS_VIEWS.indexOf(statusView) + 1) % STATUS_VIEWS.length];
       return paint();
     }
-    if (isHeld(tile)) return; // sendet beim Loslassen
+    if (takesHold(tile)) return; // sendet beim Loslassen
     if (isPressable(tile)) trigger(cell, { shown });
   }
 
   function startHold(cell, pointer) {
-    if (editing || locked() || !isHeld(cell.tile) || !online) return false;
+    if (editing || locked() || !takesHold(cell.tile) || !online) return false;
     if (blocked(cell.id, cell.tile, env(performance.now()))) return false;
     if (!hold.down(cell.id, pointer)) return false;
     cell.node.classList.add('is-held');
+    if (cell.tile.danger) cell.node.classList.add('is-arming');
     return true;
   }
   function finishHold(pointer) {
@@ -263,7 +266,9 @@ export function createDeckCanvas({
     if (!done) return;
     endHold();
     const cell = cellOf(done.id);
-    if (cell) trigger(cell, { ms: done.ms });
+    if (!cell) return;
+    if (cell.tile.danger && done.ms < DANGER_MS) return onNotice('Zum Auslösen eine Sekunde gedrückt halten, dann loslassen. Das lässt sich nicht rückgängig machen.', cell.tile.label);
+    trigger(cell, { ms: isHeld(cell.tile) ? done.ms : undefined });
   }
   const inside = (node, { clientX: x, clientY: y }) => {
     const r = node.getBoundingClientRect();
@@ -366,7 +371,7 @@ export function createDeckCanvas({
     dragged = false;
     clearDrag();
     if (editing && cell) drag = { pointerId: e.pointerId, cell, x: e.clientX, y: e.clientY, started: false, over: null };
-    if (!cell || editing || locked() || !isHeld(cell.tile) || startHold(cell, e.pointerId)) return;
+    if (!cell || editing || locked() || !takesHold(cell.tile) || startHold(cell, e.pointerId)) return;
     const reason = online ? blocked(cell.id, cell.tile, env(performance.now())) : { text: 'Keine Verbindung zum PC' };
     if (reason?.text) onNotice(reason.text, cell.tile.label);
   });
@@ -375,7 +380,7 @@ export function createDeckCanvas({
     if (!g) return;
     if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > SLIDE) g.moved = true;
     if (drag?.pointerId === e.pointerId) dragTo(e);
-    if (hold.active() && g.cell && isHeld(g.cell.tile) && !inside(g.cell.node, e)) {
+    if (hold.active() && g.cell && takesHold(g.cell.tile) && !inside(g.cell.node, e)) {
       hold.cancel(e.pointerId);
       if (!hold.active()) endHold();
     }
@@ -386,7 +391,7 @@ export function createDeckCanvas({
     finishHold(e.pointerId);
     release(e.pointerId);
     if (dropAt(e)) return;
-    if (!g?.touch || !deck || (g.cell && !editing && isHeld(g.cell.tile))) return;
+    if (!g?.touch || !deck || (g.cell && !editing && takesHold(g.cell.tile))) return;
     const dx = e.clientX - g.x;
     if (Math.abs(dx) > SWIPE && Math.abs(dx) > 2 * Math.abs(e.clientY - g.y)) go(neighbour(deck, view, shape.grid, dx < 0 ? 1 : -1));
     else if (!editing && !g.moved && cells.includes(g.cell)) activate(g.cell, g.shown);
@@ -431,7 +436,7 @@ export function createDeckCanvas({
     if (e.key !== ' ' && e.key !== 'Enter') return;
     const cell = cellAt(e.target);
     if (!cell) return;
-    if (!editing && isHeld(cell.tile)) {
+    if (!editing && takesHold(cell.tile)) {
       e.preventDefault(); // kein Klick, gesendet wird beim Loslassen
       if (!e.repeat) startHold(cell, 'key');
     } else if (e.key === ' ') down.add('space');
@@ -439,7 +444,7 @@ export function createDeckCanvas({
   });
   listen(window, 'keyup', (e) => {
     if (e.key !== ' ' && e.key !== 'Enter') return;
-    if (hold.active() && cellAt(e.target) && isHeld(cellAt(e.target).tile)) e.preventDefault();
+    if (hold.active() && cellAt(e.target) && takesHold(cellAt(e.target).tile)) e.preventDefault();
     finishHold('key');
     if (e.key === ' ') release('space');
   });

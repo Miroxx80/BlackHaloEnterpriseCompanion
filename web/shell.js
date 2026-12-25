@@ -1,6 +1,6 @@
 // Die Shell: Verbindung, Navigation und Laden der Modul-UIs. Kennt keine konkreten Module.
 import { installIcons } from '/icons.js';
-import { icon } from '/ui.js';
+import { button, el, icon } from '/ui.js';
 import { profileLabel } from '/profileHints.js';
 
 installIcons();
@@ -48,7 +48,7 @@ async function request(method, path, body, rawType) {
   });
   if (res.status === 401) {
     throw Object.assign(
-      new Error('Zugangsschlüssel fehlt oder ist falsch. Bitte am PC auf das Handy-Symbol klicken („Verbinden“) und den QR-Code neu scannen.'),
+      new Error('Zugangsschlüssel fehlt oder ist falsch. Bitte am PC auf das Handy-Symbol klicken („Verbinden“) und den QR-Code neu scannen oder diese Seite neu laden und den Code eingeben.'),
       { auth: true },
     );
   }
@@ -425,19 +425,70 @@ window.addEventListener('hashchange', () => {
   route();
 });
 
-// Navigation schon vor dem WebSocket per REST aufbauen, damit die Seite schnell erscheint.
-get('/api/modules')
-  .then((d) => {
-    setProfile(d.profile);
-    setExperimental(d.experimental);
-    buildNav(d.modules);
-  })
-  .catch((err) => {
-    // Schlüssel-Fehler sind schon verständlich formuliert, alles andere ist meist ein Netzwerkproblem
-    const p = document.createElement('p');
-    p.className = 'alert view-error';
-    p.textContent = err.auth ? err.message : `Server nicht erreichbar: ${err.message}`;
-    view.replaceChildren(p);
+// ---- Anmelden ohne QR-Code (Laptop): Zahlencode vom PC gegen den Zugangsschlüssel tauschen ----
+function showLogin() {
+  const input = el('input', {
+    class: 'input login-code', id: 'login-code', name: 'code', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '12',
+    placeholder: '000 000', required: true, 'aria-describedby': 'login-msg',
   });
+  const msg = el('p', { class: 'login-msg', id: 'login-msg', role: 'alert' });
+  const submit = button('Verbinden', { variant: 'primary', type: 'submit' });
+  const fail = (text) => {
+    msg.textContent = text;
+    input.setAttribute('aria-invalid', 'true');
+    input.select();
+  };
+  const form = el(
+    'form',
+    {
+      class: 'panel login',
+      onsubmit: async (ev) => {
+        ev.preventDefault();
+        submit.disabled = true;
+        try {
+          const { token: got } = await post('/api/pairing/code', { code: input.value });
+          token = got;
+          store.set('bh-token', got);
+          view.replaceChildren();
+          boot();
+          // Der WebSocket versucht es mit dem neuen Schlüssel von selbst wieder; dann aber ohne lange Pause
+          retry = 1000;
+        } catch (err) {
+          // 401 heißt hier: Die Route gibt es nicht, „Verbinden“ ist am PC ausgeschaltet
+          if (err.auth) fail('Am PC ist das Modul „Verbinden“ ausgeschaltet. Einschalten unter „Einstellungen“ → „Allgemein“.');
+          else fail(err.network ? 'Keine Verbindung zum PC. Läuft Black Halo dort noch?' : err.message);
+        } finally {
+          submit.disabled = false;
+        }
+      },
+    },
+    el('h1', {}, 'Mit dem PC verbinden'),
+    el('ol', {}, el('li', {}, 'Am Gaming-PC Black Halo öffnen.'), el('li', {}, 'Unten links auf das Handy-Symbol klicken („Verbinden“).'), el('li', {}, 'Den sechsstelligen Code von dort hier eingeben.')),
+    el('label', { class: 'field' }, el('span', { class: 'field-label' }, 'Code'), input),
+    msg,
+    submit,
+    el('p', { class: 'login-hint' }, 'Am Handy oder Tablet geht es auch ohne Code: einfach den QR-Code scannen.'),
+  );
+  view.replaceChildren(form);
+  input.focus();
+}
+
+// Navigation schon vor dem WebSocket per REST aufbauen, damit die Seite schnell erscheint.
+function boot() {
+  get('/api/modules')
+    .then((d) => {
+      setProfile(d.profile);
+      setExperimental(d.experimental);
+      buildNav(d.modules);
+    })
+    .catch((err) => {
+      if (err.auth) return showLogin();
+      const p = document.createElement('p');
+      p.className = 'alert view-error';
+      p.textContent = `Server nicht erreichbar: ${err.message}`;
+      view.replaceChildren(p);
+    });
+}
+boot();
 setOnline(false);
 connect();

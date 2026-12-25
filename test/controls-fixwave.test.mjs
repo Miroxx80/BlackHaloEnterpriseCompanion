@@ -8,7 +8,6 @@ import * as grpc from '@grpc/grpc-js';
 import { startApp } from './helpers/startApp.mjs';
 import { createGameClient } from '../dist/modules/controls/game/client.js';
 import { createGrpcSource } from '../dist/modules/controls/telemetry/grpc.js';
-import { isBlockedAction } from '../dist/modules/controls/input/blocklist.js';
 import { ActionError, createGameActionDriver } from '../dist/modules/controls/input/gameActionDriver.js';
 import { parseCombo } from '../dist/modules/controls/input/keys.js';
 import { startFakeGame, copyProto, FIXTURE_PROTO } from './helpers/fakeGame.mjs';
@@ -109,31 +108,6 @@ test('PTU-Standard grpc + game-action in einer App: verbunden, Druck kommt an, s
     await game.close();
     await game2?.close();
   }
-});
-
-// Sperrliste
-test('Sperrliste erkennt Schreibweisen ohne Unterstrich', () => {
-  for (const n of ['v_selfdestruct', 'v_emergencyexit', 'v_self-destruct', 'V_SelfDestruct', 'v_EJECT', 'v_Emergency Exit']) assert.equal(isBlockedAction(n), true, n);
-  assert.equal(isBlockedAction('v_lights'), false);
-});
-
-test('gesperrte Variante in der Config -> Start scheitert mit Buttonname; Treiber sendet nie', async () => {
-  for (const action of ['v_selfdestruct', 'v_emergencyexit']) {
-    const dataRoot = root();
-    const app = await startApp(opts(dataRoot, { driver: 'mock', telemetry: { source: 'off' }, buttons: [{ id: 'boom', label: 'B', key: 'b', action }] }));
-    try {
-      const c = await modStatus(app);
-      assert.equal(c.state, 'failed');
-      assert.match(c.error, /Button #1 \("boom"\).*gesperrt/);
-    } finally { await app.stop(); }
-  }
-  const sent = [];
-  const d = createGameActionDriver({ log: silentLog, transport: { list: async () => [], trigger: async (n) => (sent.push(n), { status: 'OK' }), close() {} } });
-  for (const a of ['v_selfdestruct', 'v_emergencyexit', 'V_SelfDestruct', 'v_EJECT']) {
-    await assert.rejects(d.press(parseCombo('y'), undefined, a), (e) => e instanceof ActionError && /gesperrt/.test(e.message));
-  }
-  assert.deepEqual(sent, []);
-  await d.stop();
 });
 
 // gRPC-Codes

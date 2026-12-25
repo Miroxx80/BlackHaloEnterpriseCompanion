@@ -278,6 +278,7 @@ export function buttonDialog({ button: b, folders, folderId, size, templateKey, 
 
 /** Was sich an einer Deck-Kachel ändern lässt: Taste und Aktion nur, wo sie etwas auslöst. */
 const DECK_SENDS = ['toggle', 'action', 'gauge', 'master', 'operator', 'quantum'];
+const DANGER_TEXT = 'Nicht umkehrbar: Im Deck löst die Kachel erst aus, wenn du sie eine Sekunde gedrückt hältst.';
 const DECK_TEXT = {
   locked: 'Diese Kachel ist gesperrt: Die Aktion lässt sich nicht rückgängig machen, das Tool löst sie nie aus.',
   page: 'Führt zu einer Seite und sendet nichts.', folder: 'Führt zu einem Ordner und sendet nichts.', status: 'Zeigt den Zustand des Spiels und sendet nichts.',
@@ -361,6 +362,7 @@ export function deckTileDialog({ tile: t, pages, usesActions, fromTemplate, canO
       body: [
         el('div', { class: 'dk-dlg-head' }, picture, el('div', {},
           el('p', { class: 'dlg-text' }, DECK_TEXT[t.type] ?? (pages > 1 ? `Liegt auf ${pages} Seiten, die Änderung gilt überall.` : 'Liegt auf einer Seite.')),
+          t.danger ? el('p', { class: 'dlg-text' }, DANGER_TEXT) : null,
           canOpen ? button('Seite öffnen', { onclick: () => finish({ open: true }) }) : null,
           fromTemplate ? button('Auf Vorlage zurücksetzen', { iconName: 'reset', onclick: () => finish({ tile: fromTemplate }) }) : null)),
         field('Beschriftung', null, name),

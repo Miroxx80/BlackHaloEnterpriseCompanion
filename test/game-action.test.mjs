@@ -5,7 +5,6 @@ import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startApp } from './helpers/startApp.mjs';
-import { BLOCKED_ACTIONS, isBlockedAction } from '../dist/modules/controls/input/blocklist.js';
 import { ActionError, createGameActionDriver } from '../dist/modules/controls/input/gameActionDriver.js';
 import { parseCombo } from '../dist/modules/controls/input/keys.js';
 import { createGrpcActionTransport } from '../dist/modules/controls/input/actionTransport.js';
@@ -48,19 +47,7 @@ function listen(app) {
   return { msgs, ready: new Promise((r) => { ws.onopen = r; }), close: () => ws.close() };
 }
 
-test('Sperrliste: fest, case-insensitive, auch Varianten', () => {
-  for (const n of ['v_eject', 'V_EJECT', 'v_self_destruct', 'v_emergency_exit', 'v_eject_seat_2']) assert.equal(isBlockedAction(n), true);
-  for (const n of ['v_lights', 'v_toggle_landing_system', 'v_power_toggle']) assert.equal(isBlockedAction(n), false);
-  assert.ok(Object.isFrozen(BLOCKED_ACTIONS));
-});
-
-test('gesperrte Aktion in der Config -> Modul f채llt aus (auch mit Treiber mock)', async () => {
-  const dataRoot = root();
-  await withApp(opts(dataRoot, { driver: 'mock', telemetry: { source: 'off' }, buttons: [{ id: 'boom', label: 'Boom', key: 'b', action: 'v_self_destruct' }] }), async (app) => {
-    const c = await status(app);
-    assert.equal(c.state, 'failed');
-    assert.match(c.error, /Button #1 \("boom"\).*gesperrt/);
-  });
+test('Ung체ltiger Aktionsname in der Config -> Modul f채llt aus (auch mit Treiber mock)', async () => {
   const dataRoot2 = root();
   await withApp(opts(dataRoot2, { driver: 'mock', telemetry: { source: 'off' }, buttons: [{ id: 'x', label: 'X', key: 'b', action: 'v lights' }] }), async (app) => {
     const c = await status(app);
@@ -218,14 +205,6 @@ test('Warteschlange wie heute: 8 gleichzeitig -> 5 durch, 3 abgelehnt', async ()
   } finally { await slow.close(); }
 });
 
-test('Treiber direkt: gesperrte Aktion wird nie gesendet', async () => {
-  const sent = [];
-  const d = createGameActionDriver({ log: silentLog, transport: { list: async () => [], trigger: async (n) => (sent.push(n), { status: 'OK' }), close() {} } });
-  await assert.rejects(d.press(parseCombo('y'), undefined, 'v_eject'), (e) => e instanceof ActionError && /gesperrt/.test(e.message));
-  assert.deepEqual(sent, []);
-  await d.stop();
-});
-
 test('Treiber direkt: Beginn wird vor dem Absenden gemeldet, ein Fehler dabei h채lt den Befehl nicht auf', async () => {
   const log = [];
   const d = createGameActionDriver({ log: silentLog, transport: { list: async () => [{ name: 'v_lights', holdable: true }], trigger: async (n, ms) => (log.push(`${n} ${ms}`), { status: 'OK' }) } });
@@ -236,19 +215,19 @@ test('Treiber direkt: Beginn wird vor dem Absenden gemeldet, ein Fehler dabei h�
   };
   await d.press(parseCombo('y'), 500, 'v_lights', onDown);
   assert.deepEqual(log, ['begonnen', 'v_lights 500']);
-  for (const action of [undefined, 'v_eject']) await assert.rejects(d.press(parseCombo('y'), 500, action, onDown), ActionError);
+  await assert.rejects(d.press(parseCombo('y'), 500, undefined, onDown), ActionError);
   assert.deepEqual(log, ['begonnen', 'v_lights 500']);
   await d.stop();
 });
 
-test('Treiber: gesperrte Namen sind nie verf체gbar, nach UNKNOWN_ACTION sofort neu abfragen', async () => {
+test('Treiber: jede Aktion der Liste ist verf체gbar, nach UNKNOWN_ACTION sofort neu abfragen', async () => {
   let lists = 0;
   const d = createGameActionDriver({
     log: silentLog, refreshMs: 100000,
     transport: { list: async () => (lists++, [{ name: 'v_eject', holdable: false }, { name: 'v_lights', holdable: false }]), trigger: async () => ({ status: 'UNKNOWN_ACTION' }), close() {} },
   });
   await until(() => d.availability());
-  assert.deepEqual(d.availability(), { v_eject: false, v_lights: true });
+  assert.deepEqual(d.availability(), { v_eject: true, v_lights: true });
   const before = lists;
   await assert.rejects(d.press(parseCombo('y'), undefined, 'v_lights'), (e) => e instanceof ActionError && e.status === 409);
   await until(() => lists > before);

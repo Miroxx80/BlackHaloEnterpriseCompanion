@@ -44,15 +44,20 @@ test('Eigene Beschriftung wird maskiert', () => {
   assert.doesNotMatch(html, /<b>/);
 });
 
-test('Gesperrte Kacheln sind nie ein Knopf', () => {
-  const ids = Object.keys(deck.tiles).filter((id) => deck.tiles[id].type === 'locked');
-  assert.ok(ids.length >= 4);
-  const buttons = buttonsOfDeck(deck).map((b) => b.id);
-  for (const id of ids) {
-    assert.match(blocked(id, deck.tiles[id], env()).text, /Gesperrt/);
-    assert.equal(drawTile(id, deck.tiles[id], env()).disabled, true);
-    assert.equal(buttons.includes(id), false);
-  }
+test('Gesperrte Kachel ist nie ein Knopf', () => {
+  const tile = { type: 'locked', label: 'EJECT' };
+  assert.match(blocked('x', tile, env()).text, /Gesperrt/);
+  assert.equal(drawTile('x', tile, env()).disabled, true);
+  assert.deepEqual(buttonsOfDeck({ ...deck, tiles: { x: tile } }), []);
+});
+
+test('Nicht umkehrbare Kachel: auslösbar, der Name sagt, wie', () => {
+  const tile = deck.tiles['locked-eject'];
+  assert.equal(blocked('locked-eject', tile, env()), null);
+  const { disabled, name } = drawTile('locked-eject', tile, env());
+  assert.equal(disabled, false);
+  assert.match(name, /eine Sekunde gedrückt halten/);
+  assert.equal(isHeld(tile), false, 'gesendet wird ein kurzer Druck');
 });
 
 test('MASTR: je Richtung eine eigene ID und Aktion, ohne bekannten Modus gesperrt', () => {

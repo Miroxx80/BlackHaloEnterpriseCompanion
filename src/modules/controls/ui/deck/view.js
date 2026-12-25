@@ -63,6 +63,10 @@ export const isTrigger = (tile) => TRIGGERS.includes(tile.type) && (tile.type !=
 /** Tut sich beim Antippen etwas? Sonst ist die Kachel eine reine Anzeige. */
 export const isPressable = (tile) => isTrigger(tile) || ['page', 'folder', 'status', 'locked'].includes(tile.type);
 export const isHeld = (tile) => tile.type === 'action' && tile.press === 'held';
+/** Nicht umkehrbar (Schleudersitz, Selbstzerstörung ...): So lange muss man drücken, damit ein Fehlgriff nichts auslöst. */
+export const DANGER_MS = 1000;
+/** Zählt bei dieser Kachel, wie lange man drückt? Ausgelöst wird dann beim Loslassen. */
+export const takesHold = (tile) => isHeld(tile) || tile.danger === true;
 
 /** Kachel als Knopf: ID, die gesendet wird, und was der Server daraus macht. */
 export function buttonOf(id, tile, masterMode) {
@@ -186,7 +190,7 @@ function content(id, tile, env, options) {
       return [page({ label, active, arrow: tile.arrow, crumb, index: pages.indexOf(home), count: pages.length }, options), active ? 'wird gezeigt' : ''];
     }
     case 'folder': return [folder({ label: labelOf(tile, env), icon: tile.icon, back: tile.back }, options), ''];
-    default: return [trigger({ ...tile, held: isHeld(tile), locked: tile.type === 'locked', ...options.marks }, options), tile.type === 'locked' ? 'gesperrt' : ''];
+    default: return [trigger({ ...tile, held: takesHold(tile), locked: tile.type === 'locked', ...options.marks }, options), tile.type === 'locked' ? 'gesperrt' : ''];
   }
 }
 
@@ -216,6 +220,7 @@ export function drawTile(id, tile, env) {
   const name = [
     [labelOf(tile, env), kindOf(tile)].filter(Boolean).join(', ') + (word ? `: ${word}` : ''),
     isHeld(tile) && 'gedrückt halten, gesendet wird beim Loslassen',
+    tile.danger && 'zum Auslösen eine Sekunde gedrückt halten',
     note === 'NO KEY' && (env.usesActions ? 'keine Aktion und keine Taste' : 'keine Taste'),
     note === 'NO CMD' && 'im Spiel nicht verfügbar',
     veil && VEIL_WORDS[veil],

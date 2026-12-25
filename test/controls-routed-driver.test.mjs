@@ -186,16 +186,6 @@ test('Weiche: beliebiger Fehler des Spielwegs kommt unverändert an, ohne Tasten
   }
 });
 
-test('Weiche: gesperrte Aktion wird weder ans Spiel noch als Taste gesendet', async () => {
-  const sent = [];
-  const keys = createKeysMock();
-  const game = createGameActionDriver({ log: silentLog, transport: { list: async () => [], trigger: async (n) => (sent.push(n), { status: 'OK' }) } });
-  const d = createRoutedDriver(game, () => keys.factory(silentLog, OPTIONS));
-  await assert.rejects(d.press(parseCombo('y'), undefined, 'v_eject'), /gesperrt/);
-  assert.deepEqual([sent, keys.log, keys.created], [[], [], 0]);
-  await d.stop();
-});
-
 test('Weiche: ohne Tasten-Treiber gehen Spielknöpfe weiter, der nächste Tastendruck versucht es erneut', async () => {
   let actions = 0;
   let tries = 0;

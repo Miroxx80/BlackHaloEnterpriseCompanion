@@ -1,9 +1,8 @@
-// Mitgelieferte Vorlage „Deck“: vollständig, ohne gesperrte Aktionen, jede Kachel zeichenbar und im Testspiel auslösbar.
+// Mitgelieferte Vorlage „Deck“: vollständig, jede Kachel zeichenbar und im Testspiel auslösbar.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buttonsOf, parseDeck } from '../dist/modules/controls/deckLayout.js';
-import { BLOCKED_ACTIONS, isBlockedAction } from '../dist/modules/controls/input/blocklist.js';
 import { allButtons, readLayout } from '../dist/modules/controls/layout.js';
 import { TINT } from '../src/modules/controls/ui/deck/tokens.js';
 import { GRIDS } from '../src/modules/controls/ui/deck/model.js';
@@ -43,10 +42,22 @@ test('Jede XL-Seite trägt Navigation und Status am festen Platz, jede Kachel li
   assert.deepEqual(tiles.map(([id]) => id).filter((id) => !placed.has(id)), []);
 });
 
-test('Gesperrte Aktionen: vier Kacheln mit Schloss, ihr Name kommt in der Datei nicht vor', () => {
-  assert.deepEqual(tiles.filter(([, t]) => t.type === 'locked').map(([, t]) => t.label).sort(), ['DESTRUCT', 'EJECT', 'EXT SEAT', 'JETTISON']);
-  for (const a of BLOCKED_ACTIONS) assert.equal(source.includes(a), false, a);
-  for (const b of buttonsOf(layout)) assert.equal(isBlockedAction(b.action), false, b.id);
+const DANGER = { 'locked-eject': 'v_eject', 'locked-destruct': 'v_self_destruct', 'locked-exit-seat': 'v_emergency_exit', 'locked-jettison': 'v_jettison_volatile_cargo' };
+
+test('Nicht umkehrbare Aktionen: genau vier Kacheln, alle mit danger, keine gesperrte Kachel', () => {
+  assert.deepEqual(Object.fromEntries(tiles.filter(([, t]) => t.danger).map(([id, t]) => [id, t.action])), DANGER);
+  assert.deepEqual(tiles.filter(([, t]) => t.type === 'locked' || (Object.values(DANGER).includes(t.action) && !t.danger)), []);
+});
+
+test('Deck aus 0.4.2: Die vier gesperrten Kacheln werden beim Lesen auslösbar, Name, Aussehen und Plätze bleiben', () => {
+  const old = structuredClone(layout);
+  for (const id of Object.keys(DANGER)) old.tiles[id] = { type: 'locked', label: `MEIN ${id.length}`, icon: 'eject', style: { face: '#2b3036' } };
+  old.tiles.eigene = { type: 'locked', label: 'EIGENE' };
+  const now = parseDeck(old);
+  for (const [id, action] of Object.entries(DANGER)) assert.deepEqual({ ...now.tiles[id] }, { ...old.tiles[id], type: 'action', action, danger: true });
+  assert.equal(now.tiles.eigene.type, 'locked');
+  assert.deepEqual(now.pages, parseDeck(layout).pages);
+  assert.deepEqual(parseDeck(JSON.parse(JSON.stringify(now))), now, 'nach dem Speichern unverändert');
 });
 
 test('Jeder Knopf hat eine offizielle Aktion; gehalten wird nur, was sich halten lässt; Kategorien bekannt', () => {

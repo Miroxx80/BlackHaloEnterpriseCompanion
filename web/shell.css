@@ -898,6 +898,21 @@ body.offline .look-sample:nth-child(2) { display: none; }
 .pair code { font-family: var(--font-mono); font-size: 13px; color: var(--amber-hi); overflow-wrap: anywhere; }
 .pair.virtual { opacity: .6; }
 .pair .badge { font-size: var(--fs-xs); color: var(--text-faint); }
+.pair-manual { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px 32px; }
+.pair-manual > div { display: grid; gap: 8px; align-content: start; }
+.pair-manual .sub { font-size: var(--fs-s); color: var(--text-dim); }
+#pairing-manual { margin-top: 20px; }
+.pair-url { font-family: var(--font-mono); font-size: 18px; color: var(--amber-hi); overflow-wrap: anywhere; user-select: all; }
+.pair-code { font-family: var(--font-mono); font-size: 34px; font-weight: 600; line-height: 1.1; letter-spacing: .08em; color: var(--text); white-space: nowrap; }
+
+/* Anmelden mit Zahlencode (shell.js, showLogin) */
+.login { display: grid; gap: 16px; max-width: 440px; margin: 4vh auto 0; padding: 24px; }
+.login h1 { margin: 0; font-family: var(--font-head); font-stretch: 87.5%; font-size: 26px; letter-spacing: .06em; text-transform: uppercase; }
+.login ol { margin: 0; padding-left: 20px; color: var(--text-dim); display: grid; gap: 4px; }
+.login .login-code { height: 60px; font-family: var(--font-mono); font-size: 28px; letter-spacing: .12em; text-align: center; }
+.login-msg { margin: 0; color: var(--bad); }
+.login-msg:empty { display: none; }
+.login-hint { margin: 0; font-size: var(--fs-s); color: var(--text-dim); }
 .lead { max-width: 68ch; margin: 0 0 20px; color: var(--text-dim); }
 
 /* ===================== Tablet: schmale Icon-Leiste ===================== */

@@ -1,7 +1,6 @@
 // Layout Version 3: das Deck. Kacheln stehen einmal in tiles und liegen beliebig oft auf Seiten. Im Speicher und in der
 // Datei hat es dieselbe Form. Unten die Weiche zwischen freier Fläche (Version 2, layout.ts) und Deck.
 import { isObject } from '../../core/json.js';
-import { isBlockedAction } from './input/blocklist.js';
 import { parseCombo } from './input/keys.js';
 import { allButtons, ident, layoutToJson, LayoutError, num, parseLayout, readLayout, text, type Layout, type LayoutButton } from './layout.js';
 import { parseFolderStyle } from './ui/style.js';
@@ -52,7 +51,6 @@ const pattern = (name: string, re: RegExp, what: string): Parser => (raw) => {
 };
 const action: Parser = (raw) => {
   if (typeof raw !== 'string' || !/^[A-Za-z][A-Za-z0-9_]{1,63}$/.test(raw)) throw new Error('Spiel-Aktion muss ein Aktionsname sein (z. B. "v_lights")');
-  if (isBlockedAction(raw)) throw new Error(`Spiel-Aktion "${raw}" ist gesperrt (unwiderruflich)`);
   return raw;
 };
 const key: Parser = (raw) => {
@@ -64,10 +62,10 @@ const icon = pattern('icon', /^[A-Za-z][A-Za-z0-9]{0,31}$/, 'ein Symbolname (z. 
 const tint = pattern('tint', /^[a-z][a-z_]{0,31}$/, 'eine Kategorie (z. B. "scanning")');
 const SENDS = { action, key, hold: (raw: unknown) => num(raw, 'hold', 10, 10000) };
 
-/** Felder je Kachelart. Alles andere wird abgelehnt, damit z. B. eine gesperrte Kachel nie eine Aktion trägt. */
+/** Felder je Kachelart. Alles andere wird abgelehnt, damit Tippfehler auffallen. */
 const TILE_KEYS: Record<DeckTileType, Record<string, Parser>> = {
   toggle: { field: oneOf('field', TOGGLE_FIELDS), invert: flag('invert'), ...SENDS },
-  action: { icon, tint, ...SENDS, press: oneOf('press', ['held']) },
+  action: { icon, tint, ...SENDS, press: oneOf('press', ['held']), danger: flag('danger') },
   locked: { icon, tint },
   page: { page, arrow: flag('arrow') },
   folder: { page, icon, back: flag('back') },
@@ -81,6 +79,13 @@ const TILE_KEYS: Record<DeckTileType, Record<string, Parser>> = {
   status: {},
 };
 const REQUIRED: readonly string[] = ['field', 'lamp', 'page'];
+
+/** Bis 0.4.2 waren diese vier Kacheln der Vorlage gesperrt. Gespeicherte Decks bekommen beim Lesen die Aktion dazu. */
+const UNLOCKED: Readonly<Record<string, string>> = {
+  'locked-eject': 'v_eject', 'locked-destruct': 'v_self_destruct', 'locked-exit-seat': 'v_emergency_exit', 'locked-jettison': 'v_jettison_volatile_cargo',
+};
+const unlock = (id: string, raw: unknown): unknown =>
+  (isObject(raw) && raw.type === 'locked' && Object.hasOwn(UNLOCKED, id) ? { ...raw, type: 'action', action: UNLOCKED[id], danger: true } : raw);
 
 function parseTile(raw: unknown): DeckTile {
   if (!isObject(raw)) throw new Error('muss ein Objekt sein');
@@ -154,7 +159,7 @@ export function parseDeck(raw: unknown): DeckLayout {
   const entries = Object.entries(raw.tiles);
   if (entries.length > MAX_TILES) throw new LayoutError(`Höchstens ${MAX_TILES} Kacheln erlaubt`);
   // fromEntries legt auch eine ID wie "__proto__" als eigenes Feld an
-  const tiles = Object.fromEntries(entries.map(([id, tile]) => located(`Kachel "${id.slice(0, 40)}"`, () => [ident(id), parseTile(tile)] as const)));
+  const tiles = Object.fromEntries(entries.map(([id, tile]) => located(`Kachel "${id.slice(0, 40)}"`, () => [ident(id), parseTile(unlock(id, tile))] as const)));
   const pages = raw.pages.map((p: unknown, i) => {
     const id = isObject(p) && typeof p.id === 'string' ? ` ("${p.id.slice(0, 40)}")` : '';
     return located(`Seite #${i + 1}${id}`, () => parsePage(p, tiles));
